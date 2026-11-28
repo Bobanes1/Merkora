@@ -8,6 +8,7 @@ import { Markdown } from '../../components/Markdown';
 import { Modal } from '../../components/Modal';
 import { PdfSourceDrawer } from '../../components/PdfStudio';
 import { FocusButton } from '../../components/Pomodoro';
+import { StoryExplainView } from '../../components/StoryExplainView';
 import { VoiceStudyMode } from '../../components/VoiceStudyMode';
 import { countAnswerTime } from '../../lib/pomodoro';
 import { compareCards, explainCard, gradeAnswer, hasKey, quickAnalogy, transferQuestionsBatch } from '../../lib/ai';
@@ -847,8 +848,8 @@ export default function LearnTab({
         </div>
       )}
       {explain && (
-        <div className="explain">
-          <Markdown text={explain} />
+        <div className="explain explain-story">
+          <StoryExplainView markdown={explain} title="Erklärung" compact />
         </div>
       )}
       {flipped && confusables.length > 0 && (

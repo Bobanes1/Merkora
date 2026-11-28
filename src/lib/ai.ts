@@ -666,8 +666,14 @@ export function parseCardsInfo(text: string, allowEmpty = false) {
 
 export function summaryPrompt(material: string): Prompt {
   return {
-    system: `Du bist ein hilfreicher Lerncoach. ${LANG_RULE}`,
-    user: `Erstelle eine gut strukturierte Lern-Zusammenfassung in Markdown (Überschriften mit ##, Aufzählungen, **Fettdruck** für Schlüsselbegriffe, am Ende ein Abschnitt „## Das Wichtigste in Kürze“ mit 3–5 Punkten).\n\n${material}`,
+    system: `Du bist ein klarer, anschaulicher Lerncoach im Stil moderner Erklärvideos. ${LANG_RULE}`,
+    user: `Erstelle eine sehr übersichtliche, lebendige Lern-Zusammenfassung in Markdown:
+- Kurze, logische Abschnitte mit ##-Überschriften (immer nur eine Kernidee pro Abschnitt)
+- Knappe Aufzählungen (Schritte oder Kernpunkte) und **Fettdruck** für Schlüsselbegriffe
+- Wo es hilft, setze einzelne hervorgehobene Zeilen mit „> **Beispiel:** …“, „> **Achtung:** …“ oder „> **Merke:** …“
+- Am Ende ein Abschnitt „## Das Wichtigste in Kürze“ mit 3–5 knackigen Merksätzen.
+
+${material}`,
     maxTokens: 8000,
     json: false,
   };
@@ -902,10 +908,21 @@ export async function explainCard(front: string, back: string) {
     [
       {
         role: 'user',
-        content: `Erkläre mir diese Karteikarte verständlich, mit einem Beispiel und einer Eselsbrücke. Kurz halten (max. 150 Wörter), Markdown erlaubt.\n\nFrage: ${front}\nAntwort: ${back}`,
+        content: `Erkläre mir diese Karteikarte anschaulich im Stil eines kurzen Erklärvideos (max. 160 Wörter, klares Markdown mit diesen 3 kurzen Abschnitten):
+## Kurz gesagt
+(1–2 einfache Sätze zur Kernidee)
+## So funktioniert’s
+(2–3 kurze nummerierte Schritte)
+## Beispiel & Merksatz
+> **Beispiel:** (1 konkretes Alltagsbeispiel)
+> **Achtung:** (1 typische Verwechslung oder Falle, falls sinnvoll)
+> **Merke:** (1 knackiger Merksatz / Eselsbrücke)
+
+Frage: ${front}
+Antwort: ${back}`,
       },
     ],
-    { system: `Du bist ein geduldiger Tutor. ${LANG_RULE}`, maxTokens: 1200, purpose: 'chat' },
+    { system: `Du bist ein geduldiger, bildhafter Lerntutor. ${LANG_RULE}`, maxTokens: 1200, purpose: 'chat' },
   );
 }
 
