@@ -3467,6 +3467,21 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       fReply.gapCards.length === 1,
     'Feynman-Modus: lokale Konzept-Extraktion und Antwort-Parser funktionieren sauber',
   );
+
+  const SE = await import('../src/lib/storyExplain');
+  const storySlides = SE.markdownToStoryDeck(
+    `## Kurz gesagt\nWasser wandert zur höheren Salzkonzentration.\n## So funktioniert’s\n1. Membran trennt zwei Seiten\n2. Wasser strömt nach rechts\n## Beispiel & Merksatz\n> **Beispiel:** Salat mit Salzdressing wird schlapp.\n> **Achtung:** Nicht mit Diffusion verwechseln!\n> **Merke:** Wasser folgt dem Salz.`,
+    'Osmose',
+  );
+  ok(
+    storySlides.length === 3 &&
+      storySlides[0].kind === 'hook' &&
+      storySlides[1].steps.length === 2 &&
+      storySlides[2].callouts.length === 3 &&
+      storySlides[2].callouts.some((c) => c.kind === 'pitfall') &&
+      storySlides[2].callouts.some((c) => c.kind === 'merke'),
+    'Studyflix Story-Karten: Markdown wird mit 0 Tokens in Slides, Schritte und farbige Callouts zerlegt',
+  );
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

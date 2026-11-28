@@ -8,7 +8,7 @@ import { CodeEditor } from '../CodeEditor';
 import { Confetti } from '../Mascot';
 import { Markdown } from '../Markdown';
 import { JavaSetup } from '../JavaSetup';
-import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconSpeakerOff, IconStar, IconTarget } from '../Icons';
+import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconPause, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconSpeakerOff, IconStar, IconTarget } from '../Icons';
 import { useLearnFocus } from '../../lib/learnFocus';
 import { Lab } from '../labs/Labs';
 import { matchModel3DForTopic } from '../../lib/models3d';
@@ -760,6 +760,9 @@ function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: Prac
   const [dir, setDir] = useState<'init' | 'next' | 'prev'>('init');
   const [done, setDone] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [autoPlay, setAutoPlay] = useState(false);
+  const autoRef = useRef(false);
+  autoRef.current = autoPlay;
   const [busySimple, setBusySimple] = useState(false);
   const [simpleErr, setSimpleErr] = useState('');
   const [localSimpler, setLocalSimpler] = useState<Record<number, string>>({});
@@ -768,9 +771,13 @@ function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: Prac
   const b = bites[k];
   const answered = !b?.check || done;
   useEffect(() => () => stopSpeaking(), []);
-  const go = (to: number) => {
+  const go = (to: number, keepAuto = false) => {
     stopSpeaking();
     setSpeaking(false);
+    if (!keepAuto) {
+      autoRef.current = false;
+      setAutoPlay(false);
+    }
     setSimpleErr('');
     setHideSimpler(false);
     setDir(to >= k ? 'next' : 'prev');
@@ -780,7 +787,33 @@ function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: Prac
     host.updateSet?.({ bite: to });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const next = () => (k < bites.length - 1 ? go(k + 1) : (stopSpeaking(), setSpeaking(false), onDone()));
+  const next = () => (k < bites.length - 1 ? go(k + 1) : (stopSpeaking(), setSpeaking(false), setAutoPlay(false), onDone()));
+
+  // Studyflix Auto-Play: reads current bite aloud and advances automatically when no unanswered check blocks it
+  useEffect(() => {
+    if (!autoPlay || !b) return;
+    let cancelled = false;
+    setSpeaking(true);
+    speak(biteSpeechParts(b), () => {
+      if (cancelled) return;
+      setSpeaking(false);
+      if (!autoRef.current) return;
+      if (!b.check && k < bites.length - 1) {
+        window.setTimeout(() => {
+          if (!cancelled && autoRef.current) go(k + 1, true);
+        }, 420);
+      } else {
+        autoRef.current = false;
+        setAutoPlay(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+      stopSpeaking();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlay, k]);
+
   // keys: 1–4 answer choice/tf checks, Enter reveals/submits or goes on
   const keys = useRef({ next, answered });
   keys.current = { next, answered };
@@ -802,13 +835,25 @@ function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: Prac
   const fig = b.figure !== undefined ? set.figures?.[b.figure] : undefined;
   const simplerText = b.simpler ?? localSimpler[k];
   const toggleSpeak = () => {
-    if (speaking) {
+    if (speaking || autoPlay) {
+      autoRef.current = false;
+      setAutoPlay(false);
       stopSpeaking();
       setSpeaking(false);
       return;
     }
     setSpeaking(true);
     speak(biteSpeechParts(b), () => setSpeaking(false));
+  };
+  const toggleAutoPlay = () => {
+    if (autoPlay) {
+      autoRef.current = false;
+      setAutoPlay(false);
+      stopSpeaking();
+      setSpeaking(false);
+    } else {
+      setAutoPlay(true);
+    }
   };
   const simplifyBite = async () => {
     setBusySimple(true);
@@ -830,14 +875,26 @@ function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: Prac
   };
   return (
     <section className={`panel bite-card bite-anim${dir !== 'init' ? ` anim-${dir}` : ''}`} key={k}>
+      {bites.length > 1 && (
+        <div className="story-bars bite-story-bars" role="tablist" aria-label="Lektions-Schritte">
+          {bites.map((bt, j) => (
+            <button
+              key={j}
+              type="button"
+              role="tab"
+              aria-selected={j === k}
+              title={bt.title ? `${j + 1}. ${bt.title}` : `Theorie ${j + 1}`}
+              className={`story-bar${j < k ? ' done' : j === k ? ' now' : ''}${autoPlay && j === k ? ' playing' : ''}`}
+              onClick={() => go(j)}
+            />
+          ))}
+        </div>
+      )}
       <div className="bite-dots">
-        {bites.map((_, j) => (
-          <button key={j} type="button" className={j === k ? 'on' : j < k ? 'done' : ''} onClick={() => go(j)} aria-label={`Theorie ${j + 1}`} />
-        ))}
         <span className="muted small">
-          Theorie {k + 1} von {bites.length}
+          Story-Karte {k + 1} von {bites.length}
         </span>
-        <button type="button" className="link-btn small bite-skip" onClick={() => (stopSpeaking(), onSkip())} title="Erklärung überspringen – direkt zu den Aufgaben">
+        <button type="button" className="link-btn small bite-skip" onClick={() => (stopSpeaking(), setAutoPlay(false), onSkip())} title="Erklärung überspringen – direkt zu den Aufgaben">
           Kenn ich schon – direkt üben ›
         </button>
       </div>
@@ -848,7 +905,12 @@ function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: Prac
       <BiteCallouts bite={b} />
       {(canSpeak || hasKey() || simplerText) && (
         <div className="bite-tools">
-          {canSpeak && (
+          {canSpeak && bites.length > 1 && (
+            <button type="button" className={'btn sm ' + (autoPlay ? 'primary' : 'outline')} onClick={toggleAutoPlay} title="Erklärfilm-Modus: vorlesen und automatisch zur nächsten Story-Karte blättern">
+              {autoPlay ? <IconPause size={14} /> : <IconPlay size={14} />} {autoPlay ? 'Pause' : 'Auto-Play'}
+            </button>
+          )}
+          {canSpeak && !autoPlay && (
             <button type="button" className={'btn sm ' + (speaking ? 'primary' : 'ghost')} onClick={toggleSpeak} title="Dieses Häppchen vorlesen lassen">
               {speaking ? <IconSpeakerOff size={14} /> : <IconSpeaker size={14} />} {speaking ? 'Stopp' : 'Anhören'}
             </button>

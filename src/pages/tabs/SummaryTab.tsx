@@ -10,6 +10,7 @@ import { NoKeyNotice } from '../../components/NoKey';
 import { startJob } from '../../lib/jobs';
 import { updateDeck, useStore, type Deck } from '../../lib/store';
 import { SpeakButton } from '../../components/SpeakButton';
+import { StoryExplainView } from '../../components/StoryExplainView';
 import { markdownSpeech } from '../../lib/speechText';
 
 export function useAiReady() {
@@ -20,6 +21,7 @@ export default function SummaryTab({ deck }: { deck: Deck }) {
   const job = useJob(deck.id, 'summary');
   const busy = isActive(job);
   const [editing, setEditing] = useState(false);
+  const [viewMode, setViewMode] = useState<'read' | 'story'>('story');
   const [draft, setDraft] = useState('');
   const ready = useAiReady();
   // "Kopieren": formatted (headings, bold, lists) for Word / notes apps, plain text everywhere else
@@ -97,7 +99,7 @@ export default function SummaryTab({ deck }: { deck: Deck }) {
       {!deck.summary ? (
         <div className="empty">
           <b>Noch keine Zusammenfassung</b>
-          <p className="muted">Die KI fasst dein Lernmaterial und deine Karten übersichtlich zusammen.</p>
+          <p className="muted">Die KI fasst dein Lernmaterial und deine Karten übersichtlich zusammen – direkt als lesbarer Text und als Story-Karten.</p>
           {!ready ? (
             <NoKeyNotice compact />
           ) : (
@@ -113,11 +115,21 @@ export default function SummaryTab({ deck }: { deck: Deck }) {
       ) : (
         <article className="panel summary">
           <div className="toolbar">
-            <SpeakButton text={markdownSpeech(deck.summary)} label="Vorlesen" className="btn outline sm" withText />
+            <div className="seg compact" role="radiogroup" aria-label="Darstellung">
+              <button type="button" role="radio" aria-checked={viewMode === 'story'} className={viewMode === 'story' ? 'on' : ''} onClick={() => setViewMode('story')}>
+                Story-Karten
+              </button>
+              <button type="button" role="radio" aria-checked={viewMode === 'read'} className={viewMode === 'read' ? 'on' : ''} onClick={() => setViewMode('read')}>
+                Komplett lesen
+              </button>
+            </div>
+            {viewMode === 'read' && <SpeakButton text={markdownSpeech(deck.summary)} label="Vorlesen" className="btn outline sm" withText />}
             <span className="grow" />
-            <button type="button" className="btn ghost sm" onClick={printSummary} title="Zusammenfassung drucken oder als PDF speichern">
-              <IconDownload size={14} /> Drucken / PDF
-            </button>
+            {viewMode === 'read' && (
+              <button type="button" className="btn ghost sm" onClick={printSummary} title="Zusammenfassung drucken oder als PDF speichern">
+                <IconDownload size={14} /> Drucken / PDF
+              </button>
+            )}
             <button type="button" className="btn ghost sm" onClick={() => void copySummary()}>
               {copied ? <IconCheck size={14} /> : <IconCopy size={14} />} {copied ? 'Kopiert' : 'Kopieren'}
             </button>
@@ -137,24 +149,30 @@ export default function SummaryTab({ deck }: { deck: Deck }) {
               </button>
             )}
           </div>
-          {headings.length >= 2 && (
-            <nav className="summary-toc" aria-label="Inhaltsverzeichnis">
-              <small className="muted">Inhalt:</small>
-              {headings.map((h) => (
-                <button
-                  key={h.index}
-                  type="button"
-                  className={`toc-chip${h.level === 3 ? ' sub' : ''}`}
-                  onClick={() => jumpToHeading(h.index)}
-                >
-                  {h.text}
-                </button>
-              ))}
-            </nav>
+          {viewMode === 'story' ? (
+            <StoryExplainView markdown={deck.summary} title={deck.name} />
+          ) : (
+            <>
+              {headings.length >= 2 && (
+                <nav className="summary-toc" aria-label="Inhaltsverzeichnis">
+                  <small className="muted">Inhalt:</small>
+                  {headings.map((h) => (
+                    <button
+                      key={h.index}
+                      type="button"
+                      className={`toc-chip${h.level === 3 ? ' sub' : ''}`}
+                      onClick={() => jumpToHeading(h.index)}
+                    >
+                      {h.text}
+                    </button>
+                  ))}
+                </nav>
+              )}
+              <div ref={textRef}>
+                <Markdown text={deck.summary} />
+              </div>
+            </>
           )}
-          <div ref={textRef}>
-            <Markdown text={deck.summary} />
-          </div>
         </article>
       )}
     </div>

@@ -1,8 +1,16 @@
-﻿import { Fragment, type ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { repairMath, splitMath } from '../lib/emphasis';
+import { matchCalloutLine, type CalloutKind } from '../lib/storyExplain';
 import { MathSpan } from './CardContent';
 
-/** Tiny, safe Markdown renderer (headings, lists, bold, italics, code, formulas) – no HTML injection. */
+const MD_CALLOUT_ICON: Record<CalloutKind, string> = {
+  merke: '📌',
+  example: '💡',
+  pitfall: '⚠️',
+  tip: '🧠',
+};
+
+/** Tiny, safe Markdown renderer (headings, lists, callouts, bold, italics, code, formulas) – no HTML injection. */
 function inline(text: string, key: string): ReactNode[] {
   // formulas first – the formatting below must never touch them (x_i would turn into italics)
   const pieces = splitMath(text);
@@ -55,9 +63,32 @@ export function Markdown({ text }: { text: string }) {
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     const ul = /^\s*[-*•]\s+(.*)$/.exec(line);
     const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+    const callout = matchCalloutLine(line);
+    const bq = !callout ? /^>\s+(.*)$/.exec(line.trim()) : null;
     if (!line.trim()) {
       flushPara();
       flushList();
+    } else if (callout) {
+      flushPara();
+      flushList();
+      const k = `c${blocks.length}`;
+      blocks.push(
+        <div key={k} className={`story-callout c-${callout.kind}`}>
+          <b className="story-callout-label">
+            {MD_CALLOUT_ICON[callout.kind]} {callout.label}
+          </b>
+          <p>{inline(callout.text, k)}</p>
+        </div>,
+      );
+    } else if (bq) {
+      flushPara();
+      flushList();
+      const k = `q${blocks.length}`;
+      blocks.push(
+        <blockquote key={k} className="md-quote">
+          {inline(bq[1], k)}
+        </blockquote>,
+      );
     } else if (h) {
       flushPara();
       flushList();
