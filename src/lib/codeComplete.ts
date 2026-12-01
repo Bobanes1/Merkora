@@ -390,3 +390,45 @@ export function extractErrorLine(errorText: string): number | null {
   }
   return null;
 }
+
+/**
+ * Computes the inline watermark ("ghost text") suffix shown right after the caret for the active completion.
+ * Returns null if the cursor is mid-text on the line or the candidate doesn't extend the typed prefix cleanly.
+ */
+export function computeGhostText(
+  code: string,
+  cursor: number,
+  compFrom: number,
+  insertText: string,
+): { firstLine: string; extraLines: string[]; baseIndent: string } | null {
+  if (!insertText || cursor < compFrom) return null;
+  const lineEndIdx = code.indexOf('\n', cursor);
+  const restOfLine = lineEndIdx === -1 ? code.slice(cursor) : code.slice(cursor, lineEndIdx);
+  // Only render inline ghost text when nothing non-whitespace follows on the same line
+  if (restOfLine.trim().length > 0) return null;
+
+  const typed = code.slice(compFrom, cursor);
+  if (typed.length > 0 && !insertText.toLowerCase().startsWith(typed.toLowerCase())) {
+    return null;
+  }
+
+  const suffix = insertText.slice(typed.length);
+  if (!suffix) return null;
+
+  const lineStart = code.lastIndexOf('\n', compFrom - 1) + 1;
+  const baseIndent = /^\s*/.exec(code.slice(lineStart, compFrom))?.[0] ?? '';
+  const parts = suffix.split('\n');
+  const firstLine = parts[0];
+  let extraLines = parts.slice(1);
+
+  // Avoid overlapping existing code on subsequent lines: only show extra lines when following lines are blank/absent
+  if (extraLines.length > 0 && lineEndIdx !== -1) {
+    const afterLines = code.slice(lineEndIdx + 1).split('\n');
+    const collides = extraLines.some((_, idx) => (afterLines[idx] ?? '').trim().length > 0);
+    if (collides) {
+      extraLines = [];
+    }
+  }
+
+  return { firstLine, extraLines, baseIndent };
+}

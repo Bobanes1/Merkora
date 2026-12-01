@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   buildTruthTable,
   CPU_PROGRAMS,
@@ -16,9 +17,17 @@ import {
   type LogicNode,
   type LogicNodeKind,
 } from '../../lib/logicSim';
-import { IconPause, IconPlay, IconPlus, IconRefresh, IconTrash } from '../Icons';
+import { IconGrip, IconPause, IconPlay, IconRefresh, IconTrash } from '../Icons';
 
 const CUSTOM_KEY = 'merkora.logic.circuits.v1';
+
+const EMPTY_CIRCUIT: LogicCircuit = {
+  id: 'empty',
+  name: 'Leere Schaltung',
+  description: 'Ziehe Bauteile von links per Drag & Drop auf das Raster (oder wähle oben eine Lern-Vorlage).',
+  nodes: [],
+  wires: [],
+};
 
 function loadSavedCircuits(): LogicCircuit[] {
   try {
@@ -92,13 +101,24 @@ export function LogicSimTool({
   initialPreset?: string;
 }) {
   const [mode, setMode] = useState<'circuit' | 'cpu'>(initialMode);
-  const startPreset = LOGIC_PRESETS.find((p) => p.id === initialPreset) ?? LOGIC_PRESETS[0];
+  const startPreset = initialPreset ? LOGIC_PRESETS.find((p) => p.id === initialPreset) : null;
 
   // ---------- Circuit Simulator state ----------
-  const [circuit, setCircuit] = useState<LogicCircuit>(() => cloneCircuit(startPreset));
+  const [circuit, setCircuit] = useState<LogicCircuit>(() => cloneCircuit(startPreset ?? EMPTY_CIRCUIT));
   const [savedList, setSavedList] = useState<LogicCircuit[]>(loadSavedCircuits);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [wiring, setWiring] = useState<{ fromId: string; fromPort: number; x: number; y: number } | null>(null);
+  const [paletteDrag, setPaletteDrag] = useState<{
+    kind: LogicNodeKind;
+    startX: number;
+    startY: number;
+    clientX: number;
+    clientY: number;
+    moved: boolean;
+    overCanvas: boolean;
+    svgX: number;
+    svgY: number;
+  } | null>(null);
   const [clockRun, setClockRun] = useState(false);
   const [showTruth, setShowTruth] = useState(false);
   const [saveName, setSaveName] = useState('');
@@ -174,29 +194,85 @@ export function LogicSimTool({
     });
   };
 
-  const addNode = (kind: LogicNodeKind) => {
+  const addNode = (kind: LogicNodeKind, atX?: number, atY?: number) => {
     const id = `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
-    const count = circuit.nodes.length;
-    const x = 110 + ((count * 53) % 340);
-    const y = 45 + ((count * 47) % 190);
-    const label =
-      kind === 'INPUT'
-        ? String.fromCharCode(65 + (circuit.nodes.filter((n) => n.kind === 'INPUT').length % 26))
-        : kind === 'LED'
-          ? `Y${circuit.nodes.filter((n) => n.kind === 'LED').length + 1}`
-          : undefined;
-    const node: LogicNode = {
-      id,
-      kind,
-      x,
-      y,
-      label,
-      ...(kind === 'INPUT' || kind === 'CLOCK' ? { state: 0 as Bit } : {}),
-      ...(kind === 'SR_LATCH' || kind === 'D_FF' ? { mem: 0 as Bit, prevClk: 0 as Bit } : {}),
-    };
-    setCircuit((cur) => ({ ...cur, nodes: [...cur.nodes, node] }));
+    const spec = NODE_SPECS[kind];
+    setCircuit((cur) => {
+      const count = cur.nodes.length;
+      const x =
+        atX !== undefined
+          ? Math.max(8, Math.min(612 - spec.w, Math.round(atX / 10) * 10))
+          : 110 + ((count * 53) % 340);
+      const y =
+        atY !== undefined
+          ? Math.max(8, Math.min(302 - spec.h, Math.round(atY / 10) * 10))
+          : 45 + ((count * 47) % 190);
+      const label =
+        kind === 'INPUT'
+          ? String.fromCharCode(65 + (cur.nodes.filter((n) => n.kind === 'INPUT').length % 26))
+          : kind === 'LED'
+            ? `Y${cur.nodes.filter((n) => n.kind === 'LED').length + 1}`
+            : undefined;
+      const node: LogicNode = {
+        id,
+        kind,
+        x,
+        y,
+        label,
+        ...(kind === 'INPUT' || kind === 'CLOCK' ? { state: 0 as Bit } : {}),
+        ...(kind === 'SR_LATCH' || kind === 'D_FF' ? { mem: 0 as Bit, prevClk: 0 as Bit } : {}),
+      };
+      return { ...cur, nodes: [...cur.nodes, node] };
+    });
     setSelectedId(id);
   };
+
+  const paletteDragRef = useRef(paletteDrag);
+  paletteDragRef.current = paletteDrag;
+
+  // True pointer-based Drag & Drop from left component palette onto the SVG canvas
+  useEffect(() => {
+    if (!paletteDrag) return;
+    const onMove = (e: PointerEvent) => {
+      const cur = paletteDragRef.current;
+      if (!cur) return;
+      const spec = NODE_SPECS[cur.kind];
+      const svg = svgRef.current;
+      let overCanvas = false;
+      let svgX = 0;
+      let svgY = 0;
+      if (svg) {
+        const rect = svg.getBoundingClientRect();
+        overCanvas = e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
+        if (overCanvas) {
+          const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 620;
+          const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 310;
+          svgX = Math.max(8, Math.min(612 - spec.w, Math.round((px - spec.w / 2) / 10) * 10));
+          svgY = Math.max(8, Math.min(302 - spec.h, Math.round((py - spec.h / 2) / 10) * 10));
+        }
+      }
+      const moved = cur.moved || Math.hypot(e.clientX - cur.startX, e.clientY - cur.startY) > 5;
+      setPaletteDrag({ ...cur, clientX: e.clientX, clientY: e.clientY, moved, overCanvas, svgX, svgY });
+    };
+    const onUp = () => {
+      const cur = paletteDragRef.current;
+      setPaletteDrag(null);
+      if (!cur) return;
+      if (!cur.moved) {
+        addNode(cur.kind);
+      } else if (cur.overCanvas) {
+        addNode(cur.kind, cur.svgX, cur.svgY);
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [paletteDrag?.kind]);
 
   const removeNode = (id: string) => {
     setCircuit((cur) => ({
@@ -366,45 +442,87 @@ export function LogicSimTool({
 
           {circuit.description && <p className="muted small logic-desc">{circuit.description}</p>}
 
-          {/* Component palette */}
-          <div className="logic-palette">
-            {PALETTE_GROUPS.map((g) => (
-              <div key={g.label} className="logic-pal-group">
-                <small className="muted">{g.label}:</small>
-                {g.kinds.map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    className="btn ghost sm logic-add-btn"
-                    title={NODE_SPECS[k].tip}
-                    onClick={() => addNode(k)}
-                  >
-                    <IconPlus size={11} /> {NODE_SPECS[k].short}
-                  </button>
-                ))}
+          {/* Logisim-style 2-column workspace: left draggable palette + right SVG grid canvas */}
+          <div className="logic-workspace">
+            <aside className="logic-palette" aria-label="Bauteile">
+              <div className="logic-pal-head">
+                <b>Bauteile</b>
+                <small className="muted">Ziehen oder klicken</small>
               </div>
-            ))}
-          </div>
+              {PALETTE_GROUPS.map((g) => (
+                <div key={g.label} className="logic-pal-group">
+                  <small className="logic-pal-label">{g.label}</small>
+                  <div className="logic-pal-items">
+                    {g.kinds.map((k) => {
+                      const draggingThis = paletteDrag?.moved && paletteDrag.kind === k;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          className={`logic-add-btn${draggingThis ? ' dragging' : ''}`}
+                          title={`${NODE_SPECS[k].tip} — Auf das Raster ziehen oder klicken`}
+                          onPointerDown={(e) => {
+                            if (e.button > 0) return;
+                            e.preventDefault();
+                            setPaletteDrag({
+                              kind: k,
+                              startX: e.clientX,
+                              startY: e.clientY,
+                              clientX: e.clientX,
+                              clientY: e.clientY,
+                              moved: false,
+                              overCanvas: false,
+                              svgX: 0,
+                              svgY: 0,
+                            });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              addNode(k);
+                            }
+                          }}
+                        >
+                          <IconGrip size={12} />
+                          <span className="logic-add-name">{NODE_SPECS[k].short}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </aside>
 
-          {/* Interactive SVG circuit canvas */}
-          <div className="logic-canvas-box">
-            <svg
-              ref={svgRef}
-              className="logic-svg"
-              viewBox="0 0 620 310"
-              onPointerMove={onCanvasMove}
-              onPointerUp={onCanvasUp}
-              onClick={() => {
-                setWiring(null);
-                setSelectedId(null);
-              }}
-            >
-              <defs>
-                <pattern id="logic-grid" width="20" height="20" patternUnits="userSpaceOnUse">
-                  <path d="M 20 0 L 0 0 0 20" fill="none" stroke="currentColor" strokeOpacity="0.08" strokeWidth="1" />
-                </pattern>
-              </defs>
-              <rect width="620" height="310" fill="url(#logic-grid)" />
+            {/* Interactive SVG circuit canvas */}
+            <div className={`logic-canvas-box${paletteDrag?.moved && paletteDrag.overCanvas ? ' drop-active' : ''}`}>
+              <svg
+                ref={svgRef}
+                className="logic-svg"
+                viewBox="0 0 620 310"
+                onPointerMove={onCanvasMove}
+                onPointerUp={onCanvasUp}
+                onClick={() => {
+                  setWiring(null);
+                  setSelectedId(null);
+                }}
+              >
+                <defs>
+                  <pattern id="logic-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                    <path d="M 20 0 L 0 0 0 20" fill="none" stroke="currentColor" strokeOpacity="0.08" strokeWidth="1" />
+                  </pattern>
+                </defs>
+                <rect width="620" height="310" fill="url(#logic-grid)" />
+
+                {circuit.nodes.length === 0 && !(paletteDrag?.moved && paletteDrag.overCanvas) && (
+                  <g className="logic-empty-hint" pointerEvents="none">
+                    <text x={310} y={148} textAnchor="middle" fontSize={13} fontWeight={600} fill="currentColor" opacity={0.45}>
+                      Leere Schaltungsfläche
+                    </text>
+                    <text x={310} y={168} textAnchor="middle" fontSize={11} fill="currentColor" opacity={0.34}>
+                      Ziehe Bauteile von links hierher oder wähle oben eine Lern-Vorlage
+                    </text>
+                  </g>
+                )}
 
               {/* Wires */}
               {circuit.wires.map((w) => {
@@ -557,8 +675,51 @@ export function LogicSimTool({
                   </g>
                 );
               })}
+
+              {/* Snapped drop-ghost preview while dragging a part from the left palette */}
+              {paletteDrag?.moved && paletteDrag.overCanvas && (() => {
+                const spec = NODE_SPECS[paletteDrag.kind];
+                return (
+                  <g className="logic-drop-ghost" pointerEvents="none">
+                    <rect
+                      x={paletteDrag.svgX}
+                      y={paletteDrag.svgY}
+                      width={spec.w}
+                      height={spec.h}
+                      rx={9}
+                      fill="var(--mode-soft, var(--primary-soft))"
+                      fillOpacity={0.75}
+                      stroke="var(--mode, var(--primary))"
+                      strokeWidth={1.8}
+                      strokeDasharray="4 3"
+                    />
+                    <text
+                      x={paletteDrag.svgX + spec.w / 2}
+                      y={paletteDrag.svgY + spec.h / 2 + 4}
+                      textAnchor="middle"
+                      fontSize={11}
+                      fontWeight={700}
+                      fill="var(--mode-ink, var(--primary))"
+                    >
+                      {spec.short}
+                    </text>
+                  </g>
+                );
+              })()}
             </svg>
+            </div>
           </div>
+
+          {paletteDrag?.moved && !paletteDrag.overCanvas &&
+            createPortal(
+              <div
+                className="logic-drag-pill"
+                style={{ left: paletteDrag.clientX + 12, top: paletteDrag.clientY + 12 }}
+              >
+                {NODE_SPECS[paletteDrag.kind].short}
+              </div>,
+              document.body,
+            )}
 
           {/* Action bar under canvas */}
           <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
@@ -585,7 +746,7 @@ export function LogicSimTool({
                 setClockRun(false);
                 setWiring(null);
                 setSelectedId(null);
-                setCircuit({ id: 'empty', name: 'Leere Schaltung', description: 'Klicke oben auf Bausteine, ziehe sie zurecht und verbinde rechte Ausgangs-Pins mit linken Eingangs-Pins.', nodes: [], wires: [] });
+                setCircuit(cloneCircuit(EMPTY_CIRCUIT));
               }}
             >
               <IconRefresh size={13} /> Leeren

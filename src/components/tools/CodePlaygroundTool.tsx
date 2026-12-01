@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CodeEditor } from '../CodeEditor';
 import { JavaSetup } from '../JavaSetup';
 import { IconPlay, IconRefresh } from '../Icons';
-import { extractErrorLine, PLAYGROUND_QUICK_COMMANDS } from '../../lib/codeComplete';
+import { extractErrorLine } from '../../lib/codeComplete';
 import { runJs, runPython, runSql, type SqlTable } from '../../lib/codeRun';
 import { buildHarness, localJava, runJavaLocal, runJavaOnline } from '../../lib/javaRun';
 import { setSettings } from '../../lib/store';
@@ -243,21 +243,6 @@ export function CodePlaygroundTool() {
         )}
 
         {lang === 'java' && <JavaSetup />}
-
-        <div className="chips code-quick-cmds">
-          <small className="muted">Befehle:</small>
-          {(PLAYGROUND_QUICK_COMMANDS[lang] ?? []).map((cmd) => (
-            <button
-              key={cmd.label}
-              type="button"
-              className="chip mono"
-              title="Am Ende einfügen"
-              onClick={() => setCode(code ? `${code.trimEnd()}\n${cmd.insert}` : cmd.insert)}
-            >
-              {cmd.label}
-            </button>
-          ))}
-        </div>
 
         <CodeEditor
           value={code}

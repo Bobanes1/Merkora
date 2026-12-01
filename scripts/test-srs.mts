@@ -3580,6 +3580,16 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const localComp = CC.getCompletions('const ergebnisWert = 42;\nconsole.log(erge)', 41, 'javascript');
   ok(!!localComp && localComp.items.some((x) => x.label === 'ergebnisWert' && x.kind === 'var'), 'Autocomplete: eigene lokale Variablen werden vorgeschlagen');
   ok(CC.extractErrorLine('SyntaxError: invalid syntax (line 7)') === 7 && CC.extractErrorLine('Solution.java:12: error: ; expected') === 12, 'CodeEditor: Fehlerzeile wird aus Python- & Java-Fehlern extrahiert');
+  const g1 = CC.computeGhostText('    d', 5, 4, 'dict()');
+  const g2 = CC.computeGhostText('    d', 5, 4, 'def name(x):\n    return x');
+  const g3 = CC.computeGhostText('    d', 5, 4, 'and');
+  const g4 = CC.computeGhostText('    d + 1', 5, 4, 'dict()');
+  ok(
+    !!g1 && g1.firstLine === 'ict()' && g1.extraLines.length === 0 &&
+      !!g2 && g2.firstLine === 'ef name(x):' && g2.extraLines.length === 1 && g2.baseIndent === '    ' &&
+      g3 === null && g4 === null,
+    'CodeEditor: Ghost-Text-Wasserzeichen berechnet exakten Tab-Suffix inkl. Einrückung & blendet bei Fremdtext aus',
+  );
 
   // Logisim Digital Logic & Fetch-Decode-Execute CPU Simulator
   const LS = await import('../src/lib/logicSim');

@@ -2,48 +2,46 @@ import { APP_VERSION } from '../config';
 import { hideUpdateNotice, installUpdate, useUpdate } from '../lib/update';
 import { IconClose, IconDownload } from './Icons';
 
-/** Notice in the app when a newer Merkora version is available – update with one click. */
+/** Compact floating toast (bottom-right) when a newer Merkora version is available or downloading. */
 export function UpdateNotice() {
   const u = useUpdate();
   const busy = u.status === 'downloading' || u.status === 'installing';
   if (!(u.status === 'available' || busy || (u.status === 'error' && u.version)) || (u.hidden && !busy)) return null;
+  const pct = Math.max(3, Math.min(100, Math.round((u.progress ?? 0.05) * 100)));
+
   return (
-    <div className="update-notice" role="status">
-      <IconDownload size={18} />
+    <div className={`update-notice${busy ? ' busy' : ''}`} role="status">
+      <span className="update-notice-ico" aria-hidden="true">
+        <IconDownload size={15} />
+      </span>
       <div className="grow">
         {busy ? (
           <>
-            <b>{u.status === 'installing' ? 'Update wird installiert …' : 'Update wird heruntergeladen …'}</b>
+            <div className="update-notice-row">
+              <b>{u.status === 'installing' ? 'Update wird installiert …' : `Update lädt …`}</b>
+              {u.status === 'downloading' && <span className="update-notice-pct">{pct} %</span>}
+            </div>
             <span className="bar">
-              <i style={{ width: `${Math.round((u.progress ?? 0.05) * 100)}%` }} />
+              <i style={{ width: `${pct}%` }} />
             </span>
-            <small>Merkora startet danach neu. Dein Lernstand ist gespeichert.</small>
           </>
         ) : (
           <>
-            <b>Neue Version {u.version} verfügbar</b>
-            <small>
-              Du nutzt {APP_VERSION}.{u.notes ? ` ${firstLine(u.notes)}` : ''}
-            </small>
-            {u.status === 'error' && <small className="update-error">{u.error}</small>}
+            <b>Merkora {u.version} verfügbar</b>
+            <small>{u.status === 'error' ? u.error : `Aktuell: ${APP_VERSION}`}</small>
           </>
         )}
       </div>
       {!busy && (
-        <>
+        <div className="update-notice-acts">
           <button type="button" className="btn primary sm" onClick={() => void installUpdate()}>
-            {u.status === 'error' ? 'Nochmal versuchen' : 'Jetzt aktualisieren'}
+            {u.status === 'error' ? 'Nochmal' : 'Update'}
           </button>
-          <button type="button" className="icon-btn" aria-label="Später" title="Später" onClick={hideUpdateNotice}>
-            <IconClose size={16} />
+          <button type="button" className="icon-btn sm" aria-label="Später" title="Später" onClick={hideUpdateNotice}>
+            <IconClose size={14} />
           </button>
-        </>
+        </div>
       )}
     </div>
   );
 }
-
-const firstLine = (s: string) => {
-  const l = s.split('\n').map((x) => x.replace(/[*#>`]/g, '').trim()).find(Boolean) ?? '';
-  return l.length > 120 ? l.slice(0, 120) + '…' : l;
-};
