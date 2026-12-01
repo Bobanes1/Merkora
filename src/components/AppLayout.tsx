@@ -9,6 +9,7 @@ import { isAndroid, isDesktop, useStore } from '../lib/store';
 import { SECOND_MODEL } from '../config';
 import { CreateWithAI } from './CreateWithAI';
 import { NewDeckModal } from './NewDeck';
+import { QuickCaptureModal } from './QuickCaptureModal';
 import {
   IconCheck,
   IconClose,
@@ -94,6 +95,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [aiCourse, setAiCourse] = useState<string | null>(null);
   // Strg+K / ⌘K or "/" (outside text fields): search everything
   const [search, setSearch] = useState(false);
+  // Strg+Shift+N / ⌘Shift+N: global Quick Capture (To-do, Card, Note)
+  const [capture, setCapture] = useState(false);
   // the sidebar can be folded to a narrow strip of icons (remembered on this device)
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -115,7 +118,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
     const k = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement).isContentEditable;
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'b' || e.key === 'B') && !typing) {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'n' || e.key === 'N')) {
+        e.preventDefault();
+        setCapture(true);
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'b' || e.key === 'B') && !typing) {
         e.preventDefault();
         toggleCollapsed();
       } else if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
@@ -189,6 +195,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <span className="nav-text">Suchen …</span>
           <kbd>Strg K</kbd>
         </button>
+        <button type="button" className="search-btn" onClick={() => setCapture(true)} title="Blitzschnell To-do, Karteikarte oder Notiz erfassen (Strg+Shift+N)">
+          <IconPlus size={15} />
+          <span className="nav-text">Schnell erfassen</span>
+          <kbd>⇧N</kbd>
+        </button>
         <div className="nav-main">
           <NavLink to="/dashboard" title="Start" className={({ isActive }) => `nav-link nav-c1 ${isActive ? 'active' : ''}`}>
             <IconHome /> <span className="nav-text">Start</span>
@@ -226,6 +237,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       {newDeck && <NewDeckModal onClose={() => setNewDeck(false)} onAi={(courseId) => setAiCourse(courseId)} />}
       {aiCourse && <CreateWithAI courseId={aiCourse} onClose={() => setAiCourse(null)} onBack={() => (setAiCourse(null), setNewDeck(true))} />}
       {search && <SearchPalette onClose={() => setSearch(false)} />}
+      {capture && <QuickCaptureModal onClose={() => setCapture(false)} />}
       <UndoToast />
       <PipTip area={areaOf(pathname)} />
       <Tour />

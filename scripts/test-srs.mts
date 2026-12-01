@@ -3611,22 +3611,22 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const uniqueIds = new Set(TC.TOOL_CATALOG.map((t) => t.id));
   const validGroups = new Set(TC.TOOL_GROUPS.map((g) => g.id));
   ok(
-    TC.TOOL_CATALOG.length === 15 &&
-      uniqueIds.size === 15 &&
+    TC.TOOL_CATALOG.length === 19 &&
+      uniqueIds.size === 19 &&
       TC.TOOL_CATALOG.every((t) => validGroups.has(t.group) && t.label.trim().length > 0 && t.desc.trim().length > 0),
-    'Tools-Katalog: alle 15 Werkzeuge eindeutig mit gültiger Kategorie, Titel & Beschreibung',
+    'Tools-Katalog: alle 19 Werkzeuge eindeutig mit gültiger Kategorie, Titel & Beschreibung',
   );
   ok(
     TC.resolveToolTab(null) === 'hub' &&
       TC.resolveToolTab('unknown') === 'hub' &&
       TC.resolveToolTab('java') === 'code' &&
-      TC.resolveToolTab('logic') === 'logic',
+      TC.resolveToolTab('algo') === 'algo',
     'Tools-Routing: Standard ist hub, Legacy ?tab=java landet in code, gültige IDs bleiben erhalten',
   );
   const logiHits = TC.filterTools('logisim', 'all');
   const stemHits = TC.filterTools('', 'stem');
   ok(
-    logiHits.length === 1 && logiHits[0].id === 'logic' && stemHits.length === 5 && stemHits.every((t) => t.group === 'stem'),
+    logiHits.length === 1 && logiHits[0].id === 'logic' && stemHits.length === 7 && stemHits.every((t) => t.group === 'stem'),
     'Tools-Filter: Suche nach Keywords (logisim) und Kategorie-Filter (stem) arbeiten exakt',
   );
   const rec = TC.pushRecentTool(['code', 'todos', 'pomodoro', 'notes'], 'todos', 4);
@@ -3634,6 +3634,61 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     rec.join(',') === 'todos,code,pomodoro,notes' && TC.pushRecentTool(rec, 'logic', 4).join(',') === 'logic,todos,code,pomodoro',
     'Tools-Verlauf: pushRecentTool dedupliziert und hält Reihenfolge + Limit ein',
   );
+
+  // Algo-Labor (Sorting, Dijkstra & BST)
+  const AL = await import('../src/lib/algoSim');
+  const sortedQuick = AL.generateSortSteps('quick', [9, 3, 7, 1, 5]);
+  const sortedMerge = AL.generateSortSteps('merge', [9, 3, 7, 1, 5]);
+  ok(
+    sortedQuick[sortedQuick.length - 1].arr.join(',') === '1,3,5,7,9' &&
+      sortedMerge[sortedMerge.length - 1].arr.join(',') === '1,3,5,7,9',
+    'Algo-Labor: Quick Sort & Merge Sort sortieren exakt',
+  );
+  const dij = AL.generateGraphSteps('dijkstra', AL.GRAPH_PRESETS[0]);
+  ok(
+    dij[dij.length - 1].dist['F'] === 12 && dij[dij.length - 1].path.join('>') === 'A>C>E>F',
+    'Algo-Labor: Dijkstra findet kürzesten Pfad A→C→E→F mit Distanz 12',
+  );
+  let bstRoot = undefined as ReturnType<typeof AL.insertBst> | undefined;
+  for (const v of [50, 30, 70, 20, 40]) bstRoot = AL.insertBst(bstRoot, v);
+  ok(AL.searchBstPath(bstRoot, 40).found && AL.searchBstPath(bstRoot, 40).path.join(',') === '50,30,40', 'Algo-Labor: BST findet 40 über 50→30→40');
+
+  // Netzwerk-Labor (IPv4 CIDR Subnetz-Rechner)
+  const NS = await import('../src/lib/netSim');
+  const sn = NS.calcSubnet('192.168.10.42', 24);
+  ok(
+    !!sn && sn.network === '192.168.10.0' && sn.broadcast === '192.168.10.255' && sn.usableHosts === 254 && sn.mask === '255.255.255.0',
+    'Netzwerk-Labor: IPv4 /24 Subnetzberechnung korrekt',
+  );
+
+  // Chronotyp- & Bestzeit-Analyse
+  const CT = await import('../src/lib/chronotype');
+  const tMorning = new Date(2026, 10, 10, 9, 15).getTime();
+  const tLate = new Date(2026, 10, 10, 22, 15).getTime();
+  const chrono = CT.analyzeChronotype([
+    ...Array.from({ length: 6 }, () => ({ at: tMorning, rating: 4 })),
+    ...Array.from({ length: 6 }, () => ({ at: tLate, rating: 1 })),
+  ]);
+  ok(
+    chrono.profile === 'Morgen-Typ' && chrono.recommendedEnergyForHour(9) === 'fresh' && chrono.recommendedEnergyForHour(22) === 'tired',
+    'Chronotyp-Analyse erkennt Morgen-Typ und leitet Energie-Profil pro Uhrzeit ab',
+  );
+
+  // Noten- & ECTS-Rechner (CH & DE)
+  const GR = await import('../src/lib/grades');
+  const chNeed = GR.neededGradeForTarget([{ id: '1', name: 'M1', grade: 4.5, weight: 6 }], 6, 5.0, 'ch');
+  const deNeed = GR.neededGradeForTarget([{ id: '1', name: 'M1', grade: 2.5, weight: 5 }], 5, 2.0, 'de');
+  ok(
+    !!chNeed && chNeed.needed === 5.5 && chNeed.status === 'reachable' && !!deNeed && deNeed.needed === 1.5 && deNeed.status === 'reachable',
+    'Notenrechner berechnet benötigte Prüfungsnote für Schweiz (1–6) & Deutschland (1–5)',
+  );
+
+  // Prüfungs-Bosskampf
+  const BR = await import('../src/lib/bossRush');
+  let boss = BR.createBossRush([{ id: 'c1', front: 'Q1', back: 'A1' }, { id: 'c2', front: 'Q2', back: 'A2' }]);
+  boss = BR.answerBossCard(boss, true, 2000);
+  boss = BR.answerBossCard(boss, false, 6000);
+  ok(boss.hits === 1 && boss.hearts === 2 && boss.misses.length === 1 && boss.bestCombo === 1, 'Prüfungs-Bosskampf zählt Treffer, Kombo, Herzen & Lücken-Stapel');
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

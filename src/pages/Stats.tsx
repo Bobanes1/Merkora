@@ -8,6 +8,7 @@ import { IconCards, IconChevronDown, IconDownload, IconFlame, IconFolder } from 
 import { bestStreakAll, skillDays } from '../lib/skills';
 import { DAY, dayKey, download, startOfDay } from '../lib/util';
 import { WeekReview } from '../components/WeekReview';
+import { analyzeChronotype } from '../lib/chronotype';
 
 /** Small hover tooltip shared by the charts. */
 function useTip() {
@@ -373,6 +374,37 @@ export default function Stats() {
           </table>
         </details>
       </section>
+
+      {(() => {
+        const chrono = analyzeChronotype(data.reviews);
+        return (
+          <section className="panel chrono-panel">
+            <div className="panel-head">
+              <div>
+                <h2>Lern-Chronotyp &amp; Bestzeiten</h2>
+                <p className="muted small">{chrono.summary}</p>
+              </div>
+              <span className="badge ok">{chrono.profile}</span>
+            </div>
+            <div className="chrono-grid">
+              {chrono.slots.map((s) => {
+                const isBest = chrono.bestSlot?.id === s.id;
+                const h = s.accuracy ?? 0;
+                return (
+                  <div key={s.id} className={`chrono-col${isBest ? ' best' : ''}`} title={`${s.label} Uhr: ${s.total} Antworten${s.accuracy !== null ? ` · ${s.accuracy} % richtig` : ''}`}>
+                    <span className="chrono-pct">{s.accuracy !== null ? `${s.accuracy}%` : '–'}</span>
+                    <div className="chrono-bar-track">
+                      <i style={{ height: `${s.accuracy !== null ? Math.max(8, h) : 4}%` }} />
+                    </div>
+                    <small className="muted">{s.label}</small>
+                    <small className="chrono-n">{s.total}×</small>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
       <section className={`panel fold-panel st-panel ${sectionOpen ? '' : 'folded'}`}>
         <div className="fold-head">

@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { IconChevronDown, IconHome } from '../components/Icons';
+import { IconChevronDown, IconHome, IconMoon } from '../components/Icons';
 import { Sheet } from '../components/Sheet';
 import { Lab, LAB_DEFAULTS, LAB_TITLES } from '../components/labs/Labs';
+import { AlgoLabTool } from '../components/tools/AlgoLabTool';
 import { BreathingTool } from '../components/tools/BreathingTool';
 import { CalculatorTool } from '../components/tools/CalculatorTool';
 import { CodePlaygroundTool } from '../components/tools/CodePlaygroundTool';
+import { FocusRoomOverlay } from '../components/tools/FocusRoomOverlay';
+import { GradeCalcTool } from '../components/tools/GradeCalcTool';
 import { LogicSimTool } from '../components/tools/LogicSimTool';
 import { Models3DTool } from '../components/tools/Models3DTool';
+import { NetLabTool } from '../components/tools/NetLabTool';
 import { PeriodicTableTool } from '../components/tools/PeriodicTableTool';
 import { PianoTool } from '../components/tools/PianoTool';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
@@ -17,6 +21,7 @@ import { ToolsHub } from '../components/tools/ToolsHub';
 import { ToolsTopbar } from '../components/tools/ToolsTopbar';
 import { TOOL_ICONS } from '../components/tools/toolIcons';
 import { VisualLibraryTool } from '../components/tools/VisualLibraryTool';
+import { WhiteboardTool } from '../components/tools/WhiteboardTool';
 import { WorkPlanner } from '../components/tools/WorkPlanner';
 import { useAmbient } from '../lib/ambient';
 import { usePhone } from '../lib/phone';
@@ -131,6 +136,7 @@ export default function Tools() {
   const tab = resolveToolTab(params.get('tab'));
   const phone = usePhone();
   const [recentIds, setRecentIds] = useState<ToolId[]>(() => readRecentTools());
+  const [focusRoom, setFocusRoom] = useState(false);
 
   const setTab = (id: ToolsRouteTab) => {
     if (id === 'hub') setParams({}, { replace: true });
@@ -187,7 +193,13 @@ export default function Tools() {
   const content = (
     <div className="tools-content" key={tab}>
       {tab === 'hub' && (
-        <ToolsHub badges={badges} pinnedIds={pinnedIds} onTogglePin={togglePin} onSelect={(id) => setTab(id)} />
+        <ToolsHub
+          badges={badges}
+          pinnedIds={pinnedIds}
+          onTogglePin={togglePin}
+          onSelect={(id) => setTab(id)}
+          onOpenFocusRoom={() => setFocusRoom(true)}
+        />
       )}
 
       {tab === 'todos' && <Todos embedded />}
@@ -195,6 +207,8 @@ export default function Tools() {
       {tab === 'plan' && <WorkPlanner />}
 
       {tab === 'exams' && <CalendarPage embedded />}
+
+      {tab === 'grades' && <GradeCalcTool />}
 
       {tab === 'pomodoro' && (
         <section className="panel tools-pomo-panel">
@@ -205,6 +219,9 @@ export default function Tools() {
                 Abgeschlossene Lernrunden zählen automatisch zu deiner Lernzeit – jede 4. Runde startet eine lange Pause.
               </p>
             </div>
+            <button type="button" className="btn outline sm" onClick={() => setFocusRoom(true)}>
+              <IconMoon size={14} /> Deep-Focus-Raum
+            </button>
           </div>
           <PomodoroTool />
         </section>
@@ -224,6 +241,8 @@ export default function Tools() {
         </section>
       )}
 
+      {tab === 'whiteboard' && <WhiteboardTool />}
+
       {tab === 'visuals' && <VisualLibraryTool />}
 
       {tab === 'models3d' && <Models3DTool />}
@@ -231,6 +250,10 @@ export default function Tools() {
       {tab === 'code' && <CodePlaygroundTool />}
 
       {tab === 'logic' && <LogicSimTool />}
+
+      {tab === 'algo' && <AlgoLabTool />}
+
+      {tab === 'network' && <NetLabTool />}
 
       {tab === 'calc' && (
         <section className="panel">
@@ -261,6 +284,7 @@ export default function Tools() {
       <div className="page tools-page" data-mode={tab}>
         {tab !== 'hub' && <ToolPicker tab={tab} setTab={setTab} badges={badges} />}
         {content}
+        {focusRoom && <FocusRoomOverlay onClose={() => setFocusRoom(false)} />}
       </div>
     );
   }
@@ -281,6 +305,7 @@ export default function Tools() {
         )}
         {content}
       </div>
+      {focusRoom && <FocusRoomOverlay onClose={() => setFocusRoom(false)} />}
     </div>
   );
 }

@@ -4,11 +4,12 @@ import { DeckSettingsModal } from '../components/DeckSettingsModal';
 import { Plant } from '../components/Plant';
 import { coverOf } from '../lib/look';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { BossRushModal } from '../components/BossRushModal';
 import { ChatPanel } from '../components/ChatPanel';
 import { ExamDialog } from '../components/ExamDialog';
 import { countdownText, nextExamForDeck } from '../lib/exams';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
-import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconDoc, IconHeadphones, IconMatch, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget } from '../components/Icons';
+import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconDoc, IconFlame, IconHeadphones, IconMatch, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget } from '../components/Icons';
 import MatchTab from './tabs/MatchTab';
 import PathTab from './tabs/PathTab';
 import { dueCards, findPath, setSettings, useData } from '../lib/store';
@@ -72,6 +73,7 @@ export default function DeckPage() {
   const [menu, setMenu] = useState(false);
   const [coverDialog, setCoverDialog] = useState(false);
   const [deckSettings, setDeckSettings] = useState(false);
+  const [bossOpen, setBossOpen] = useState(false);
   const [customRound, setCustomRound] = useState<{ ids: string[]; label: string } | null>(null);
   // the tab bar scrolls sideways when it does not fit: a soft fade on the right shows there is more
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -164,6 +166,11 @@ export default function DeckPage() {
             <button type="button" className="icon-btn" aria-label="Deck-Einstellungen" title="Deck-Einstellungen (Limits, Duplizieren, Zusammenführen, Archiv)" onClick={() => setDeckSettings(true)}>
               <IconSettings size={16} />
             </button>
+            {deck.cards.filter((c) => !c.suspended).length >= 2 && (
+              <button type="button" className="btn ghost sm" title="5-Minuten Prüfungs-Bosskampf mit Pip starten" onClick={() => setBossOpen(true)}>
+                <IconFlame size={15} /> <span className="act-label">Bosskampf</span>
+              </button>
+            )}
             <button type="button" className={`btn ${chat ? 'soft' : 'ghost'} sm`} aria-pressed={chat} aria-label="Tutor" title="Tutor Pip" onClick={() => setChat(!chat)}>
               <IconChat size={15} /> <span className="act-label">Tutor</span>
             </button>
@@ -285,6 +292,11 @@ export default function DeckPage() {
             <button type="button" onClick={() => (setMenu(false), setChat(true))}>
               <IconChat size={20} /> Tutor Pip fragen
             </button>
+            {deck.cards.filter((c) => !c.suspended).length >= 2 && (
+              <button type="button" onClick={() => (setMenu(false), setBossOpen(true))}>
+                <IconFlame size={20} /> Prüfungs-Bosskampf
+              </button>
+            )}
             <button type="button" onClick={() => (setMenu(false), setDeckSettings(true))}>
               <IconSettings size={20} /> Deck-Einstellungen
             </button>
@@ -307,6 +319,13 @@ export default function DeckPage() {
       {examDialog && <ExamDialog presetDeckId={deck.id} onClose={() => setExamDialog(false)} />}
       {coverDialog && <CoverDialog deck={deck} onClose={() => setCoverDialog(false)} />}
       {deckSettings && <DeckSettingsModal deck={deck} onClose={() => setDeckSettings(false)} />}
+      {bossOpen && (
+        <BossRushModal
+          deck={deck}
+          onClose={() => setBossOpen(false)}
+          onReviewMissed={(ids) => launchCustom(ids, 'Bosskampf-Lücken')}
+        />
+      )}
     </div>
   );
 }
