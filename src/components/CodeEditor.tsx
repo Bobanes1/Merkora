@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { getCompletions, type CompletionItem, type CompletionResult } from '../lib/codeComplete';
+import { createPortal } from 'react-dom';
+import { computeGhostText, getCompletions, type CompletionItem, type CompletionResult } from '../lib/codeComplete';
 import { highlightCode } from '../lib/javaHighlight';
 import { usePhone } from '../lib/phone';
 
@@ -14,9 +15,11 @@ const KIND_BADGE: Record<CompletionItem['kind'], string> = {
   col: 'col',
 };
 
+type CompState = CompletionResult & { line: number; col: number; cursor: number };
+
 /**
- * Syntax-highlighted code editor with line numbers, live VS-Code-style autocomplete popup
- * (keywords, functions, snippets, SQL schema tables/columns, local identifiers),
+ * Syntax-highlighted code editor with line numbers, inline Tab ghost-text watermark preview,
+ * portal-positioned VS-Code-style autocomplete popup (never clipped by overflow),
  * error-line highlighting, Tab/Shift+Tab indent, smart Enter, bracket auto-closing, Ctrl+Enter run, and phone quick-keys.
  */
 export function CodeEditor({
@@ -41,8 +44,9 @@ export function CodeEditor({
   const phone = usePhone();
   const lines = value.split('\n').length;
 
-  const [comp, setComp] = useState<(CompletionResult & { line: number; col: number }) | null>(null);
+  const [comp, setComp] = useState<CompState | null>(null);
   const [compIdx, setCompIdx] = useState(0);
+  const [popPos, setPopPos] = useState<{ top: number; left: number; above: boolean } | null>(null);
 
   // The text field always has exactly the size of the code (height and width), so it never scrolls by itself –
   // otherwise the cursor and the coloured text behind it drift apart. The whole editor scrolls sideways instead.
@@ -63,6 +67,42 @@ export function CodeEditor({
     setComp(null);
   }, [lang]);
 
+  // Measure viewport position for the portal autocomplete popup (flips above caret near bottom edge)
+  useLayoutEffect(() => {
+    if (!comp || !comp.items.length || !ref.current) {
+      setPopPos(null);
+      return;
+    }
+    const updatePos = () => {
+      const el = ref.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const cs = window.getComputedStyle(el);
+      const fontSize = parseFloat(cs.fontSize) || 13;
+      const lineHeight = parseFloat(cs.lineHeight) || fontSize * 1.5;
+      const padTop = parseFloat(cs.paddingTop) || 10;
+      const padLeft = parseFloat(cs.paddingLeft) || 12;
+      const chWidth = fontSize * 0.602;
+
+      const caretBottom = rect.top + padTop + (comp.line + 1) * lineHeight;
+      const caretTop = rect.top + padTop + comp.line * lineHeight;
+      const estHeight = Math.min(280, comp.items.length * 32 + 34);
+      const popWidth = 290;
+      const above = caretBottom + estHeight > window.innerHeight - 12 && caretTop - estHeight > 12;
+      const rawLeft = rect.left + padLeft + Math.min(comp.col, 48) * chWidth;
+      const left = Math.max(12, Math.min(rawLeft, window.innerWidth - popWidth - 12));
+      const top = above ? Math.max(12, caretTop - 4) : Math.min(window.innerHeight - 40, caretBottom + 4);
+      setPopPos({ top, left, above });
+    };
+    updatePos();
+    window.addEventListener('scroll', updatePos, true);
+    window.addEventListener('resize', updatePos);
+    return () => {
+      window.removeEventListener('scroll', updatePos, true);
+      window.removeEventListener('resize', updatePos);
+    };
+  }, [comp]);
+
   const updateCompletion = (nextVal: string, cursor: number, force = false) => {
     const res = getCompletions(nextVal, cursor, lang, { sqlSchema, force });
     if (!res) {
@@ -72,7 +112,7 @@ export function CodeEditor({
     const before = nextVal.slice(0, cursor);
     const line = before.split('\n').length - 1;
     const col = before.length - (before.lastIndexOf('\n') + 1);
-    setComp({ ...res, line, col });
+    setComp({ ...res, line, col, cursor });
     setCompIdx(0);
   };
 
@@ -202,6 +242,9 @@ export function CodeEditor({
     }
   };
 
+  const activeItem = comp?.items[compIdx] ?? comp?.items[0] ?? null;
+  const ghost = comp && activeItem ? computeGhostText(value, comp.cursor, comp.from, activeItem.insert) : null;
+
   return (
     <div className="code-editor">
       <div className="code-gutter" aria-hidden="true">
@@ -214,6 +257,29 @@ export function CodeEditor({
       <div className="code-area">
         {/* the highlighted copy behind the transparent text field */}
         <pre ref={hl} className="code-hl" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlightCode(value, lang) + '\n' }} />
+
+        {/* inline Tab-completion ghost-text watermark right at the caret */}
+        {comp && ghost && (
+          <pre
+            className="code-ghost"
+            aria-hidden="true"
+            style={{
+              top: `calc(10px + ${comp.line * 1.5}em)`,
+            }}
+          >
+            <span className="code-ghost-pad">{' '.repeat(comp.col)}</span>
+            <span className="code-ghost-text">{ghost.firstLine}</span>
+            {ghost.extraLines.length > 0 && (
+              <>
+                {'\n'}
+                <span className="code-ghost-text">
+                  {ghost.extraLines.map((ln) => `${ghost.baseIndent}${ln}`).join('\n')}
+                </span>
+              </>
+            )}
+          </pre>
+        )}
+
         <textarea
           ref={ref}
           className="code-input"
@@ -226,7 +292,7 @@ export function CodeEditor({
           }}
           onKeyDown={onKeyDown}
           onBlur={() => {
-            window.setTimeout(() => setComp(null), 120);
+            window.setTimeout(() => setComp(null), 130);
           }}
           onClick={() => setComp(null)}
           onScroll={(e) => {
@@ -244,14 +310,17 @@ export function CodeEditor({
           aria-label={label}
           rows={Math.max(8, lines + 1)}
         />
-        {comp && comp.items.length > 0 && (
+      </div>
+
+      {comp && comp.items.length > 0 && popPos &&
+        createPortal(
           <div
-            className="code-ac"
+            className={`code-ac code-ac-portal${popPos.above ? ' above' : ''}`}
             role="listbox"
             aria-label="Befehls-Vorschläge"
             style={{
-              top: `calc(10px + ${(comp.line + 1) * 1.55}em)`,
-              left: `min(calc(12px + ${Math.min(comp.col, 38)}ch), calc(100% - 240px))`,
+              top: popPos.top,
+              left: popPos.left,
             }}
           >
             {comp.items.map((item, idx) => (
@@ -273,11 +342,12 @@ export function CodeEditor({
               </button>
             ))}
             <div className="code-ac-hint">
-              <span>Tab / Enter</span> übernehmen · <span>Esc</span> schließen
+              <span>Tab</span> übernehmen · <span>↑ ↓</span> wechseln · <span>Esc</span> schließen
             </div>
-          </div>
+          </div>,
+          document.body,
         )}
-      </div>
+
       {phone && (
         <div className="code-keys">
           {['    ', '{', '}', '(', ')', ';', '=', '<', '>', '[', ']', '"', '.', '+', '-'].map((k) => (
