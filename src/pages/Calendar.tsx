@@ -8,9 +8,11 @@ import { ConfirmModal } from '../components/Modal';
 import { StudySession, weakestFirst, type SessionItem } from '../components/StudySession';
 import { countdownText, dailyPlan, examAt, examCards, examDecks, pastExams, readiness, toIcs, upcomingExams, examForecast, forecastText } from '../lib/exams';
 import { dueCountsByDay } from '../lib/appExtras';
+import { useHomeworkDocs } from '../lib/useHomework';
 import { levelOf } from '../lib/srs';
 import { deckUrl, deleteExam, useData, type Exam } from '../lib/store';
 import { dayKey, download } from '../lib/util';
+import type { HomeworkDoc } from '../lib/homework';
 
 const WEEK = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
@@ -105,6 +107,8 @@ function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: 
 
 export default function CalendarPage({ embedded = false }: { embedded?: boolean }) {
   const data = useData();
+  const { docs: hwDocs } = useHomeworkDocs();
+  const courseMap = useMemo(() => new Map(data.courses.map((c) => [c.id, c.name])), [data.courses]);
   const [month, setMonth] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -131,6 +135,16 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
     for (const t of data.todos ?? []) if (t.due && !t.doneAt) m.set(t.due, [...(m.get(t.due) ?? []), t.text]);
     return m;
   }, [data.todos]);
+  // open homework with due dates appear on their day too
+  const hwByDay = useMemo(() => {
+    const m = new Map<string, HomeworkDoc[]>();
+    for (const h of hwDocs) {
+      if (h.dueDate && h.status !== 'done') {
+        m.set(h.dueDate, [...(m.get(h.dueDate) ?? []), h]);
+      }
+    }
+    return m;
+  }, [hwDocs]);
   // due active cards per calendar day (for workload visibility before exams)
   const dueByDay = useMemo(() => dueCountsByDay(data.decks), [data.decks]);
 
@@ -166,6 +180,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
   if (practice) return <div className="page">{<StudySession title={practice.title} items={practice.items} onExit={() => setPractice(null)} />}</div>;
 
   const selExams = selectedDay ? byDay.get(selectedDay) ?? [] : [];
+  const selHw = selectedDay ? hwByDay.get(selectedDay) ?? [] : [];
   const selTodos = selectedDay ? todosByDay.get(selectedDay) ?? [] : [];
   const selDue = selectedDay ? dueByDay.get(selectedDay) ?? 0 : 0;
   const selLabel = selectedDay
@@ -231,15 +246,17 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
               if (!d) return <span key={i} className="day empty" />;
               const k = dayKey(d.getTime());
               const exams = byDay.get(k) ?? [];
+              const hws = hwByDay.get(k) ?? [];
               const todos = todosByDay.get(k) ?? [];
               const dueN = k >= today ? dueByDay.get(k) ?? 0 : 0;
               const isSel = selectedDay === k;
+              const usedSlots = Math.min(2, exams.length);
               return (
                 <button
                   type="button"
                   key={i}
-                  className={`day ${k === today ? 'today' : ''} ${exams.length ? 'has-exam' : ''} ${k < today ? 'past' : ''} ${isSel ? 'selected' : ''}`}
-                  title={[...exams.map((e) => e.title), ...todos.map((t) => 'To-do: ' + t), ...(dueN ? [`${dueN} Karten fällig`] : [])].join(', ') || 'Tag anzeigen / Prüfung eintragen'}
+                  className={`day ${k === today ? 'today' : ''} ${exams.length ? 'has-exam' : ''} ${hws.length ? 'has-hw' : ''} ${k < today ? 'past' : ''} ${isSel ? 'selected' : ''}`}
+                  title={[...exams.map((e) => e.title), ...hws.map((h) => 'Hausaufgabe: ' + h.title), ...todos.map((t) => 'To-do: ' + t), ...(dueN ? [`${dueN} Karten fällig`] : [])].join(', ') || 'Tag anzeigen / Prüfung eintragen'}
                   onClick={() => setSelectedDay(k)}
                 >
                   <span className="day-num-row">
@@ -249,7 +266,12 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
                   {exams.slice(0, 2).map((e) => (
                     <i key={e.id}>{e.title}</i>
                   ))}
-                  {todos.length > 0 && exams.length < 2 && (
+                  {hws.length > 0 && usedSlots < 2 && (
+                    <i className="day-hw">
+                      {hws.length === 1 ? hws[0].title : `${hws.length} Hausaufgaben`}
+                    </i>
+                  )}
+                  {todos.length > 0 && usedSlots + (hws.length > 0 ? 1 : 0) < 2 && (
                     <i className="day-todo">
                       {todos.length === 1 ? todos[0] : `${todos.length} To-dos`}
                     </i>
@@ -300,6 +322,25 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
                   })}
                 </div>
               )}
+              {selHw.length > 0 && (
+                <div className="cal-day-list" style={{ marginTop: selExams.length ? 8 : 0 }}>
+                  <small className="muted">Fällige Hausaufgaben:</small>
+                  {selHw.map((h) => {
+                    const cName = h.courseId ? courseMap.get(h.courseId) : undefined;
+                    return (
+                      <div key={h.id} className="cal-day-item cal-day-hw">
+                        <span className="grow">
+                          <b>{h.title}</b>
+                          {cName && <small className="muted"> · {cName}</small>}
+                        </span>
+                        <Link to={`/homework?doc=${encodeURIComponent(h.id)}`} className="btn ghost sm">
+                          Öffnen
+                        </Link>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {selTodos.length > 0 && (
                 <div className="cal-day-todos">
                   <small className="muted">Offene To-dos:</small>
@@ -310,7 +351,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
                   </ul>
                 </div>
               )}
-              {!selExams.length && !selTodos.length && !selDue && (
+              {!selExams.length && !selHw.length && !selTodos.length && !selDue && (
                 <p className="muted small" style={{ margin: '4px 0 0' }}>
                   Keine Einträge an diesem Tag.
                 </p>

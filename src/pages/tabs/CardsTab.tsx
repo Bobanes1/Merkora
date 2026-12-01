@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Mascot } from '../../components/Mascot';
 import { undoable } from '../../lib/undo';
 import { useSearchParams } from 'react-router-dom';
@@ -289,7 +289,7 @@ function NewCardWindow({ deck, onClose, onAnki, onTextImport }: { deck: Deck; on
 
 export default function CardsTab({
   deck,
-  onLearn,
+  onLearn: _onLearn,
   onPracticeIds,
 }: {
   deck: Deck;
@@ -320,13 +320,42 @@ export default function CardsTab({
   const [moving, setMoving] = useState(false);
   const [bulkTag, setBulkTag] = useState('');
   const [notice, setNotice] = useState('');
-  // Esc leaves the selection
+  // compact overflow menus (toolbar + per-card)
+  const [toolsMenu, setToolsMenu] = useState(false);
+  const [cardMenuId, setCardMenuId] = useState<string | null>(null);
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
+
+  // Esc closes overflow menus or selection
   useEffect(() => {
-    if (!sel) return;
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.modal') && setSel(null);
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.querySelector('.modal')) return;
+      if (toolsMenu || cardMenuId) {
+        setToolsMenu(false);
+        setCardMenuId(null);
+      } else if (sel) {
+        setSel(null);
+      }
+    };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [sel]);
+  }, [sel, toolsMenu, cardMenuId]);
+
+  // Click outside closes open overflow menus
+  useEffect(() => {
+    if (!toolsMenu && !cardMenuId) return;
+    const onDocDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (toolsMenu && toolsMenuRef.current && !toolsMenuRef.current.contains(target)) {
+        setToolsMenu(false);
+      }
+      if (cardMenuId && !target?.closest('.card-menu-wrap')) {
+        setCardMenuId(null);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, [toolsMenu, cardMenuId]);
+
   const toggleSel = (id: string) => setSel((s) => (s ? (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])) : s));
   const markedCount = deck.cards.filter((c) => c.marked).length;
   const leechCount = deck.cards.filter(isLeech).length;
@@ -347,6 +376,7 @@ export default function CardsTab({
   );
   const cards = filtered.slice(0, limit);
   const job = useJob(deck.id, 'cards');
+  const isFiltered = Boolean(term || tag || status !== 'all' || onlyMarked || onlyLeech);
 
   const selIds = sel ? [...sel] : [];
   const applyBulkTag = () => {
@@ -381,40 +411,104 @@ export default function CardsTab({
 
   return (
     <div className="cards-tab">
-      <div className="toolbar">
-        <b className="toolbar-title">{deck.cards.length} Karteikarten</b>
+      <div className="toolbar cards-toolbar">
+        <div className="cards-count-group">
+          <b className="toolbar-title">
+            {deck.cards.length} {deck.cards.length === 1 ? 'Karteikarte' : 'Karteikarten'}
+          </b>
+          {isFiltered && (
+            <small className="muted">
+              · {filtered.length} {filtered.length === 1 ? 'Treffer' : 'Treffer'}
+            </small>
+          )}
+        </div>
         <span className="grow" />
-        <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
-          <IconSparkle size={15} /> Mit KI erstellen
-        </button>
-        <button type="button" className="btn outline sm" onClick={() => setEdit('new')}>
-          <IconPlus size={15} /> Karte
-        </button>
-        <button type="button" className="btn ghost sm" onClick={() => setTextImport(true)} title="CSV, Quizlet oder Textliste importieren">
-          <IconUpload size={14} /> Import
-        </button>
-        {deck.cards.length > 1 && (
-          <button type="button" className={'btn sm ' + (dupGroups.length ? 'outline' : 'ghost')} onClick={() => setShowDups(true)} title="Doppelte Vorderseiten finden und bereinigen">
-            Duplikate{dupGroups.length ? ` (${dupGroups.length})` : ''}
+        {sel && (
+          <button type="button" className="btn soft sm" onClick={() => setSel(null)}>
+            Auswahl beenden
           </button>
         )}
-        <button
-          type="button"
-          className={'btn sm ' + (sel ? 'outline' : 'ghost')}
-          onClick={() => setSel(sel ? null : new Set())}
-          disabled={!deck.cards.length}
-          aria-pressed={!!sel}
-          title="Karten auswählen für Bulk-Aktionen (Taggen, Pausieren, Verschieben, Lernen, Löschen)"
-        >
-          {sel ? 'Abbrechen' : 'Auswählen'}
+        <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
+          <IconSparkle size={14} /> Mit KI
         </button>
-        <button type="button" className="btn ghost sm" onClick={() => setExporting(true)} disabled={!deck.cards.length}>
-          <IconDownload size={15} /> Export
+        <button type="button" className="btn primary sm" onClick={() => setEdit('new')}>
+          <IconPlus size={14} /> Karte
         </button>
-        <button type="button" className="btn primary sm toolbar-learn" onClick={onLearn} disabled={!deck.cards.length}>
-          <IconPlay size={12} /> Lernen
-        </button>
+        <div className="cards-menu-wrap" ref={toolsMenuRef}>
+          <button
+            type="button"
+            className={`icon-btn cards-more-btn${toolsMenu ? ' on' : ''}`}
+            aria-label="Weitere Aktionen (Auswählen, Duplikate, Import, Export)"
+            aria-expanded={toolsMenu}
+            aria-haspopup="menu"
+            title="Weitere Aktionen"
+            onClick={() => setToolsMenu((v) => !v)}
+          >
+            ⋯
+            {dupGroups.length > 0 && <span className="cards-more-dot" aria-hidden="true" />}
+          </button>
+          {toolsMenu && (
+            <div className="cards-popover-menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!deck.cards.length}
+                onClick={() => {
+                  setToolsMenu(false);
+                  setSel(sel ? null : new Set());
+                }}
+              >
+                <IconStar size={14} /> {sel ? 'Auswahl abbrechen' : 'Karten auswählen'}
+              </button>
+              {deck.cards.length > 1 && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setToolsMenu(false);
+                    setShowDups(true);
+                  }}
+                >
+                  <IconRefresh size={14} /> Duplikate prüfen{dupGroups.length ? ` (${dupGroups.length})` : ''}
+                </button>
+              )}
+              <div className="cards-menu-sep" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setToolsMenu(false);
+                  setTextImport(true);
+                }}
+              >
+                <IconUpload size={14} /> CSV / Quizlet importieren
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setToolsMenu(false);
+                  setAnki(true);
+                }}
+              >
+                <IconUpload size={14} /> Anki (.apkg) importieren
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!deck.cards.length}
+                onClick={() => {
+                  setToolsMenu(false);
+                  setExporting(true);
+                }}
+              >
+                <IconDownload size={14} /> Deck exportieren
+              </button>
+            </div>
+          )}
+        </div>
       </div>
+
       {sel && (
         <div className="select-bar bulk-bar" role="region" aria-label="Auswahl">
           <div className="bulk-row">
@@ -480,56 +574,66 @@ export default function CardsTab({
       )}
       {isActive(job) && job && <JobBanner job={job} />}
       <JobError job={job} />
-      <div className="cards-filter-top">
-        <div className="search grow">
-          <IconSearch size={16} />
-          <input placeholder="Karten, Hinweise oder Tags durchsuchen …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Karten durchsuchen" />
-        </div>
-        <select className="input sm cards-sort" aria-label="Sortieren" value={sortBy} onChange={(e) => setSortBy(e.target.value as CardSort)}>
-          <option value="order">Sortierung: Standard</option>
-          <option value="newest">Neueste zuerst</option>
-          <option value="hardest">Schwierigste zuerst</option>
-          <option value="due">Als Nächstes fällig</option>
-          <option value="alpha">Alphabetisch (A–Z)</option>
-        </select>
-      </div>
+
       {deck.cards.length > 0 && (
-        <div className="tag-filter" aria-label="Nach Status und Tag filtern">
-          {STATUS_CHIPS.filter((s) => s.id !== 'suspended' || suspendedCount > 0).map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className={`tag ${status === s.id && !tag && !onlyMarked && !onlyLeech ? 'on' : status === s.id ? 'on' : ''}`}
-              onClick={() => setStatus(s.id)}
-            >
-              {s.label}
-              {s.id === 'suspended' ? ` (${suspendedCount})` : ''}
-            </button>
-          ))}
-          {markedCount > 0 && (
-            <button type="button" className={`tag mark-filter ${onlyMarked ? 'on' : ''}`} aria-pressed={onlyMarked} onClick={() => setOnlyMarked(!onlyMarked)}>
-              <IconStar size={12} /> Markiert ({markedCount})
-            </button>
-          )}
-          {leechCount > 0 && (
-            <button
-              type="button"
-              className={`tag leech-filter ${onlyLeech ? 'on' : ''}`}
-              aria-pressed={onlyLeech}
-              title="Karten, die du immer wieder vergisst"
-              onClick={() => setOnlyLeech(!onlyLeech)}
-            >
-              Problemkarten ({leechCount})
-            </button>
-          )}
-          {tags.length > 0 && <IconTag size={14} />}
-          {tags.slice(0, 30).map((t) => (
-            <button key={t} type="button" className={`tag ${tag === t ? 'on' : ''}`} onClick={() => setTag(tag === t ? '' : t)}>
-              #{t}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="cards-filter-top">
+            <div className="search cards-search">
+              <IconSearch size={15} />
+              <input
+                placeholder="Karten, Hinweise oder Tags durchsuchen …"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                aria-label="Karten durchsuchen"
+              />
+            </div>
+            <select className="input sm cards-sort-select" aria-label="Sortieren" value={sortBy} onChange={(e) => setSortBy(e.target.value as CardSort)}>
+              <option value="order">Standard</option>
+              <option value="newest">Neueste zuerst</option>
+              <option value="hardest">Schwierigste</option>
+              <option value="due">Als Nächstes fällig</option>
+              <option value="alpha">A–Z</option>
+            </select>
+          </div>
+          <div className="tag-filter cards-chip-bar" aria-label="Nach Status und Tag filtern">
+            {STATUS_CHIPS.filter((s) => s.id !== 'suspended' || suspendedCount > 0).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className={`tag ${status === s.id ? 'on' : ''}`}
+                onClick={() => setStatus(s.id)}
+              >
+                {s.label}
+                {s.id === 'suspended' ? ` (${suspendedCount})` : ''}
+              </button>
+            ))}
+            {markedCount > 0 && (
+              <button type="button" className={`tag mark-filter ${onlyMarked ? 'on' : ''}`} aria-pressed={onlyMarked} onClick={() => setOnlyMarked(!onlyMarked)}>
+                <IconStar size={12} /> Markiert ({markedCount})
+              </button>
+            )}
+            {leechCount > 0 && (
+              <button
+                type="button"
+                className={`tag leech-filter ${onlyLeech ? 'on' : ''}`}
+                aria-pressed={onlyLeech}
+                title="Karten, die du immer wieder vergisst"
+                onClick={() => setOnlyLeech(!onlyLeech)}
+              >
+                Problemkarten ({leechCount})
+              </button>
+            )}
+            {tags.length > 0 && <span className="cards-tag-sep" aria-hidden="true" />}
+            {tags.length > 0 && <IconTag size={13} />}
+            {tags.slice(0, 24).map((t) => (
+              <button key={t} type="button" className={`tag ${tag === t ? 'on' : ''}`} onClick={() => setTag(tag === t ? '' : t)}>
+                #{t}
+              </button>
+            ))}
+          </div>
+        </>
       )}
+
       {deck.cards.length === 0 ? (
         <div className="empty">
           <Mascot mood="wave" size={84} />
@@ -554,79 +658,140 @@ export default function CardsTab({
         <div className="card-list">
           {cards.map((c) => {
             const lvl = LEVELS.find((l) => l.id === levelOf(c.srs))!;
+            const menuOpen = cardMenuId === c.id;
             return (
               <article
                 key={c.id}
-                className={'flash-row' + (sel ? ' selecting' : '') + (sel?.has(c.id) ? ' chosen' : '') + (c.suspended ? ' suspended' : '')}
+                className={
+                  'flash-row flash-card-v2' +
+                  (sel ? ' selecting' : '') +
+                  (sel?.has(c.id) ? ' chosen' : '') +
+                  (c.suspended ? ' suspended' : '') +
+                  (menuOpen ? ' menu-open' : '')
+                }
                 onClick={sel ? () => toggleSel(c.id) : undefined}
               >
-                {sel && (
-                  <input
-                    type="checkbox"
-                    className="row-check"
-                    checked={sel.has(c.id)}
-                    onChange={() => toggleSel(c.id)}
-                    onClick={(e) => e.stopPropagation()}
-                    aria-label={`Karte auswählen: ${cardFrontText(c).slice(0, 60)}`}
-                  />
-                )}
-                <div className="flash-text">
-                  <CardContent text={c.front} html={c.html} look={lookOf(deck, c)} className="ft-front" />
-                  <CardContent text={c.html ? answerOnly(c.front, c.back) : c.back} html={c.html} look={lookOf(deck, c)} className="ft-back" />
-                  {c.hint && (
-                    <small className="card-hint-line">
-                      <IconBulb size={12} /> {c.hint}
-                    </small>
-                  )}
-                  {c.tags && c.tags.length > 0 && (
-                    <div className="row-tags" title={c.tags.map((t) => `#${t}`).join(' ')}>
-                      {c.tags.slice(0, 4).map((t) => (
-                        <span key={t}>#{t}</span>
-                      ))}
-                      {c.tags.length > 4 && <span>+{c.tags.length - 4}</span>}
+                <div className="flash-row-head">
+                  <div className="flash-row-meta">
+                    {sel && (
+                      <input
+                        type="checkbox"
+                        className="row-check"
+                        checked={sel.has(c.id)}
+                        onChange={() => toggleSel(c.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Karte auswählen: ${cardFrontText(c).slice(0, 60)}`}
+                      />
+                    )}
+                    {c.suspended ? (
+                      <span className="badge">Pausiert</span>
+                    ) : (
+                      <span className="level-badge" style={{ ['--c' as string]: lvl.color }}>
+                        {lvl.label}
+                      </span>
+                    )}
+                    {isLeech(c) && (
+                      <button type="button" className="leech-badge" title={`${c.srs.lapses}× vergessen – Karte verbessern`} onClick={() => setImprove(c)}>
+                        Problemkarte
+                      </button>
+                    )}
+                    {!c.suspended && c.srs.last && <small className="flash-due">{formatDue(c.srs.due)}</small>}
+                    {c.tags && c.tags.length > 0 && (
+                      <div className="row-tags inline" title={c.tags.map((t) => `#${t}`).join(' ')}>
+                        {c.tags.slice(0, 3).map((t) => (
+                          <span key={t}>#{t}</span>
+                        ))}
+                        {c.tags.length > 3 && <span>+{c.tags.length - 3}</span>}
+                      </div>
+                    )}
+                  </div>
+
+                  {!sel && (
+                    <div className="flash-actions">
+                      <MarkButton deckId={deck.id} card={c} />
+                      <button type="button" className="icon-btn sm" aria-label="Bearbeiten" title="Karte bearbeiten" onClick={() => setEdit(c)}>
+                        <IconEdit size={15} />
+                      </button>
+                      <div className="card-menu-wrap">
+                        <button
+                          type="button"
+                          className={`icon-btn sm${menuOpen ? ' on' : ''}`}
+                          aria-label="Weitere Kartenaktionen"
+                          aria-expanded={menuOpen}
+                          aria-haspopup="menu"
+                          title="Weitere Aktionen"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCardMenuId(menuOpen ? null : c.id);
+                          }}
+                        >
+                          ⋯
+                        </button>
+                        {menuOpen && (
+                          <div className="cards-popover-menu card-row-menu" role="menu">
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setCardMenuId(null);
+                                setRegen(c);
+                              }}
+                            >
+                              <IconSparkle size={14} /> Mit KI neu generieren
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setCardMenuId(null);
+                                setGraphic(c);
+                              }}
+                            >
+                              <IconImage size={14} /> Grafik bearbeiten
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setCardMenuId(null);
+                                toggleSuspendCard(deck.id, c.id);
+                              }}
+                            >
+                              <IconPause size={14} /> {c.suspended ? 'Wieder aktivieren' : 'Aus Lernplan pausieren'}
+                            </button>
+                            <div className="cards-menu-sep" />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="danger"
+                              onClick={() => {
+                                setCardMenuId(null);
+                                undoable('Karte gelöscht', () => deleteCard(deck.id, c.id));
+                              }}
+                            >
+                              <IconTrash size={14} /> Löschen
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
-                <div className="flash-meta">
-                  {c.suspended ? (
-                    <span className="badge">Pausiert</span>
-                  ) : (
-                    <span className="level-badge" style={{ ['--c' as string]: lvl.color }}>
-                      {lvl.label}
-                    </span>
-                  )}
-                  {isLeech(c) && (
-                    <button type="button" className="leech-badge" title={`${c.srs.lapses}× vergessen – Karte verbessern`} onClick={() => setImprove(c)}>
-                      Problemkarte
-                    </button>
-                  )}
 
-                  {!c.suspended && c.srs.last && <small>{formatDue(c.srs.due)}</small>}
+                <div className="flash-cols">
+                  <div className="flash-col-front">
+                    <CardContent text={c.front} html={c.html} look={lookOf(deck, c)} className="ft-front" />
+                  </div>
+                  <div className="flash-col-back">
+                    <CardContent text={c.html ? answerOnly(c.front, c.back) : c.back} html={c.html} look={lookOf(deck, c)} className="ft-back" />
+                  </div>
                 </div>
-                <div className="flash-actions">
-                  <MarkButton deckId={deck.id} card={c} />
-                  <button
-                    type="button"
-                    className={'icon-btn' + (c.suspended ? ' on' : '')}
-                    aria-label={c.suspended ? 'Karte wieder aktivieren' : 'Karte pausieren'}
-                    title={c.suspended ? 'Wieder aktivieren' : 'Aus dem Lernplan pausieren (Suspend)'}
-                    onClick={() => toggleSuspendCard(deck.id, c.id)}
-                  >
-                    <IconPause size={14} />
-                  </button>
-                  <button type="button" className="icon-btn" aria-label="Neu generieren" title="Karte mit der KI neu generieren" onClick={() => setRegen(c)}>
-                    <IconSparkle size={16} />
-                  </button>
-                  <button type="button" className="icon-btn" aria-label="Grafik" title="Grafik erstellen, ersetzen oder entfernen" onClick={() => setGraphic(c)}>
-                    <IconImage size={16} />
-                  </button>
-                  <button type="button" className="icon-btn" aria-label="Bearbeiten" onClick={() => setEdit(c)}>
-                    <IconEdit size={16} />
-                  </button>
-                  <button type="button" className="icon-btn" aria-label="Löschen" onClick={() => undoable('Karte gelöscht', () => deleteCard(deck.id, c.id))}>
-                    <IconTrash size={16} />
-                  </button>
-                </div>
+
+                {c.hint && (
+                  <small className="card-hint-line">
+                    <IconBulb size={12} /> {c.hint}
+                  </small>
+                )}
               </article>
             );
           })}

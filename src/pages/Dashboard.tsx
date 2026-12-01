@@ -41,6 +41,9 @@ import { WeekReview } from '../components/WeekReview';
 import { HomeTodos } from '../components/HomeTodos';
 import { AutopilotCard } from '../components/AutopilotCard';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
+import { formatDueLabel, sortHomeworkDocs } from '../lib/homework';
+import { useHomeworkDocs } from '../lib/useHomework';
+import { IconDoc } from '../components/Icons';
 
 type Tab = 'tasks' | 'decks' | 'quick';
 const DECK_SORTS: { id: DeckSort; label: string }[] = [
@@ -141,6 +144,12 @@ export default function Dashboard() {
   // to-dos of today (and overdue ones) for the line on the start page
   const todayKey = dayKey(Date.now());
   const todosToday = (data.todos ?? []).filter((t) => !t.doneAt && t.due && t.due <= todayKey);
+  const { docs: hwDocs } = useHomeworkDocs();
+  const openHomework = useMemo(
+    () => sortHomeworkDocs(hwDocs.filter((h) => h.status !== 'done'), todayKey),
+    [hwDocs, todayKey],
+  );
+  const courseNameMap = useMemo(() => new Map(data.courses.map((c) => [c.id, c.name])), [data.courses]);
   const cardGoal = data.settings.cardGoal ?? 50;
   const minuteGoal = data.settings.minuteGoal ?? 60;
   const deckSort = data.settings.homeDeckSort ?? 'due';
@@ -305,6 +314,24 @@ export default function Dashboard() {
                   <small>Merkora plant bis zum Termin</small>
                 </button>
               )}
+              {openHomework.length > 0 && (() => {
+                const next = openHomework[0];
+                const dueInfo = formatDueLabel(next.dueDate, todayKey);
+                const cName = next.courseId ? courseNameMap.get(next.courseId) : undefined;
+                return (
+                  <Link to={`/homework?doc=${encodeURIComponent(next.id)}`} className="home-tile t-hw" title={next.title}>
+                    <span className="home-tile-icon">
+                      <IconDoc size={18} />
+                    </span>
+                    <b>Hausaufgaben{dueInfo ? ` · ${dueInfo.text}` : ''}</b>
+                    <span className="home-tile-text">{next.title}</span>
+                    <small>
+                      {cName ? `${cName} · ` : ''}
+                      {openHomework.length === 1 ? '1 offen' : `${openHomework.length} offen`}
+                    </small>
+                  </Link>
+                );
+              })()}
             </div>
             {!phone && (
               <div className="home-widgets">

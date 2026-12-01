@@ -1,29 +1,37 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import DOMPurify from 'dompurify';
-import { unzipSync } from 'fflate';
 import { complete, hasKey, supportsImages } from '../../lib/ai';
-import { mediaDeleteMany, mediaGet, mediaPutMany } from '../../lib/db';
+import { mediaDeleteMany, mediaGet } from '../../lib/db';
 import { buildDocxBytes } from '../../lib/docxExport';
 import { openPdf } from '../../lib/files';
 import {
+  createTaskHomework,
+  cycleHomeworkStatus,
+  dueBucket,
+  formatDueLabel,
   homeworkTutorMessages,
-  loadHomeworkDocs,
-  saveHomeworkDocs,
+  sortHomeworkDocs,
+  uidHomework,
   type HomeworkDoc,
-  type HomeworkKind,
+  type HomeworkDueBucket,
   type HomeworkStatus,
   type SheetAnnotation,
   type TutorAction,
 } from '../../lib/homework';
-import { docxHtml } from '../../lib/officeHtml';
+import { ACCEPT_HOMEWORK_FILES, importHomeworkFile, parseHomeworkFile } from '../../lib/homeworkImport';
+import { useHomeworkDocs } from '../../lib/useHomework';
 import { buildMultiPagePdf, renderAnnotatedImageToJpeg } from '../../lib/pdfExport';
+import { useStore } from '../../lib/store';
+import { dayKey } from '../../lib/util';
 import {
   IconBulb,
+  IconCalendar,
   IconCheck,
   IconChevron,
   IconDoc,
   IconDownload,
+  IconFolder,
   IconPlus,
   IconSparkle,
   IconTrash,
@@ -33,6 +41,7 @@ import { Markdown } from '../Markdown';
 
 type OpenedPdf = Awaited<ReturnType<typeof openPdf>>;
 type SheetTool = 'select' | 'text' | 'pen' | 'highlight' | 'check' | 'cross' | 'rect' | 'arrow';
+type GroupMode = 'course' | 'due';
 
 const INK_COLORS = [
   { hex: '#1d4ed8', label: 'Kugelschreiber Blau' },
@@ -48,9 +57,23 @@ const STATUS_LABEL: Record<HomeworkStatus, string> = {
   done: 'Erledigt',
 };
 
-const ACCEPT_HW = '.pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.md';
+const KIND_LABEL: Record<HomeworkDoc['kind'], string> = {
+  task: 'Aufgabe',
+  pdf: 'PDF',
+  image: 'Bild',
+  docx: 'DOCX',
+  text: 'Blatt',
+};
 
-const uidHw = () => `hw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+const BUCKET_META: Record<HomeworkDueBucket, { label: string; tone?: 'bad' | 'warn' }> = {
+  overdue: { label: 'Überfällig', tone: 'bad' },
+  today: { label: 'Heute fällig', tone: 'warn' },
+  week: { label: 'Diese Woche' },
+  later: { label: 'Später' },
+  nodate: { label: 'Ohne Abgabedatum' },
+  done: { label: 'Erledigt' },
+};
+
 const uidAnn = () => `a_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -66,14 +89,6 @@ function baseFileName(name: string): string {
   return name.replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 60) || 'hausaufgabe';
 }
 
-function plainToHtml(text: string): string {
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return text
-    .split(/\r?\n\r?\n/)
-    .map((p) => `<p>${esc(p.trim()).replace(/\r?\n/g, '<br>')}</p>`)
-    .join('\n');
-}
-
 function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -83,15 +98,29 @@ function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
 }
 
 /**
- * Merkora Hausaufgaben-Studio:
- * Upload worksheets (PDF, Photo/Scan, Word .docx, Text/Markdown), fill them out directly
- * (visual sheet annotations or live rich document editor), ask the AI Tutor for step-by-step
- * explanations / hints / solution checks, and download the completed PDF or DOCX.
+ * Merkora Hausaufgaben-Hub & Studio:
+ * - Central overview grouped by Library subject (Fach/Modul) or due date (Fälligkeit)
+ * - Supports quick assignments (with due date & notes) AND interactive worksheets (PDF, Photo, Word, Blank)
+ * - Built-in AI Homework Tutor + export of completed PDF / JPG / DOCX / HTML
  */
 export function HomeworkStudio() {
-  const [docs, setDocs] = useState<HomeworkDoc[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const data = useStore((s) => s.data);
+  const courses = useMemo(() => data.courses.filter((c) => !c.archived), [data.courses]);
+  const courseMap = useMemo(() => new Map(data.courses.map((c) => [c.id, c])), [data.courses]);
+  const wsMap = useMemo(() => new Map(data.workspaces.map((w) => [w.id, w])), [data.workspaces]);
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { docs, loaded, persist: persistDocs } = useHomeworkDocs();
+
+  const [activeId, setActiveId] = useState<string | null>(() => searchParams.get('doc'));
+  const [groupBy, setGroupBy] = useState<GroupMode>('course');
+  const [courseFilter, setCourseFilter] = useState<string>(() => searchParams.get('course') ?? '__all__');
+  const [showDone, setShowDone] = useState(false);
+
+  // Quick-add form state
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickCourse, setQuickCourse] = useState<string>(() => searchParams.get('course') ?? '');
+  const [quickDue, setQuickDue] = useState('');
   const [busyImport, setBusyImport] = useState(false);
   const [importErr, setImportErr] = useState('');
   const [dragOver, setDragOver] = useState(false);
@@ -119,24 +148,29 @@ export function HomeworkStudio() {
   const [sheetSize, setSheetSize] = useState<{ w: number; h: number }>({ w: 800, h: 1120 });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const attachInputRef = useRef<HTMLInputElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const docEditRef = useRef<HTMLDivElement>(null);
   const moveRef = useRef<{ id: string; lastX: number; lastY: number } | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
+  // Sync URL query params (?doc=... / ?course=...) when navigating from Library, Calendar or Dashboard
   useEffect(() => {
-    void loadHomeworkDocs().then((list) => {
-      setDocs(list.sort((a, b) => b.updatedAt - a.updatedAt));
-      setLoaded(true);
-    });
-  }, []);
+    const qDoc = searchParams.get('doc');
+    const qCourse = searchParams.get('course');
+    if (qDoc && qDoc !== activeId) setActiveId(qDoc);
+    if (qCourse) {
+      setCourseFilter(qCourse);
+      setQuickCourse(qCourse);
+    }
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const persistDocs = (updater: (prev: HomeworkDoc[]) => HomeworkDoc[]) => {
-    setDocs((prev) => {
-      const next = updater(prev);
-      void saveHomeworkDocs(next);
-      return next;
-    });
+  const openDoc = (id: string | null) => {
+    setActiveId(id);
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set('doc', id);
+    else next.delete('doc');
+    setSearchParams(next, { replace: true });
   };
 
   const activeDoc = useMemo(() => docs.find((d) => d.id === activeId) ?? null, [docs, activeId]);
@@ -145,13 +179,13 @@ export function HomeworkStudio() {
     persistDocs((list) => list.map((d) => (d.id === activeId ? { ...fn(d), updatedAt: Date.now() } : d)));
   };
 
-  // Sync contentEditable document HTML when switching active document
+  // Sync contentEditable document HTML when switching active document or converting from task -> docx
   useEffect(() => {
     if (!activeDoc || (activeDoc.kind !== 'docx' && activeDoc.kind !== 'text')) return;
     if (docEditRef.current) {
       docEditRef.current.innerHTML = DOMPurify.sanitize(activeDoc.docHtml ?? '<p></p>');
     }
-  }, [activeDoc?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeDoc?.id, activeDoc?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load PDF or Image media when opening a visual worksheet
   useEffect(() => {
@@ -229,65 +263,23 @@ export function HomeworkStudio() {
     }
   }, [activeDoc?.chat.length, tutorBusy]);
 
+  const defaultCourseForNew = (): string | undefined => {
+    if (quickCourse) return quickCourse;
+    if (courseFilter !== '__all__' && courseFilter !== '__none__') return courseFilter;
+    return undefined;
+  };
+
   const handleFile = async (file: File) => {
     setBusyImport(true);
     setImportErr('');
     try {
-      const lower = file.name.toLowerCase();
-      const id = uidHw();
-      const title = file.name.replace(/\.[^.]+$/, '');
-      const now = Date.now();
-      let kind: HomeworkKind = 'text';
-      let mediaId: string | undefined;
-      let pageCount = 1;
-      let docHtml: string | undefined;
-      const pageTexts: Record<number, string> = {};
-
-      if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
-        kind = 'pdf';
-        mediaId = `hwm_${id}`;
-        await mediaPutMany([{ id: mediaId, rec: { blob: file, name: file.name, type: file.type || 'application/pdf' } }]);
-        const opened = await openPdf(file);
-        pageCount = opened.pages;
-        try {
-          const items = await opened.getPageTextItems(1).catch(() => []);
-          const t1 = items.map((s) => s.str).join(' ').replace(/\s+/g, ' ').trim();
-          if (t1) pageTexts[1] = t1;
-        } finally {
-          opened.close();
-        }
-      } else if (/\.(png|jpe?g|webp)$/i.test(lower) || file.type.startsWith('image/')) {
-        kind = 'image';
-        mediaId = `hwm_${id}`;
-        await mediaPutMany([{ id: mediaId, rec: { blob: file, name: file.name, type: file.type || 'image/png' } }]);
-      } else if (lower.endsWith('.docx')) {
-        kind = 'docx';
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        const unzipped = unzipSync(bytes);
-        docHtml = DOMPurify.sanitize(docxHtml(unzipped));
-      } else {
-        kind = 'text';
-        const txt = await file.text();
-        docHtml = plainToHtml(txt);
-      }
-
-      const newDoc: HomeworkDoc = {
-        id,
-        title,
-        fileName: file.name,
-        kind,
-        ...(mediaId ? { mediaId } : {}),
-        status: 'progress',
-        pageCount,
-        pageTexts,
-        annotations: {},
-        ...(docHtml !== undefined ? { docHtml } : {}),
-        chat: [],
-        createdAt: now,
-        updatedAt: now,
-      };
+      const newDoc = await importHomeworkFile(file, {
+        courseId: defaultCourseForNew(),
+        dueDate: quickDue || undefined,
+      });
       persistDocs((prev) => [newDoc, ...prev]);
-      setActiveId(id);
+      setQuickDue('');
+      openDoc(newDoc.id);
     } catch (e) {
       setImportErr(e instanceof Error ? e.message : 'Datei konnte nicht geladen werden.');
     } finally {
@@ -295,15 +287,73 @@ export function HomeworkStudio() {
     }
   };
 
+  const attachFileToActive = async (file: File) => {
+    if (!activeDoc) return;
+    setBusyImport(true);
+    setImportErr('');
+    try {
+      const parsed = await parseHomeworkFile(file, activeDoc.id);
+      if (activeDoc.mediaId && activeDoc.mediaId !== parsed.mediaId) {
+        await mediaDeleteMany([activeDoc.mediaId]).catch(() => undefined);
+      }
+      updateActiveDoc((d) => ({
+        ...d,
+        fileName: parsed.fileName,
+        kind: parsed.kind,
+        mediaId: parsed.mediaId,
+        pageCount: parsed.pageCount,
+        pageTexts: parsed.pageTexts,
+        annotations: {},
+        docHtml: parsed.docHtml,
+        status: d.status === 'open' ? 'progress' : d.status,
+      }));
+    } catch (e) {
+      setImportErr(e instanceof Error ? e.message : 'Datei konnte nicht angehängt werden.');
+    } finally {
+      setBusyImport(false);
+    }
+  };
+
+  const convertActiveTaskToBlankSheet = () => {
+    if (!activeDoc) return;
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const noteHtml = activeDoc.notes?.trim()
+      ? `<p><b>Aufgabenstellung:</b> ${esc(activeDoc.notes.trim()).replace(/\n/g, '<br>')}</p>`
+      : '';
+    updateActiveDoc((d) => ({
+      ...d,
+      kind: 'docx',
+      fileName: `${baseFileName(d.title)}.docx`,
+      docHtml: `<h2>${esc(d.title)}</h2>${noteHtml}<p><span class="hw-ans">Antwort: </span></p>`,
+      status: d.status === 'open' ? 'progress' : d.status,
+    }));
+  };
+
+  const addQuickTask = () => {
+    const clean = quickTitle.trim();
+    if (!clean) return;
+    const item = createTaskHomework({
+      title: clean,
+      courseId: defaultCourseForNew(),
+      dueDate: quickDue || undefined,
+    });
+    persistDocs((prev) => [item, ...prev]);
+    setQuickTitle('');
+    setQuickDue('');
+  };
+
   const createBlankHomework = () => {
-    const id = uidHw();
+    const id = uidHomework();
     const now = Date.now();
+    const cid = defaultCourseForNew();
     const doc: HomeworkDoc = {
       id,
-      title: 'Neues Aufgabenblatt',
+      title: quickTitle.trim() || 'Neues Aufgabenblatt',
       fileName: 'aufgabenblatt.docx',
       kind: 'docx',
       status: 'progress',
+      ...(cid ? { courseId: cid } : {}),
+      ...(quickDue ? { dueDate: quickDue } : {}),
       pageCount: 1,
       pageTexts: {},
       annotations: {},
@@ -314,14 +364,21 @@ export function HomeworkStudio() {
       updatedAt: now,
     };
     persistDocs((prev) => [doc, ...prev]);
-    setActiveId(id);
+    setQuickTitle('');
+    setQuickDue('');
+    openDoc(id);
+  };
+
+  const toggleDocStatus = (doc: HomeworkDoc) => {
+    const next = cycleHomeworkStatus(doc.status);
+    persistDocs((prev) => prev.map((d) => (d.id === doc.id ? { ...d, status: next, updatedAt: Date.now() } : d)));
   };
 
   const deleteHomework = async (doc: HomeworkDoc) => {
     if (doc.mediaId) {
       await mediaDeleteMany([doc.mediaId]).catch(() => undefined);
     }
-    if (activeId === doc.id) setActiveId(null);
+    if (activeId === doc.id) openDoc(null);
     persistDocs((prev) => prev.filter((d) => d.id !== doc.id));
   };
 
@@ -329,6 +386,12 @@ export function HomeworkStudio() {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (f) void handleFile(f);
+  };
+
+  const onAttachInput = (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) void attachFileToActive(f);
   };
 
   const onDrop = (e: DragEvent) => {
@@ -538,7 +601,12 @@ export function HomeworkStudio() {
   const insertReplyIntoWorksheet = (replyText: string) => {
     if (!activeDoc) return;
     const clean = replyText.replace(/[#*_`]/g, '').trim().slice(0, 600);
-    if (activeDoc.kind === 'pdf' || activeDoc.kind === 'image') {
+    if (activeDoc.kind === 'task') {
+      updateActiveDoc((d) => ({
+        ...d,
+        notes: d.notes ? `${d.notes}\n\n${clean}` : clean,
+      }));
+    } else if (activeDoc.kind === 'pdf' || activeDoc.kind === 'image') {
       const item: SheetAnnotation = {
         id: uidAnn(),
         kind: 'text',
@@ -568,84 +636,303 @@ export function HomeworkStudio() {
     }
   };
 
-  // ==================== VIEW 1: HOMEWORK OVERVIEW ====================
+  const courseLinkOf = (courseId?: string): string | null => {
+    if (!courseId) return null;
+    const c = courseMap.get(courseId);
+    if (!c) return null;
+    const ws = wsMap.get(c.workspaceId);
+    return ws ? `/library/${ws.slug}/${c.slug}` : null;
+  };
+
+  // ==================== VIEW 1: CENTRAL HOMEWORK HUB ====================
   if (!activeDoc) {
+    const today = dayKey(Date.now());
+    const sortedAll = sortHomeworkDocs(docs, today);
+    const openCount = sortedAll.filter((d) => d.status !== 'done').length;
+    const doneCount = sortedAll.length - openCount;
+
+    const visibleDocs = sortedAll.filter((d) => {
+      if (!showDone && d.status === 'done') return false;
+      if (courseFilter === '__none__') return !d.courseId || !courseMap.has(d.courseId);
+      if (courseFilter !== '__all__') return d.courseId === courseFilter;
+      return true;
+    });
+
+    const renderHwRow = (d: HomeworkDoc, showCourseChip: boolean) => {
+      const c = d.courseId ? courseMap.get(d.courseId) : undefined;
+      const due = d.status !== 'done' ? formatDueLabel(d.dueDate, today) : null;
+      const isDone = d.status === 'done';
+      const annCount = Object.values(d.annotations).reduce((n, list) => n + list.length, 0);
+
+      return (
+        <div key={d.id} className={`chw-row status-${d.status}`}>
+          <button
+            type="button"
+            className={`chw-check status-${d.status}`}
+            title={`Status: ${STATUS_LABEL[d.status]} (klicken zum Wechseln)`}
+            aria-label={`Status von „${d.title}“ ändern`}
+            onClick={() => toggleDocStatus(d)}
+          >
+            {isDone ? <IconCheck size={12} /> : d.status === 'progress' ? <span className="chw-dot" /> : null}
+          </button>
+
+          <button type="button" className="chw-main" onClick={() => openDoc(d.id)}>
+            <div className="chw-title-line">
+              <b className={isDone ? 'done' : ''}>{d.title}</b>
+              {showCourseChip && c && <span className="hw-course-chip">{c.name}</span>}
+              {d.kind !== 'task' && <span className={`hw-kind kind-${d.kind}`}>{KIND_LABEL[d.kind]}</span>}
+              {d.status === 'progress' && <span className="chw-state-chip">In Arbeit</span>}
+            </div>
+            {(d.notes || annCount > 0) && (
+              <p className="chw-notes">
+                {d.notes ? d.notes : `${d.pageCount} ${d.pageCount === 1 ? 'Seite' : 'Seiten'} · ${annCount} Einträge`}
+              </p>
+            )}
+          </button>
+
+          <div className="chw-right">
+            {due && (
+              <span className={`hw-due-pill tone-${due.tone}`}>
+                <IconCalendar size={11} /> {due.text}
+              </span>
+            )}
+            <button type="button" className="btn ghost sm" onClick={() => openDoc(d.id)}>
+              {d.kind === 'task' ? 'Öffnen' : 'Bearbeiten'}
+            </button>
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label={`„${d.title}“ löschen`}
+              onClick={() => void deleteHomework(d)}
+            >
+              <IconTrash size={14} />
+            </button>
+          </div>
+        </div>
+      );
+    };
+
+    // Build subject groups or due-date groups
+    const courseGroups: { key: string; title: string; courseId?: string; items: HomeworkDoc[] }[] = [];
+    if (groupBy === 'course') {
+      for (const c of courses) {
+        const items = visibleDocs.filter((d) => d.courseId === c.id);
+        if (items.length > 0 || courseFilter === c.id) {
+          courseGroups.push({ key: c.id, title: c.name, courseId: c.id, items });
+        }
+      }
+      const unlinked = visibleDocs.filter((d) => !d.courseId || !courseMap.has(d.courseId));
+      if (unlinked.length > 0 || courseFilter === '__none__') {
+        courseGroups.push({ key: '__none__', title: 'Allgemein (ohne Fach)', items: unlinked });
+      }
+    }
+
+    const dueBuckets: HomeworkDueBucket[] = ['overdue', 'today', 'week', 'later', 'nodate', 'done'];
+    const dueGroups =
+      groupBy === 'due'
+        ? dueBuckets
+            .map((b) => ({
+              bucket: b,
+              meta: BUCKET_META[b],
+              items: visibleDocs.filter((d) => dueBucket(d, today) === b),
+            }))
+            .filter((g) => g.items.length > 0)
+        : [];
+
+    const unlinkedOpenCount = sortedAll.filter((d) => d.status !== 'done' && (!d.courseId || !courseMap.has(d.courseId))).length;
+
     return (
-      <section className="panel hw-studio">
+      <section
+        className={`panel hw-studio${dragOver ? ' drag-over' : ''}`}
+        onDragOver={(e) => (e.preventDefault(), setDragOver(true))}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={onDrop}
+      >
         <div className="panel-head">
           <div>
-            <h2>Hausaufgaben-Studio</h2>
+            <h2>Hausaufgaben</h2>
             <p className="muted small">
-              Lade Arbeitsblätter (PDF, Foto, Word) hoch, fülle sie direkt aus, lass dir Aufgaben von der KI erklären &amp; prüfen und lade sie ausgefüllt wieder herunter.
+              Alle Hausaufgaben deiner Fächer &amp; Module an einem Ort – mit Abgabedatum, Arbeitsblatt-Editor, KI-Tutor und Export.
             </p>
           </div>
-          <div className="row-gap">
-            <button type="button" className="btn outline sm" onClick={createBlankHomework}>
-              <IconPlus size={14} /> Leeres Blatt
+          <div className="seg compact" role="tablist" aria-label="Gruppierung">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={groupBy === 'course'}
+              className={groupBy === 'course' ? 'on' : ''}
+              onClick={() => setGroupBy('course')}
+            >
+              Nach Fächern
             </button>
-            <button type="button" className="btn primary sm" onClick={() => fileInputRef.current?.click()} disabled={busyImport}>
-              <IconUpload size={14} /> {busyImport ? 'Wird geladen …' : 'Dokument hochladen'}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={groupBy === 'due'}
+              className={groupBy === 'due' ? 'on' : ''}
+              onClick={() => setGroupBy('due')}
+            >
+              Nach Fälligkeit
             </button>
           </div>
         </div>
 
-        <input ref={fileInputRef} type="file" accept={ACCEPT_HW} hidden onChange={onFileInput} />
+        <input ref={fileInputRef} type="file" accept={ACCEPT_HOMEWORK_FILES} hidden onChange={onFileInput} />
 
-        <div
-          className={`hw-dropzone${dragOver ? ' over' : ''}`}
-          onDragOver={(e) => (e.preventDefault(), setDragOver(true))}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={onDrop}
-          onClick={() => fileInputRef.current?.click()}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => e.key === 'Enter' && fileInputRef.current?.click()}
-        >
-          <IconUpload size={26} />
-          <b>Arbeitsblatt hier ablegen oder auswählen</b>
-          <small className="muted">PDF-Arbeitsblätter · Fotos / Scans (PNG, JPG) · Word (.docx) · Text / Markdown</small>
+        {/* Quick-Add Bar: task or direct worksheet upload */}
+        <div className="hw-quick-add">
+          <input
+            className="input sm grow"
+            placeholder="Neue Hausaufgabe eintragen (z. B. Mathe S. 42 Nr. 1–4) …"
+            aria-label="Titel der neuen Hausaufgabe"
+            value={quickTitle}
+            onChange={(e) => setQuickTitle(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && addQuickTask()}
+          />
+          {courses.length > 0 && (
+            <select
+              className="input sm hw-course-select"
+              aria-label="Fach auswählen"
+              value={quickCourse}
+              onChange={(e) => setQuickCourse(e.target.value)}
+            >
+              <option value="">Ohne Fach</option>
+              {courses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <input
+            type="date"
+            className="input sm chw-date"
+            aria-label="Abgabedatum (optional)"
+            title="Abgabedatum (optional)"
+            value={quickDue}
+            onChange={(e) => setQuickDue(e.target.value)}
+          />
+          <button type="button" className="btn primary sm" disabled={!quickTitle.trim()} onClick={addQuickTask}>
+            <IconPlus size={14} /> Aufgabe
+          </button>
+          <button type="button" className="btn outline sm" onClick={() => fileInputRef.current?.click()} disabled={busyImport}>
+            <IconUpload size={14} /> {busyImport ? 'Lädt …' : 'Arbeitsblatt'}
+          </button>
+          <button type="button" className="btn ghost sm" onClick={createBlankHomework} title="Neues leeres Aufgabenblatt erstellen">
+            <IconDoc size={14} /> Leeres Blatt
+          </button>
         </div>
 
         {importErr && <div className="alert bad">{importErr}</div>}
 
-        {loaded && docs.length > 0 && (
-          <div className="hw-list">
-            <div className="hw-list-title">Deine gespeicherten Hausaufgaben ({docs.length})</div>
-            <div className="hw-grid">
-              {docs.map((d) => {
-                const annCount = Object.values(d.annotations).reduce((n, list) => n + list.length, 0);
-                return (
-                  <div key={d.id} className="hw-card" onClick={() => setActiveId(d.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setActiveId(d.id)}>
-                    <div className="hw-card-top">
-                      <span className={`hw-kind kind-${d.kind}`}>{d.kind.toUpperCase()}</span>
-                      <span className={`badge ${d.status === 'done' ? 'ok' : d.status === 'progress' ? 'warn' : ''}`}>
-                        {STATUS_LABEL[d.status]}
-                      </span>
-                      <button
-                        type="button"
-                        className="icon-btn sm"
-                        style={{ marginLeft: 'auto' }}
-                        aria-label={`„${d.title}“ löschen`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void deleteHomework(d);
-                        }}
-                      >
-                        <IconTrash size={14} />
-                      </button>
-                    </div>
-                    <b className="hw-card-name">{d.title}</b>
-                    <small className="muted">
-                      {d.kind === 'pdf' || d.kind === 'image'
-                        ? `${d.pageCount} ${d.pageCount === 1 ? 'Seite' : 'Seiten'} · ${annCount} Einträge`
-                        : 'Bearbeitbares Dokument'}
-                      {' · '}
-                      {new Date(d.updatedAt).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}
-                    </small>
+        {/* Subject Filter Strip */}
+        {(courses.length > 0 || doneCount > 0) && (
+          <div className="hw-filter-bar" role="region" aria-label="Nach Fach filtern">
+            <button
+              type="button"
+              className={`tag${courseFilter === '__all__' ? ' on' : ''}`}
+              onClick={() => setCourseFilter('__all__')}
+            >
+              Alle Fächer ({openCount})
+            </button>
+            {courses.map((c) => {
+              const cnt = sortedAll.filter((d) => d.status !== 'done' && d.courseId === c.id).length;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`tag${courseFilter === c.id ? ' on' : ''}`}
+                  onClick={() => {
+                    setCourseFilter(c.id);
+                    setQuickCourse(c.id);
+                  }}
+                >
+                  {c.name}
+                  {cnt > 0 ? ` (${cnt})` : ''}
+                </button>
+              );
+            })}
+            {unlinkedOpenCount > 0 && (
+              <button
+                type="button"
+                className={`tag${courseFilter === '__none__' ? ' on' : ''}`}
+                onClick={() => setCourseFilter('__none__')}
+              >
+                Ohne Fach ({unlinkedOpenCount})
+              </button>
+            )}
+            {doneCount > 0 && (
+              <button
+                type="button"
+                className={`tag hw-done-toggle${showDone ? ' on' : ''}`}
+                onClick={() => setShowDone((v) => !v)}
+              >
+                <IconCheck size={11} /> Erledigte ({doneCount})
+              </button>
+            )}
+          </div>
+        )}
+
+        {loaded && docs.length === 0 ? (
+          <div
+            className={`hw-dropzone${dragOver ? ' over' : ''}`}
+            onClick={() => fileInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => e.key === 'Enter' && fileInputRef.current?.click()}
+          >
+            <IconUpload size={26} />
+            <b>Erste Hausaufgabe anlegen oder Arbeitsblatt hier ablegen</b>
+            <small className="muted">
+              Trage oben eine Hausaufgabe für ein Fach ein oder lade PDF, Foto/Scan, Word (.docx) oder Text hoch, um sie direkt auszufüllen &amp; von der KI erklären zu lassen.
+            </small>
+          </div>
+        ) : visibleDocs.length === 0 ? (
+          <div className="chw-empty">
+            <IconCheck size={24} />
+            <b>{openCount === 0 ? 'Alle Hausaufgaben erledigt!' : 'Keine offenen Hausaufgaben in dieser Auswahl'}</b>
+            <p className="muted small">
+              {doneCount > 0 && !showDone
+                ? `Du hast ${doneCount} erledigte Hausaufgaben – klicke oben auf „Erledigte“, um sie anzuzeigen.`
+                : 'Lege oben eine neue Aufgabe an oder ziehe ein Arbeitsblatt direkt hier hinein.'}
+            </p>
+          </div>
+        ) : groupBy === 'course' ? (
+          <div className="hw-groups">
+            {courseGroups.map((g) => {
+              const link = courseLinkOf(g.courseId);
+              return (
+                <section key={g.key} className="hw-group">
+                  <div className="hw-group-head">
+                    <span className="hw-group-title">
+                      <IconFolder size={15} />
+                      <b>{g.title}</b>
+                      <span className="count-badge">{g.items.length}</span>
+                    </span>
+                    {link && (
+                      <Link to={link} className="small-link">
+                        Zum Fach <IconChevron size={11} />
+                      </Link>
+                    )}
                   </div>
-                );
-              })}
-            </div>
+                  <div className="chw-list">{g.items.map((d) => renderHwRow(d, false))}</div>
+                </section>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="hw-groups">
+            {dueGroups.map((g) => (
+              <section key={g.bucket} className="hw-group">
+                <div className="hw-group-head">
+                  <span className={`hw-group-title${g.meta.tone ? ` tone-${g.meta.tone}` : ''}`}>
+                    <b>{g.meta.label}</b>
+                    <span className="count-badge">{g.items.length}</span>
+                  </span>
+                </div>
+                <div className="chw-list">{g.items.map((d) => renderHwRow(d, true))}</div>
+              </section>
+            ))}
           </div>
         )}
       </section>
@@ -654,13 +941,16 @@ export function HomeworkStudio() {
 
   // ==================== VIEW 2: ACTIVE HOMEWORK WORKSPACE ====================
   const isSheet = activeDoc.kind === 'pdf' || activeDoc.kind === 'image';
+  const isTask = activeDoc.kind === 'task';
   const allSheetItems = draft ? [...pageAnns, draft] : pageAnns;
   const textItems = pageAnns.filter((a): a is Extract<SheetAnnotation, { kind: 'text' }> => a.kind === 'text');
 
   return (
     <section className="panel hw-workspace">
+      <input ref={attachInputRef} type="file" accept={ACCEPT_HOMEWORK_FILES} hidden onChange={onAttachInput} />
+
       <header className="hw-topbar">
-        <button type="button" className="btn ghost sm" onClick={() => setActiveId(null)}>
+        <button type="button" className="btn ghost sm" onClick={() => openDoc(null)}>
           ← Alle Hausaufgaben
         </button>
 
@@ -669,6 +959,31 @@ export function HomeworkStudio() {
           value={activeDoc.title}
           aria-label="Titel der Hausaufgabe"
           onChange={(e) => updateActiveDoc((d) => ({ ...d, title: e.target.value }))}
+        />
+
+        {courses.length > 0 && (
+          <select
+            className="input sm hw-course-select"
+            value={activeDoc.courseId ?? ''}
+            aria-label="Fach"
+            onChange={(e) => updateActiveDoc((d) => ({ ...d, courseId: e.target.value || undefined }))}
+          >
+            <option value="">Ohne Fach</option>
+            {courses.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+
+        <input
+          type="date"
+          className="input sm chw-date"
+          value={activeDoc.dueDate ?? ''}
+          aria-label="Abgabedatum"
+          title="Abgabedatum"
+          onChange={(e) => updateActiveDoc((d) => ({ ...d, dueDate: e.target.value || undefined }))}
         />
 
         <select
@@ -692,6 +1007,10 @@ export function HomeworkStudio() {
                 Seite als Bild
               </button>
             </>
+          ) : isTask ? (
+            <button type="button" className="btn primary sm" onClick={() => attachInputRef.current?.click()} disabled={busyImport}>
+              <IconUpload size={14} /> {busyImport ? 'Lädt …' : 'Arbeitsblatt anhängen'}
+            </button>
           ) : (
             <>
               <button type="button" className="btn primary sm" onClick={exportFilledDocx}>
@@ -711,6 +1030,8 @@ export function HomeworkStudio() {
           </button>
         </div>
       </header>
+
+      {importErr && <div className="alert bad">{importErr}</div>}
 
       {/* Toolbar */}
       {isSheet ? (
@@ -809,7 +1130,7 @@ export function HomeworkStudio() {
             </div>
           </div>
         </div>
-      ) : (
+      ) : isTask ? null : (
         <div className="hw-toolbar">
           <button type="button" className="btn ghost sm" onClick={() => execDocCmd('bold')} title="Fett">
             <b>B</b>
@@ -1032,6 +1353,36 @@ export function HomeworkStudio() {
                 Tipp: Wähle <b>Text T</b> und klicke auf eine freie Zeile im Arbeitsblatt, um direkt hinein zu schreiben – oder nutze <b>Stift</b> &amp; <b>Marker</b>.
               </p>
             </>
+          ) : isTask ? (
+            <div className="hw-task-panel">
+              <label className="field-label" htmlFor="hw-task-notes">
+                Aufgabenstellung &amp; Notizen
+              </label>
+              <textarea
+                id="hw-task-notes"
+                className="input hw-task-textarea"
+                rows={8}
+                placeholder="Schreibe hier die Aufgabenstellung, Buchseiten, Rechenschritte oder Notizen hinein – der KI-Tutor rechts kann dir direkt dabei helfen …"
+                value={activeDoc.notes ?? ''}
+                onChange={(e) => updateActiveDoc((d) => ({ ...d, notes: e.target.value }))}
+              />
+              <div className="hw-task-attach">
+                <div>
+                  <b>Arbeitsblatt hinzufügen (optional)</b>
+                  <p className="muted small">
+                    Lade ein PDF, Foto/Scan oder Word-Dokument hoch, um es direkt auszufüllen und ausgefüllt herunterzuladen – oder starte ein leeres Aufgabenblatt.
+                  </p>
+                </div>
+                <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                  <button type="button" className="btn primary sm" onClick={() => attachInputRef.current?.click()} disabled={busyImport}>
+                    <IconUpload size={14} /> {busyImport ? 'Lädt …' : 'PDF / Foto / Word anhängen'}
+                  </button>
+                  <button type="button" className="btn outline sm" onClick={convertActiveTaskToBlankSheet}>
+                    <IconDoc size={14} /> Leeres Aufgabenblatt öffnen
+                  </button>
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="hw-doc-paper-wrap">
               <div
