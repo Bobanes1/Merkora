@@ -461,7 +461,7 @@ export function HomeworkStudio() {
       }
       if (!renderedPages.length) return;
       const pdfBytes = buildMultiPagePdf(renderedPages);
-      downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), `${baseFileName(activeDoc.title)}_ausgefuellt.pdf`);
+      downloadBlob(new Blob([pdfBytes.slice().buffer], { type: 'application/pdf' }), `${baseFileName(activeDoc.title)}_ausgefuellt.pdf`);
     } finally {
       setExportBusy(false);
     }
@@ -472,7 +472,7 @@ export function HomeworkStudio() {
     setExportBusy(true);
     try {
       const jpg = await renderAnnotatedImageToJpeg(pageBlob, activeDoc.annotations[page] ?? [], 0.95);
-      downloadBlob(new Blob([jpg.jpegBytes], { type: 'image/jpeg' }), `${baseFileName(activeDoc.title)}_seite_${page}.jpg`);
+      downloadBlob(new Blob([jpg.jpegBytes.slice().buffer], { type: 'image/jpeg' }), `${baseFileName(activeDoc.title)}_seite_${page}.jpg`);
     } finally {
       setExportBusy(false);
     }
@@ -483,7 +483,7 @@ export function HomeworkStudio() {
     const html = docEditRef.current?.innerHTML ?? activeDoc.docHtml ?? '';
     const bytes = buildDocxBytes(activeDoc.title, html);
     downloadBlob(
-      new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }),
+      new Blob([bytes.slice().buffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }),
       `${baseFileName(activeDoc.title)}_ausgefuellt.docx`,
     );
   };
