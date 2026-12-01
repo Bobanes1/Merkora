@@ -114,7 +114,11 @@ export function FloatingWindow({ id, win, title, badge, icon, defaultPos, width 
         onLostPointerCapture={() => (drag.current = null)}
       >
         <span className="tool-win-title">
-          {icon}
+          {icon && (
+            <span className="tool-win-ico" aria-hidden="true">
+              {icon}
+            </span>
+          )}
           <b>{title}</b>
           {badge && <span className="tool-win-badge">{badge}</span>}
         </span>

@@ -1,26 +1,15 @@
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  IconCalendar,
-  IconChart,
-  IconChecklist,
+  IconChevron,
   IconChevronDown,
-  IconCode,
-  IconGrid,
-  IconHeadphones,
-  IconHeart,
-  IconImage,
-  IconMindmap,
-  IconMusic,
-  IconNote,
+  IconEye,
+  IconHome,
   IconPopout,
   IconSearch,
   IconSidebar,
-  IconSparkle,
   IconStar,
   IconStarLine,
-  IconTarget,
-  IconTimer,
 } from '../components/Icons';
 import { Sheet } from '../components/Sheet';
 import { Lab, LAB_DEFAULTS, LAB_TITLES } from '../components/labs/Labs';
@@ -34,6 +23,14 @@ import { PianoTool } from '../components/tools/PianoTool';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
 import { ScratchpadTool } from '../components/tools/ScratchpadTool';
 import { SoundsTool } from '../components/tools/SoundsTool';
+import {
+  TOOL_GROUPS,
+  TOOL_TABS,
+  ToolsBentoHub,
+  type Tab,
+  type ToolId,
+  type ToolTabDef,
+} from '../components/tools/ToolsBentoHub';
 import { VisualLibraryTool } from '../components/tools/VisualLibraryTool';
 import { WorkPlanner } from '../components/tools/WorkPlanner';
 import { useAmbient } from '../lib/ambient';
@@ -41,89 +38,60 @@ import { usePhone } from '../lib/phone';
 import { fmtClock, usePomodoro } from '../lib/pomodoro';
 import { remaining } from '../lib/pomodoroRule';
 import { setSettings, useStore } from '../lib/store';
-import { toolWindows, type ToolWindowId } from '../lib/toolWindows';
+import { toolWindows } from '../lib/toolWindows';
 import { DAY, dayKey } from '../lib/util';
 import CalendarPage from './Calendar';
 import Todos from './Todos';
 
-type Tab =
-  | 'todos'
-  | 'plan'
-  | 'exams'
-  | 'pomodoro'
-  | 'sounds'
-  | 'notes'
-  | 'breath'
-  | 'visuals'
-  | 'models3d'
-  | 'code'
-  | 'logic'
-  | 'calc'
-  | 'labs'
-  | 'periodic'
-  | 'piano';
-
-type TabGroup = 'plan' | 'focus' | 'stem' | 'creative';
-
-type TabDef = {
-  id: Tab;
-  group: TabGroup;
-  label: string;
-  keywords: string;
-  popupId?: ToolWindowId;
-  icon: (p: { size?: number }) => ReactElement;
-};
-
-const TABS: TabDef[] = [
-  { id: 'todos', group: 'plan', label: 'To-do-Liste', keywords: 'aufgaben liste check', popupId: 'todos', icon: IconChecklist },
-  { id: 'plan', group: 'plan', label: 'Arbeitsplanung', keywords: 'zeitplan woche plan', icon: IconSparkle },
-  { id: 'exams', group: 'plan', label: 'Prüfungen', keywords: 'kalender klausur termin', icon: IconCalendar },
-  { id: 'pomodoro', group: 'focus', label: 'Pomodoro-Timer', keywords: 'timer uhr fokus pause', popupId: 'pomodoro', icon: IconTimer },
-  { id: 'sounds', group: 'focus', label: 'Klänge', keywords: 'musik regen lofi ambient audio', popupId: 'sounds', icon: IconHeadphones },
-  { id: 'notes', group: 'focus', label: 'Notizblock', keywords: 'notizen schreiben skizze', popupId: 'notes', icon: IconNote },
-  { id: 'breath', group: 'focus', label: 'Atem-Reset', keywords: 'entspannen pause atmen', icon: IconHeart },
-  { id: 'code', group: 'stem', label: 'Code-Spielwiese', keywords: 'java python javascript sql programmieren', icon: IconCode },
-  { id: 'logic', group: 'stem', label: 'Logik-Labor', keywords: 'logisim gatter and or xor cpu alu schaltung digitaltechnik computer', popupId: 'logic', icon: IconGrid },
-  { id: 'calc', group: 'stem', label: 'Rechner', keywords: 'taschenrechner formel mathe', popupId: 'calc', icon: IconTarget },
-  { id: 'labs', group: 'stem', label: 'Mathe-Labore', keywords: 'simulation graphen statistik funktionen', icon: IconChart },
-  { id: 'periodic', group: 'stem', label: 'Periodensystem', keywords: 'chemie elemente pse', icon: IconGrid },
-  { id: 'visuals', group: 'creative', label: 'Grafiken', keywords: 'diagramme bilder vorlagen', icon: IconImage },
-  { id: 'models3d', group: 'creative', label: '3D-Modelle', keywords: 'dna herz molekül 3d anatomie', icon: IconMindmap },
-  { id: 'piano', group: 'creative', label: 'Klavier', keywords: 'musik klaviatur akkorde tonleiter', icon: IconMusic },
-];
-
-const GROUPS: { id: TabGroup; label: string }[] = [
-  { id: 'plan', label: 'Planen' },
-  { id: 'focus', label: 'Fokus' },
-  { id: 'stem', label: 'MINT & Code' },
-  { id: 'creative', label: 'Visuell & Kreativ' },
-];
-
-/** Phone: grouped area picker sheet with live badges. */
-function ToolPicker({ tab, setTab, badges }: { tab: Tab; setTab: (t: Tab) => void; badges: Partial<Record<Tab, string>> }) {
+/** Phone: grouped area picker sheet with Übersicht & live badges. */
+function ToolPicker({ tab, setTab, badges }: { tab: Tab; setTab: (t: Tab) => void; badges: Partial<Record<ToolId, string>> }) {
   const [open, setOpen] = useState(false);
-  const cur = TABS.find((t) => t.id === tab)!;
+  const cur = tab === 'hub' ? null : TOOL_TABS.find((t) => t.id === tab) ?? null;
   return (
     <>
-      <button type="button" className={`tools-picker mode-${cur.id}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className={`tools-picker mode-${cur ? cur.id : 'hub'}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
         <span className="tools-picker-icon">
-          <cur.icon size={18} />
+          {cur ? <cur.icon size={18} /> : <IconHome size={18} />}
         </span>
         <span className="grow">
-          <small>{GROUPS.find((g) => g.id === cur.group)?.label}</small>
-          <b>{cur.label}</b>
+          <small>{cur ? TOOL_GROUPS.find((g) => g.id === cur.group)?.label : 'Dashboard'}</small>
+          <b>{cur ? cur.label : 'Übersicht'}</b>
         </span>
-        {badges[cur.id] && <span className="tab-badge">{badges[cur.id]}</span>}
+        {cur && badges[cur.id] && <span className="tab-badge">{badges[cur.id]}</span>}
         <IconChevronDown size={18} />
       </button>
       {open && (
         <Sheet title="Merkora Tools" onClose={() => setOpen(false)}>
           <div className="sheet-list" role="listbox" aria-label="Bereich wählen">
-            {GROUPS.map((g) => (
+            <div className="sheet-group">
+              <button
+                type="button"
+                role="option"
+                aria-selected={tab === 'hub'}
+                className={`mode-hub ${tab === 'hub' ? 'on' : ''}`}
+                onClick={() => (setTab('hub'), setOpen(false))}
+              >
+                <IconHome size={19} /> <span className="grow">Übersicht</span>
+              </button>
+            </div>
+            {TOOL_GROUPS.map((g) => (
               <div key={g.id} className="sheet-group">
                 <small className="muted sheet-group-label">{g.label}</small>
-                {TABS.filter((t) => t.group === g.id).map((t) => (
-                  <button key={t.id} type="button" role="option" aria-selected={t.id === tab} className={`mode-${t.id} ${t.id === tab ? 'on' : ''}`} onClick={() => (setTab(t.id), setOpen(false))}>
+                {TOOL_TABS.filter((t) => t.group === g.id).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="option"
+                    aria-selected={t.id === tab}
+                    className={`mode-${t.id} ${t.id === tab ? 'on' : ''}`}
+                    onClick={() => (setTab(t.id), setOpen(false))}
+                  >
                     <t.icon size={19} /> <span className="grow">{t.label}</span>
                     {badges[t.id] && <span className="tab-badge">{badges[t.id]}</span>}
                   </button>
@@ -138,27 +106,44 @@ function ToolPicker({ tab, setTab, badges }: { tab: Tab; setTab: (t: Tab) => voi
 }
 
 /**
- * Merkora Tools: calm left-sidebar workspace for planning, focus & subject tools – all working offline.
+ * Merkora Tools: Studio-Rail + Bento-Dashboard workspace for planning, focus & subject tools – all working offline.
  */
 export default function Tools() {
   const [params, setParams] = useSearchParams();
   const rawParam = params.get('tab');
   // keep legacy ?tab=java working smoothly
   const mapped = rawParam === 'java' ? 'code' : rawParam;
-  const tab: Tab = mapped && TABS.some((t) => t.id === mapped) ? (mapped as Tab) : 'todos';
-  const setTab = (id: Tab) => setParams({ tab: id }, { replace: true });
+  const tab: Tab = mapped && TOOL_TABS.some((t) => t.id === mapped) ? (mapped as ToolId) : 'hub';
+  const setTab = (id: Tab) => {
+    if (id === 'hub') setParams({}, { replace: true });
+    else setParams({ tab: id }, { replace: true });
+  };
   const phone = usePhone();
   const [query, setQuery] = useState('');
+  const [zenMode, setZenMode] = useState(false);
+
+  useEffect(() => {
+    if (!zenMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZenMode(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zenMode]);
+
+  useEffect(() => {
+    if (tab === 'hub' && zenMode) setZenMode(false);
+  }, [tab, zenMode]);
 
   const data = useStore((s) => s.data);
   const pomo = usePomodoro();
   const amb = useAmbient();
 
-  const collapsed = !!data.settings.toolsSidebarCollapsed;
-  const pinnedIds = (data.settings.pinnedTools ?? []).filter((id): id is Tab => TABS.some((t) => t.id === id));
-  const pinnedSet = new Set<Tab>(pinnedIds);
+  const collapsed = data.settings.toolsSidebarCollapsed ?? true;
+  const pinnedIds = (data.settings.pinnedTools ?? []).filter((id): id is ToolId => TOOL_TABS.some((t) => t.id === id));
+  const pinnedSet = new Set<ToolId>(pinnedIds);
 
-  const togglePin = (id: Tab) => {
+  const togglePin = (id: ToolId) => {
     const next = pinnedSet.has(id) ? pinnedIds.filter((x) => x !== id) : [...pinnedIds, id];
     setSettings({ pinnedTools: next });
   };
@@ -177,8 +162,8 @@ export default function Tools() {
   })();
   const soundCount = Object.keys(amb.playing).length;
 
-  // Only live / actionable badges in the sidebar to keep navigation calm
-  const badges: Partial<Record<Tab, string>> = {
+  // Only live / actionable badges in the navigation to keep it calm
+  const badges: Partial<Record<ToolId, string>> = {
     ...(openToday > 0 ? { todos: String(openToday) } : openAll > 0 ? { todos: String(openAll) } : {}),
     ...(pomo.running ? { pomodoro: fmtClock(remaining(pomo, now)) } : {}),
     ...(soundCount > 0 ? { sounds: amb.paused ? '⏸' : '●' } : {}),
@@ -186,11 +171,12 @@ export default function Tools() {
   };
 
   const q = query.trim().toLowerCase();
-  const matches = (t: TabDef) => !q || t.label.toLowerCase().includes(q) || t.keywords.includes(q);
-  const pinnedTabs = !q ? pinnedIds.map((id) => TABS.find((t) => t.id === id)!).filter(Boolean) : [];
-  const curTab = TABS.find((t) => t.id === tab)!;
+  const matches = (t: ToolTabDef) => !q || t.label.toLowerCase().includes(q) || t.keywords.includes(q);
+  const pinnedTabs = !q ? pinnedIds.map((id) => TOOL_TABS.find((t) => t.id === id)!).filter(Boolean) : [];
+  const curTab = tab === 'hub' ? null : TOOL_TABS.find((t) => t.id === tab) ?? null;
+  const curGroup = curTab ? TOOL_GROUPS.find((g) => g.id === curTab.group) : null;
 
-  const renderNavItem = (t: TabDef, keyPrefix: string) => {
+  const renderNavItem = (t: ToolTabDef, keyPrefix: string) => {
     const active = tab === t.id;
     const pinned = pinnedSet.has(t.id);
     const badge = badges[t.id];
@@ -201,7 +187,8 @@ export default function Tools() {
           role="tab"
           aria-selected={active}
           className="tools-nav-btn"
-          title={collapsed ? t.label : undefined}
+          title={collapsed ? (badge ? `${t.label} (${badge})` : t.label) : undefined}
+          data-tip={collapsed ? t.label : undefined}
           onClick={() => setTab(t.id)}
         >
           <span className="tools-nav-ico" aria-hidden="true">
@@ -249,6 +236,10 @@ export default function Tools() {
 
   const content = (
     <div className="tools-content" key={tab}>
+      {tab === 'hub' && (
+        <ToolsBentoHub badges={badges} pinnedIds={pinnedIds} onTogglePin={togglePin} onSelect={setTab} />
+      )}
+
       {tab === 'todos' && <Todos embedded />}
 
       {tab === 'plan' && <WorkPlanner />}
@@ -315,11 +306,13 @@ export default function Tools() {
   if (phone) {
     return (
       <div className="page tools-page" data-mode={tab}>
-        <div className="page-head">
-          <div>
-            <h1>Merkora Tools</h1>
+        {tab !== 'hub' && (
+          <div className="page-head">
+            <div>
+              <h1>Merkora Tools</h1>
+            </div>
           </div>
-        </div>
+        )}
         <ToolPicker tab={tab} setTab={setTab} badges={badges} />
         {content}
       </div>
@@ -328,75 +321,137 @@ export default function Tools() {
 
   return (
     <div className="page wide tools-page" data-mode={tab}>
-      <div className={`tools-shell${collapsed ? ' collapsed' : ''}`}>
-        <aside className="tools-sidebar" aria-label="Merkora Tools Navigation">
-          <div className="tools-sidebar-head">
-            {!collapsed && <span className="tools-sidebar-title">Tools</span>}
-            <button
-              type="button"
-              className="icon-btn sm"
-              title={collapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen'}
-              aria-label={collapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen'}
-              aria-expanded={!collapsed}
-              onClick={toggleCollapsed}
-            >
-              <IconSidebar size={16} />
-            </button>
-          </div>
-
-          {!collapsed && (
-            <div className="tools-sidebar-search">
-              <IconSearch size={13} />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Tool filtern …"
-                aria-label="Tools filtern"
-              />
-              {query && (
-                <button type="button" className="tools-search-clear" aria-label="Filter leeren" onClick={() => setQuery('')}>
-                  ×
-                </button>
-              )}
+      <div className={`tools-shell${collapsed ? ' collapsed' : ''}${zenMode ? ' zen' : ''}`}>
+        {!zenMode && (
+          <aside className="tools-sidebar" aria-label="Merkora Tools Navigation">
+            <div className="tools-sidebar-head">
+              {!collapsed && <span className="tools-sidebar-title">Tools</span>}
+              <button
+                type="button"
+                className="icon-btn sm"
+                title={collapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen'}
+                aria-label={collapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen'}
+                aria-expanded={!collapsed}
+                onClick={toggleCollapsed}
+              >
+                <IconSidebar size={16} />
+              </button>
             </div>
-          )}
 
-          <nav className="tools-nav" role="tablist" aria-orientation="vertical" aria-label="Tools-Bereiche">
-            {pinnedTabs.length > 0 && (
-              <div className="tools-nav-group">
-                {!collapsed && <span className="tools-nav-group-label">Angeheftet</span>}
-                {pinnedTabs.map((t) => renderNavItem(t, 'pin'))}
+            {!collapsed && (
+              <div className="tools-sidebar-search">
+                <IconSearch size={13} />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Tool filtern …"
+                  aria-label="Tools filtern"
+                />
+                {query && (
+                  <button type="button" className="tools-search-clear" aria-label="Filter leeren" onClick={() => setQuery('')}>
+                    ×
+                  </button>
+                )}
               </div>
             )}
 
-            {GROUPS.map((g) => {
-              const items = TABS.filter((t) => t.group === g.id && matches(t));
-              if (!items.length) return null;
-              return (
-                <div key={g.id} className="tools-nav-group">
-                  {!collapsed ? <span className="tools-nav-group-label">{g.label}</span> : <div className="tools-nav-sep" />}
-                  {items.map((t) => renderNavItem(t, g.id))}
+            <nav className="tools-nav" role="tablist" aria-orientation="vertical" aria-label="Tools-Bereiche">
+              <div className="tools-nav-group">
+                <div className={`tools-nav-row mode-hub${tab === 'hub' ? ' on' : ''}`}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === 'hub'}
+                    className="tools-nav-btn"
+                    title={collapsed ? 'Übersicht' : undefined}
+                    data-tip={collapsed ? 'Übersicht' : undefined}
+                    onClick={() => setTab('hub')}
+                  >
+                    <span className="tools-nav-ico" aria-hidden="true">
+                      <IconHome size={16} />
+                    </span>
+                    {!collapsed && <span className="tools-nav-label">Übersicht</span>}
+                  </button>
                 </div>
-              );
-            })}
+              </div>
 
-            {q && TABS.every((t) => !matches(t)) && !collapsed && (
-              <p className="muted small tools-nav-empty">Kein Tool für „{query}“.</p>
-            )}
-          </nav>
-        </aside>
+              {pinnedTabs.length > 0 && (
+                <div className="tools-nav-group">
+                  {!collapsed ? <span className="tools-nav-group-label">Angeheftet</span> : <div className="tools-nav-sep" />}
+                  {pinnedTabs.map((t) => renderNavItem(t, 'pin'))}
+                </div>
+              )}
+
+              {TOOL_GROUPS.map((g) => {
+                const items = TOOL_TABS.filter((t) => t.group === g.id && matches(t));
+                if (!items.length) return null;
+                return (
+                  <div key={g.id} className="tools-nav-group">
+                    {!collapsed ? <span className="tools-nav-group-label">{g.label}</span> : <div className="tools-nav-sep" />}
+                    {items.map((t) => renderNavItem(t, g.id))}
+                  </div>
+                );
+              })}
+
+              {q && TOOL_TABS.every((t) => !matches(t)) && !collapsed && (
+                <p className="muted small tools-nav-empty">Kein Tool für „{query}“.</p>
+              )}
+            </nav>
+          </aside>
+        )}
 
         <div className="tools-main">
-          {collapsed && curTab.popupId && (
-            <div className="tools-main-bar">
-              <span className="tools-main-bar-title">
-                <curTab.icon size={15} /> {curTab.label}
-              </span>
-              <button type="button" className="btn ghost sm" onClick={() => toolWindows.toggle(curTab.popupId!)}>
-                <IconPopout size={13} /> Als Popup öffnen
-              </button>
-            </div>
+          {curTab && (
+            <header className="tools-stage-bar">
+              <div className="tools-stage-crumb">
+                <button type="button" className="btn ghost sm tools-stage-back" onClick={() => setTab('hub')}>
+                  <IconHome size={14} /> Übersicht
+                </button>
+                <span className="tools-stage-sep" aria-hidden="true">
+                  <IconChevron size={13} />
+                </span>
+                <span className="tools-stage-ico" aria-hidden="true">
+                  <curTab.icon size={15} />
+                </span>
+                <span className="tools-stage-title">
+                  <b>{curTab.label}</b>
+                  {curGroup && <small>{curGroup.label}</small>}
+                </span>
+              </div>
+
+              <div className="tools-stage-actions">
+                <button
+                  type="button"
+                  className={`btn ghost sm${pinnedSet.has(curTab.id) ? ' is-pinned' : ''}`}
+                  title={pinnedSet.has(curTab.id) ? 'Aus Favoriten lösen' : 'Oben anheften'}
+                  onClick={() => togglePin(curTab.id)}
+                >
+                  {pinnedSet.has(curTab.id) ? <IconStar size={14} /> : <IconStarLine size={14} />}
+                  <span className="tools-stage-btn-lbl">{pinnedSet.has(curTab.id) ? 'Angeheftet' : 'Anheften'}</span>
+                </button>
+                {curTab.popupId && (
+                  <button
+                    type="button"
+                    className="btn outline sm"
+                    onClick={() => toolWindows.toggle(curTab.popupId!)}
+                  >
+                    <IconPopout size={14} />
+                    <span className="tools-stage-btn-lbl">Als Popup</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`btn ghost sm${zenMode ? ' on' : ''}`}
+                  title={zenMode ? 'Seitenleiste einblenden (Esc)' : 'Fokus-Modus ohne Seitenleiste'}
+                  aria-pressed={zenMode}
+                  onClick={() => setZenMode((v) => !v)}
+                >
+                  <IconEye size={14} />
+                  <span className="tools-stage-btn-lbl">{zenMode ? 'Leiste zeigen' : 'Fokus'}</span>
+                </button>
+              </div>
+            </header>
           )}
           {content}
         </div>
