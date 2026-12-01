@@ -450,12 +450,12 @@ export async function synthesizeLineWav(text: string, voiceId: string): Promise<
     const resp = await fetch(`data:audio/wav;base64,${b64}`);
     const buf = await resp.arrayBuffer();
     bytes = new Uint8Array(buf);
-    blob = new Blob([bytes], { type: 'audio/wav' });
+    blob = new Blob([bytes as BlobPart], { type: 'audio/wav' });
   } catch {
     const bin = atob(b64);
     bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    blob = new Blob([bytes], { type: 'audio/wav' });
+    blob = new Blob([bytes as BlobPart], { type: 'audio/wav' });
   }
   const url = URL.createObjectURL(blob);
   if (wavBytesCache.size >= 120) {

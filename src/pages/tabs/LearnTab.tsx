@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playUi } from '../../lib/uiSound';
 import { IconBulb, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPlus, IconShuffle, IconSparkle } from '../../components/Icons';
 import { CardContent, lookOf } from '../../components/CardContent';
