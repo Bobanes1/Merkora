@@ -47,7 +47,7 @@ export function ToolWindows() {
         badge={openTodos > 0 ? String(openTodos) : undefined}
         icon={<IconChecklist size={15} />}
         defaultPos={{ right: 280, bottom: 24 }}
-        width={310}
+        width={380}
       >
         <TodoTool compact />
       </FloatingWindow>

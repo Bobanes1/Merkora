@@ -6,12 +6,12 @@ import { IconSearch } from '../Icons';
 type Cat = 'all' | 'space' | 'bio' | 'phys' | 'tech' | 'soc';
 
 const CAT_LABEL: Record<Cat, string> = {
-  all: 'Alle (30)',
+  all: 'Alle',
   space: 'Erde & Weltall',
-  bio: 'Mensch & Biologie',
+  bio: 'Biologie',
   phys: 'Physik & Chemie',
   tech: 'Informatik',
-  soc: 'Wirtschaft, Recht & Musik',
+  soc: 'Wirtschaft & Recht',
 };
 
 const CAT_OF: Record<string, Cat> = {
@@ -22,7 +22,7 @@ const CAT_OF: Record<string, Cat> = {
   wirtschaftskreislauf: 'soc', angebot_nachfrage: 'soc', gewaltenteilung: 'soc', musik_kreis: 'soc',
 };
 
-/** Interactive browser for all 30 handcrafted animated Studyflix visual presets. */
+/** Interactive Master-Detail Studio for all 30 handcrafted animated Studyflix visual presets. */
 export function VisualLibraryTool() {
   const [cat, setCat] = useState<Cat>('all');
   const [query, setQuery] = useState('');
@@ -49,58 +49,66 @@ export function VisualLibraryTool() {
       <div className="panel-head">
         <div>
           <h2>Interaktive Grafik-Bibliothek</h2>
-          <p className="muted small">Alle {VISUAL_PRESETS.length} animierten Lern-Szenen direkt erkunden – Bestandteile anklicken, Zustände umschalten oder den Rundgang starten.</p>
+          <p className="muted small">
+            Alle {VISUAL_PRESETS.length} animierten Lern-Szenen direkt erkunden – links auswählen, rechts Bestandteile anklicken &amp; Zustände umschalten.
+          </p>
         </div>
       </div>
 
-      <div className="visual-lib-stage">
-        <BuildFigure
-          key={active.id}
-          diagram={{ type: 'preset', preset: active.id, title: active.title }}
-          caption={active.summary}
-        />
-      </div>
+      <div className="visual-lib-studio">
+        <aside className="visual-lib-sidebar" aria-label="Grafik-Szenen">
+          <label className="search visual-lib-search">
+            <IconSearch size={15} />
+            <input
+              type="search"
+              placeholder="Thema suchen (z. B. Herz, Motor, pH …)"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
 
-      <div className="visual-lib-controls">
-        <label className="search visual-lib-search">
-          <IconSearch size={15} />
-          <input
-            type="search"
-            placeholder="Thema suchen (z. B. Herz, Motor, pH, Planeten …)"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-        <div className="chips">
-          {(Object.keys(CAT_LABEL) as Cat[]).map((c) => (
-            <button key={c} type="button" className={'chip' + (cat === c ? ' on' : '')} onClick={() => setCat(c)}>
-              {CAT_LABEL[c]}
-            </button>
-          ))}
+          <div className="chips">
+            {(Object.keys(CAT_LABEL) as Cat[]).map((c) => (
+              <button key={c} type="button" className={'chip' + (cat === c ? ' on' : '')} onClick={() => setCat(c)}>
+                {CAT_LABEL[c]}
+              </button>
+            ))}
+          </div>
+
+          <div className="visual-lib-list" role="listbox" aria-label="Szenen-Liste">
+            {filtered.map((p) => {
+              const on = p.id === active.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  className={'visual-lib-card' + (on ? ' on' : '')}
+                  onClick={() => setSelectedId(p.id)}
+                >
+                  <div className="visual-lib-card-head">
+                    <b>{p.title}</b>
+                    {p.states?.length ? <span className="badge ok">{p.states.length} Zustände</span> : null}
+                  </div>
+                  <small className="muted">{p.summary}</small>
+                  <span className="visual-lib-meta">{p.parts.length} klickbare Teile</span>
+                </button>
+              );
+            })}
+            {!filtered.length && <p className="muted small">Keine Grafik passt zur Suche „{query}“.</p>}
+          </div>
+        </aside>
+
+        <div className="visual-lib-stage-col">
+          <div className="visual-lib-stage">
+            <BuildFigure
+              key={active.id}
+              diagram={{ type: 'preset', preset: active.id, title: active.title }}
+              caption={active.summary}
+            />
+          </div>
         </div>
-      </div>
-
-      <div className="visual-lib-grid">
-        {filtered.map((p) => {
-          const on = p.id === active.id;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              className={'visual-lib-card' + (on ? ' on' : '')}
-              aria-pressed={on}
-              onClick={() => setSelectedId(p.id)}
-            >
-              <div className="visual-lib-card-head">
-                <b>{p.title}</b>
-                {p.states?.length ? <span className="badge ok">{p.states.length} Zustände</span> : null}
-              </div>
-              <small className="muted">{p.summary}</small>
-              <span className="visual-lib-meta">{p.parts.length} klickbare Teile</span>
-            </button>
-          );
-        })}
-        {!filtered.length && <p className="muted small">Keine Grafik passt zur Suche „{query}“.</p>}
       </div>
     </section>
   );

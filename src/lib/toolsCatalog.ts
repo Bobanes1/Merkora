@@ -1,0 +1,190 @@
+import type { ToolWindowId } from './toolWindows';
+
+export type ToolId =
+  | 'todos'
+  | 'plan'
+  | 'exams'
+  | 'pomodoro'
+  | 'sounds'
+  | 'notes'
+  | 'breath'
+  | 'visuals'
+  | 'models3d'
+  | 'code'
+  | 'logic'
+  | 'calc'
+  | 'labs'
+  | 'periodic'
+  | 'piano';
+
+export type ToolsRouteTab = 'hub' | ToolId;
+
+export type ToolGroupId = 'plan' | 'focus' | 'stem' | 'creative';
+
+export type ToolMeta = {
+  id: ToolId;
+  group: ToolGroupId;
+  label: string;
+  desc: string;
+  keywords: string;
+  popupId?: ToolWindowId;
+};
+
+export const TOOL_GROUPS: { id: ToolGroupId; label: string }[] = [
+  { id: 'plan', label: 'Planen' },
+  { id: 'focus', label: 'Fokus' },
+  { id: 'stem', label: 'MINT & Code' },
+  { id: 'creative', label: 'Visuell & Kreativ' },
+];
+
+export const TOOL_CATALOG: ToolMeta[] = [
+  {
+    id: 'todos',
+    group: 'plan',
+    label: 'To-do-Liste',
+    desc: 'Aufgaben nach Fälligkeit, Priorität, Deck & Lernplan organisieren.',
+    keywords: 'aufgaben liste check todo erledigen',
+    popupId: 'todos',
+  },
+  {
+    id: 'plan',
+    group: 'plan',
+    label: 'Arbeitsplanung',
+    desc: 'Wochen- & Tagesplan passend zu Energie, Pausen und Modulen.',
+    keywords: 'zeitplan woche plan tagesplan lernen',
+  },
+  {
+    id: 'exams',
+    group: 'plan',
+    label: 'Prüfungen',
+    desc: 'Klausurtermine, Countdowns und Lernziele im Überblick.',
+    keywords: 'kalender klausur termin prüfung countdown',
+  },
+  {
+    id: 'pomodoro',
+    group: 'focus',
+    label: 'Pomodoro-Timer',
+    desc: 'Fokusrunden mit automatischen Pausen & Lernzeit-Erfassung.',
+    keywords: 'timer uhr fokus pause pomodoro',
+    popupId: 'pomodoro',
+  },
+  {
+    id: 'sounds',
+    group: 'focus',
+    label: 'Klänge',
+    desc: 'Ambient-Mixes aus Natur, Bibliothek & Lo-Fi komplett offline.',
+    keywords: 'musik regen lofi ambient audio soundscapes',
+    popupId: 'sounds',
+  },
+  {
+    id: 'notes',
+    group: 'focus',
+    label: 'Notizblock',
+    desc: 'Schnelle Notizen und Skizzen parallel zum Lernen.',
+    keywords: 'notizen schreiben skizze scratchpad',
+    popupId: 'notes',
+  },
+  {
+    id: 'breath',
+    group: 'focus',
+    label: 'Atem-Reset',
+    desc: '4-7-8 & Box-Breathing für ruhigen Fokus zwischen Lernblöcken.',
+    keywords: 'entspannen pause atmen breathing',
+  },
+  {
+    id: 'code',
+    group: 'stem',
+    label: 'Code-Spielwiese',
+    desc: 'Python, JavaScript, SQL & Java mit Autocomplete offline ausführen.',
+    keywords: 'java python javascript sql programmieren editor ide',
+  },
+  {
+    id: 'logic',
+    group: 'stem',
+    label: 'Logik-Labor',
+    desc: 'Logikgatter, Wahrheitstabellen & CPU-Simulator (Logisim-Stil).',
+    keywords: 'logisim gatter and or xor cpu alu schaltung digitaltechnik computer',
+    popupId: 'logic',
+  },
+  {
+    id: 'calc',
+    group: 'stem',
+    label: 'Rechner',
+    desc: 'Wissenschaftlicher Rechner mit Formeln & Einheiten.',
+    keywords: 'taschenrechner formel mathe einheiten',
+    popupId: 'calc',
+  },
+  {
+    id: 'labs',
+    group: 'stem',
+    label: 'Mathe-Labore',
+    desc: 'Interaktive Graphen, Statistik & Simulationen ohne KI.',
+    keywords: 'simulation graphen statistik funktionen mathe',
+  },
+  {
+    id: 'periodic',
+    group: 'stem',
+    label: 'Periodensystem',
+    desc: 'Alle 118 Elemente mit Datenblatt & Schalenmodell.',
+    keywords: 'chemie elemente pse periodensystem',
+  },
+  {
+    id: 'visuals',
+    group: 'creative',
+    label: 'Grafiken',
+    desc: 'Animierte Diagramme & interaktive Lernmodelle.',
+    keywords: 'diagramme bilder vorlagen grafiken',
+  },
+  {
+    id: 'models3d',
+    group: 'creative',
+    label: '3D-Modelle',
+    desc: 'DNA, Moleküle, Anatomie & Vektoren interaktiv in 3D.',
+    keywords: 'dna herz molekül 3d anatomie',
+  },
+  {
+    id: 'piano',
+    group: 'creative',
+    label: 'Klavier',
+    desc: 'Studio-Klaviatur mit Akkorden, Tonleitern & Takt.',
+    keywords: 'musik klaviatur akkorde tonleiter piano',
+  },
+];
+
+const TOOL_ID_SET = new Set<string>(TOOL_CATALOG.map((t) => t.id));
+
+export function isToolId(value: string | null | undefined): value is ToolId {
+  return !!value && TOOL_ID_SET.has(value);
+}
+
+/** Resolves a `?tab=` query param (including legacy `?tab=java`) to a valid tool or `'hub'`. */
+export function resolveToolTab(rawParam: string | null | undefined): ToolsRouteTab {
+  if (!rawParam) return 'hub';
+  const mapped = rawParam === 'java' ? 'code' : rawParam;
+  return isToolId(mapped) ? mapped : 'hub';
+}
+
+export function getToolMeta(id: ToolId): ToolMeta {
+  return TOOL_CATALOG.find((t) => t.id === id)!;
+}
+
+/** Filters tools by free-text query (label, description, keywords) and optional category group. */
+export function filterTools(query: string, group: 'all' | ToolGroupId = 'all'): ToolMeta[] {
+  const q = query.trim().toLowerCase();
+  return TOOL_CATALOG.filter((t) => {
+    if (group !== 'all' && t.group !== group) return false;
+    if (!q) return true;
+    return (
+      t.label.toLowerCase().includes(q) ||
+      t.desc.toLowerCase().includes(q) ||
+      t.keywords.toLowerCase().includes(q)
+    );
+  });
+}
+
+/** Maintains a deduplicated MRU list of recently opened tool IDs. */
+export function pushRecentTool(prev: ToolId[], id: ToolId, max = 4): ToolId[] {
+  if (max <= 0) return [];
+  const next = [id, ...prev.filter((x) => x !== id)];
+  return next.slice(0, max);
+}
