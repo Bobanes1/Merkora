@@ -34,7 +34,7 @@ export function WhiteboardTool() {
   const [items, setItems] = useState<BoardItem[]>(loadBoard);
   const [tool, setTool] = useState<DrawTool>('pen');
   const [color, setColor] = useState(COLORS[0]);
-  const [strokeW, setStrokeW] = useState(2.5);
+  const [strokeW, setStrokeW] = useState(3);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<BoardItem | null>(null);
   const [textDraft, setTextDraft] = useState('');
@@ -217,11 +217,31 @@ export function WhiteboardTool() {
           ))}
         </div>
 
-        <select className="input sm" value={strokeW} onChange={(e) => setStrokeW(Number(e.target.value))} aria-label="Strichstärke">
-          <option value={1.8}>Fein</option>
-          <option value={2.5}>Mittel</option>
-          <option value={4.5}>Stark</option>
-        </select>
+        <div className="wb-widths" role="radiogroup" aria-label="Strichstärke">
+          {(
+            [
+              [1.8, 6, 'Fein'],
+              [3, 10, 'Mittel'],
+              [5.2, 15, 'Stark'],
+            ] as [number, number, string][]
+          ).map(([val, px, label]) => {
+            const on = Math.abs(strokeW - val) < 0.6;
+            return (
+              <button
+                key={val}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className={`wb-width-btn${on ? ' on' : ''}`}
+                title={`Strichstärke: ${label}`}
+                aria-label={`Strichstärke ${label}`}
+                onClick={() => setStrokeW(val)}
+              >
+                <span className="wb-width-dot" style={{ width: px, height: px, background: color }} />
+              </button>
+            );
+          })}
+        </div>
 
         {(tool === 'sticky' || tool === 'text') && (
           <input

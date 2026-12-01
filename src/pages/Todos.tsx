@@ -98,8 +98,9 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [focus, setFocus] = useState(0);
-  const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
+  const [undo, setUndo] = useState<{ id: number; text: string; run: () => void } | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(undoTimer.current), []);
   const [adding, setAdding] = useState<string | null>(null);
   const [quickDraft, setQuickDraft] = useState('');
   const [party, setParty] = useState(0);
@@ -110,7 +111,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
 
   const offerUndo = (text: string, run: () => void) => {
     clearTimeout(undoTimer.current);
-    setUndo({ text, run });
+    setUndo({ id: Date.now(), text, run });
     undoTimer.current = setTimeout(() => setUndo(null), 7000);
   };
 
@@ -475,14 +476,36 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
           document.body,
         )}
 
-      {undo && (
-        <div className="todo-undo" role="status">
-          <span>{undo.text}</span>
-          <button type="button" className="btn outline sm" onClick={() => (undo.run(), setUndo(null))}>
-            Rückgängig
-          </button>
-        </div>
-      )}
+      {undo &&
+        createPortal(
+          <div className="todo-undo" role="status" key={undo.id}>
+            <span className="todo-undo-text">{undo.text}</span>
+            <button
+              type="button"
+              className="btn primary sm todo-undo-act"
+              onClick={() => {
+                clearTimeout(undoTimer.current);
+                undo.run();
+                setUndo(null);
+              }}
+            >
+              Rückgängig
+            </button>
+            <button
+              type="button"
+              className="icon-btn sm todo-undo-x"
+              aria-label="Hinweis schließen"
+              onClick={() => {
+                clearTimeout(undoTimer.current);
+                setUndo(null);
+              }}
+            >
+              <IconClose size={13} />
+            </button>
+            <span className="todo-undo-bar" aria-hidden="true" />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

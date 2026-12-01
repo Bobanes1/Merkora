@@ -13,6 +13,7 @@ import { QuickCaptureModal } from './QuickCaptureModal';
 import {
   IconCheck,
   IconClose,
+  IconDoc,
   IconHome,
   IconKey,
   IconLibrary,
@@ -209,6 +210,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </NavLink>
           <NavLink to="/skills" title="Skills" className={({ isActive }) => `nav-link nav-c3 ${isActive ? 'active' : ''}`}>
             <IconPractice /> <span className="nav-text">Skills</span>
+          </NavLink>
+          <NavLink to="/homework" title="Hausaufgaben-Studio" onClick={close} className={({ isActive }) => `nav-link nav-c4 ${isActive ? 'active' : ''}`}>
+            <IconDoc /> <span className="nav-text">Hausaufgaben</span>
           </NavLink>
           <NavLink to="/stats" title="Statistik" className={({ isActive }) => `nav-link nav-c5 ${isActive ? 'active' : ''}`}>
             <IconChart /> <span className="nav-text">Statistik</span>

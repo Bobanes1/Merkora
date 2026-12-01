@@ -9,6 +9,7 @@ import { CalculatorTool } from '../components/tools/CalculatorTool';
 import { CodePlaygroundTool } from '../components/tools/CodePlaygroundTool';
 import { FocusRoomOverlay } from '../components/tools/FocusRoomOverlay';
 import { GradeCalcTool } from '../components/tools/GradeCalcTool';
+import { HomeworkStudio } from '../components/tools/HomeworkStudio';
 import { LogicSimTool } from '../components/tools/LogicSimTool';
 import { Models3DTool } from '../components/tools/Models3DTool';
 import { NetLabTool } from '../components/tools/NetLabTool';
@@ -188,21 +189,30 @@ export default function Tools() {
     ...(nextExamDays !== null ? { exams: nextExamDays === 0 ? 'Heute' : `${nextExamDays} T` } : {}),
   };
 
-  const curTab = tab === 'hub' ? null : getToolMeta(tab);
+  const selectTool = (id: ToolsRouteTab) => {
+    if (id === 'focus') {
+      setFocusRoom(true);
+      return;
+    }
+    setTab(id);
+  };
+
+  const curTab = tab === 'hub' || tab === 'focus' ? null : getToolMeta(tab);
 
   const content = (
     <div className="tools-content" key={tab}>
-      {tab === 'hub' && (
+      {(tab === 'hub' || tab === 'focus') && (
         <ToolsHub
           badges={badges}
           pinnedIds={pinnedIds}
           onTogglePin={togglePin}
-          onSelect={(id) => setTab(id)}
-          onOpenFocusRoom={() => setFocusRoom(true)}
+          onSelect={(id) => selectTool(id)}
         />
       )}
 
       {tab === 'todos' && <Todos embedded />}
+
+      {tab === 'homework' && <HomeworkStudio />}
 
       {tab === 'plan' && <WorkPlanner />}
 
@@ -279,12 +289,18 @@ export default function Tools() {
     </div>
   );
 
+  const showFocus = focusRoom || tab === 'focus';
+  const closeFocus = () => {
+    setFocusRoom(false);
+    if (tab === 'focus') setTab('hub');
+  };
+
   if (phone) {
     return (
       <div className="page tools-page" data-mode={tab}>
-        {tab !== 'hub' && <ToolPicker tab={tab} setTab={setTab} badges={badges} />}
+        {tab !== 'hub' && tab !== 'focus' && <ToolPicker tab={tab} setTab={selectTool} badges={badges} />}
         {content}
-        {focusRoom && <FocusRoomOverlay onClose={() => setFocusRoom(false)} />}
+        {showFocus && <FocusRoomOverlay onClose={closeFocus} />}
       </div>
     );
   }
@@ -299,13 +315,13 @@ export default function Tools() {
             recentIds={recentIds}
             badges={badges}
             onBack={() => setTab('hub')}
-            onSelect={(id) => setTab(id)}
+            onSelect={(id) => selectTool(id)}
             onTogglePin={togglePin}
           />
         )}
         {content}
       </div>
-      {focusRoom && <FocusRoomOverlay onClose={() => setFocusRoom(false)} />}
+      {showFocus && <FocusRoomOverlay onClose={closeFocus} />}
     </div>
   );
 }

@@ -28,7 +28,7 @@ export type SoundId =
   | 'pad'
   | 'piano'
   | 'lofi'
-  | 'bowls';
+  | 'classical';
 export type SoundGroup = 'natur' | 'rauschen' | 'musik';
 export const SOUNDS: { id: SoundId; label: string; group: SoundGroup; hint: string; real?: boolean }[] = [
   { id: 'rain', label: 'Regen am Fenster', group: 'natur', hint: 'echte Aufnahme – warmer Landregen auf Glas', real: true },
@@ -46,9 +46,9 @@ export const SOUNDS: { id: SoundId; label: string; group: SoundGroup; hint: stri
   { id: 'brown', label: 'Braunes Rauschen', group: 'rauschen', hint: 'tief und weich – gut gegen Ablenkung' },
   { id: 'pink', label: 'Rosa Rauschen', group: 'rauschen', hint: 'ausgewogen, wie ein Wasserfall' },
   { id: 'white', label: 'Weißes Rauschen', group: 'rauschen', hint: 'hell, überdeckt Geräusche' },
-  { id: 'lofi', label: 'Lo-Fi Beats', group: 'musik', hint: 'echter Flügel, Vinyl-Wärme & 72-BPM-Groove', real: true },
-  { id: 'piano', label: 'Sanftes Klavier', group: 'musik', hint: 'echter Yamaha-Flügel, nie zweimal gleich', real: true },
-  { id: 'bowls', label: 'Klangschalen', group: 'musik', hint: 'echte Aufnahme – tibetische Klangschalen', real: true },
+  { id: 'lofi', label: 'Lo-Fi Beats', group: 'musik', hint: 'Study-Radio – wechselnde Jazz-Tracks, Bass, Melodien & Vinyl', real: true },
+  { id: 'piano', label: 'Sanftes Klavier', group: 'musik', hint: 'echter Yamaha-Flügel – ruhige Felt-Piano-Kompositionen', real: true },
+  { id: 'classical', label: 'Klassische Musik', group: 'musik', hint: 'Konzertflügel & Kammerstreicher – wechselnde Klassik-Sätze', real: true },
   { id: 'pad', label: 'Ruhige Klänge', group: 'musik', hint: 'langsame, warme Akkorde' },
 ];
 export const GROUP_LABEL: Record<SoundGroup, string> = { natur: 'Natur', rauschen: 'Orte & Rauschen', musik: 'Musik' };
@@ -67,7 +67,6 @@ export const REAL_SOUND_URL: Partial<Record<SoundId, string>> = {
   library: '/audio/ambient/library.mp3',
   train: '/audio/ambient/train.mp3',
   keyboard: '/audio/ambient/keyboard.mp3',
-  bowls: '/audio/ambient/bowls.mp3',
 };
 
 type Mix = Partial<Record<SoundId, number>>;
@@ -679,132 +678,763 @@ function buildSynth(id: SoundId, c: AudioContext, out: GainNode): () => void {
       break;
     }
     case 'piano': {
-      // Real Yamaha C5 Grand Piano (Salamander V3) playing calm, non-repeating pentatonic melodies
+      // Harmonious Felt-Piano Composition Engine (Einaudi / Nils Frahm style):
+      // 6 evolving progressions in rotating keys, flowing left-hand arpeggios & stepwise lyrical right-hand phrases
       preloadPianoSamples(c);
-      const scale = [60, 62, 64, 67, 69, 72, 74, 76];
+      const feltLp = filter(c, 'lowpass', 2150, 0.55);
       const g = c.createGain();
-      g.gain.value = 0.85;
+      g.gain.value = 0.88;
+      feltLp.connect(g);
       g.connect(out);
       g.connect(reverbIn!);
-      let next = c.currentTime + 0.2;
+
+      const playKey = (n: number, at: number, dur: number, vel: number) => {
+        const hum = at + rnd(-0.012, 0.014);
+        if (!playSampledGrandNote(c, feltLp, reverbIn, n, Math.max(c.currentTime, hum), dur, vel)) {
+          tone(c, feltLp, Math.max(c.currentTime, hum), midi(n), vel * 0.95, dur, [
+            [1, 1],
+            [2, 0.24],
+            [3, 0.06],
+          ]);
+        }
+      };
+
+      type PianoPiece = {
+        bpm: number;
+        chords: { bass: number; arp: number[]; mel: number[] }[];
+        scale: number[];
+      };
+      const PIECES: PianoPiece[] = [
+        {
+          // A minor / C major – warm reflective
+          bpm: 68,
+          scale: [60, 62, 64, 67, 69, 71, 72, 74, 76, 79],
+          chords: [
+            { bass: 45, arp: [52, 57, 60, 64, 60, 57], mel: [69, 72, 76, 71] }, // Am9
+            { bass: 41, arp: [48, 53, 57, 60, 57, 53], mel: [69, 72, 74, 76] }, // Fmaj7
+            { bass: 48, arp: [55, 60, 62, 64, 62, 60], mel: [72, 74, 76, 79] }, // Cmaj9
+            { bass: 43, arp: [50, 55, 59, 62, 59, 55], mel: [71, 74, 76, 69] }, // G6
+          ],
+        },
+        {
+          // D minor / F major – calm evening felt piano
+          bpm: 64,
+          scale: [62, 64, 65, 67, 69, 70, 72, 74, 76, 77],
+          chords: [
+            { bass: 50, arp: [57, 60, 62, 65, 62, 60], mel: [69, 72, 74, 77] }, // Dm7
+            { bass: 46, arp: [53, 58, 60, 62, 60, 58], mel: [70, 72, 74, 77] }, // Bbmaj9
+            { bass: 41, arp: [48, 53, 57, 60, 57, 53], mel: [69, 72, 76, 77] }, // Fmaj7
+            { bass: 48, arp: [55, 58, 60, 64, 60, 58], mel: [67, 70, 72, 76] }, // C7sus
+          ],
+        },
+        {
+          // E minor / G major – bright open Nordic piano
+          bpm: 70,
+          scale: [62, 64, 66, 67, 69, 71, 74, 76, 78, 79],
+          chords: [
+            { bass: 40, arp: [47, 52, 55, 59, 55, 52], mel: [71, 74, 76, 79] }, // Em7
+            { bass: 48, arp: [55, 59, 60, 64, 60, 59], mel: [71, 74, 76, 79] }, // Cmaj7
+            { bass: 43, arp: [50, 55, 59, 62, 59, 55], mel: [71, 74, 78, 79] }, // Gmaj7
+            { bass: 50, arp: [57, 60, 62, 66, 62, 60], mel: [69, 74, 76, 78] }, // D6/9
+          ],
+        },
+        {
+          // C minor / Eb major – twilight nocturne feel
+          bpm: 62,
+          scale: [60, 62, 63, 65, 67, 68, 70, 72, 74, 75],
+          chords: [
+            { bass: 48, arp: [55, 58, 60, 63, 60, 58], mel: [67, 70, 72, 75] }, // Cm7
+            { bass: 44, arp: [51, 56, 58, 60, 58, 56], mel: [68, 70, 72, 75] }, // Abmaj9
+            { bass: 39, arp: [46, 51, 55, 58, 55, 51], mel: [67, 70, 74, 75] }, // Ebmaj7
+            { bass: 46, arp: [53, 56, 58, 62, 58, 56], mel: [65, 70, 72, 74] }, // Bbadd9
+          ],
+        },
+        {
+          // B minor / D major – sunlit morning piano
+          bpm: 66,
+          scale: [62, 64, 66, 67, 69, 71, 73, 74, 76, 78],
+          chords: [
+            { bass: 47, arp: [54, 57, 59, 62, 59, 57], mel: [71, 74, 76, 78] }, // Bm7
+            { bass: 43, arp: [50, 54, 55, 59, 55, 54], mel: [71, 74, 76, 78] }, // Gmaj7
+            { bass: 50, arp: [57, 61, 62, 66, 62, 61], mel: [69, 73, 74, 78] }, // Dmaj7
+            { bass: 45, arp: [52, 57, 61, 64, 61, 57], mel: [69, 71, 73, 76] }, // Aadd9
+          ],
+        },
+        {
+          // G minor / Bb major – deep focus ballad
+          bpm: 60,
+          scale: [62, 63, 65, 67, 69, 70, 72, 74, 75, 77],
+          chords: [
+            { bass: 43, arp: [50, 53, 55, 58, 55, 53], mel: [67, 70, 74, 77] }, // Gm9
+            { bass: 39, arp: [46, 51, 55, 58, 55, 51], mel: [67, 70, 72, 75] }, // Ebmaj7
+            { bass: 46, arp: [53, 57, 58, 62, 58, 57], mel: [70, 72, 74, 77] }, // Bbmaj7
+            { bass: 41, arp: [48, 53, 55, 57, 55, 53], mel: [69, 72, 74, 77] }, // Fadd9
+          ],
+        },
+      ];
+
+      let pieceIdx = Math.floor(Math.random() * PIECES.length);
+      let barInPiece = 0;
+      let pieceBars = 16;
+      let stepInBar = 0; // 8 eighth-notes per bar
+      let melPtr = 4; // index in piece.scale for smooth stepwise motion
+      let next = c.currentTime + 0.15;
+
       stops.push(
         every(() => {
-          if (c.currentTime < next) return;
-          const n = scale[Math.floor(Math.random() * scale.length)];
-          const dur = rnd(2.2, 3.4);
-          if (!playSampledGrandNote(c, g, reverbIn, n, next, dur, 0.14)) {
-            tone(c, g, next, midi(n), 0.16, dur, [
-              [1, 1],
-              [2, 0.35],
-              [3, 0.12],
-            ]);
-          }
-          if (Math.random() < 0.28) {
-            if (!playSampledGrandNote(c, g, reverbIn, n - 12, next + 0.02, 3.2, 0.09)) {
-              tone(c, g, next, midi(n - 12), 0.1, 3, [[1, 1], [2, 0.2]]);
+          while (next < c.currentTime + 0.28) {
+            const piece = PIECES[pieceIdx];
+            const eighth = 60 / piece.bpm / 2;
+            const chord = piece.chords[barInPiece % piece.chords.length];
+            const section = barInPiece < 4 ? 'intro' : barInPiece < 12 ? 'main' : 'calm';
+            const dyn = 0.78 + 0.22 * Math.sin((barInPiece / pieceBars) * Math.PI);
+
+            // Beat 1: warm root bass + optional octave
+            if (stepInBar === 0) {
+              playKey(chord.bass, next, eighth * 7.2, 0.11 * dyn);
+              if (section === 'calm') {
+                // Soft rolled chord during quiet bridge
+                chord.arp.slice(0, 4).forEach((n, i) => playKey(n, next + 0.045 * (i + 1), eighth * 6.5, 0.065 * dyn));
+              }
+            }
+
+            // Left-hand broken arpeggio (gentle & steady)
+            if (section !== 'calm' && stepInBar >= 1 && stepInBar <= 6) {
+              const arpNote = chord.arp[(stepInBar - 1) % chord.arp.length];
+              if (section === 'main' || stepInBar % 2 === 1) {
+                playKey(arpNote, next, eighth * 3.8, (stepInBar === 1 ? 0.075 : 0.062) * dyn);
+              }
+            }
+
+            // Right-hand stepwise lyrical melody (breathes every 4th bar)
+            const phraseRest = barInPiece % 4 === 3 && stepInBar >= 4;
+            if (!phraseRest && section !== 'intro') {
+              const strongBeat = stepInBar === 0 || stepInBar === 4;
+              const passingBeat = (stepInBar === 2 || stepInBar === 6) && Math.random() < 0.58;
+              const ornamentBeat = stepInBar === 3 && Math.random() < 0.26;
+              if (strongBeat || passingBeat || ornamentBeat) {
+                if (strongBeat) {
+                  // Gravitate smoothly toward nearest chord melody tone
+                  let bestIdx = melPtr;
+                  let bestDist = 99;
+                  piece.scale.forEach((sn, si) => {
+                    if (chord.mel.includes(sn)) {
+                      const d = Math.abs(si - melPtr);
+                      if (d < bestDist) {
+                        bestDist = d;
+                        bestIdx = si;
+                      }
+                    }
+                  });
+                  melPtr = bestIdx;
+                } else {
+                  // Stepwise contour (-1 or +1) instead of random jumps
+                  const dir = melPtr <= 1 ? 1 : melPtr >= piece.scale.length - 2 ? -1 : Math.random() < 0.5 ? 1 : -1;
+                  melPtr = Math.max(0, Math.min(piece.scale.length - 1, melPtr + dir));
+                }
+                const melNote = piece.scale[melPtr];
+                playKey(melNote, next, eighth * (strongBeat ? 4.4 : 2.6), (strongBeat ? 0.115 : 0.088) * dyn);
+              }
+            }
+
+            next += eighth;
+            stepInBar++;
+            if (stepInBar >= 8) {
+              stepInBar = 0;
+              barInPiece++;
+              if (barInPiece >= pieceBars) {
+                // Smoothly breathe before switching to a fresh piece/key
+                next += eighth * 3;
+                barInPiece = 0;
+                pieceBars = Math.random() < 0.5 ? 16 : 20;
+                let nextPiece = Math.floor(Math.random() * PIECES.length);
+                if (nextPiece === pieceIdx) nextPiece = (pieceIdx + 1) % PIECES.length;
+                pieceIdx = nextPiece;
+                melPtr = 4;
+              }
             }
           }
-          next += rnd(0.75, 1.85);
-        }),
+        }, 70),
       );
       break;
     }
-    case 'bowls': {
-      const notes = [48, 51, 53, 55, 58, 60];
+    case 'classical': {
+      // 6-Movement Offline Classical Study Suite on real Yamaha C5 Grand Piano + soft chamber strings:
+      // Baroque Prelude (Bach style), Gymnopédie (Satie), Nocturne (Chopin), Moonlight Adagio (Beethoven),
+      // Baroque Canon (Pachelbel) & Chamber Intermezzo (Debussy/Brahms)
+      preloadPianoSamples(c);
+      const grandLp = filter(c, 'lowpass', 3200, 0.5);
       const g = c.createGain();
+      g.gain.value = 0.92;
+      grandLp.connect(g);
       g.connect(out);
       g.connect(reverbIn!);
-      let next = c.currentTime + 0.2;
+
+      const strLp = filter(c, 'lowpass', 1050, 0.55);
+      const strG = c.createGain();
+      strG.gain.value = 0.34;
+      strLp.connect(strG);
+      strG.connect(out);
+      strG.connect(reverbIn!);
+
+      const playGrand = (n: number, at: number, dur: number, vel: number) => {
+        const t = Math.max(c.currentTime, at + rnd(-0.008, 0.01));
+        if (!playSampledGrandNote(c, grandLp, reverbIn, n, t, dur, vel)) {
+          tone(c, grandLp, t, midi(n), vel * 0.9, dur, [
+            [1, 1],
+            [2, 0.28],
+            [3, 0.09],
+          ]);
+        }
+      };
+
+      const playStrings = (notes: number[], at: number, dur: number, vel: number) => {
+        for (const n of notes) {
+          const baseF = midi(n);
+          for (const det of [-0.9, 0.9]) {
+            const o = c.createOscillator();
+            o.type = 'triangle';
+            o.frequency.value = baseF + det * 0.28;
+            const eg = c.createGain();
+            eg.gain.setValueAtTime(0.0001, at);
+            eg.gain.linearRampToValueAtTime(vel, at + Math.min(0.85, dur * 0.35));
+            eg.gain.setValueAtTime(vel * 0.88, at + dur * 0.72);
+            eg.gain.exponentialRampToValueAtTime(0.0001, at + dur + 0.45);
+            o.connect(eg).connect(strLp);
+            o.start(at);
+            o.stop(at + dur + 0.5);
+          }
+        }
+      };
+
+      type Movement = {
+        kind: 'prelude' | 'gymno' | 'nocturne' | 'adagio' | 'canon' | 'intermezzo';
+        bpm: number;
+        stepsPerBar: number;
+        chords: number[][]; // low-to-high chord voicings
+        melody: (number | null)[][]; // per bar, sparse expressive upper line
+        strings?: boolean;
+      };
+
+      const MOVEMENTS: Movement[] = [
+        {
+          // 1. Baroque Prelude in C (Bach BWV 846-inspired flowing arpeggios)
+          kind: 'prelude',
+          bpm: 68,
+          stepsPerBar: 8,
+          chords: [
+            [48, 52, 55, 60, 64], // C
+            [48, 50, 57, 62, 65], // Dm7/C
+            [47, 50, 55, 62, 65], // G7/B
+            [48, 52, 55, 60, 64], // C
+            [48, 52, 57, 64, 69], // Am/C
+            [48, 50, 54, 57, 62], // D7/C
+            [47, 50, 55, 62, 67], // G/B
+            [48, 52, 55, 59, 64], // Cmaj7
+          ],
+          melody: [[null], [null], [null], [null], [null], [null], [null], [null]],
+        },
+        {
+          // 2. Gymnopédie in D (Satie-inspired calm 3/4 waltz)
+          kind: 'gymno',
+          bpm: 66,
+          stepsPerBar: 3,
+          chords: [
+            [43, 54, 59, 62], // Gmaj7
+            [38, 54, 57, 61], // Dmaj7
+            [43, 54, 59, 62], // Gmaj7
+            [38, 54, 57, 61], // Dmaj7
+            [42, 54, 57, 61], // F#m7
+            [47, 54, 59, 62], // Bm7
+            [40, 52, 55, 59], // Em7
+            [45, 52, 57, 61], // A7
+          ],
+          melody: [
+            [null, 78, 81],
+            [79, 78, 73],
+            [71, 73, 74],
+            [69, null, null],
+            [null, 73, 78],
+            [74, 73, 71],
+            [76, 74, 71],
+            [73, null, null],
+          ],
+          strings: true,
+        },
+        {
+          // 3. Romantic Nocturne in Eb (Chopin-inspired 6/8 cantabile)
+          kind: 'nocturne',
+          bpm: 56,
+          stepsPerBar: 6,
+          chords: [
+            [39, 46, 51, 55, 58], // Eb
+            [44, 51, 56, 60, 63], // Ab
+            [46, 53, 56, 58, 62], // Bb7
+            [39, 46, 51, 55, 58], // Eb
+            [48, 55, 58, 60, 63], // Cm7
+            [41, 48, 53, 56, 60], // Fm7
+            [46, 53, 58, 62, 65], // Bb
+            [39, 46, 51, 55, 58], // Eb
+          ],
+          melody: [
+            [70, null, null, 75, null, 74],
+            [72, null, 70, 68, null, null],
+            [70, null, 74, 77, null, 75],
+            [75, null, null, 70, null, null],
+            [72, null, 75, 79, null, 77],
+            [75, null, 72, 68, null, null],
+            [70, null, 72, 74, null, 70],
+            [75, null, null, null, null, null],
+          ],
+        },
+        {
+          // 4. Moonlight Adagio in D minor (Beethoven-inspired slow triplets)
+          kind: 'adagio',
+          bpm: 54,
+          stepsPerBar: 12,
+          chords: [
+            [38, 50, 57, 62, 65], // Dm
+            [36, 48, 57, 62, 65], // Dm/C
+            [34, 46, 53, 58, 62], // Bb
+            [33, 45, 52, 57, 61], // A7
+            [38, 50, 57, 62, 65], // Dm
+            [43, 55, 58, 62, 67], // Gm
+            [33, 45, 55, 57, 61], // A7
+            [38, 50, 57, 62, 65], // Dm
+          ],
+          melody: [
+            [null],
+            [null],
+            [74, null, null, null, null, null, null, null, null, 74, null, null],
+            [73, null, null, null, null, null, 73, null, null, null, null, null],
+            [74, null, null, null, null, null, 77, null, null, null, null, null],
+            [76, null, null, null, null, null, 74, null, null, null, null, null],
+            [73, null, null, null, null, null, 76, null, null, null, null, null],
+            [74, null, null, null, null, null, null, null, null, null, null, null],
+          ],
+          strings: true,
+        },
+        {
+          // 5. Baroque Canon in D (Pachelbel-inspired noble descending bass + strings)
+          kind: 'canon',
+          bpm: 64,
+          stepsPerBar: 8,
+          chords: [
+            [50, 57, 62, 66], // D
+            [45, 52, 57, 61], // A
+            [47, 54, 59, 62], // Bm
+            [42, 49, 54, 57], // F#m
+            [43, 50, 55, 59], // G
+            [38, 45, 50, 54], // D
+            [43, 50, 55, 59], // G
+            [45, 52, 57, 61], // A
+          ],
+          melody: [
+            [78, null, null, null, 76, null, null, null],
+            [74, null, null, null, 73, null, null, null],
+            [71, null, null, null, 69, null, null, null],
+            [71, null, null, null, 73, null, null, null],
+            [74, null, 78, null, 79, null, 78, null],
+            [76, null, 74, null, 73, null, 71, null],
+            [71, null, 74, null, 76, null, 74, null],
+            [73, null, null, null, 76, null, null, null],
+          ],
+          strings: true,
+        },
+        {
+          // 6. Chamber Intermezzo in F (Brahms / Debussy inspired lush chords & strings)
+          kind: 'intermezzo',
+          bpm: 58,
+          stepsPerBar: 4,
+          chords: [
+            [41, 48, 57, 60, 64], // Fmaj7
+            [45, 52, 57, 60, 64], // Am7
+            [46, 53, 58, 62, 65], // Bbmaj7
+            [48, 55, 60, 62, 64], // Cadd9
+            [50, 57, 60, 65, 69], // Dm7
+            [43, 50, 55, 58, 62], // Gm7
+            [48, 55, 58, 64, 67], // C9
+            [41, 48, 57, 60, 65], // F
+          ],
+          melody: [
+            [72, null, 76, null],
+            [72, null, 69, null],
+            [74, null, 77, 76],
+            [72, null, null, null],
+            [77, null, 76, 74],
+            [70, null, 74, null],
+            [72, null, 76, 74],
+            [72, null, null, null],
+          ],
+          strings: true,
+        },
+      ];
+
+      let movIdx = Math.floor(Math.random() * MOVEMENTS.length);
+      let bar = 0;
+      let step = 0;
+      let next = c.currentTime + 0.15;
+
       stops.push(
         every(() => {
-          if (c.currentTime < next) return;
-          const f = midi(notes[Math.floor(Math.random() * notes.length)]);
-          tone(c, g, next, f, 0.16, rnd(7, 10), [
-            [1, 1],
-            [2.76, 0.35],
-            [5.4, 0.12],
-          ]);
-          next += rnd(5, 9);
-        }),
+          while (next < c.currentTime + 0.28) {
+            const mov = MOVEMENTS[movIdx];
+            const chord = mov.chords[bar % mov.chords.length];
+            const melBar = mov.melody[bar % mov.melody.length];
+            const stepDur =
+              mov.kind === 'gymno' || mov.kind === 'intermezzo'
+                ? 60 / mov.bpm
+                : mov.kind === 'adagio'
+                  ? 60 / mov.bpm / 3
+                  : 60 / mov.bpm / 2;
+            const barDur = stepDur * mov.stepsPerBar;
+            const dyn = 0.8 + 0.2 * Math.sin(((bar % 8) / 8) * Math.PI);
+
+            // Warm chamber strings swell on bar 1 for movements that feature strings
+            if (step === 0 && mov.strings && bar >= 4) {
+              playStrings([chord[0], chord[1] + 12, chord[chord.length - 1]], next, barDur * 0.96, 0.042 * dyn);
+            }
+
+            if (mov.kind === 'prelude') {
+              const pat = [0, 1, 2, 3, 4, 2, 3, 4];
+              const idx = pat[step % 8];
+              const n = chord[idx];
+              playGrand(n, next, stepDur * (idx <= 1 ? 6.5 : 3.2), (idx === 0 ? 0.105 : 0.075) * dyn);
+            } else if (mov.kind === 'gymno') {
+              if (step === 0) playGrand(chord[0], next, barDur * 0.95, 0.115 * dyn);
+              else if (step === 1) {
+                chord.slice(1).forEach((n, i) => playGrand(n, next + i * 0.018, stepDur * 1.9, 0.068 * dyn));
+              }
+            } else if (mov.kind === 'nocturne') {
+              const pat = [0, 1, 2, 3, 4, 2];
+              const n = chord[pat[step % 6]];
+              playGrand(n, next, stepDur * (step === 0 ? 5.2 : 2.6), (step === 0 ? 0.105 : 0.064) * dyn);
+            } else if (mov.kind === 'adagio') {
+              if (step === 0) {
+                playGrand(chord[0], next, barDur * 0.95, 0.11 * dyn);
+                playGrand(chord[1], next + 0.01, barDur * 0.9, 0.08 * dyn);
+              }
+              const tri = chord[2 + (step % 3)];
+              playGrand(tri, next, stepDur * 2.4, 0.058 * dyn);
+            } else if (mov.kind === 'canon') {
+              if (step === 0) playGrand(chord[0], next, barDur * 0.95, 0.11 * dyn);
+              if (step % 2 === 0) {
+                const ar = chord[(step / 2) % chord.length];
+                playGrand(ar, next, stepDur * 3.5, 0.072 * dyn);
+              } else if (bar >= 8) {
+                // Second cycle adds flowing 8th-note inner voice
+                playGrand(chord[1 + (step % (chord.length - 1))], next, stepDur * 2.2, 0.055 * dyn);
+              }
+            } else {
+              // Chamber intermezzo: lush rolled piano chord on beat 1 & soft inner echo on beat 3
+              if (step === 0) {
+                chord.forEach((n, i) => playGrand(n, next + i * 0.036, barDur * 0.92, (i === 0 ? 0.105 : 0.068) * dyn));
+              } else if (step === 2) {
+                playGrand(chord[2], next, stepDur * 1.8, 0.055 * dyn);
+                playGrand(chord[chord.length - 1], next + 0.025, stepDur * 1.8, 0.06 * dyn);
+              }
+            }
+
+            // Expressive upper melody (enters gently on bar >= 2 or immediately for Gymnopédie/Intermezzo)
+            const melNote = melBar[step];
+            if (typeof melNote === 'number' && (bar >= 2 || mov.kind === 'gymno' || mov.kind === 'intermezzo')) {
+              const octaveShift = bar >= 8 && mov.kind === 'canon' ? 0 : 0;
+              playGrand(melNote + octaveShift, next + 0.01, stepDur * 3.8, 0.118 * dyn);
+            }
+
+            next += stepDur;
+            step++;
+            if (step >= mov.stepsPerBar) {
+              step = 0;
+              bar++;
+              if (bar >= 16) {
+                // Calm cadence breath before transitioning to the next classical movement
+                next += 1.4;
+                bar = 0;
+                let nextMov = Math.floor(Math.random() * MOVEMENTS.length);
+                if (nextMov === movIdx) nextMov = (movIdx + 1) % MOVEMENTS.length;
+                movIdx = nextMov;
+              }
+            }
+          }
+        }, 70),
       );
       break;
     }
     case 'lofi': {
-      // Warm 72 BPM Lo-Fi Study Beats: real Yamaha C5 Grand Piano chords through warm tape filter + real vinyl crackle + mellow beat
+      // Multi-Track Evolving Lo-Fi Study Radio Engine (listenable for hours):
+      // 8 jazz chord progressions across keys, song structure (intro/groove/breakdown/melody),
+      // warm sub-bass, tasteful melody phrases, 4 drum groove variations & real vinyl crackle
       preloadPianoSamples(c);
-      const chords = [
-        [53, 57, 60, 64, 67], // Fmaj9
-        [52, 55, 59, 62, 64], // Em7
-        [50, 53, 57, 60, 64], // Dm9
-        [48, 52, 55, 59, 62], // Cmaj9
-      ];
-      const lp = filter(c, 'lowpass', 1850, 0.7);
+      const lp = filter(c, 'lowpass', 1800, 0.65);
       lp.connect(out);
       lp.connect(reverbIn!);
+      // Slow warm tape-filter breathing LFO
+      const tapeLfo = lfo(c, 0.06, 360, lp.frequency);
+      stops.push(() => tapeLfo.stop());
 
       // Subtle real vinyl crackle loop underneath
-      stops.push(startRealLoop(c, '/audio/ambient/vinyl.mp3', out, 0.18));
+      stops.push(startRealLoop(c, '/audio/ambient/vinyl.mp3', out, 0.16));
 
-      const beat = 60 / 72; // ~0.833s per quarter
-      let step = 0;
-      let next = c.currentTime + 0.1;
+      type LofiTrack = {
+        bpm: number;
+        groove: number; // 0..3 drum variation
+        chords: { bass: number; notes: number[] }[];
+        scale: number[]; // melody pentatonic/jazz notes
+      };
+
+      const TRACKS: LofiTrack[] = [
+        {
+          // C major / A minor – cozy sunset
+          bpm: 72,
+          groove: 0,
+          scale: [64, 67, 69, 71, 72, 74, 76, 79],
+          chords: [
+            { bass: 41, notes: [53, 57, 60, 64, 67] }, // Fmaj9
+            { bass: 40, notes: [52, 55, 59, 62, 64] }, // Em7
+            { bass: 38, notes: [50, 53, 57, 60, 64] }, // Dm9
+            { bass: 36, notes: [48, 52, 55, 59, 62] }, // Cmaj9
+          ],
+        },
+        {
+          // Eb major / C minor – midnight rain jazz
+          bpm: 70,
+          groove: 1,
+          scale: [63, 65, 67, 70, 72, 74, 75, 79],
+          chords: [
+            { bass: 41, notes: [53, 56, 60, 63, 67] }, // Fm9
+            { bass: 46, notes: [56, 58, 62, 65, 67] }, // Bb13
+            { bass: 39, notes: [51, 55, 58, 62, 65] }, // Ebmaj9
+            { bass: 48, notes: [55, 58, 60, 63, 67] }, // Cm9
+          ],
+        },
+        {
+          // F major / D minor – coffee shop Rhodes vibe
+          bpm: 75,
+          groove: 2,
+          scale: [65, 67, 69, 72, 74, 76, 77, 81],
+          chords: [
+            { bass: 43, notes: [55, 58, 62, 65, 69] }, // Gm9
+            { bass: 48, notes: [58, 60, 64, 67, 69] }, // C13
+            { bass: 41, notes: [53, 57, 60, 64, 67] }, // Fmaj9
+            { bass: 38, notes: [50, 53, 57, 60, 64] }, // Dm9
+          ],
+        },
+        {
+          // G major / E minor – warm autumn tape
+          bpm: 69,
+          groove: 3,
+          scale: [64, 67, 69, 71, 74, 76, 78, 79],
+          chords: [
+            { bass: 48, notes: [55, 59, 60, 64, 67] }, // Cmaj9
+            { bass: 47, notes: [54, 57, 59, 62, 66] }, // Bm7
+            { bass: 45, notes: [52, 55, 57, 60, 64] }, // Am9
+            { bass: 43, notes: [50, 54, 55, 59, 62] }, // Gmaj9
+          ],
+        },
+        {
+          // Db major / Bb minor – dreamy Tokyo night
+          bpm: 73,
+          groove: 1,
+          scale: [61, 63, 65, 68, 70, 72, 73, 77],
+          chords: [
+            { bass: 39, notes: [51, 54, 58, 61, 65] }, // Ebm9
+            { bass: 44, notes: [54, 56, 60, 63, 65] }, // Ab13
+            { bass: 37, notes: [49, 53, 56, 60, 63] }, // Dbmaj9
+            { bass: 46, notes: [53, 56, 58, 61, 65] }, // Bbm9
+          ],
+        },
+        {
+          // Bb major / G minor – late library study
+          bpm: 71,
+          groove: 0,
+          scale: [62, 65, 67, 69, 70, 72, 74, 77],
+          chords: [
+            { bass: 39, notes: [51, 55, 58, 62, 65] }, // Ebmaj9
+            { bass: 38, notes: [50, 53, 57, 60, 64] }, // Dm7
+            { bass: 36, notes: [48, 51, 55, 58, 62] }, // Cm9
+            { bass: 46, notes: [53, 57, 58, 62, 65] }, // Bbmaj9
+          ],
+        },
+        {
+          // D major / B minor – sunny balcony groove
+          bpm: 76,
+          groove: 2,
+          scale: [62, 64, 66, 69, 71, 73, 74, 78],
+          chords: [
+            { bass: 43, notes: [55, 59, 62, 66, 69] }, // Gmaj9
+            { bass: 42, notes: [54, 57, 61, 64, 66] }, // F#m7
+            { bass: 40, notes: [52, 55, 59, 62, 66] }, // Em9
+            { bass: 38, notes: [50, 54, 57, 61, 64] }, // Dmaj9
+          ],
+        },
+        {
+          // Ab major / F minor – chill nocturnal Neo-Soul
+          bpm: 68,
+          groove: 3,
+          scale: [63, 65, 68, 70, 72, 75, 77, 80],
+          chords: [
+            { bass: 37, notes: [49, 53, 56, 60, 63] }, // Dbmaj9
+            { bass: 36, notes: [48, 51, 55, 58, 62] }, // Cm7
+            { bass: 46, notes: [53, 56, 58, 61, 65] }, // Bbm9
+            { bass: 44, notes: [51, 55, 56, 60, 63] }, // Abmaj9
+          ],
+        },
+      ];
+
+      const playSubBass = (note: number, at: number, dur: number, vol = 0.16) => {
+        const o = c.createOscillator();
+        const blp = filter(c, 'lowpass', 240, 0.7);
+        const bg = c.createGain();
+        o.type = 'triangle';
+        o.frequency.value = midi(note);
+        bg.gain.setValueAtTime(0.0001, at);
+        bg.gain.linearRampToValueAtTime(vol, at + 0.025);
+        bg.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        o.connect(blp).connect(bg).connect(out);
+        o.start(at);
+        o.stop(at + dur + 0.04);
+      };
+
+      const playChord = (notes: number[], at: number, dur: number, vel: number, spread = 0.026) => {
+        notes.forEach((n, idx) => {
+          const t = at + idx * spread;
+          if (!playSampledGrandNote(c, lp, reverbIn, n, t, dur, vel)) {
+            tone(c, lp, t, midi(n), vel * 0.92, dur, [
+              [1, 1],
+              [2, 0.22],
+              [3, 0.05],
+            ]);
+          }
+        });
+      };
+
+      let trackIdx = Math.floor(Math.random() * TRACKS.length);
+      let barInTrack = 0;
+      let sub = 0; // 0..7 eighth-notes per bar
+      let melPtr = 3;
+      let next = c.currentTime + 0.12;
+
       stops.push(
         every(() => {
           while (next < c.currentTime + 0.25) {
-            const bar = Math.floor(step / 8) % chords.length;
-            const sub = step % 8; // eighth notes
+            const tr = TRACKS[trackIdx];
+            const beat = 60 / tr.bpm;
+            const ch = tr.chords[barInTrack % tr.chords.length];
+            const nextCh = tr.chords[(barInTrack + 1) % tr.chords.length];
+            // Song structure across 24 bars: Intro (0-3) -> Groove (4-11) -> Breakdown (12-15) -> Full Flow (16-23)
+            const isIntro = barInTrack < 4;
+            const isBreakdown = barInTrack >= 12 && barInTrack < 16;
+            const isFlow = barInTrack >= 16;
+            const drumsOn = !isIntro && !isBreakdown;
+            const swung = sub % 2 === 1 ? next + 0.026 : next;
+
+            // 1. Piano/Rhodes Chords (varied rhythm & lush voicings)
             if (sub === 0) {
-              const ch = chords[bar];
-              ch.forEach((n, idx) => {
-                const at = next + idx * 0.028;
-                if (!playSampledGrandNote(c, lp, reverbIn, n, at, beat * 3.5, 0.06)) {
-                  tone(c, lp, at, midi(n), 0.055, beat * 3.6, [
-                    [1, 1],
-                    [2, 0.24],
-                    [3, 0.06],
-                  ]);
-                }
-              });
+              playChord(ch.notes, next, beat * 3.4, isBreakdown ? 0.068 : 0.056, isBreakdown ? 0.052 : 0.026);
+            } else if ((sub === 3 || sub === 6) && !isIntro && Math.random() < (isBreakdown ? 0.48 : 0.34)) {
+              // Gentle syncopated chord stab
+              playChord(ch.notes.slice(1), swung, beat * 1.2, 0.036, 0.014);
             }
-            // Soft muted kick on 1 and 3.5
-            if (sub === 0 || sub === 5) {
-              const ko = c.createOscillator();
-              const kg = c.createGain();
-              ko.type = 'sine';
-              ko.frequency.setValueAtTime(115, next);
-              ko.frequency.exponentialRampToValueAtTime(44, next + 0.12);
-              kg.gain.setValueAtTime(0.24, next);
-              kg.gain.exponentialRampToValueAtTime(0.001, next + 0.19);
-              ko.connect(kg).connect(out);
-              ko.start(next);
-              ko.stop(next + 0.21);
+
+            // 2. Warm Sub-Bass (root on 1, fifth/approach on 5 or 7)
+            if (sub === 0) {
+              playSubBass(ch.bass, next, beat * 2.1, isBreakdown ? 0.12 : 0.16);
+            } else if (sub === 5 && drumsOn && Math.random() < 0.65) {
+              playSubBass(ch.bass + 7, swung, beat * 0.9, 0.11);
+            } else if (sub === 7 && drumsOn && Math.random() < 0.5) {
+              const approach = nextCh.bass + (nextCh.bass > ch.bass ? -1 : 2);
+              playSubBass(approach, swung, beat * 0.55, 0.095);
             }
-            // Soft brushed snare on beats 2 & 4 (sub 2 & 6)
-            if (sub === 2 || sub === 6) {
-              const sSrc = c.createBufferSource();
-              sSrc.buffer = noise('pink');
-              const sBp = filter(c, 'bandpass', 1450, 1.1);
-              const sg = c.createGain();
-              sg.gain.setValueAtTime(0.11, next);
-              sg.gain.exponentialRampToValueAtTime(0.001, next + 0.11);
-              sSrc.connect(sBp).connect(sg).connect(out);
-              sSrc.start(next);
-              sSrc.stop(next + 0.13);
+
+            // 3. Tasteful Sparse Lo-Fi Melody (phrases with breathing room)
+            const melodyBar = (isFlow || (barInTrack >= 6 && barInTrack < 12)) && barInTrack % 4 !== 3;
+            if (melodyBar && (sub === 1 || sub === 3 || sub === 4 || sub === 6) && Math.random() < (isFlow ? 0.44 : 0.28)) {
+              const stepDir = melPtr <= 1 ? 1 : melPtr >= tr.scale.length - 2 ? -1 : Math.random() < 0.52 ? 1 : -1;
+              melPtr = Math.max(0, Math.min(tr.scale.length - 1, melPtr + stepDir));
+              const mn = tr.scale[melPtr];
+              if (!playSampledGrandNote(c, lp, reverbIn, mn, swung, beat * 1.9, 0.068)) {
+                tone(c, lp, swung, midi(mn), 0.06, beat * 1.9, [[1, 1], [2, 0.18]]);
+              }
             }
-            // Soft closed hi-hat on every eighth (subtle swing)
-            const hSrc = c.createBufferSource();
-            hSrc.buffer = noise('white');
-            const hHp = filter(c, 'highpass', 6200, 0.7);
-            const hg = c.createGain();
-            const swung = sub % 2 === 1 ? next + 0.025 : next;
-            hg.gain.setValueAtTime(sub % 2 === 0 ? 0.032 : 0.018, swung);
-            hg.gain.exponentialRampToValueAtTime(0.001, swung + 0.045);
-            hSrc.connect(hHp).connect(hg).connect(out);
-            hSrc.start(swung);
-            hSrc.stop(swung + 0.05);
+
+            // 4. Varied Boom-Bap / Lo-Fi Drums (4 distinct grooves + subtle fills)
+            if (drumsOn) {
+              const gType = tr.groove;
+              const kickHit =
+                sub === 0 ||
+                (gType === 0 && sub === 5) ||
+                (gType === 1 && (sub === 3 || sub === 5)) ||
+                (gType === 2 && (sub === 4 || (sub === 7 && barInTrack % 2 === 1))) ||
+                (gType === 3 && (sub === 3 || sub === 6));
+              if (kickHit) {
+                const ko = c.createOscillator();
+                const kg = c.createGain();
+                ko.type = 'sine';
+                ko.frequency.setValueAtTime(112, sub % 2 === 1 ? swung : next);
+                ko.frequency.exponentialRampToValueAtTime(42, (sub % 2 === 1 ? swung : next) + 0.12);
+                const kVol = sub === 0 ? 0.22 : 0.15;
+                kg.gain.setValueAtTime(kVol, sub % 2 === 1 ? swung : next);
+                kg.gain.exponentialRampToValueAtTime(0.001, (sub % 2 === 1 ? swung : next) + 0.19);
+                ko.connect(kg).connect(out);
+                ko.start(sub % 2 === 1 ? swung : next);
+                ko.stop((sub % 2 === 1 ? swung : next) + 0.21);
+              }
+
+              // Brushed snare on beats 2 & 4 + soft ghost snare occasionally
+              const snareMain = sub === 2 || sub === 6;
+              const snareGhost = (sub === 7 && barInTrack % 4 === 3) || (sub === 3 && gType === 2 && Math.random() < 0.35);
+              if (snareMain || snareGhost) {
+                const st = snareMain ? next : swung;
+                const sSrc = c.createBufferSource();
+                sSrc.buffer = noise('pink');
+                const sBp = filter(c, 'bandpass', gType === 3 ? 1850 : 1450, 1.15);
+                const sg = c.createGain();
+                sg.gain.setValueAtTime(snareMain ? 0.1 : 0.042, st);
+                sg.gain.exponentialRampToValueAtTime(0.001, st + (snareMain ? 0.11 : 0.065));
+                sSrc.connect(sBp).connect(sg).connect(out);
+                sSrc.start(st);
+                sSrc.stop(st + 0.13);
+              }
+
+              // Swung closed hi-hat + occasional gentle open hat on beat 4-&
+              const openHat = sub === 7 && barInTrack % 2 === 1 && Math.random() < 0.4;
+              const hSrc = c.createBufferSource();
+              hSrc.buffer = noise('white');
+              const hHp = filter(c, 'highpass', openHat ? 5600 : 6500, 0.7);
+              const hg = c.createGain();
+              hg.gain.setValueAtTime(openHat ? 0.026 : sub % 2 === 0 ? 0.028 : 0.015, swung);
+              hg.gain.exponentialRampToValueAtTime(0.001, swung + (openHat ? 0.18 : 0.042));
+              hSrc.connect(hHp).connect(hg).connect(out);
+              hSrc.start(swung);
+              hSrc.stop(swung + (openHat ? 0.2 : 0.05));
+            } else if (isIntro && sub % 2 === 0 && barInTrack >= 2) {
+              // Subtle ticking hat entering halfway through intro
+              const hSrc = c.createBufferSource();
+              hSrc.buffer = noise('white');
+              const hHp = filter(c, 'highpass', 6800, 0.7);
+              const hg = c.createGain();
+              hg.gain.setValueAtTime(0.014, next);
+              hg.gain.exponentialRampToValueAtTime(0.001, next + 0.035);
+              hSrc.connect(hHp).connect(hg).connect(out);
+              hSrc.start(next);
+              hSrc.stop(next + 0.045);
+            }
 
             next += beat / 2;
-            step++;
+            sub++;
+            if (sub >= 8) {
+              sub = 0;
+              barInTrack++;
+              if (barInTrack >= 24) {
+                // Smoothly switch to a fresh jazz track / key / tempo / groove
+                barInTrack = 0;
+                let nextTrack = Math.floor(Math.random() * TRACKS.length);
+                if (nextTrack === trackIdx) nextTrack = (trackIdx + 1) % TRACKS.length;
+                trackIdx = nextTrack;
+                melPtr = 3;
+              }
+            }
           }
         }, 60),
       );
@@ -909,7 +1539,7 @@ const LEVEL: Record<SoundId, number> = {
   lofi: 0.9,
   pad: 1,
   piano: 1,
-  bowls: 0.85,
+  classical: 0.92,
 };
 
 function startVoice(id: SoundId, vol: number) {
@@ -961,8 +1591,15 @@ export function setMasterVolume(v: number) {
 }
 export function playMix(mix: Mix) {
   stopAll();
-  for (const [id, v] of Object.entries(mix) as [SoundId, number][]) startVoice(id, v);
-  set({ playing: { ...mix }, paused: false });
+  const valid = new Set<string>(SOUNDS.map((s) => s.id));
+  const clean: Mix = {};
+  for (const [rawId, v] of Object.entries(mix)) {
+    const id = (rawId === 'bowls' ? 'classical' : rawId) as SoundId;
+    if (!valid.has(id) || typeof v !== 'number') continue;
+    clean[id] = v;
+    startVoice(id, v);
+  }
+  set({ playing: clean, paused: false });
 }
 export function pauseAll() {
   (Object.keys(voices) as SoundId[]).forEach(stopVoice);
@@ -999,7 +1636,19 @@ const FAV_KEY = 'merkora.sound.favourites';
 export function loadFavourites(): Favourite[] {
   try {
     const v = JSON.parse(localStorage.getItem(FAV_KEY) ?? '[]');
-    return Array.isArray(v) ? v : [];
+    if (!Array.isArray(v)) return [];
+    const valid = new Set<string>(SOUNDS.map((s) => s.id));
+    return v
+      .filter((f): f is Favourite => Boolean(f && typeof f.name === 'string' && f.mix && typeof f.mix === 'object'))
+      .map((f) => {
+        const mix: Mix = {};
+        for (const [k, val] of Object.entries(f.mix)) {
+          const id = (k === 'bowls' ? 'classical' : k) as SoundId;
+          if (valid.has(id) && typeof val === 'number') mix[id] = val;
+        }
+        return { name: f.name, mix };
+      })
+      .filter((f) => Object.keys(f.mix).length > 0);
   } catch {
     return [];
   }
@@ -1013,13 +1662,13 @@ export function saveFavourites(list: Favourite[]) {
 }
 /** Ready-made mixes. */
 export const PRESETS: Favourite[] = [
+  { name: 'Klassik & Bibliothek', mix: { classical: 0.74, library: 0.3 } },
   { name: 'Lo-Fi Session', mix: { lofi: 0.78, rain: 0.32 } },
+  { name: 'Regen am Fenster', mix: { rain: 0.78, piano: 0.48 } },
   { name: 'Unibibliothek', mix: { library: 0.78, rain: 0.25 } },
   { name: 'Nachtzug & Regen', mix: { train: 0.72, rain: 0.45 } },
-  { name: 'Regen am Fenster', mix: { rain: 0.78, piano: 0.45 } },
   { name: 'Café & Fokus', mix: { cafe: 0.7, keyboard: 0.3 } },
   { name: 'Hütte im Wald', mix: { fire: 0.72, wind: 0.35, birds: 0.25 } },
-  { name: 'Am Meer', mix: { ocean: 0.78, bowls: 0.35 } },
   { name: 'Tiefer Fokus', mix: { brown: 0.65, pad: 0.35 } },
 ];
 

@@ -16,6 +16,7 @@ import Stats from './pages/Stats';
 import Skills from './pages/Skills';
 import SkillPage from './pages/SkillPage';
 import Tools from './pages/Tools';
+import { HomeworkStudio } from './components/tools/HomeworkStudio';
 import Setup from './pages/Setup';
 import { useStore } from './lib/store';
 import { useApplyTheme } from './lib/theme';
@@ -72,6 +73,7 @@ export default function App() {
         <Route path="/skills" element={<AppLayout><Skills /></AppLayout>} />
         <Route path="/todos" element={<TodosRedirect />} />
         <Route path="/skills/:id" element={<AppLayout><SkillPage /></AppLayout>} />
+        <Route path="/homework" element={<AppLayout><div className="page wide"><HomeworkStudio /></div></AppLayout>} />
         <Route path="/tools" element={<AppLayout><Tools /></AppLayout>} />
         <Route path="/sync-callback" element={<SyncCallback />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
