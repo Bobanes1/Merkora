@@ -4,14 +4,18 @@ export type ToolId =
   | 'todos'
   | 'plan'
   | 'exams'
+  | 'grades'
   | 'pomodoro'
   | 'sounds'
   | 'notes'
   | 'breath'
   | 'visuals'
   | 'models3d'
+  | 'whiteboard'
   | 'code'
   | 'logic'
+  | 'algo'
+  | 'network'
   | 'calc'
   | 'labs'
   | 'periodic'
@@ -61,11 +65,18 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: 'kalender klausur termin prüfung countdown',
   },
   {
+    id: 'grades',
+    group: 'plan',
+    label: 'Notenrechner',
+    desc: 'ECTS-Schnitt (Schweiz 1–6 & Deutschland 1–5) + Zielnoten-Rechner.',
+    keywords: 'noten schnitt ects durchschnitt zeugnis prüfung zielnote',
+  },
+  {
     id: 'pomodoro',
     group: 'focus',
     label: 'Pomodoro-Timer',
-    desc: 'Fokusrunden mit automatischen Pausen & Lernzeit-Erfassung.',
-    keywords: 'timer uhr fokus pause pomodoro',
+    desc: 'Fokusrunden mit automatischen Pausen, Lernzeit & Deep-Focus-Raum.',
+    keywords: 'timer uhr fokus pause pomodoro deep focus',
     popupId: 'pomodoro',
   },
   {
@@ -80,8 +91,8 @@ export const TOOL_CATALOG: ToolMeta[] = [
     id: 'notes',
     group: 'focus',
     label: 'Notizblock',
-    desc: 'Schnelle Notizen und Skizzen parallel zum Lernen.',
-    keywords: 'notizen schreiben skizze scratchpad',
+    desc: 'Markdown & LaTeX mit Live-Split-Vorschau parallel zum Lernen.',
+    keywords: 'notizen schreiben skizze scratchpad markdown',
     popupId: 'notes',
   },
   {
@@ -95,22 +106,36 @@ export const TOOL_CATALOG: ToolMeta[] = [
     id: 'code',
     group: 'stem',
     label: 'Code-Spielwiese',
-    desc: 'Python, JavaScript, SQL & Java mit Autocomplete offline ausführen.',
+    desc: 'Python, JavaScript, SQL & Java mit Ghost-Text-Autocomplete offline.',
     keywords: 'java python javascript sql programmieren editor ide',
   },
   {
     id: 'logic',
     group: 'stem',
     label: 'Logik-Labor',
-    desc: 'Logikgatter, Wahrheitstabellen & CPU-Simulator (Logisim-Stil).',
+    desc: 'Logikgatter per Drag & Drop, Wahrheitstabellen & CPU-Simulator.',
     keywords: 'logisim gatter and or xor cpu alu schaltung digitaltechnik computer',
     popupId: 'logic',
+  },
+  {
+    id: 'algo',
+    group: 'stem',
+    label: 'Algo-Labor',
+    desc: 'Sortieren, BFS/DFS/Dijkstra-Graphen & Suchbäume Schritt für Schritt.',
+    keywords: 'algorithmen sortieren quicksort mergesort dijkstra bfs dfs baum datenstrukturen',
+  },
+  {
+    id: 'network',
+    group: 'stem',
+    label: 'Netzwerk-Labor',
+    desc: 'Paket-Reise (DNS → HTTPS), IPv4-Subnetz-Rechner & HTTP-Codes.',
+    keywords: 'netzwerk internet dns tcp tls http cidr subnetz ip osi',
   },
   {
     id: 'calc',
     group: 'stem',
     label: 'Rechner',
-    desc: 'Wissenschaftlicher Rechner mit Formeln & Einheiten.',
+    desc: 'Wissenschaftlicher Rechner mit Verlauf, Formeln & Einheiten.',
     keywords: 'taschenrechner formel mathe einheiten',
     popupId: 'calc',
   },
@@ -127,6 +152,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     label: 'Periodensystem',
     desc: 'Alle 118 Elemente mit Datenblatt & Schalenmodell.',
     keywords: 'chemie elemente pse periodensystem',
+  },
+  {
+    id: 'whiteboard',
+    group: 'creative',
+    label: 'Whiteboard',
+    desc: 'Freihand, Boxen, Pfeile & Haftnotizen skizzieren und als Karte sichern.',
+    keywords: 'whiteboard zeichnen skizze diagramm excalidraw tafel',
   },
   {
     id: 'visuals',

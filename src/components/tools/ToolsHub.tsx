@@ -16,6 +16,7 @@ import {
   IconCalendar,
   IconChecklist,
   IconHeadphones,
+  IconMoon,
   IconPause,
   IconPlay,
   IconPopout,
@@ -31,13 +32,14 @@ type Props = {
   pinnedIds: ToolId[];
   onTogglePin: (id: ToolId) => void;
   onSelect: (id: ToolId) => void;
+  onOpenFocusRoom?: () => void;
 };
 
 /**
  * Full-width, duplicate-free Studio Hub for Merkora Tools:
  * instant search, optional 1-line contextual live status strip, category pills, pinned quick-bar, and clean 3-column directory.
  */
-export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
+export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect, onOpenFocusRoom }: Props) {
   const [query, setQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState<'all' | ToolGroupId>('all');
 
@@ -82,28 +84,35 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
           </p>
         </div>
 
-        <div className="tools-hub-search">
-          <IconSearch size={15} />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && filtered.length > 0) {
-                e.preventDefault();
-                onSelect(filtered[0].id);
-              } else if (e.key === 'Escape' && query) {
-                setQuery('');
-              }
-            }}
-            placeholder="Tool suchen …"
-            aria-label="Merkora Tools durchsuchen"
-          />
-          {query && (
-            <button type="button" className="tools-search-clear" aria-label="Suche leeren" onClick={() => setQuery('')}>
-              ×
+        <div className="tools-hub-head-right">
+          {onOpenFocusRoom && (
+            <button type="button" className="btn outline sm" onClick={onOpenFocusRoom} title="Ablenkungsfreien Vollbild-Fokusraum starten">
+              <IconMoon size={14} /> Deep-Focus-Raum
             </button>
           )}
+          <div className="tools-hub-search">
+            <IconSearch size={15} />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && filtered.length > 0) {
+                  e.preventDefault();
+                  onSelect(filtered[0].id);
+                } else if (e.key === 'Escape' && query) {
+                  setQuery('');
+                }
+              }}
+              placeholder="Tool suchen …"
+              aria-label="Merkora Tools durchsuchen"
+            />
+            {query && (
+              <button type="button" className="tools-search-clear" aria-label="Suche leeren" onClick={() => setQuery('')}>
+                ×
+              </button>
+            )}
+          </div>
         </div>
       </header>
 

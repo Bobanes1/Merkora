@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { aiReady, completeJson } from '../../lib/ai';
+import { analyzeChronotype } from '../../lib/chronotype';
 import { examDecks } from '../../lib/exams';
 import { pomodoro } from '../../lib/pomodoro';
 import { addTodo, dueCards, updateTodo, useStore } from '../../lib/store';
@@ -395,7 +396,25 @@ export function WorkPlanner() {
               </button>
             </div>
             <div className="wp-energy-row">
-              <small className="muted">Energie-Profil:</small>
+              <div className="row-gap" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <small className="muted">Energie-Profil:</small>
+                {(() => {
+                  const chrono = analyzeChronotype(data.reviews ?? []);
+                  if (!chrono.bestSlot) return null;
+                  const hour = Number((start || '09:00').split(':')[0]) || new Date().getHours();
+                  const rec = chrono.recommendedEnergyForHour(hour);
+                  return (
+                    <button
+                      type="button"
+                      className="chip"
+                      title={`Empfehlung aus deinem Chronotyp (${chrono.profile}) für ${start} Uhr: ${ENERGY_LABEL[rec]}`}
+                      onClick={() => setEnergy(rec)}
+                    >
+                      <IconSparkle size={11} /> Aus Chronotyp ({chrono.profile})
+                    </button>
+                  );
+                })()}
+              </div>
               <div className="seg sm" role="group" aria-label="Energie-Profil">
                 {(['balanced', 'fresh', 'tired'] as EnergyMode[]).map((mode) => (
                   <button key={mode} type="button" className={energy === mode ? 'on' : ''} onClick={() => setEnergy(mode)}>
