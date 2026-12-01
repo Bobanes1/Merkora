@@ -17,7 +17,6 @@ import {
   IconPlay,
   IconPlus,
   IconPractice,
-  IconSearch,
   IconSparkle,
   IconStar,
   IconTarget,
@@ -217,16 +216,6 @@ export default function Dashboard() {
             <GoalRing cards={cardsToday} cardGoal={cardGoal} minutes={minutesToday} minuteGoal={minuteGoal} hero />
           </button>
         </section>
-
-        {!phone && (
-          <button
-            type="button"
-            className="home-search"
-            onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}
-          >
-            <IconSearch size={16} /> <span>Karten, Decks, Skills und Werkzeuge suchen …</span> <kbd>Strg K</kbd>
-          </button>
-        )}
 
         {!apiKey && data.settings.provider !== 'custom' && !data.settings.noKeyHintClosed && <NoKeyHint />}
 

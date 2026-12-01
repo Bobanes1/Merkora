@@ -867,6 +867,32 @@ export type Area = { circle?: [number, number, number]; poly?: [number, number][
 /** Illustrated motif or circular badge placed inside a visual diagram (forces, scene, callout, layers, flow, compare, cycle). */
 export type ArtItem = { icon?: string; subject?: string; badge?: string; x: number; y: number; w: number; h: number; tilt?: number; tone?: number };
 const hueOf = (i: number) => (i % 5) + 1;
+
+/**
+ * Picks a meaningful semantic palette tone (1..10) when a diagram label explicitly refers to a colour
+ * (e.g. "Rot-Kanal", "Grün-Kanal", "Blau-Kanal", CMYK, spectrum) or strong polarity ("Vorteil"/"Nachteil",
+ * "Säure"/"Base"); otherwise falls back to the regular rotating accent palette.
+ */
+export function semanticTone(text: string | undefined, fallbackIdx: number): number {
+  const s = String(text ?? '').trim();
+  if (!s) return hueOf(fallbackIdx);
+  // Check explicit colour words first (German & English, including compound prefixes like "Rot-Kanal")
+  if (/(?:^|[\s(/–-])(?:rot(?:e[nrsm]?|-|kanal|licht|ton|anteil|wert)?|infrarot|red|crimson|r-kanal)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 6;
+  if (/(?:^|[\s(/–-])(?:grün(?:e[nrsm]?|-|kanal|licht|ton|anteil|wert)?|gruen(?:e[nrsm]?|-|kanal)?|green|g-kanal|chlorophyll)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 7;
+  if (/(?:^|[\s(/–-])(?:blau(?:e[nrsm]?|-|kanal|licht|ton|anteil|wert)?|blue|b-kanal)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 4;
+  if (/(?:^|[\s(/–-])(?:cyan(?:e[nrsm]?|-|kanal)?|türkis|tuerkis|aqua)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 9;
+  if (/(?:^|[\s(/–-])(?:magenta(?:e[nrsm]?|-|kanal)?|pink(?:e[nrsm]?|-)?|rosa(?:rot)?)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 2;
+  if (/(?:^|[\s(/–-])(?:gelb(?:e[nrsm]?|-|kanal|licht|ton)?|yellow|gold(?:en)?)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 3;
+  if (/(?:^|[\s(/–-])(?:orange(?:n|farb\w*|-)?)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 8;
+  if (/(?:^|[\s(/–-])(?:violett(?:e[nrsm]?|-)?|ultraviolett|uv|lila|purple|purpur|indigo)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 5;
+  if (/(?:^|[\s(/–-])(?:grau(?:e[nrsm]?|-|stufe|wert)?|schwarz(?:e[nrsm]?|-|kanal)?|key-kanal|gray|grey|black|monochrom)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 10;
+  // Secondary semantic cues (polarity, chemistry, thermal)
+  if (/(?:^|[\s(/–-])(?:positiv\w*|vorteile?|richtig|erfolg\w*|pro|bestanden|ja)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 7;
+  if (/(?:^|[\s(/–-])(?:negativ\w*|nachteile?|fehler|gefahr\w*|kontra|contra|risik(?:o|en)|säure|saeure|arterie|sauerstoffreich|falsch|nein)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 6;
+  if (/(?:^|[\s(/–-])(?:base|basisch|lauge|wasser|kalt|kälte|vene|sauerstoffarm)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 4;
+  if (/(?:^|[\s(/–-])(?:warnung|achtung|hitze|feuer|wärme|waerme)(?=$|[\s)/.,:;!?–-])/i.test(s)) return 8;
+  return hueOf(fallbackIdx);
+}
 export type Layout = {
   width: number; height: number; boxes: Box[]; lines: Line[]; areas: Area[]; art?: ArtItem[];
   rawSvg?: { svg: string; width: number; height: number; y: number; highlight?: string };
@@ -1243,7 +1269,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       row.forEach((l, k) => {
         const idx = i + k;
         const bx = PAD + k * (bw + gap);
-        const tone = hasArt ? hueOf(idx) : undefined;
+        const tone = hasArt ? semanticTone(d.steps[idx], idx) : semanticTone(d.steps[idx], idx) !== hueOf(idx) ? semanticTone(d.steps[idx], idx) : undefined;
         if (hasArt) {
           boxes.push({ x: bx, y: rowTop, w: bw, h: artH + 10 + h + 4, lines: [], kind: 'soft', tone });
           const m = matched[idx];
@@ -1261,7 +1287,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     flat.forEach((b, i) => {
       const nb = flat[i + 1];
       if (!nb) return;
-      const arrowTone = hasArt ? hueOf(i) : undefined;
+      const arrowTone = b.tone ?? (hasArt ? hueOf(i) : undefined);
       const arrowW = hasArt ? 2.6 : undefined;
       if (nb.y === b.y) lines.push({ pts: [[b.x + b.w + 4, b.y + b.h / 2], [nb.x - 6, nb.y + nb.h / 2]], arrow: true, ...(arrowTone ? { tone: arrowTone } : {}), ...(arrowW ? { width: arrowW } : {}) });
       else {
@@ -1296,7 +1322,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       const nodes = ls.map((l, i) => {
         const a = -Math.PI / 2 + (2 * Math.PI * i) / n;
         const x = cx + R * Math.cos(a), yy = cy + ry * Math.sin(a);
-        return { x: x - bw / 2, y: yy - bh / 2, w: bw, h: bh, lines: l, kind: (items[i] === d.highlight ? 'accent' : 'node') as Box['kind'], tone: hueOf(i) };
+        return { x: x - bw / 2, y: yy - bh / 2, w: bw, h: bh, lines: l, kind: (items[i] === d.highlight ? 'accent' : 'node') as Box['kind'], tone: semanticTone(items[i], i) };
       });
       const cb: Box | null = centreBox ? { x: cx - 90, y: cy - boxH(centreBox) / 2, w: 180, h: boxH(centreBox), lines: centreBox, kind: 'accent' } : null;
       return { cy, nodes, cb };
@@ -1315,13 +1341,13 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     if (pl.cb) {
       const cb = pl.cb;
       boxes.push(cb);
-      nodes.forEach((b, i) => lines.push({ ...connect(cb, b), arrow: false, tone: hueOf(i) }));
+      nodes.forEach((b, i) => lines.push({ ...connect(cb, b), arrow: false, tone: b.tone ?? hueOf(i) }));
     } else {
       const centerArt = matchIllustration(d.title) || matchIllustration(items.join(' '));
       if (centerArt && R >= 110 && rY >= 70) {
         art.push({ icon: centerArt, subject: d.title, x: cx - 44, y: cy - 30, w: 88, h: 60, tone: 1 });
       }
-      nodes.forEach((b, i) => lines.push({ ...connect(b, nodes[(i + 1) % n]), curve: true, tone: hueOf(i) }));
+      nodes.forEach((b, i) => lines.push({ ...connect(b, nodes[(i + 1) % n]), curve: true, tone: b.tone ?? hueOf(i) }));
     }
     y = cy + rY + bh / 2;
   } else if (d.type === 'hierarchy') {
@@ -1341,7 +1367,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     lines.push({ pts: [[root.x + root.w / 2, root.y + root.h], [root.x + root.w / 2, busY]] });
     let bottom = y + ch;
     d.children.forEach((c, i) => {
-      const hue = hueOf(i);
+      const hue = semanticTone(c.label, i);
       const b: Box = { x: PAD + i * (cw + gap), y, w: cw, h: ch, lines: cl[i], kind: c.label === d.highlight ? 'accent' : 'node', tone: hue };
       boxes.push(b);
       lines.push({ pts: [[root.x + root.w / 2, busY], [b.x + b.w / 2, busY], [b.x + b.w / 2, b.y - 6]], arrow: true, tone: hue });
@@ -1371,7 +1397,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const headY = hasArt ? y + stageH + 6 : y;
     d.columns.forEach((col, i) => {
       const x = PAD + i * (cw + gap);
-      const tone = hueOf(i);
+      const tone = semanticTone(col.title, i);
       if (hasArt) {
         boxes.push({ x, y, w: cw, h: stageH, lines: [], kind: 'soft', tone });
         if (colArt[i]) art.push({ icon: colArt[i]!, subject: col.title, x: x + (cw - 84) / 2, y: y + 5, w: 84, h: 54, tone });
@@ -1532,9 +1558,10 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
         const a = a0 + ((a1 - a0) * k) / steps;
         poly.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]);
       }
-      areas.push({ poly, fill: 'node', hue: hueOf(i) });
+      const slTone = semanticTone(sl.label, i);
+      areas.push({ poly, fill: 'node', hue: slTone });
       const pct = Math.round((sl.value / total) * 100);
-      areas.push({ poly: [[legendX, ly + 4], [legendX + 14, ly + 4], [legendX + 14, ly + 18], [legendX, ly + 18]], fill: 'node', hue: hueOf(i) });
+      areas.push({ poly: [[legendX, ly + 4], [legendX + 14, ly + 4], [legendX + 14, ly + 18], [legendX, ly + 18]], fill: 'node', hue: slTone });
       const text = `${sl.label} – ${pct} %`;
       const tl = wrap(text, legendW - 24, 13);
       boxes.push({ x: legendX + 22, y: ly, w: legendW - 22, h: tl.length * 17 + 4, lines: tl, kind: 'label', align: 'start', fs: 13 });
@@ -1563,7 +1590,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
         const cl = wrap(c.label, lw - 12, 13);
         const ch = cl.length * 17 + 10;
         const by = up ? y : spineY + side - ch;
-        boxes.push({ x: bx, y: by, w: lw, h: ch, lines: cl, kind: 'node', fs: 13, tone: hueOf(d.causes.indexOf(c)) });
+        boxes.push({ x: bx, y: by, w: lw, h: ch, lines: cl, kind: 'node', fs: 13, tone: semanticTone(c.label, d.causes.indexOf(c)) });
         const meet = bx + lw * 0.85;
         lines.push({ pts: [[bx + lw / 2, up ? by + ch : by], [meet, spineY]], muted: true });
         let iy = up ? by + ch + 6 : spineY + 8;
@@ -1583,7 +1610,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const lineY = y + markRows * 40 + 16;
     for (const [i, r] of (d.ranges ?? []).entries()) {
       const a = sx(r.from), b = sx(r.to);
-      areas.push({ poly: [[a, lineY + 8], [b, lineY + 8], [b, lineY + 22], [a, lineY + 22]], fill: 'node', hue: hueOf(i + 1) });
+      areas.push({ poly: [[a, lineY + 8], [b, lineY + 8], [b, lineY + 22], [a, lineY + 22]], fill: 'node', hue: semanticTone(r.label, i + 1) });
       const rl = wrap(r.label, Math.max(60, b - a), 12);
       boxes.push({ x: (a + b) / 2 - Math.max(60, b - a) / 2, y: lineY + 26 + (i > 0 && r.from < (d.ranges![i - 1].to + 0.01 * (d.max - d.min)) && b - a < 80 ? 18 : 0), w: Math.max(60, b - a), h: rl.length * 15, lines: rl, kind: 'label', fs: 12 });
     }
@@ -1616,7 +1643,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
       return { x: cx + rx * Math.cos(a) - bw / 2, y: cy + ry * Math.sin(a) - bh / 2 };
     });
-    d.nodes.forEach((_, i) => boxes.push({ x: pos[i].x, y: pos[i].y, w: bw, h: bh, lines: ls[i], kind: 'node', tone: hueOf(i) }));
+    d.nodes.forEach((nd, i) => boxes.push({ x: pos[i].x, y: pos[i].y, w: bw, h: bh, lines: ls[i], kind: 'node', tone: semanticTone(nd, i) }));
     const edge = (i: number, tx: number, ty: number): [number, number] => {
       const c = [pos[i].x + bw / 2, pos[i].y + bh / 2];
       const dx = tx - c[0], dy = ty - c[1];
@@ -1641,7 +1668,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const setL = d.sets.map((st) => wrap(st.label, 190, 15));
     const labH = Math.max(...setL.map((l) => l.length)) * 20 + 2;
     const cy = y + labH + 8 + R;
-    areas.push({ circle: [cx - dx, cy, R], fill: 'soft', hue: 1 }, { circle: [cx + dx, cy, R], fill: 'soft', hue: 2 });
+    areas.push({ circle: [cx - dx, cy, R], fill: 'soft', hue: semanticTone(d.sets[0].label, 0) }, { circle: [cx + dx, cy, R], fill: 'soft', hue: semanticTone(d.sets[1].label, 1) });
     boxes.push({ x: cx - dx - 150, y, w: 200, h: labH, lines: setL[0], kind: 'bold', fs: 15 });
     boxes.push({ x: cx + dx - 50, y, w: 200, h: labH, lines: setL[1], kind: 'bold', fs: 15 });
     const region = (items: string[], x: number, w: number) => {
@@ -1671,8 +1698,9 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     texts.forEach(({ tw, fs, ls, lh }, i) => {
       const yt = y + i * rowH, yb = yt + rowH - 4;
       const wt = widthAt(i), wb = widthAt(i + 1) - ((aBottom - aTop) / n) * (4 / rowH);
-      areas.push({ poly: [[W / 2 - wt / 2, yt], [W / 2 + wt / 2, yt], [W / 2 + wb / 2, yb], [W / 2 - wb / 2, yb]], fill: i === 0 ? 'accent' : 'node', hue: (i % 5) + 1 });
-      boxes.push({ x: W / 2 - tw / 2, y: yt + (rowH - 4) / 2 - (ls.length * lh) / 2, w: tw, h: ls.length * lh, lines: ls, kind: i === 0 ? 'textOn' : 'text', fs, tone: (i % 5) + 1 });
+      const pTone = semanticTone(d.levels[i], i);
+      areas.push({ poly: [[W / 2 - wt / 2, yt], [W / 2 + wt / 2, yt], [W / 2 + wb / 2, yb], [W / 2 - wb / 2, yb]], fill: i === 0 ? 'accent' : 'node', hue: pTone });
+      boxes.push({ x: W / 2 - tw / 2, y: yt + (rowH - 4) / 2 - (ls.length * lh) / 2, w: tw, h: ls.length * lh, lines: ls, kind: i === 0 ? 'textOn' : 'text', fs, tone: pTone });
     });
     y += n * rowH - 4;
   } else if (d.type === 'bars') {
@@ -1682,12 +1710,13 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const fmt = (v: number) => (Math.round(v * 100) / 100).toString().replace('.', ',') + (d.unit ? (d.unit === '%' ? ' %' : ' ' + d.unit) : '');
     const top = Math.max(...d.bars.map((b) => b.value));
     const yTop = y;
-    d.bars.forEach((b) => {
+    d.bars.forEach((b, i) => {
       const ls = wrap(b.label, labW - 4, 13, 2);
       const h = Math.max(28, ls.length * 17 + 6);
       const bw = Math.max(3, (Math.abs(b.value) / max) * maxW);
+      const bTone = semanticTone(b.label, i);
       boxes.push({ x: PAD, y, w: labW, h, lines: ls, kind: 'text', align: 'end', fs: 13 });
-      boxes.push({ x: x0, y: y + h / 2 - 10, w: bw, h: 20, lines: [], kind: b.value === top ? 'accent' : 'node' });
+      boxes.push({ x: x0, y: y + h / 2 - 10, w: bw, h: 20, lines: [], kind: b.value === top ? 'accent' : 'node', tone: bTone });
       boxes.push({ x: x0 + bw + 6, y: y + h / 2 - 10, w: valW - 6, h: 20, lines: [fmt(b.value)], kind: 'label', align: 'start', fs: 13 });
       y += h + 8;
     });
@@ -1697,12 +1726,12 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const cw = 190, gap = 24;
     const midW = inner - 2 * cw - 2 * gap;
     NF = nodeFont(d.branches.map((b) => ({ text: b.label, w: cw - 16 - iw(b.label) })));
-    type G = { i: number; head: string[]; kids: string[][]; h: number };
+    type G = { i: number; label: string; head: string[]; kids: string[][]; h: number };
     const groups: G[] = d.branches.map((b, i) => {
       const head = wrap(b.label, cw - 16 - iw(b.label), NF);
       const kids = b.children.map((c) => wrap(c, cw - 40 - iw(c), 13));
       const h = boxH(head) + kids.reduce((n, k) => n + 8 + k.length * 17 + 10, 0);
-      return { i, head, kids, h };
+      return { i, label: b.label, head, kids, h };
     });
     const sides = [groups.filter((g) => g.i % 2 === 0), groups.filter((g) => g.i % 2 === 1)];
     const sideH = sides.map((gs) => gs.reduce((n, g) => n + g.h, 0) + Math.max(0, gs.length - 1) * 22);
@@ -1714,7 +1743,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       let gy = y + (total - sideH[side]) / 2;
       const x = side === 0 ? PAD : W - PAD - cw;
       for (const g of gs) {
-        const hue = hueOf(g.i + 1);
+        const hue = semanticTone(g.label, g.i + 1);
         const head: Box = { x, y: gy, w: cw, h: boxH(g.head), lines: g.head, kind: 'accent', tone: hue };
         boxes.push(head);
         // curved link from the centre to the branch
@@ -1885,7 +1914,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     let maxY = topY + cardH;
     d.actors.forEach((a, idx) => {
       const [x0, y0] = coords[idx];
-      const tone = hueOf(idx);
+      const tone = semanticTone(`${a.label} ${a.sub ?? ''}`, idx);
       // Soft Studyflix stage card behind motif + label
       boxes.push({ x: x0, y: y0, w: cardW, h: cardH, lines: [], kind: 'soft', tone });
       art.push({ icon: a.icon, subject: a.label, x: x0 + (cardW - artW) / 2, y: y0 + 8, w: artW, h: artH, tone });
@@ -1907,7 +1936,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       const pairKey = [ar.from, ar.to].sort().join('|');
       const secondOfPair = opp && usedPair.has(pairKey);
       usedPair.add(pairKey);
-      const tone = hueOf(idx);
+      const tone = semanticTone(ar.label, idx);
       const dx = B.cx - A.cx, dy = B.cy - A.cy;
       const dist = Math.hypot(dx, dy) || 1;
       const nx = -dy / dist, ny = dx / dist;
@@ -1957,7 +1986,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const placeCol = (col: CalloutPart[], isLeft: boolean, toneStart: number) => {
       const colStep = blockH / Math.max(1, col.length);
       col.forEach((part, idx) => {
-        const tone = hueOf(toneStart + idx);
+        const tone = semanticTone(`${part.label} ${part.note ?? ''}`, toneStart + idx);
         const py = y + idx * colStep + colStep / 2;
         const pl = wrap(part.label, bw - 18, 14);
         const bh = pl.length * 18 + 14;
@@ -1988,7 +2017,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const noteW = inner - iconCol - labelW - 30;
     const gapY = 10;
     d.layers.forEach((layer, idx) => {
-      const tone = hueOf(idx);
+      const tone = semanticTone(`${layer.label} ${layer.note ?? ''}`, idx);
       const ll = wrap(layer.label, labelW - 18, 14);
       const nl = layer.note ? wrap(layer.note, noteW - 12, 13) : [];
       const rowH = Math.max(54, ll.length * 18 + 16, nl.length * 17 + 16);
@@ -2019,7 +2048,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
   } else if (d.type === 'orbit') {
     const n = d.rings.length;
     const rx0 = 318, rw = W - PAD - rx0;
-    const rowItems = [{ label: d.center, note: undefined as string | undefined, isCenter: true, tone: 1 }, ...d.rings.map((rg, idx) => ({ label: rg.label, note: rg.note, isCenter: false, tone: hueOf(idx + 1) }))];
+    const rowItems = [{ label: d.center, note: undefined as string | undefined, isCenter: true, tone: semanticTone(d.center, 0) }, ...d.rings.map((rg, idx) => ({ label: rg.label, note: rg.note, isCenter: false, tone: semanticTone(`${rg.label} ${rg.note ?? ''}`, idx + 1) }))];
     let ry = y;
     const rowMidY: number[] = [];
     for (const it of rowItems) {
@@ -2046,7 +2075,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       return {
         r,
         count: rg.count ?? Math.min(4, idx + 1),
-        tone: hueOf(idx + 1),
+        tone: semanticTone(`${rg.label} ${rg.note ?? ''}`, idx + 1),
         dur: 6.5 + idx * 3.8,
         active: d.highlight === rg.label,
       };
@@ -2068,7 +2097,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     if (d.x) boxes.push({ x: x1 - 300, y: y0 + 6, w: 300, h: 20, lines: [d.x], kind: 'bold', align: 'end', fs: 13 });
     waveSlot = {
       x0, x1, y0, y1,
-      waves: d.waves.map((w, idx) => ({ freq: w.freq ?? (idx === 0 ? 1.5 : 3), amp: w.amp ?? (idx === 0 ? 0.82 : 0.55), tone: hueOf(idx) })),
+      waves: d.waves.map((w, idx) => ({ freq: w.freq ?? (idx === 0 ? 1.5 : 3), amp: w.amp ?? (idx === 0 ? 0.82 : 0.55), tone: semanticTone(w.label, idx) })),
       showLength: d.showLength,
       showAmp: d.showAmp,
     };
@@ -2081,8 +2110,8 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const wh = Math.max(26, ...wls.map((l) => l.length * 17 + 8));
     const totalW = lws.reduce((a, b) => a + b, 0) + (nw - 1) * gap;
     let lx = PAD + (inner - totalW) / 2;
-    d.waves.forEach((_, idx) => {
-      boxes.push({ x: lx, y, w: lws[idx], h: wh, lines: wls[idx], kind: 'node', fs: 13, tone: hueOf(idx) });
+    d.waves.forEach((w, idx) => {
+      boxes.push({ x: lx, y, w: lws[idx], h: wh, lines: wls[idx], kind: 'node', fs: 13, tone: semanticTone(w.label, idx) });
       lx += lws[idx] + gap;
     });
     y += wh;
@@ -2100,9 +2129,9 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const itemLines = sides.map((s) => (s.items ?? []).flatMap((it) => wrap('• ' + it, cw - 20, 13.5, 3)));
     const hasItems = itemLines.some((l) => l.length > 0);
     const bodyH = hasItems ? Math.max(...itemLines.map((l) => Math.max(36, l.length * 18 + 16))) : 0;
-    sides.forEach((_, idx) => {
+    sides.forEach((s, idx) => {
       const x = PAD + idx * (cw + gap);
-      const tone = idx === 0 ? 1 : 2;
+      const tone = semanticTone(s.label, idx);
       boxes.push({ x, y, w: cw, h: headH, lines: headLines[idx], kind: 'accent', fs: 14, tone });
       if (hasItems && itemLines[idx].length) {
         boxes.push({ x, y: y + headH + 6, w: cw, h: bodyH, lines: itemLines[idx], kind: 'soft', align: 'start', fs: 13.5, tone });
@@ -2125,7 +2154,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const cardH = topOff + artH + 10 + labH + (hasNote ? noteH + 8 : 6);
     d.levels.forEach((lv, idx) => {
       const x = PAD + idx * (cw + gap);
-      const tone = hueOf(idx);
+      const tone = semanticTone(`${lv.label} ${lv.note ?? ''}`, idx);
       boxes.push({ x, y, w: cw, h: cardH, lines: [], kind: 'soft', tone });
       if (lv.scale) {
         boxes.push({ x: x + 6, y: y + 4, w: cw - 12, h: 20, lines: [lv.scale], kind: 'tag', fs: 11, tone });
@@ -2195,18 +2224,28 @@ export type Palette = {
 };
 const tone = (accent: string, node: string, stroke: string, soft: string): Tone => ({ accent, node, stroke, line: stroke, soft });
 const LIGHT: Tone[] = [
-  tone('#09817e', '#dff3f2', '#09817e', '#f4fcfc'),
-  tone('#a63d73', '#fbe9f2', '#a63d73', '#fdf3f8'),
-  tone('#965700', '#fdf0db', '#b06a00', '#fff8ec'),
-  tone('#2f5fc4', '#e4ecfb', '#2f5fc4', '#f3f6fd'),
-  tone('#6646bd', '#ece6fa', '#6646bd', '#f6f3fd'),
+  tone('#09817e', '#dff5f4', '#0b8f8b', '#f2fcfb'), // 1: Teal
+  tone('#be2e72', '#fce8f2', '#c8347a', '#fef4f9'), // 2: Rose / Magenta
+  tone('#b87400', '#fef3d6', '#ca8204', '#fffbeb'), // 3: Amber / Gold
+  tone('#2563eb', '#e2edfd', '#2563eb', '#f2f7ff'), // 4: Sapphire Blue
+  tone('#6d3ed6', '#eee7fd', '#7546e0', '#f7f3ff'), // 5: Violet / Purple
+  tone('#dc2626', '#fee2e2', '#dc2626', '#fef2f2'), // 6: Red / Crimson
+  tone('#059669', '#dcfce7', '#059669', '#f0fdf4'), // 7: Emerald Green
+  tone('#ea580c', '#ffedd5', '#ea580c', '#fff7ed'), // 8: Orange
+  tone('#0284c7', '#e0f2fe', '#0284c7', '#f0f9ff'), // 9: Cyan / Sky
+  tone('#475569', '#e8edf3', '#64748b', '#f4f7fa'), // 10: Slate / Neutral
 ];
 const DARK: Tone[] = [
-  tone('#1f7a75', '#163634', '#3fc6bf', '#112725'),
-  tone('#9c3f76', '#3a1d2e', '#e486bb', '#241520'),
-  tone('#94590a', '#3a2a10', '#f0b45a', '#241a0b'),
-  tone('#2f55a8', '#18243d', '#7fa5f0', '#111a2c'),
-  tone('#5a3fa6', '#251c3d', '#a993f0', '#18132a'),
+  tone('#148f89', '#103533', '#2dd4bf', '#0c2423'), // 1: Teal
+  tone('#b83878', '#3c182c', '#f472b6', '#26101d'), // 2: Rose / Magenta
+  tone('#b8790e', '#3a2a0d', '#fbbf24', '#241a08'), // 3: Amber / Gold
+  tone('#2563eb', '#132746', '#60a5fa', '#0e1b31'), // 4: Sapphire Blue
+  tone('#6d44cc', '#251943', '#a78bfa', '#19122e'), // 5: Violet / Purple
+  tone('#c82828', '#3b1518', '#f87171', '#260e11'), // 6: Red / Crimson
+  tone('#0d8a5e', '#0f3325', '#34d399', '#0b2219'), // 7: Emerald Green
+  tone('#c9520c', '#3b1e0d', '#fb923c', '#261409'), // 8: Orange
+  tone('#0b7fb8', '#0e2d3f', '#38bdf8', '#0a1e2b'), // 9: Cyan / Sky
+  tone('#4f6078', '#1d2735', '#94a3b8', '#141b25'), // 10: Slate / Neutral
 ];
 const pal = (tones: Tone[], text: string, muted: string, shadow: string): Palette => ({
   text, muted, shadow, onAccent: '#ffffff', tones,

@@ -2,10 +2,12 @@ import type { ToolWindowId } from './toolWindows';
 
 export type ToolId =
   | 'todos'
+  | 'homework'
   | 'plan'
   | 'exams'
   | 'grades'
   | 'pomodoro'
+  | 'focus'
   | 'sounds'
   | 'notes'
   | 'breath'
@@ -51,6 +53,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     popupId: 'todos',
   },
   {
+    id: 'homework',
+    group: 'plan',
+    label: 'Hausaufgaben-Studio',
+    desc: 'PDF, Fotos & Word-Blätter hochladen, ausfüllen, mit KI klären & downloaden.',
+    keywords: 'hausaufgaben arbeitsblatt pdf word docx ausfüllen bearbeiten tutor download',
+  },
+  {
     id: 'plan',
     group: 'plan',
     label: 'Arbeitsplanung',
@@ -68,23 +77,30 @@ export const TOOL_CATALOG: ToolMeta[] = [
     id: 'grades',
     group: 'plan',
     label: 'Notenrechner',
-    desc: 'ECTS-Schnitt (Schweiz 1–6 & Deutschland 1–5) + Zielnoten-Rechner.',
-    keywords: 'noten schnitt ects durchschnitt zeugnis prüfung zielnote',
+    desc: 'Gymnasium-Pluspunkte, ECTS-Schnitt (CH/DE), Teilnoten & Zielrechner.',
+    keywords: 'noten schnitt ects pluspunkte gymnasium matura teilnoten durchschnitt prüfung zielnote',
   },
   {
     id: 'pomodoro',
     group: 'focus',
     label: 'Pomodoro-Timer',
-    desc: 'Fokusrunden mit automatischen Pausen, Lernzeit & Deep-Focus-Raum.',
-    keywords: 'timer uhr fokus pause pomodoro deep focus',
+    desc: 'Fokusrunden mit automatischen Pausen & automatischer Lernzeit.',
+    keywords: 'timer uhr fokus pause pomodoro',
     popupId: 'pomodoro',
+  },
+  {
+    id: 'focus',
+    group: 'focus',
+    label: 'Deep-Focus-Raum',
+    desc: 'Ablenkungsfreier Vollbild-Fokus mit ruhigen Szenen, Klängen & Aufgaben.',
+    keywords: 'deep focus vollmbild vollbild raum konzentration atmosphäre regen kamin sterne',
   },
   {
     id: 'sounds',
     group: 'focus',
     label: 'Klänge',
-    desc: 'Ambient-Mixes aus Natur, Bibliothek & Lo-Fi komplett offline.',
-    keywords: 'musik regen lofi ambient audio soundscapes',
+    desc: 'Naturklänge, Klassische Musik, Klavier & Lo-Fi Beats komplett offline.',
+    keywords: 'musik klassik klavier regen lofi ambient audio soundscapes',
     popupId: 'sounds',
   },
   {

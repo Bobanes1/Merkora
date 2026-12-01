@@ -3611,17 +3611,21 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const uniqueIds = new Set(TC.TOOL_CATALOG.map((t) => t.id));
   const validGroups = new Set(TC.TOOL_GROUPS.map((g) => g.id));
   ok(
-    TC.TOOL_CATALOG.length === 19 &&
-      uniqueIds.size === 19 &&
+    TC.TOOL_CATALOG.length === 21 &&
+      uniqueIds.size === 21 &&
+      uniqueIds.has('homework') &&
+      uniqueIds.has('focus') &&
       TC.TOOL_CATALOG.every((t) => validGroups.has(t.group) && t.label.trim().length > 0 && t.desc.trim().length > 0),
-    'Tools-Katalog: alle 19 Werkzeuge eindeutig mit gültiger Kategorie, Titel & Beschreibung',
+    'Tools-Katalog: alle 21 Werkzeuge (inkl. Hausaufgaben & Deep-Focus) eindeutig mit gültiger Kategorie, Titel & Beschreibung',
   );
   ok(
     TC.resolveToolTab(null) === 'hub' &&
       TC.resolveToolTab('unknown') === 'hub' &&
       TC.resolveToolTab('java') === 'code' &&
-      TC.resolveToolTab('algo') === 'algo',
-    'Tools-Routing: Standard ist hub, Legacy ?tab=java landet in code, gültige IDs bleiben erhalten',
+      TC.resolveToolTab('algo') === 'algo' &&
+      TC.resolveToolTab('homework') === 'homework' &&
+      TC.resolveToolTab('focus') === 'focus',
+    'Tools-Routing: Standard ist hub, Legacy ?tab=java landet in code, gültige IDs (inkl. homework & focus) bleiben erhalten',
   );
   const logiHits = TC.filterTools('logisim', 'all');
   const stemHits = TC.filterTools('', 'stem');
@@ -3674,13 +3678,145 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     'Chronotyp-Analyse erkennt Morgen-Typ und leitet Energie-Profil pro Uhrzeit ab',
   );
 
-  // Noten- & ECTS-Rechner (CH & DE)
+  // Noten- & ECTS-Rechner Pro (CH Gymnasium Pluspunkte, CH/DE Studium, Teilnoten, leere Noten)
   const GR = await import('../src/lib/grades');
   const chNeed = GR.neededGradeForTarget([{ id: '1', name: 'M1', grade: 4.5, weight: 6 }], 6, 5.0, 'ch');
   const deNeed = GR.neededGradeForTarget([{ id: '1', name: 'M1', grade: 2.5, weight: 5 }], 5, 2.0, 'de');
   ok(
     !!chNeed && chNeed.needed === 5.5 && chNeed.status === 'reachable' && !!deNeed && deNeed.needed === 1.5 && deNeed.status === 'reachable',
     'Notenrechner berechnet benötigte Prüfungsnote für Schweiz (1–6) & Deutschland (1–5)',
+  );
+  const withSub = {
+    id: 'm1',
+    name: 'Informatik',
+    grade: null,
+    weight: 6,
+    parts: [
+      { id: 'p1', name: 'Projekt', grade: 5.5, weight: 40 },
+      { id: 'p2', name: 'Klausur', grade: 4.5, weight: 60 },
+    ],
+  };
+  const ungraded = { id: 'm2', name: 'Offen', grade: null, weight: 4 };
+  ok(
+    GR.effectiveModuleGrade(withSub) === 4.9 &&
+      GR.effectiveModuleGrade(ungraded) === null &&
+      GR.calcWeightedAverage([withSub, ungraded]).average === 4.9 &&
+      GR.calcWeightedAverage([withSub, ungraded]).gradedCount === 1,
+    'Notenrechner: Teilnoten werden gewichtet zur Modulnote, leere Noten bleiben außen vor',
+  );
+  const gymDouble = GR.calcPlusPoints(
+    [
+      { id: 'f1', name: 'Mathe', grade: 5.5, weight: 1 }, // +1.5
+      { id: 'f2', name: 'Französisch', grade: 3.5, weight: 1 }, // -1.0 (doppelt)
+      { id: 'f3', name: 'Physik', grade: null, weight: 1 },
+    ],
+    true,
+  );
+  const gymSimple = GR.calcPlusPoints(
+    [
+      { id: 'f1', name: 'Mathe', grade: 5.5, weight: 1 },
+      { id: 'f2', name: 'Französisch', grade: 3.5, weight: 1 },
+    ],
+    false,
+  );
+  ok(
+    gymDouble.plus === 1.5 &&
+      gymDouble.minus === 1 &&
+      gymDouble.net === 0.5 &&
+      gymDouble.insufficientCount === 1 &&
+      gymDouble.promoted &&
+      gymSimple.minus === 0.5 &&
+      gymSimple.net === 1,
+    'Notenrechner Gymnasium: Pluspunkte-System (doppelte & einfache Kompensation + Promotion) exakt',
+  );
+  const subNeed = GR.neededSubGradeForTarget(
+    [
+      { id: 'p1', name: 'Projekt', grade: 5.5, weight: 40 },
+      { id: 'p2', name: 'Prüfung', grade: null, weight: 60 },
+    ],
+    4.0,
+    'ch',
+  );
+  ok(!!subNeed && subNeed.needed === 3 && subNeed.status === 'reachable', 'Notenrechner: benötigte offene Teilnote korrekt berechnet');
+
+  // Semantische Grafikfarben (RGB-Pixel & False-Positive-Schutz)
+  const DG = await import('../src/lib/diagram');
+  ok(
+    DG.semanticTone('Rot-Kanal', 0) === 6 &&
+      DG.semanticTone('Grün-Kanal', 1) === 7 &&
+      DG.semanticTone('Blau-Kanal', 2) === 4 &&
+      DG.semanticTone('Protokoll', 0) === 1,
+    'Grafik-Farben: Rot-/Grün-/Blau-Kanal erhalten exakt Rot, Grün & Blau; kein Fehlmatch bei „Protokoll“',
+  );
+  const rgbSvg = DG.renderDiagram(
+    {
+      type: 'layers',
+      title: 'RGB-Pixel mit 8 Bit pro Kanal',
+      layers: [
+        { label: 'Rot-Kanal', note: '8 Bit = 256 Stufen' },
+        { label: 'Grün-Kanal', note: '8 Bit = 256 Stufen' },
+        { label: 'Blau-Kanal', note: '8 Bit = 256 Stufen' },
+      ],
+    },
+    DG.PALETTES.dark,
+  );
+  ok(
+    rgbSvg.includes('#f87171') && rgbSvg.includes('#34d399') && rgbSvg.includes('#60a5fa'),
+    'RGB-Pixel-Grafik im Dark Mode rendert Rot (#f87171), Grün (#34d399) und Blau (#60a5fa)',
+  );
+
+  // Klänge: Klassische Musik ersetzt Klangschalen
+  const AMB = await import('../src/lib/ambient');
+  ok(
+    AMB.SOUNDS.some((s) => s.id === 'classical' && s.group === 'musik') && !AMB.SOUNDS.some((s) => (s.id as string) === 'bowls'),
+    'Klänge: Klassische Musik ist aktiv und ersetzt Klangschalen',
+  );
+
+  // Hausaufgaben-Studio: Multi-Page PDF Export, DOCX Roundtrip & KI-Tutor
+  const PDFE = await import('../src/lib/pdfExport');
+  const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
+  const pdfOut = PDFE.buildMultiPagePdf([
+    { jpegBytes: fakeJpeg, widthPx: 1200, heightPx: 1600 },
+    { jpegBytes: fakeJpeg, widthPx: 1200, heightPx: 1600 },
+  ]);
+  const pdfHead = new TextDecoder('latin1').decode(pdfOut);
+  ok(
+    pdfHead.startsWith('%PDF-1.4') && pdfHead.includes('/Count 2') && pdfHead.includes('xref') && pdfHead.includes('%%EOF'),
+    'Hausaufgaben PDF-Export erzeugt gültige Multi-Page PDF 1.4-Datei',
+  );
+
+  const DOCXE = await import('../src/lib/docxExport');
+  const { unzipSync } = await import('fflate');
+  const { docxText } = await import('../src/lib/officeText');
+  const docxBytes = DOCXE.buildDocxBytes('Mathe Blatt 3', '<h2>Aufgabe 1</h2><p>Löse 2x = 10</p><p><span class="hw-ans">x = 5</span></p>');
+  const parsedDocxText = docxText(unzipSync(docxBytes));
+  ok(
+    parsedDocxText.includes('Aufgabe 1') && parsedDocxText.includes('x = 5'),
+    'Hausaufgaben DOCX-Export Roundtrip erhält Aufgabenstellung & eingetragene Antwort',
+  );
+
+  const HW = await import('../src/lib/homework');
+  const sampleHw = {
+    id: 'hw1',
+    title: 'Physik Blatt 2',
+    fileName: 'blatt2.pdf',
+    kind: 'pdf' as const,
+    status: 'progress' as const,
+    pageCount: 1,
+    pageTexts: { 1: 'Berechne F = m * a für m = 2 kg, a = 3 m/s^2.' },
+    annotations: {
+      1: [{ id: 'a1', kind: 'text' as const, color: '#1d4ed8', x: 0.1, y: 0.4, text: 'F = 6 N', fontSize: 16 }],
+    },
+    chat: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const tutorPrompt = HW.homeworkTutorMessages(sampleHw, 1, 'check');
+  ok(
+    tutorPrompt.system.includes('Hausaufgaben-Tutor') &&
+      tutorPrompt.messages[0].content.includes('F = m * a') &&
+      tutorPrompt.messages[0].content.includes('F = 6 N'),
+    'Hausaufgaben-Tutor übernimmt Aufgabenstellung & eingetragene Schüler-Antworten in den Prüf-Prompt',
   );
 
   // Prüfungs-Bosskampf

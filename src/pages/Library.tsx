@@ -157,21 +157,19 @@ export default function Library() {
 
   return (
     <div className={crs ? 'page wide' : 'page'}>
-      <nav className="crumbs" aria-label="Pfad">
-        <Link to="/library">Bibliothek</Link>
-        {workspace && (
-          <>
-            <span>›</span>
-            <Link to={`/library/${workspace.slug}`}>{workspace.name}</Link>
-          </>
-        )}
-        {crs && (
-          <>
-            <span>›</span>
-            <span>{crs.name}</span>
-          </>
-        )}
-      </nav>
+      {workspace && (
+        <nav className="crumbs" aria-label="Pfad">
+          <Link to="/library">Bibliothek</Link>
+          <span>›</span>
+          {crs ? <Link to={`/library/${workspace.slug}`}>{workspace.name}</Link> : <span>{workspace.name}</span>}
+          {crs && (
+            <>
+              <span>›</span>
+              <span>{crs.name}</span>
+            </>
+          )}
+        </nav>
+      )}
 
       {crs && workspace ? (
         <CourseView course={crs} workspace={workspace} setDialog={setDialog} onStudy={(title, items) => setSession({ title, items })} />

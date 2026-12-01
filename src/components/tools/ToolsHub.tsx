@@ -16,7 +16,6 @@ import {
   IconCalendar,
   IconChecklist,
   IconHeadphones,
-  IconMoon,
   IconPause,
   IconPlay,
   IconPopout,
@@ -32,14 +31,13 @@ type Props = {
   pinnedIds: ToolId[];
   onTogglePin: (id: ToolId) => void;
   onSelect: (id: ToolId) => void;
-  onOpenFocusRoom?: () => void;
 };
 
 /**
  * Full-width, duplicate-free Studio Hub for Merkora Tools:
  * instant search, optional 1-line contextual live status strip, category pills, pinned quick-bar, and clean 3-column directory.
  */
-export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect, onOpenFocusRoom }: Props) {
+export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
   const [query, setQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState<'all' | ToolGroupId>('all');
 
@@ -80,16 +78,11 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect, onOpenFocus
         <div className="tools-hub-title">
           <h1>Merkora Tools</h1>
           <p className="muted small">
-            {TOOL_CATALOG.length} Offline-Werkzeuge für Planung, Fokus, MINT &amp; Kreatives.
+            {TOOL_CATALOG.length} Werkzeuge für Planung, Fokus, MINT &amp; Kreatives.
           </p>
         </div>
 
         <div className="tools-hub-head-right">
-          {onOpenFocusRoom && (
-            <button type="button" className="btn outline sm" onClick={onOpenFocusRoom} title="Ablenkungsfreien Vollbild-Fokusraum starten">
-              <IconMoon size={14} /> Deep-Focus-Raum
-            </button>
-          )}
           <div className="tools-hub-search">
             <IconSearch size={15} />
             <input

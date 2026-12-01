@@ -43,7 +43,7 @@ const SOUND_ICON: Record<SoundId, string> = {
   lofi: 'M4 7h16v10H4zM8 12a2 2 0 1 0 0 .01M16 12a2 2 0 1 0 0 .01M10 12h4',
   pad: 'M4 18V8M9 18V5M14 18V9M19 18V6',
   piano: 'M3 5h18v14H3zM8 5v9M12 5v9M16 5v9M6.5 5v5M10.5 5v5M14.5 5v5',
-  bowls: 'M4 11h16a8 8 0 0 1-16 0zM9 20h6M12 7V4M8 8 6.5 5.5M16 8l1.5-2.5',
+  classical: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM9 9l12-2',
 };
 const SoundIcon = ({ id, size = 26 }: { id: SoundId; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
