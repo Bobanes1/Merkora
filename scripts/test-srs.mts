@@ -3595,6 +3595,35 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   for (let step = 0; step < 120 && mulCpu.phase !== 'HALT'; step++) mulCpu = LS.stepCpu(mulCpu);
   ok(mulCpu.phase === 'HALT' && mulCpu.ram[12] === 12, 'CPU-Simulator: Multiplikations-Schleife 3 × 4 berechnet 12');
   ok(LS.matchLogicPresetForTopic('Von-Neumann-Architektur & CPU')?.mode === 'cpu' && LS.matchLogicPresetForTopic('Volladdierer in der Digitaltechnik')?.preset === 'full-adder', 'Logik-Labor: Skill-Themen werden automatisch dem passenden Simulator zugeordnet');
+
+  // Merkora Tools catalog, route resolution, search/group filtering & recents
+  const TC = await import('../src/lib/toolsCatalog');
+  const uniqueIds = new Set(TC.TOOL_CATALOG.map((t) => t.id));
+  const validGroups = new Set(TC.TOOL_GROUPS.map((g) => g.id));
+  ok(
+    TC.TOOL_CATALOG.length === 15 &&
+      uniqueIds.size === 15 &&
+      TC.TOOL_CATALOG.every((t) => validGroups.has(t.group) && t.label.trim().length > 0 && t.desc.trim().length > 0),
+    'Tools-Katalog: alle 15 Werkzeuge eindeutig mit gültiger Kategorie, Titel & Beschreibung',
+  );
+  ok(
+    TC.resolveToolTab(null) === 'hub' &&
+      TC.resolveToolTab('unknown') === 'hub' &&
+      TC.resolveToolTab('java') === 'code' &&
+      TC.resolveToolTab('logic') === 'logic',
+    'Tools-Routing: Standard ist hub, Legacy ?tab=java landet in code, gültige IDs bleiben erhalten',
+  );
+  const logiHits = TC.filterTools('logisim', 'all');
+  const stemHits = TC.filterTools('', 'stem');
+  ok(
+    logiHits.length === 1 && logiHits[0].id === 'logic' && stemHits.length === 5 && stemHits.every((t) => t.group === 'stem'),
+    'Tools-Filter: Suche nach Keywords (logisim) und Kategorie-Filter (stem) arbeiten exakt',
+  );
+  const rec = TC.pushRecentTool(['code', 'todos', 'pomodoro', 'notes'], 'todos', 4);
+  ok(
+    rec.join(',') === 'todos,code,pomodoro,notes' && TC.pushRecentTool(rec, 'logic', 4).join(',') === 'logic,todos,code,pomodoro',
+    'Tools-Verlauf: pushRecentTool dedupliziert und hält Reihenfolge + Limit ein',
+  );
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

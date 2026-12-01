@@ -101,6 +101,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout>>();
   const [adding, setAdding] = useState<string | null>(null);
+  const [quickDraft, setQuickDraft] = useState('');
   const [party, setParty] = useState(0);
   // a checked to-do stays a moment with its tick before it leaves the list
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
@@ -251,9 +252,11 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
           <button type="button" className={'icon-btn' + (filters || filterOn ? ' on' : '')} aria-label="Suchen und filtern" title="Suchen und filtern" aria-expanded={filters} onClick={() => setFilters(!filters)}>
             <IconSearch size={16} />
           </button>
-          <button type="button" className="btn ghost sm" title="To-dos als schwebendes Popup öffnen" onClick={() => toolWindows.open('todos')}>
-            <IconPopout size={14} /> Popup
-          </button>
+          {!embedded && (
+            <button type="button" className="btn ghost sm" title="To-dos als schwebendes Popup öffnen" onClick={() => toolWindows.open('todos')}>
+              <IconPopout size={14} /> Popup
+            </button>
+          )}
           {counts.all > 0 && (
             <Link to="/tools?tab=plan&from=today" className="btn ghost sm" title="Die To-dos von heute in der Arbeitsplanung zu einem Ablauf mit Pausen ordnen">
               <IconSparkle size={14} /> Tag planen
@@ -270,6 +273,43 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
           </button>
         ))}
       </nav>
+
+      {view !== 'done' && (
+        <form
+          className="td-quickbar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const raw = quickDraft.trim();
+            if (!raw) return;
+            const parsed = parseQuickTodo(raw, data.decks, Date.now());
+            const when = parsed.due ?? (view === 'today' ? today : undefined);
+            addTodo({
+              text: parsed.text || raw,
+              ...(when ? { due: when } : {}),
+              ...(parsed.time ? { time: parsed.time } : {}),
+              ...(parsed.priority ? { priority: parsed.priority } : {}),
+              ...(parsed.repeat ? { repeat: parsed.repeat } : {}),
+              ...(parsed.minutes ? { minutes: parsed.minutes } : {}),
+              ...(parsed.deckId || deckFilter ? { deckId: parsed.deckId || deckFilter } : {}),
+            });
+            setQuickDraft('');
+          }}
+        >
+          <span className="td-quickbar-ico" aria-hidden="true">
+            <IconPlus size={15} />
+          </span>
+          <input
+            type="text"
+            value={quickDraft}
+            onChange={(e) => setQuickDraft(e.target.value)}
+            placeholder="Neues To-do hinzufügen (z. B. Skript lesen morgen 14:00 !hoch 30min) …"
+            aria-label="Neues To-do schnell hinzufügen"
+          />
+          <button type="submit" className="btn primary sm" disabled={!quickDraft.trim()}>
+            Hinzufügen
+          </button>
+        </form>
+      )}
 
       {filters && (
         <div className="td-filters">
