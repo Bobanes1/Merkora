@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { IconPause, IconPlay, IconRefresh } from '../Icons';
 
-type Pattern = { id: string; name: string; hint: string; phases: { label: string; sec: number; scale: number }[] };
+type Pattern = { id: string; name: string; rhythm: string; hint: string; phases: { label: string; sec: number; scale: number }[] };
 
 const PATTERNS: Pattern[] = [
   {
     id: 'box',
-    name: 'Box Breathing (4–4–4–4)',
+    name: 'Box Breathing',
+    rhythm: '4 · 4 · 4 · 4 s',
     hint: 'Beruhigt Nervosität vor Prüfungen und bringt den Fokus zurück.',
     phases: [
       { label: 'Einatmen', sec: 4, scale: 1.28 },
@@ -18,6 +19,7 @@ const PATTERNS: Pattern[] = [
   {
     id: '478',
     name: '4–7–8 Entspannung',
+    rhythm: '4 · 7 · 8 s',
     hint: 'Senkt Stress spürbar – perfekt für eine kurze Lernpause.',
     phases: [
       { label: 'Ruhig einatmen', sec: 4, scale: 1.3 },
@@ -27,7 +29,8 @@ const PATTERNS: Pattern[] = [
   },
   {
     id: '55',
-    name: '5–5 Fokus-Rhythmus',
+    name: '5–5 Fokus-Takt',
+    rhythm: '5 · 5 s',
     hint: 'Gleichmäßiges, ruhiges Atmen für klare Konzentration.',
     phases: [
       { label: 'Einatmen', sec: 5, scale: 1.26 },
@@ -62,10 +65,13 @@ export function BreathingTool({ compact = false }: { compact?: boolean }) {
   }, [running, totalSec]);
 
   let pos = elapsed % cycleSec;
+  let phaseIdx = 0;
   let phase = pat.phases[0];
   let leftInPhase = phase.sec;
-  for (const ph of pat.phases) {
+  for (let i = 0; i < pat.phases.length; i++) {
+    const ph = pat.phases[i];
     if (pos < ph.sec) {
+      phaseIdx = i;
       phase = ph;
       leftInPhase = ph.sec - pos;
       break;
@@ -75,6 +81,7 @@ export function BreathingTool({ compact = false }: { compact?: boolean }) {
 
   const done = elapsed >= totalSec && !running && elapsed > 0;
   const remSec = Math.max(0, totalSec - elapsed);
+  const progressPct = totalSec > 0 ? Math.min(100, Math.round((elapsed / totalSec) * 100)) : 0;
   const clock = `${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')}`;
 
   const reset = () => {
@@ -94,16 +101,31 @@ export function BreathingTool({ compact = false }: { compact?: boolean }) {
       )}
 
       {!compact && (
-        <div className="chips">
-          {PATTERNS.map((p) => (
-            <button key={p.id} type="button" className={'chip' + (p.id === pat.id ? ' on' : '')} onClick={() => (setPatId(p.id), reset())}>
-              {p.name}
-            </button>
-          ))}
+        <div className="breath-patterns" role="radiogroup" aria-label="Atem-Muster">
+          {PATTERNS.map((p) => {
+            const on = p.id === pat.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className={'breath-pat-card' + (on ? ' on' : '')}
+                onClick={() => (setPatId(p.id), reset())}
+              >
+                <div className="breath-pat-top">
+                  <b>{p.name}</b>
+                  <span className="breath-rhythm">{p.rhythm}</span>
+                </div>
+                <small className="muted">{p.hint}</small>
+              </button>
+            );
+          })}
         </div>
       )}
 
       <div className="breath-stage">
+        <div className={'breath-halo' + (running ? ' on' : '')} aria-hidden="true" />
         <div
           className={'breath-orb' + (running ? ' on' : '')}
           style={{ transform: `scale(${running ? phase.scale : 1})`, transitionDuration: `${running ? phase.sec : 0.6}s` }}
@@ -113,12 +135,26 @@ export function BreathingTool({ compact = false }: { compact?: boolean }) {
         </div>
       </div>
 
-      {!compact && <p className="muted small breath-hint">{pat.hint}</p>}
+      {!compact && (
+        <div className="breath-steps" aria-label="Atemphasen">
+          {pat.phases.map((ph, idx) => (
+            <span key={idx} className={'breath-step' + (running && idx === phaseIdx ? ' on' : '')}>
+              {ph.label} · {ph.sec} s
+            </span>
+          ))}
+        </div>
+      )}
+
+      {!compact && (
+        <div className="breath-progress" aria-hidden="true">
+          <i style={{ width: `${progressPct}%` }} />
+        </div>
+      )}
 
       <div className="breath-controls">
         <button
           type="button"
-          className="btn primary sm"
+          className="btn primary"
           onClick={() => {
             if (done) setElapsed(0);
             setRunning((r) => !r);
@@ -126,10 +162,10 @@ export function BreathingTool({ compact = false }: { compact?: boolean }) {
         >
           {running ? <IconPause size={14} /> : <IconPlay size={14} />} {running ? 'Pause' : done ? 'Nochmal' : 'Starten'}
         </button>
-        <button type="button" className="btn ghost sm" onClick={reset} aria-label="Zurücksetzen">
+        <button type="button" className="btn ghost" onClick={reset} aria-label="Zurücksetzen" title="Zurücksetzen">
           <IconRefresh size={14} />
         </button>
-        <span className="muted small">Restzeit: {clock}</span>
+        <span className="muted small breath-clock">Restzeit: {clock}</span>
         {!compact && (
           <div className="chips">
             {[1, 2, 3].map((m) => (

@@ -13245,6 +13245,56 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   background: linear-gradient(90deg, var(--primary), var(--primary-light));
   transition: width 0.35s ease;
 }
+.pomo-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(280px, 0.95fr);
+  gap: 24px;
+  align-items: start;
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+}
+.pomo-stage-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 18px;
+  border-radius: var(--r-xl);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.pomo-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.pomo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.pomo-card .pomo-goal {
+  max-width: none;
+}
+.pomo-card-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+@media (max-width: 860px) {
+  .pomo-studio {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}
 .pomo-toggles {
   display: flex;
   flex-wrap: wrap;
@@ -13364,14 +13414,40 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   stroke: #f472b6;
 }
 
-/* Visual Library Tool */
+/* Visual Library Tool (Master-Detail Studio) */
 .visual-lib {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
+.visual-lib-studio {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.visual-lib-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.visual-lib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 540px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-right: 4px;
+}
+.visual-lib-stage-col {
+  position: sticky;
+  top: 72px;
+  min-width: 0;
+}
 .visual-lib-stage {
-  padding: 10px;
+  padding: 12px;
   border-radius: var(--r-lg);
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -13384,18 +13460,18 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
 .visual-lib-search {
   max-width: 440px;
 }
-.visual-lib-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
+.visual-lib-sidebar .visual-lib-search {
+  max-width: none;
+  width: 100%;
 }
 .visual-lib-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   text-align: left;
-  gap: 5px;
-  padding: 12px 14px;
+  gap: 4px;
+  width: 100%;
+  padding: 11px 13px;
   border-radius: var(--r-lg);
   border: 1px solid var(--line);
   background: var(--white);
@@ -13408,9 +13484,9 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   transform: translateY(-1px);
 }
 .visual-lib-card.on {
-  border-color: var(--primary);
-  background: var(--tint);
-  box-shadow: 0 0 0 2px var(--primary-soft);
+  border-color: var(--mode, var(--primary));
+  background: var(--mode-soft, var(--tint));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--mode, var(--primary)) 30%, transparent);
 }
 .visual-lib-card-head {
   width: 100%;
@@ -13422,7 +13498,19 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
 .visual-lib-meta {
   font-size: 11px;
   font-weight: 600;
-  color: var(--primary);
+  color: var(--mode-ink, var(--primary));
+}
+@media (max-width: 960px) {
+  .visual-lib-studio {
+    grid-template-columns: 1fr;
+  }
+  .visual-lib-stage-col {
+    position: static;
+    order: -1;
+  }
+  .visual-lib-list {
+    max-height: 320px;
+  }
 }
 
 /* Code Playground SQL extras */
@@ -13446,11 +13534,11 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   margin-top: 8px;
 }
 
-/* Scratchpad / Notizblock */
+/* Scratchpad / Notizblock (Live Split-View Studio) */
 .scratchpad {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 .scratchpad-tabs {
   display: flex;
@@ -13466,19 +13554,48 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   flex: 1;
   font-weight: 600;
 }
+.scratchpad-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.scratchpad-stats {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.scratchpad-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.scratchpad-workspace.split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch;
+}
 .scratchpad-area {
   width: 100%;
+  min-height: 260px;
   resize: vertical;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.scratchpad.compact .scratchpad-area {
+  min-height: 160px;
   font-size: 13px;
-  line-height: 1.5;
 }
 .scratchpad-preview {
-  min-height: 160px;
-  padding: 12px 14px;
+  min-height: 260px;
+  padding: 14px 16px;
   border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: var(--surface-2);
+  overflow-y: auto;
+}
+.scratchpad.compact .scratchpad-preview {
+  min-height: 160px;
 }
 .scratchpad-foot {
   display: flex;
@@ -13486,13 +13603,18 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   align-items: center;
   gap: 8px;
 }
+@media (max-width: 900px) {
+  .scratchpad-workspace.split {
+    grid-template-columns: 1fr;
+  }
+}
 
-/* Scientific Calculator & Unit Converter */
+/* Scientific Calculator & Unit Converter (2-Column Studio) */
 .calc-tool {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 560px;
+  gap: 14px;
+  width: 100%;
 }
 .calc-tool.compact {
   max-width: none;
@@ -13504,11 +13626,23 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   gap: 8px;
   flex-wrap: wrap;
 }
+.calc-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 480px) minmax(250px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.calc-core {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
 .calc-display {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: 10px;
+  padding: 14px;
   border-radius: var(--r-lg);
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -13523,27 +13657,38 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 20px;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
+}
+.calc-result-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .calc-pad {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
-  gap: 6px;
+  gap: 7px;
 }
 .calc-key {
-  padding: 9px 4px;
+  padding: 11px 4px;
   border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--text);
   font-weight: 600;
-  font-size: 13px;
+  font-size: 13.5px;
   cursor: pointer;
-  transition: background 0.12s ease, transform 0.08s ease;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+}
+.calc-tool.compact .calc-key {
+  padding: 8px 4px;
+  font-size: 12.5px;
 }
 .calc-key:hover {
-  background: var(--primary-soft);
+  background: var(--mode-soft, var(--primary-soft));
+  border-color: color-mix(in srgb, var(--mode, var(--primary)) 35%, var(--line));
 }
 .calc-key:active {
   transform: scale(0.96);
@@ -13552,27 +13697,116 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   background: var(--white);
   font-weight: 700;
 }
+.calc-key.op {
+  background: var(--mode-soft, var(--primary-soft));
+  color: var(--mode-ink, var(--primary-ink));
+  font-weight: 700;
+}
 .calc-key.primary {
-  background: var(--primary);
-  border-color: var(--primary);
+  background: var(--mode, var(--primary));
+  border-color: var(--mode, var(--primary));
   color: #fff;
 }
 .calc-key.danger {
   background: var(--bad-soft);
   color: var(--bad-ink);
 }
+.calc-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.calc-side-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.calc-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
 .calc-history ul {
   list-style: none;
-  margin: 6px 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  max-height: 260px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.calc-hist-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.calc-hist-item:hover {
+  border-color: var(--mode, var(--primary));
+}
+.calc-hist-item code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.calc-hist-item b {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .unit-conv {
   display: flex;
   flex-direction: column;
+  gap: 14px;
+  max-width: 820px;
+}
+.unit-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+.unit-stack {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
+}
+.unit-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.unit-card.out {
+  border-color: color-mix(in srgb, var(--mode, var(--primary)) 35%, var(--line));
+}
+.unit-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .unit-row {
   display: grid;
@@ -13587,25 +13821,38 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
 .unit-out {
   padding: 9px 12px;
   border-radius: var(--r-md);
-  background: var(--tint);
+  background: var(--white);
   border: 1px solid var(--line-strong);
   font-weight: 700;
   font-size: 16px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
+@media (max-width: 860px) {
+  .calc-studio,
+  .unit-cards {
+    grid-template-columns: 1fr;
+  }
+}
 
-/* Periodic Table */
+/* Periodic Table (Compact 2-Column Inspector + Full 18-Col Grid) */
 .ptable-tool {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.ptable-inspector {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
+  gap: 14px;
+  align-items: stretch;
 }
 .ptable-detail {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 16px;
-  padding: 14px;
+  padding: 14px 16px;
   border-radius: var(--r-lg);
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -13636,7 +13883,7 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   text-align: center;
 }
 .ptable-info {
-  flex: 1 1 240px;
+  flex: 1 1 220px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -13649,12 +13896,20 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
 .ptable-note {
   margin: 0;
   font-size: 14px;
+  line-height: 1.45;
 }
 .ptable-orbit {
   border-radius: var(--r-lg);
   padding: 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ptable-orbit .figure {
+  margin: 0;
+  width: 100%;
 }
 .ptable-scroll {
   overflow-x: auto;
@@ -13708,6 +13963,11 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
 .ptable-cell.dim {
   opacity: 0.22;
 }
+@media (max-width: 960px) {
+  .ptable-inspector {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* Element category colors (Light + Dark) */
 .cat-alkali { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
@@ -13732,18 +13992,66 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
 :root[data-theme='dark'] .cat-lanthanide { background: #32184a; color: #d8b4fe; border-color: #6b21a8; }
 :root[data-theme='dark'] .cat-actinide { background: #451320; color: #fda4af; border-color: #9f1239; }
 
-/* Guided Breathing Tool */
+/* Guided Breathing Tool (Meditative Focus Stage) */
 .breath-tool {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
 }
 .breath-tool .panel-head {
   width: 100%;
 }
+.breath-patterns {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.breath-pat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 5px;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.breath-pat-card:hover {
+  border-color: color-mix(in srgb, var(--mode, var(--primary)) 45%, var(--line));
+}
+.breath-pat-card.on {
+  background: var(--mode-soft, var(--primary-soft));
+  border-color: var(--mode, var(--primary));
+}
+.breath-pat-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.breath-pat-top b {
+  font-size: 13.5px;
+}
+.breath-rhythm {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: var(--r-full);
+  background: var(--white);
+  color: var(--mode-ink, var(--primary-ink));
+}
 .breath-stage {
-  height: 200px;
+  position: relative;
+  height: 220px;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -13751,18 +14059,38 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
 .breath-tool.compact .breath-stage {
   height: 140px;
 }
-.breath-orb {
-  width: 132px;
-  height: 132px;
+.breath-halo {
+  position: absolute;
+  width: 184px;
+  height: 184px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, var(--primary-light), var(--primary));
+  background: radial-gradient(circle, color-mix(in srgb, var(--mode, var(--primary)) 22%, transparent) 0%, transparent 72%);
+  pointer-events: none;
+  transition: transform 0.6s ease, opacity 0.4s ease;
+  opacity: 0.7;
+}
+.breath-halo.on {
+  opacity: 1;
+  transform: scale(1.12);
+}
+.breath-tool.compact .breath-halo {
+  width: 126px;
+  height: 126px;
+}
+.breath-orb {
+  position: relative;
+  z-index: 1;
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--mode, var(--primary)) 65%, #fff), var(--mode, var(--primary)));
   color: #fff;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  box-shadow: 0 10px 30px rgba(9, 129, 126, 0.28);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--mode, var(--primary)) 34%, transparent);
   transition: transform 4s ease-in-out;
 }
 .breath-tool.compact .breath-orb {
@@ -13775,11 +14103,42 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
 }
 .breath-orb small {
   font-size: 13px;
-  opacity: 0.9;
+  opacity: 0.92;
+  font-variant-numeric: tabular-nums;
 }
-.breath-hint {
-  text-align: center;
-  margin: 0;
+.breath-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.breath-step {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.breath-step.on {
+  background: var(--mode-soft, var(--primary-soft));
+  border-color: var(--mode, var(--primary));
+  color: var(--mode-ink, var(--primary-ink));
+  font-weight: 650;
+}
+.breath-progress {
+  width: min(360px, 100%);
+  height: 6px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.breath-progress i {
+  display: block;
+  height: 100%;
+  background: var(--mode, var(--primary));
+  transition: width 0.5s linear;
 }
 .breath-controls {
   display: flex;
@@ -13787,6 +14146,14 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   align-items: center;
   justify-content: center;
   gap: 10px;
+}
+.breath-clock {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 780px) {
+  .breath-patterns {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Piano Theory & Metronome + highlighted keys */

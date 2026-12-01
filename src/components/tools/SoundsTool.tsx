@@ -21,8 +21,7 @@ import {
 } from '../../lib/ambient';
 import { remaining } from '../../lib/pomodoroRule';
 import { usePomodoro } from '../../lib/pomodoro';
-import { toolWindows } from '../../lib/toolWindows';
-import { IconChevronDown, IconClock, IconClose, IconPause, IconPlay, IconPlus, IconPopout, IconSpeaker, IconStarLine, IconStop } from '../Icons';
+import { IconChevronDown, IconClock, IconClose, IconPause, IconPlay, IconPlus, IconSpeaker, IconStarLine, IconStop } from '../Icons';
 
 /** Thin line pictures for the sounds. */
 const SOUND_ICON: Record<SoundId, string> = {
@@ -427,9 +426,6 @@ export function SoundsTool({ compact = false }: { compact?: boolean }) {
               </button>
             </>
           )}
-          <button type="button" className="btn outline sm" onClick={() => toolWindows.open('sounds')}>
-            <IconPopout size={14} /> Als Popup
-          </button>
         </div>
         <label className="sounds-master">
           <span className="muted small">Gesamtlautstärke</span>

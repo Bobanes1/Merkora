@@ -240,8 +240,12 @@ export default function Tools() {
 
       {tab === 'labs' && (
         <section className="panel">
-          <h2>Mathe-Labore</h2>
-          <p className="muted small">Interaktive Simulationen mit Schiebereglern &amp; Vergleichsfunktion – ohne KI.</p>
+          <div className="panel-head">
+            <div>
+              <h2>Mathe-Labore</h2>
+              <p className="muted small">Interaktive Simulationen mit Schiebereglern &amp; Vergleichsfunktion – ohne KI.</p>
+            </div>
+          </div>
           <LabPicker />
         </section>
       )}

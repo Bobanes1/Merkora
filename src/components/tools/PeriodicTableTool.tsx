@@ -3,7 +3,7 @@ import { ELEMENT_CAT_LABEL, elementOrbitDiagram, ELEMENTS, type ChemElement, typ
 import { BuildFigure } from '../practice/Visuals';
 import { IconSearch } from '../Icons';
 
-/** Interactive 118-element Periodic Table with category filter, search, and live animated Bohr shell model. */
+/** Interactive 118-element Periodic Table with 2-column inspector band (details + Bohr shell model) and full 18-col grid. */
 export function PeriodicTableTool() {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<ElementCat | 'all'>('all');
@@ -24,30 +24,32 @@ export function PeriodicTableTool() {
       <div className="panel-head">
         <div>
           <h2>Interaktives Periodensystem</h2>
-          <p className="muted small">Klicke auf ein Element, um Kennzahlen und das animierte Bohrsche Schalenmodell zu erkunden.</p>
+          <p className="muted small">Klicke auf ein Element, um Kennzahlen und das animierte Bohrsche Schalenmodell direkt nebeneinander zu erkunden.</p>
         </div>
       </div>
 
-      <div className="ptable-detail">
-        <div className={`ptable-hero cat-${selected.cat}`}>
-          <span className="ptable-hero-z">{selected.z}</span>
-          <b className="ptable-hero-sym">{selected.sym}</b>
-          <span className="ptable-hero-name">{selected.name}</span>
-          <small>{selected.mass.toString().replace('.', ',')} u</small>
-        </div>
-        <div className="ptable-info">
-          <div className="ptable-stats">
-            <span className="badge">{ELEMENT_CAT_LABEL[selected.cat]}</span>
-            <span className="badge">Zustand: {selected.state}</span>
-            {selected.en !== undefined && <span className="badge">EN: {selected.en.toString().replace('.', ',')}</span>}
-            <span className="badge">Schalen: {selected.shells.join(' · ')}</span>
+      <div className="ptable-inspector">
+        <div className="ptable-detail">
+          <div className={`ptable-hero cat-${selected.cat}`}>
+            <span className="ptable-hero-z">{selected.z}</span>
+            <b className="ptable-hero-sym">{selected.sym}</b>
+            <span className="ptable-hero-name">{selected.name}</span>
+            <small>{selected.mass.toString().replace('.', ',')} u</small>
           </div>
-          <p className="ptable-note">{selected.note}</p>
+          <div className="ptable-info">
+            <div className="ptable-stats">
+              <span className="badge">{ELEMENT_CAT_LABEL[selected.cat]}</span>
+              <span className="badge">Zustand: {selected.state}</span>
+              {selected.en !== undefined && <span className="badge">EN: {selected.en.toString().replace('.', ',')}</span>}
+              <span className="badge">Schalen: {selected.shells.join(' · ')}</span>
+            </div>
+            <p className="ptable-note">{selected.note}</p>
+          </div>
         </div>
-      </div>
 
-      <div className="ptable-orbit">
-        <BuildFigure key={selected.z} diagram={orbitDiagram} />
+        <div className="ptable-orbit">
+          <BuildFigure key={selected.z} diagram={orbitDiagram} />
+        </div>
       </div>
 
       <div className="visual-lib-controls">
