@@ -3740,7 +3740,6 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   ok(!!subNeed && subNeed.needed === 3 && subNeed.status === 'reachable', 'Notenrechner: benötigte offene Teilnote korrekt berechnet');
 
   // Semantische Grafikfarben (RGB-Pixel & False-Positive-Schutz)
-  const DG = await import('../src/lib/diagram');
   ok(
     DG.semanticTone('Rot-Kanal', 0) === 6 &&
       DG.semanticTone('Grün-Kanal', 1) === 7 &&
