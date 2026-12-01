@@ -436,13 +436,24 @@ fn prune_cache(dir: &Path) {
     }
 }
 
+#[cfg(desktop)]
+static SYNTH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Cancels any currently running Piper synthesis process (called when the user stops or skips speech).
+#[cfg(desktop)]
+pub fn cancel_pending() {
+    SYNTH_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Synthesizes `text` using the installed Piper voice and returns raw WAV bytes (cached on disk).
 #[cfg(desktop)]
 pub fn synthesize(voice_id: &str, raw_text: &str) -> Result<Vec<u8>, String> {
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::process::{Command, Stdio};
+    use std::sync::atomic::Ordering;
 
-    let clean: String = raw_text.trim().chars().take(4000).collect();
+    let my_gen = SYNTH_GEN.load(Ordering::SeqCst);
+    let clean: String = raw_text.trim().replace('\r', " ").replace('\n', " ").chars().take(4000).collect();
     if clean.is_empty() {
         return Err("Kein Text zum Vorlesen.".into());
     }
@@ -496,40 +507,65 @@ pub fn synthesize(voice_id: &str, raw_text: &str) -> Result<Vec<u8>, String> {
     }
 
     let mut child = cmd.spawn().map_err(|e| format!("Piper konnte nicht gestartet werden: {e}"))?;
+
+    // Drain stderr continuously on a background thread so the OS pipe buffer can never fill up and deadlock Piper.
+    let mut stderr_handle = child.stderr.take().map(|mut se| {
+        std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = se.read_to_string(&mut buf);
+            buf
+        })
+    });
+
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(clean.as_bytes());
         let _ = stdin.write_all(b"\n");
+        let _ = stdin.flush();
     }
 
-    // Wait up to 25 seconds so synthesis never blocks indefinitely
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(25);
+    // Wait up to 20 seconds, aborting immediately if the user stopped or skipped speech.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     let status = loop {
+        if SYNTH_GEN.load(Ordering::SeqCst) != my_gen {
+            let _ = child.kill();
+            let _ = child.wait();
+            if let Some(h) = stderr_handle.take() {
+                let _ = h.join();
+            }
+            let _ = std::fs::remove_file(&tmp_wav);
+            return Err("Vorlesen abgebrochen.".into());
+        }
         match child.try_wait() {
             Ok(Some(st)) => break st,
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
+                    if let Some(h) = stderr_handle.take() {
+                        let _ = h.join();
+                    }
                     let _ = std::fs::remove_file(&tmp_wav);
                     return Err("Sprachausgabe hat zu lange gedauert.".into());
                 }
-                std::thread::sleep(std::time::Duration::from_millis(25));
+                std::thread::sleep(std::time::Duration::from_millis(20));
             }
             Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Some(h) = stderr_handle.take() {
+                    let _ = h.join();
+                }
                 let _ = std::fs::remove_file(&tmp_wav);
                 return Err(e.to_string());
             }
         }
     };
 
+    let err_out = stderr_handle.take().and_then(|h| h.join().ok()).unwrap_or_default();
+
     if !status.success() {
-        let mut err = String::new();
-        if let Some(mut se) = child.stderr.take() {
-            use std::io::Read;
-            let _ = se.read_to_string(&mut err);
-        }
         let _ = std::fs::remove_file(&tmp_wav);
-        return Err(format!("Piper-Fehler: {}", err.trim()));
+        return Err(format!("Piper-Fehler: {}", err_out.trim()));
     }
 
     let bytes = std::fs::read(&tmp_wav).map_err(|e| format!("WAV-Datei konnte nicht gelesen werden: {e}"))?;

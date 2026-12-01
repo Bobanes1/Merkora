@@ -850,6 +850,7 @@ pub fn run() {
             tts_remove_voice,
             tts_uninstall_all,
             tts_speak,
+            tts_cancel,
         ])
         .setup(|app| {
             // Android: learning data and pictures live in the app's own private folder
@@ -1086,6 +1087,14 @@ async fn tts_speak(voice_id: String, text: String) -> Result<String, String> {
             .await
             .map_err(|e| e.to_string())??;
         Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    }
+}
+
+#[tauri::command]
+fn tts_cancel() {
+    #[cfg(desktop)]
+    {
+        tts_setup::cancel_pending();
     }
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CodeEditor } from '../CodeEditor';
 import { JavaSetup } from '../JavaSetup';
 import { IconPlay, IconRefresh } from '../Icons';
+import { extractErrorLine, PLAYGROUND_QUICK_COMMANDS } from '../../lib/codeComplete';
 import { runJs, runPython, runSql, type SqlTable } from '../../lib/codeRun';
 import { buildHarness, localJava, runJavaLocal, runJavaOnline } from '../../lib/javaRun';
 import { setSettings } from '../../lib/store';
@@ -243,13 +244,36 @@ export function CodePlaygroundTool() {
 
         {lang === 'java' && <JavaSetup />}
 
-        <CodeEditor value={code} onChange={setCode} onRun={() => void run()} lang={lang} label={`${LANG_LABEL[lang]}-Code`} />
+        <div className="chips code-quick-cmds">
+          <small className="muted">Befehle:</small>
+          {(PLAYGROUND_QUICK_COMMANDS[lang] ?? []).map((cmd) => (
+            <button
+              key={cmd.label}
+              type="button"
+              className="chip mono"
+              title="Am Ende einfügen"
+              onClick={() => setCode(code ? `${code.trimEnd()}\n${cmd.insert}` : cmd.insert)}
+            >
+              {cmd.label}
+            </button>
+          ))}
+        </div>
+
+        <CodeEditor
+          value={code}
+          onChange={setCode}
+          onRun={() => void run()}
+          lang={lang}
+          sqlSchema={lang === 'sql' ? sqlSchema : undefined}
+          errorLine={extractErrorLine(out)}
+          label={`${LANG_LABEL[lang]}-Code`}
+        />
 
         <div className="row-gap" style={{ flexWrap: 'wrap' }}>
           <button type="button" className="btn primary" onClick={() => void run()} disabled={busy}>
             <IconPlay size={14} /> {busy ? 'Läuft …' : `${LANG_LABEL[lang]} ausführen`}
           </button>
-          <small className="muted">Strg+Enter</small>
+          <small className="muted">Strg+Enter ausführen · Strg+Leertaste Vorschläge</small>
           {lang === 'java' && (
             <label className="check-row">
               <input

@@ -36,6 +36,7 @@ export type LabSpec =
   | { type: 'function'; expr: string; params: Record<string, number>; min: number; max: number; ask?: string }
   | { type: 'vectors'; matrix: [[number, number], [number, number]]; ask?: string }
   | { type: 'model3d'; modelId: string; variantId?: string; focusPart?: string; title?: string; ask?: string }
+  | { type: 'logic'; preset?: string; mode?: 'circuit' | 'cpu'; ask?: string }
   | FormulaLab;
 
 export type ProblemProgress = {
@@ -734,8 +735,11 @@ export function parseMistake(raw: unknown): { explain: string; similar: Task | n
   if (!explain) return null;
   return { explain, similar: r.similar ? parseTask(r.similar) : null };
 }
-/** How many tasks are settled: solved, or skipped with „Weiß nicht“ (the lesson is through when all are). */
-export const settledCount = (p: PracticeSet) => taskList(p).filter((_, k) => !p.progress[k]?.extra && (p.progress[k]?.solved || p.progress[k]?.dunno)).length;
+/** A task is settled once solved, skipped with „Weiß nicht“, or its solution was revealed („Lösung zeigen“). */
+export const isSettled = (p?: ProblemProgress) => !!p && (!!p.solved || !!p.dunno || !!p.shown);
+
+/** How many tasks are settled: solved, skipped with „Weiß nicht“, or solution shown (the lesson is through when all are). */
+export const settledCount = (p: PracticeSet) => taskList(p).filter((_, k) => !p.progress[k]?.extra && isSettled(p.progress[k])).length;
 
 /** Solved at the first try, without hints, without looking at the solution. */
 export const cleanSolve = (x?: ProblemProgress) => !!x?.solved && !x.hints && !x.shown && !x.dunno && x.tries <= 1;
@@ -756,7 +760,7 @@ export function pickNext(set: PracticeSet, i: number): number | null {
   const open: number[] = [];
   for (let k = 1; k < n; k++) {
     const j = (i + k) % n;
-    if (!set.progress[j]?.solved && !set.progress[j]?.dunno) open.push(j);
+    if (!isSettled(set.progress[j])) open.push(j);
   }
   if (!open.length) return null;
   const cur = set.progress[i];
@@ -783,13 +787,12 @@ Format: {"task":{…Aufgabe…, "level":3}}. Antworte ausschließlich mit gülti
 }
 export const parseHarder = (raw: unknown): Task | null => parseTask((raw as { task?: unknown } | null)?.task ?? raw);
 
-/** The next task still open after task i (solved and skipped ones are passed over, round to the start); null when none is left. Pure – tested. */
+/** The next task still open after task i (solved, skipped, and solution-shown ones are passed over, round to the start); null when none is left. Pure – tested. */
 export function nextOpen(set: PracticeSet, i: number): number | null {
   const n = taskList(set).length;
   for (let k = 1; k < n; k++) {
     const j = (i + k) % n;
-    const p = set.progress[j];
-    if (!p?.solved && !p?.dunno) return j;
+    if (!isSettled(set.progress[j])) return j;
   }
   return null;
 }

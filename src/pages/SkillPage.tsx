@@ -768,7 +768,7 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
 function LessonEnd({ lesson, after, onPath, onNext }: { lesson: Lesson; after?: Lesson; onPath: () => void; onNext: () => void }) {
   const progress = lesson.set?.progress ?? [];
   const clean = progress.filter((p) => p.solved && !p.hints && !p.shown && !p.dunno && p.tries <= 1).length;
-  const skipped = progress.filter((p) => p.dunno && !p.solved).length;
+  const skipped = progress.filter((p) => (p.dunno || p.shown) && !p.solved).length;
   // with „Weiß nicht“ you still finish the lesson and Pip moves on to the next level
   const full = mastered(lesson.set);
   return (

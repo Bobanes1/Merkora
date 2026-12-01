@@ -320,7 +320,7 @@ export function ClassifyTaskView({ ctx, task }: { ctx: TaskCtx; task: ClassifyTa
           {task.groups.map((g, gi) => (
             <div key={g} className={'classify-box' + (over === gi ? ' over' : '')} data-group={gi} onClick={() => tapGroup(gi)}>
               <div className="classify-box-head">
-                <span className="classify-num">{gi + 1}</span> {g}
+                <span className="classify-num">{gi + 1}</span> <CardContent text={g} className="inline" />
               </div>
               <div className="classify-box-cards">
                 {order.filter((k) => chosen[k] === gi).map(card)}
@@ -349,7 +349,10 @@ export function ClassifyTaskView({ ctx, task }: { ctx: TaskCtx; task: ClassifyTa
           <ul className="practice-steps">
             {task.groups.map((g, gi) => (
               <li key={g}>
-                <b>{g}:</b> {task.items.filter((it) => it.group === gi).map((it) => it.text).join(' · ')}
+                <b>
+                  <CardContent text={g} className="inline" />:
+                </b>{' '}
+                <CardContent text={task.items.filter((it) => it.group === gi).map((it) => it.text).join(' · ')} className="inline" />
               </li>
             ))}
           </ul>
@@ -359,7 +362,7 @@ export function ClassifyTaskView({ ctx, task }: { ctx: TaskCtx; task: ClassifyTa
       {drag &&
         createPortal(
           <div className="label-ghost" style={{ left: drag.x, top: drag.y }}>
-            {task.items[drag.k].text}
+            <CardContent text={task.items[drag.k].text} className="inline" />
           </div>,
           document.body,
         )}
@@ -461,7 +464,7 @@ export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) 
       <div className={'cloze' + (mono ? ' mono' : '')}>
         {clozeParts(task.text).map((p, k) =>
           typeof p === 'string' ? (
-            <span key={k}>{p}</span>
+            mono ? <span key={k}>{p}</span> : <CardContent key={k} text={p} className="inline" />
           ) : (
             <button
               key={k}
@@ -473,7 +476,7 @@ export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) 
               onPointerDown={(e) => placed[p] >= 0 && startDrag(e, placed[p], p)}
               aria-label={placed[p] >= 0 ? `Lücke ${p + 1}: ${bank[placed[p]]} – antippen zum Entfernen` : `Lücke ${p + 1} (leer)`}
             >
-              {placed[p] >= 0 ? bank[placed[p]] : p + 1}
+              {placed[p] >= 0 ? (mono ? bank[placed[p]] : <CardContent text={bank[placed[p]]} className="inline" />) : p + 1}
             </button>
           ),
         )}
@@ -483,7 +486,7 @@ export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) 
           {bank.map((w, k) =>
             used.has(k) ? null : (
               <button key={k} type="button" className="label-chip" onPointerDown={(e) => startDrag(e, k)} onClick={() => tapWord(k)}>
-                {w}
+                {mono ? w : <CardContent text={w} className="inline" />}
               </button>
             ),
           )}
@@ -498,13 +501,17 @@ export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) 
       <Hints hints={task.hints} used={prog.hints} onMore={() => host.progress(i, { hints: prog.hints + 1 })} />
       <TaskFooter noNext
         ctx={ctx}
-        solution={<p className="practice-steps">{clozeParts(task.text).map((p) => (typeof p === 'string' ? p : `[${task.gaps[p][0]}]`)).join('')}</p>}
+        solution={
+          <div className="practice-steps">
+            <CardContent text={clozeParts(task.text).map((p) => (typeof p === 'string' ? p : `[${task.gaps[p][0]}]`)).join('')} />
+          </div>
+        }
         card={() => [task.prompt + '\n\n' + task.text.replace(/\{\{(\d+)\}\}/g, '___'), clozeParts(task.text).map((p) => (typeof p === 'string' ? p : task.gaps[p][0])).join('')]}
       />
       {drag &&
         createPortal(
           <div className="label-ghost" style={{ left: drag.x, top: drag.y }}>
-            {bank[drag.w]}
+            {mono ? bank[drag.w] : <CardContent text={bank[drag.w]} className="inline" />}
           </div>,
           document.body,
         )}

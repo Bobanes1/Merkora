@@ -138,9 +138,9 @@ export default function PodcastTab({ deck }: { deck: Deck }) {
               audio.play().catch(finish);
             });
           } else {
-            // Smooth fallback to system TTS (distinct speech pacing per speaker)
+            // Mobile/web fallback via speak() (Desktop uses Piper Neural-TTS only)
             await new Promise<void>((resolve) => {
-              speak(line.text, resolve, { forceSystem: true, lang });
+              speak(line.text, resolve, { lang });
             });
           }
           if (token !== runToken.current) return;

@@ -314,4 +314,5 @@ export async function ttsInstallVoice(voiceId: string, onProgress?: (p: TtsProgr
 export const ttsRemoveVoice = (voiceId: string) => invoke<TtsStatus>('tts_remove_voice', { voiceId });
 export const ttsUninstallAll = () => invoke<TtsStatus>('tts_uninstall_all');
 export const ttsSpeakWavB64 = (voiceId: string, text: string) => invoke<string>('tts_speak', { voiceId, text });
+export const ttsCancel = () => (isDesktop && !isAndroid ? invoke<void>('tts_cancel').catch(() => undefined) : Promise.resolve());
 

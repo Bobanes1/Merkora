@@ -41,6 +41,7 @@ const COMMANDS: &[&str] = &[
     "tts_remove_voice",
     "tts_uninstall_all",
     "tts_speak",
+    "tts_cancel",
 ];
 
 fn main() {

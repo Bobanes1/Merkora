@@ -11,6 +11,7 @@ import { startJob } from '../../lib/jobs';
 import { updateDeck, useStore, type Deck } from '../../lib/store';
 import { SpeakButton } from '../../components/SpeakButton';
 import { StoryExplainView } from '../../components/StoryExplainView';
+import { useLiveSpeechHighlight } from '../../components/useLiveSpeechHighlight';
 import { markdownSpeech } from '../../lib/speechText';
 
 export function useAiReady() {
@@ -27,6 +28,8 @@ export default function SummaryTab({ deck }: { deck: Deck }) {
   // "Kopieren": formatted (headings, bold, lists) for Word / notes apps, plain text everywhere else
   const textRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
+  const speechScope = `summary-${deck.id}`;
+  useLiveSpeechHighlight(textRef, speechScope);
 
   const headings = useMemo(() => (deck.summary ? extractMarkdownHeadings(deck.summary) : []), [deck.summary]);
 
@@ -123,7 +126,7 @@ export default function SummaryTab({ deck }: { deck: Deck }) {
                 Komplett lesen
               </button>
             </div>
-            {viewMode === 'read' && <SpeakButton text={markdownSpeech(deck.summary)} label="Vorlesen" className="btn outline sm" withText />}
+            {viewMode === 'read' && <SpeakButton text={markdownSpeech(deck.summary)} scope={speechScope} label="Vorlesen" className="btn outline sm" withText />}
             <span className="grow" />
             {viewMode === 'read' && (
               <button type="button" className="btn ghost sm" onClick={printSummary} title="Zusammenfassung drucken oder als PDF speichern">

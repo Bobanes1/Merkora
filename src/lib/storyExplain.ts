@@ -4,6 +4,7 @@
  * ("Merke", "Beispiel", "Achtung/Falle", "Eselsbrücke"), and turns lists into interactive steps.
  * Pure – tested in scripts/test-srs.mts.
  */
+import { repairMath } from './emphasis';
 import { markdownSpeech } from './speechText';
 
 export type StoryKind = 'hook' | 'concept' | 'example' | 'pitfall' | 'merke' | 'recap';
@@ -62,17 +63,39 @@ function classifySlide(title: string, idx: number, total: number, callouts: Stor
 /**
  * Converts any Markdown text (summary, card explanation, lesson notes) into clean Studyflix-style StorySlides.
  */
+const STORY_MATH_OPEN = /^(\$\$|\\\[|\\\\\[|\\begin\{(equation\*?|align\*?|alignat\*?|gather\*?|CD)\})/;
+
 export function markdownToStoryDeck(markdown: string, fallbackTitle = 'Erklärung'): StorySlide[] {
-  const raw = markdown.replace(/\r/g, '').trim();
+  const raw = repairMath(markdown).replace(/\r/g, '').trim();
   if (!raw) return [];
 
   // Split by ## or ### headings first
   const lines = raw.split('\n');
   const rawSections: { title: string; lines: string[] }[] = [];
   let cur: { title: string; lines: string[] } | null = null;
+  let mathEnd: string | null = null;
 
   for (const line of lines) {
-    const h = /^#{1,3}\s+(.+)$/.exec(line.trim());
+    const trimmed = line.trim();
+    if (mathEnd) {
+      if (!cur) cur = { title: fallbackTitle, lines: [] };
+      cur.lines.push(line);
+      if (trimmed.endsWith(mathEnd) || (mathEnd === '\\]' && trimmed.endsWith('\\\\]'))) mathEnd = null;
+      continue;
+    }
+    const mb = STORY_MATH_OPEN.exec(trimmed);
+    if (mb) {
+      const open = mb[1];
+      const end = open === '$$' ? '$$' : open.startsWith('\\begin{') ? `\\end{${mb[2]}}` : '\\]';
+      const rest = trimmed.slice(open.length);
+      if (!rest.includes(end) && !(end === '\\]' && rest.includes('\\\\]'))) {
+        if (!cur) cur = { title: fallbackTitle, lines: [] };
+        cur.lines.push(line);
+        mathEnd = end;
+        continue;
+      }
+    }
+    const h = /^#{1,3}\s+(.+)$/.exec(trimmed);
     if (h) {
       if (cur && (cur.lines.some((l) => l.trim()) || cur.title)) rawSections.push(cur);
       cur = { title: h[1].replace(/[*_`]+/g, '').trim(), lines: [] };
@@ -110,14 +133,30 @@ export function markdownToStoryDeck(markdown: string, fallbackTitle = 'Erklärun
       const bodyLines: string[] = [];
       const steps: string[] = [];
       const callouts: StoryCallout[] = [];
+      let inMathEnd: string | null = null;
 
       for (const line of sec.lines) {
+        const trimmed = line.trim();
+        if (inMathEnd) {
+          bodyLines.push(line);
+          if (trimmed.endsWith(inMathEnd) || (inMathEnd === '\\]' && trimmed.endsWith('\\\\]'))) inMathEnd = null;
+          continue;
+        }
+        const mb = STORY_MATH_OPEN.exec(trimmed);
+        if (mb) {
+          const open = mb[1];
+          const end = open === '$$' ? '$$' : open.startsWith('\\begin{') ? `\\end{${mb[2]}}` : '\\]';
+          const rest = trimmed.slice(open.length);
+          bodyLines.push(line);
+          if (!rest.includes(end) && !(end === '\\]' && rest.includes('\\\\]'))) inMathEnd = end;
+          continue;
+        }
         const c = matchCalloutLine(line);
         if (c) {
           callouts.push(c);
           continue;
         }
-        const quote = /^>\s?(.*)$/.exec(line.trim());
+        const quote = /^>\s?(.*)$/.exec(trimmed);
         if (quote && quote[1].trim()) {
           const inner = matchCalloutLine(quote[1]);
           if (inner) {

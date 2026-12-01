@@ -129,7 +129,14 @@ export function WebCodeTask({ ctx, p }: { ctx: TaskCtx; p: JavaProblem }) {
           <pre className="code" dangerouslySetInnerHTML={{ __html: esc(p.schema) }} />
         </details>
       )}
-      <CodeEditor value={code} onChange={setCode} label={`Code für ${p.title}`} lang={lang} />
+      <CodeEditor
+        value={code}
+        onChange={setCode}
+        onRun={() => void exec('run')}
+        sqlSchema={lang === 'sql' ? p.schema : undefined}
+        label={`Code für ${p.title}`}
+        lang={lang}
+      />
       <div className="row-gap">
         <button type="button" className="btn primary" onClick={() => void exec('test')} disabled={!!running}>
           <IconCheck size={15} /> {running === 'test' ? 'Wird geprüft …' : testLabel}

@@ -12,37 +12,61 @@ const MD_CALLOUT_ICON: Record<CalloutKind, string> = {
 
 /** Tiny, safe Markdown renderer (headings, lists, callouts, bold, italics, code, formulas) – no HTML injection. */
 function inline(text: string, key: string): ReactNode[] {
-  // formulas first – the formatting below must never touch them (x_i would turn into italics)
-  const pieces = splitMath(text);
-  if (pieces.length > 1 || pieces[0]?.math)
-    return pieces.flatMap<ReactNode>((p, j) => (p.math ? [<MathSpan key={`${key}-m${j}`} tex={p.text} display={p.display} />] : plain(p.text, `${key}-t${j}`)));
-  return plain(text, key);
+  // 1) Protect inline `code` first so `$a^2$` inside backticks stays literal code
+  const tokens: ReactNode[] = [];
+  const put = (node: ReactNode) => `\u0000T${tokens.push(node) - 1}\u0000`;
+  const noCode = text.replace(/`([^`\n]+)`/g, (_, code: string) => put(<code key={`${key}-c${tokens.length}`}>{code}</code>));
+  // 2) Protect math formulas next so _italics_ / *italics* never touch x_i, while **bold** can wrap formulas cleanly
+  const pieces = splitMath(noCode);
+  const tokenized = pieces
+    .map((p) => (p.math ? put(<MathSpan key={`${key}-m${tokens.length}`} tex={p.inner} display={p.display} />) : p.text))
+    .join('');
+  return plain(tokenized, key, tokens);
 }
 
-function plain(text: string, key: string): ReactNode[] {
+function expandTokens(text: string, tokens: ReactNode[], key: string): ReactNode[] {
+  if (!tokens.length || !text.includes('\u0000T')) return [text];
   const out: ReactNode[] = [];
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g;
+  const re = /\u0000T(\d+)\u0000/g;
   let last = 0;
   let m: RegExpExecArray | null;
-  let i = 0;
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
-    const t = m[0];
-    const k = `${key}-${i++}`;
-    if (t.startsWith('**')) out.push(<strong key={k}>{t.slice(2, -2)}</strong>);
-    else if (t.startsWith('`')) out.push(<code key={k}>{t.slice(1, -1)}</code>);
-    else out.push(<em key={k}>{t.slice(1, -1)}</em>);
-    last = m.index + t.length;
+    const node = tokens[Number(m[1])];
+    if (node !== undefined) out.push(<Fragment key={`${key}-x${m.index}`}>{node}</Fragment>);
+    last = m.index + m[0].length;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
+
+function plain(text: string, key: string, tokens: ReactNode[]): ReactNode[] {
+  const out: ReactNode[] = [];
+  const re = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let i = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(...expandTokens(text.slice(last, m.index), tokens, `${key}-p${i}`));
+    const t = m[0];
+    const k = `${key}-${i++}`;
+    const inner = expandTokens(t.startsWith('**') ? t.slice(2, -2) : t.slice(1, -1), tokens, `${k}-in`);
+    if (t.startsWith('**')) out.push(<strong key={k}>{inner}</strong>);
+    else out.push(<em key={k}>{inner}</em>);
+    last = m.index + t.length;
+  }
+  if (last < text.length) out.push(...expandTokens(text.slice(last), tokens, `${key}-end`));
+  return out;
+}
+
+const MATH_BLOCK_OPEN = /^(\$\$|\\\[|\\\\\[|\\begin\{(equation\*?|align\*?|alignat\*?|gather\*?|CD)\})/;
 
 export function Markdown({ text }: { text: string }) {
   const lines = repairMath(text).replace(/\r/g, '').split('\n');
   const blocks: ReactNode[] = [];
   const st: { list: { ordered: boolean; items: string[] } | null } = { list: null };
   let para: string[] = [];
+  let mathBlock: { end: string; lines: string[] } | null = null;
   const flushPara = () => {
     if (para.length) {
       const k = `p${blocks.length}`;
@@ -60,12 +84,35 @@ export function Markdown({ text }: { text: string }) {
   };
   for (const raw of lines) {
     const line = raw.trimEnd();
+    const trimmed = line.trim();
+    if (mathBlock) {
+      mathBlock.lines.push(line);
+      if (trimmed.endsWith(mathBlock.end) || (mathBlock.end === '\\]' && trimmed.endsWith('\\\\]'))) {
+        const k = `mb${blocks.length}`;
+        blocks.push(<MathSpan key={k} tex={mathBlock.lines.join('\n')} display />);
+        mathBlock = null;
+      }
+      continue;
+    }
+    const mb = MATH_BLOCK_OPEN.exec(trimmed);
+    if (mb) {
+      const open = mb[1];
+      const end = open === '$$' ? '$$' : open.startsWith('\\begin{') ? `\\end{${mb[2]}}` : '\\]';
+      const rest = trimmed.slice(open.length);
+      const closesOnSameLine = rest.includes(end) || (end === '\\]' && rest.includes('\\\\]'));
+      if (!closesOnSameLine) {
+        flushPara();
+        flushList();
+        mathBlock = { end, lines: [line] };
+        continue;
+      }
+    }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     const ul = /^\s*[-*•]\s+(.*)$/.exec(line);
     const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
     const callout = matchCalloutLine(line);
-    const bq = !callout ? /^>\s+(.*)$/.exec(line.trim()) : null;
-    if (!line.trim()) {
+    const bq = !callout ? /^>\s+(.*)$/.exec(trimmed) : null;
+    if (!trimmed) {
       flushPara();
       flushList();
     } else if (callout) {
@@ -108,8 +155,12 @@ export function Markdown({ text }: { text: string }) {
       blocks.push(<hr key={`r${blocks.length}`} />);
     } else {
       flushList();
-      para.push(line.trim());
+      para.push(trimmed);
     }
+  }
+  if (mathBlock) {
+    const k = `mb${blocks.length}`;
+    blocks.push(<p key={k}>{inline(mathBlock.lines.join(' '), k)}</p>);
   }
   flushPara();
   flushList();

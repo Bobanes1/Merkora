@@ -15868,3 +15868,402 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Live In-Text TTS Speaker Highlighting ---------- */
+.tts-block-active {
+  border-radius: 8px;
+  box-shadow: inset 3px 0 0 var(--accent);
+  padding-left: 10px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+mark.tts-sentence-active {
+  --tts-p: 0%;
+  color: inherit;
+  border-radius: 5px;
+  padding: 1px 3px;
+  margin: 0 -2px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 26%, transparent) var(--tts-p),
+    color-mix(in srgb, var(--accent) 13%, transparent) var(--tts-p)
+  );
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  transition: background 0.14s linear;
+}
+
+/* ---------- CodeEditor Autocomplete & Error Line ---------- */
+.code-area {
+  position: relative;
+}
+
+.code-gutter .err-line {
+  background: color-mix(in srgb, #ef4444 26%, transparent);
+  color: #ef4444;
+  font-weight: 700;
+  border-radius: 3px;
+}
+
+.code-ac {
+  position: absolute;
+  z-index: 40;
+  min-width: 240px;
+  max-width: 340px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+  overflow: hidden;
+  font-family: var(--font-sans, inherit);
+}
+
+.code-ac-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+
+.code-ac-item:hover,
+.code-ac-item.on {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.code-ac-kind {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  text-transform: uppercase;
+}
+
+.code-ac-kind.k-fn { background: rgba(59, 130, 246, 0.18); color: #3b82f6; }
+.code-ac-kind.k-kw { background: rgba(168, 85, 247, 0.18); color: #a855f7; }
+.code-ac-kind.k-snip { background: rgba(16, 185, 129, 0.18); color: #10b981; }
+.code-ac-kind.k-var { background: rgba(245, 158, 11, 0.18); color: #f59e0b; }
+.code-ac-kind.k-table { background: rgba(236, 72, 153, 0.18); color: #ec4899; }
+.code-ac-kind.k-col { background: rgba(20, 184, 166, 0.18); color: #14b8a6; }
+
+.code-ac-label {
+  font-family: ui-monospace, Consolas, monospace;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.code-ac-detail {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.code-ac-hint {
+  padding: 4px 10px;
+  font-size: 10.5px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.code-ac-hint span {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.code-quick-cmds {
+  margin-bottom: 2px;
+}
+
+/* ---------- Logik-Labor (Logisim & Fetch-Decode-Execute CPU Simulator) ---------- */
+.logic-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.logic-circuit-wrap,
+.cpu-sim {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.logic-desc {
+  margin: 0;
+}
+
+.logic-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.logic-pal-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.logic-add-btn {
+  padding: 3px 7px !important;
+  font-size: 11.5px !important;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.logic-canvas-box {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.logic-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 620 / 310;
+}
+
+.logic-wire {
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  cursor: pointer;
+  transition: stroke 0.15s ease;
+}
+
+.logic-wire.low {
+  stroke: rgba(148, 163, 184, 0.55);
+}
+
+.logic-wire.high {
+  stroke: #22c55e;
+  stroke-dasharray: 8 4;
+  animation: dg-dash-march 0.8s linear infinite;
+  filter: drop-shadow(0 0 4px rgba(34, 197, 94, 0.5));
+}
+
+.logic-wire.draft {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-dasharray: 5 5;
+}
+
+.logic-node {
+  cursor: grab;
+}
+
+.logic-node:active {
+  cursor: grabbing;
+}
+
+.logic-box {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.6;
+  transition: stroke 0.15s ease, fill 0.15s ease;
+}
+
+.logic-box.kind-gate {
+  stroke: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.logic-box.kind-block {
+  stroke: color-mix(in srgb, #8b5cf6 55%, var(--border));
+}
+
+.logic-box.on {
+  stroke: #22c55e;
+  fill: color-mix(in srgb, #22c55e 11%, var(--surface));
+}
+
+.logic-node.sel .logic-box {
+  stroke: var(--accent);
+  stroke-width: 2.4;
+}
+
+.logic-pin {
+  fill: var(--surface);
+  stroke: var(--muted);
+  stroke-width: 1.8;
+  cursor: crosshair;
+  transition: r 0.12s ease, fill 0.12s ease, stroke 0.12s ease;
+}
+
+.logic-pin.high {
+  fill: #22c55e;
+  stroke: #15803d;
+}
+
+.logic-pin.target {
+  stroke: var(--accent);
+  stroke-width: 2.4;
+}
+
+.logic-pin:hover {
+  stroke: var(--accent);
+}
+
+.logic-truth {
+  overflow-x: auto;
+}
+
+.logic-tt-out {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.logic-tt-now {
+  background: color-mix(in srgb, #22c55e 14%, transparent);
+  font-weight: 700;
+}
+
+.logic-tt-hi {
+  color: #16a34a;
+  font-weight: 700;
+}
+
+/* CPU Fetch-Decode-Execute Simulator */
+.cpu-phases {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cpu-ph {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.cpu-ph.on {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.cpu-narration {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  border-left: 3px solid var(--accent);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.cpu-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.cpu-unit {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.cpu-unit.active {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
+}
+
+.cpu-regs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.cpu-reg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.cpu-reg small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.cpu-reg code {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.cpu-reg span {
+  font-size: 10.5px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.cpu-ram {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.cpu-ram-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+
+.cpu-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.cpu-cell.data {
+  background: color-mix(in srgb, #3b82f6 6%, var(--surface));
+}
+
+.cpu-cell.pc {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.cpu-cell.hit {
+  border-color: #22c55e;
+  background: color-mix(in srgb, #22c55e 14%, var(--surface));
+}
+
+.cpu-addr {
+  font-size: 10px;
+  color: var(--muted);
+  font-family: ui-monospace, Consolas, monospace;
+}
