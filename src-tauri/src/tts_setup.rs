@@ -509,7 +509,7 @@ pub fn synthesize(voice_id: &str, raw_text: &str) -> Result<Vec<u8>, String> {
     let mut child = cmd.spawn().map_err(|e| format!("Piper konnte nicht gestartet werden: {e}"))?;
 
     // Drain stderr continuously on a background thread so the OS pipe buffer can never fill up and deadlock Piper.
-    let stderr_handle = child.stderr.take().map(|mut se| {
+    let mut stderr_handle = child.stderr.take().map(|mut se| {
         std::thread::spawn(move || {
             let mut buf = String::new();
             let _ = se.read_to_string(&mut buf);
@@ -529,7 +529,7 @@ pub fn synthesize(voice_id: &str, raw_text: &str) -> Result<Vec<u8>, String> {
         if SYNTH_GEN.load(Ordering::SeqCst) != my_gen {
             let _ = child.kill();
             let _ = child.wait();
-            if let Some(h) = stderr_handle {
+            if let Some(h) = stderr_handle.take() {
                 let _ = h.join();
             }
             let _ = std::fs::remove_file(&tmp_wav);
@@ -541,7 +541,7 @@ pub fn synthesize(voice_id: &str, raw_text: &str) -> Result<Vec<u8>, String> {
                 if std::time::Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    if let Some(h) = stderr_handle {
+                    if let Some(h) = stderr_handle.take() {
                         let _ = h.join();
                     }
                     let _ = std::fs::remove_file(&tmp_wav);
@@ -552,7 +552,7 @@ pub fn synthesize(voice_id: &str, raw_text: &str) -> Result<Vec<u8>, String> {
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                if let Some(h) = stderr_handle {
+                if let Some(h) = stderr_handle.take() {
                     let _ = h.join();
                 }
                 let _ = std::fs::remove_file(&tmp_wav);
@@ -561,7 +561,7 @@ pub fn synthesize(voice_id: &str, raw_text: &str) -> Result<Vec<u8>, String> {
         }
     };
 
-    let err_out = stderr_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+    let err_out = stderr_handle.take().and_then(|h| h.join().ok()).unwrap_or_default();
 
     if !status.success() {
         let _ = std::fs::remove_file(&tmp_wav);
