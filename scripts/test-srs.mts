@@ -3482,6 +3482,98 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       storySlides[2].callouts.some((c) => c.kind === 'merke'),
     'Studyflix Story-Karten: Markdown wird mit 0 Tokens in Slides, Schritte und farbige Callouts zerlegt',
   );
+
+  const shownSet = {
+    id: 'sh',
+    createdAt: 1,
+    kind: 'math',
+    topic: 'T',
+    intro: '',
+    labs: [],
+    tasks: [
+      { type: 'choice', prompt: 'A', options: ['1', '2'], answer: 0 },
+      { type: 'choice', prompt: 'B', options: ['1', '2'], answer: 0 },
+      { type: 'choice', prompt: 'C', options: ['1', '2'], answer: 0 },
+    ],
+    progress: [
+      { tries: 1, hints: 0, shown: true },
+      { tries: 1, hints: 0, solved: true },
+      { tries: 1, hints: 0, solved: true },
+    ],
+  } as never;
+  ok(
+    PR.isSettled({ tries: 1, hints: 0, shown: true }) &&
+      PR.settledCount(shownSet) === 3 &&
+      PR.nextOpen(shownSet, 2) === null &&
+      PR.pickNext(shownSet, 2) === null,
+    'Übungs-Navigation: „Lösung zeigen“ zählt sofort als erledigt und springt am Ende nicht nochmal auf die Aufgabe zurück',
+  );
+
+  // Math formulas: single-dollar $...$, double-escaped \\(...\\) / \\frac, multi-line display math, currency guard
+  const EM = await import('../src/lib/emphasis');
+  const dPieces = EM.splitMath('Es gilt $a^2 + b^2 = c^2$ und $x_1 = 2x + 3$.');
+  ok(
+    dPieces.filter((p) => p.math).length === 2 &&
+      dPieces.find((p) => p.math && p.inner === 'a^2 + b^2 = c^2' && !p.display) !== undefined &&
+      dPieces.find((p) => p.math && p.inner === 'x_1 = 2x + 3' && !p.display) !== undefined,
+    'Formeln: Inline-$...$ (z. B. aus Formeleditor oder KI) werden erkannt',
+  );
+  ok(
+    !EM.hasMath('Der Preis liegt zwischen 5 $ und 10 $.') &&
+      !EM.hasMath('Der Preis steigt von $100 auf $200.') &&
+      !EM.hasMath('Rabatt: \\$10 und \\$20') &&
+      EM.hasMath('Ab $10^3$ wächst es stark.'),
+    'Formeln: Währungsangaben mit $ bleiben Text, echte Mathe-Formeln mit Ziffern werden erkannt',
+  );
+  const dblFixed = EM.splitMath('Varianz: \\\\( s^2 = \\\\frac{1}{n-1}\\\\sum (x_i - \\\\bar{x})^2 \\\\)');
+  const dblMath = dblFixed.find((p) => p.math);
+  ok(
+    !!dblMath && dblMath.math && dblMath.inner === 's^2 = \\frac{1}{n-1}\\sum (x_i - \\bar{x})^2' && !dblMath.display,
+    'Formeln: doppelt escapte Delimiter \\\\(…\\\\) und Befehle \\\\frac werden repariert',
+  );
+  const multiHtml = EM.emphasisHtml('Satz:\n$$\nx = 1 \\\\\ny = 2\n$$\n**Merke:** `$a^2$`');
+  ok(
+    multiHtml.includes('$$\nx = 1 \\\\\ny = 2\n$$') && !multiHtml.includes('<br>y = 2') && multiHtml.includes('<b>Merke:</b>') && multiHtml.includes('<code>$a^2$</code>'),
+    'Formeln: mehrzeilige Formeln in emphasisHtml bekommen keine <br>-Tags, Inline-Code bleibt Code',
+  );
+  const storyMath = SE.markdownToStoryDeck('## Satz\n$$\na = 1\n- b = 2\n$$\n- Schritt 1 mit $x^2$', 'Mathe');
+  ok(
+    storyMath.length === 1 && storyMath[0].body.includes('a = 1\n- b = 2') && storyMath[0].steps.length === 1,
+    'Studyflix Story-Karten: mehrzeilige Display-Formeln bleiben am Stück im Body statt in Schritte zerlegt zu werden',
+  );
+
+  // Live TTS highlighting (sentence splitting + fuzzy range matching)
+  const TH = await import('../src/lib/ttsHighlight');
+  const sents = TH.splitSpeechSentences('Das ist z. B. wichtig. Ein zweiter Satz folgt! Und der dritte? Ja, genau 3.14.');
+  ok(sents.length === 4 && sents[0].includes('z. B.') && sents[3].includes('3.14'), 'TTS-Satzteilung bewahrt Abkürzungen & Dezimalzahlen');
+  const rng = TH.findHighlightRange('Einleitung. Wasser folgt immer dem Salz! Schluss.', 'Wasser folgt immer dem Salz!');
+  ok(!!rng && 'Einleitung. Wasser folgt immer dem Salz! Schluss.'.slice(rng.start, rng.end) === 'Wasser folgt immer dem Salz!', 'TTS-Text-Highlighting findet exakten Satz im Block');
+
+  // CodeEditor autocomplete & error-line extraction
+  const CC = await import('../src/lib/codeComplete');
+  const pyComp = CC.getCompletions('pri', 3, 'python');
+  ok(!!pyComp && pyComp.items.some((x) => x.label === 'print()'), 'Autocomplete: Python schlägt print() vor');
+  const sqlSchema = 'CREATE TABLE kunden (id INT, name TEXT, stadt TEXT);';
+  const sqlAliasComp = CC.getCompletions('SELECT k.st FROM kunden k', 11, 'sql', { sqlSchema });
+  ok(!!sqlAliasComp && sqlAliasComp.items.some((x) => x.label === 'stadt' && x.kind === 'col'), 'Autocomplete: SQL löst Tabellen-Alias k. zu Spalten aus dem Schema auf');
+  const localComp = CC.getCompletions('const ergebnisWert = 42;\nconsole.log(erge)', 41, 'javascript');
+  ok(!!localComp && localComp.items.some((x) => x.label === 'ergebnisWert' && x.kind === 'var'), 'Autocomplete: eigene lokale Variablen werden vorgeschlagen');
+  ok(CC.extractErrorLine('SyntaxError: invalid syntax (line 7)') === 7 && CC.extractErrorLine('Solution.java:12: error: ; expected') === 12, 'CodeEditor: Fehlerzeile wird aus Python- & Java-Fehlern extrahiert');
+
+  // Logisim Digital Logic & Fetch-Decode-Execute CPU Simulator
+  const LS = await import('../src/lib/logicSim');
+  const haPreset = LS.LOGIC_PRESETS.find((p) => p.id === 'half-adder')!;
+  const haSim = LS.simulateCircuit(haPreset);
+  ok(haSim.inputs['sum']?.[0] === 0 && haSim.inputs['cry']?.[0] === 1, 'Logik-Labor: Halbaddierer 1 + 1 ergibt Summe 0, Übertrag 1');
+  const tt = LS.buildTruthTable(haPreset);
+  ok(!!tt && tt.rows.length === 4 && tt.rows.filter((r) => r.active).length === 1, 'Logik-Labor: automatische Wahrheitstabelle hat 4 Zeilen & markiert aktive Zeile');
+  let cpu = LS.createCpuState('add');
+  for (let step = 0; step < 30 && cpu.phase !== 'HALT'; step++) cpu = LS.stepCpu(cpu);
+  ok(cpu.phase === 'HALT' && cpu.acc === 8 && cpu.ram[12] === 8, 'CPU-Simulator: Programm 5 + 3 berechnet 8 und speichert in RAM[12]');
+  let mulCpu = LS.createCpuState('mul');
+  for (let step = 0; step < 120 && mulCpu.phase !== 'HALT'; step++) mulCpu = LS.stepCpu(mulCpu);
+  ok(mulCpu.phase === 'HALT' && mulCpu.ram[12] === 12, 'CPU-Simulator: Multiplikations-Schleife 3 × 4 berechnet 12');
+  ok(LS.matchLogicPresetForTopic('Von-Neumann-Architektur & CPU')?.mode === 'cpu' && LS.matchLogicPresetForTopic('Volladdierer in der Digitaltechnik')?.preset === 'full-adder', 'Logik-Labor: Skill-Themen werden automatisch dem passenden Simulator zugeordnet');
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

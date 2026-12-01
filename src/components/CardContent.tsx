@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { highlightJava, looksLikeJava } from '../lib/javaHighlight';
 import { sanitize } from '../lib/content';
 import { mediaUrl } from '../lib/db';
+import { hasMath, repairMath, splitMath, unwrapMath } from '../lib/emphasis';
 import type { Card, Deck } from '../lib/store';
 import { useResolvedTheme } from '../lib/theme';
 import { parseDiagram, PALETTES, renderDiagram, type DiagramView } from '../lib/diagram';
@@ -169,30 +170,82 @@ details.hint summary { cursor: pointer; color: #09817e; }
 .nightMode td, .nightMode th { border-color: #2a3d3c; }
 `;
 
-const hasMath = (s: string) => /\\\(|\\\[|\$\$/.test(s);
+type KatexApi = {
+  renderToString: (tex: string, opts?: { displayMode?: boolean; throwOnError?: boolean; strict?: boolean | string }) => string;
+};
 
+let katexApi: Promise<KatexApi> | null = null;
+let katexSync: KatexApi | null = null;
 let katexInline: Promise<string> | null = null;
 
+function loadKatex(): Promise<KatexApi> {
+  katexApi ??= Promise.all([import('katex'), import('katex/dist/katex.min.css')]).then(([mod]) => {
+    const api = (mod as unknown as { default?: KatexApi }).default ?? (mod as unknown as KatexApi);
+    katexSync = api;
+    return api;
+  });
+  return katexApi;
+}
+
+const MATH_SKIP_TAGS = new Set(['SCRIPT', 'NOSCRIPT', 'STYLE', 'TEXTAREA', 'PRE', 'CODE', 'OPTION', 'SVG']);
+
+function insideSkippedMathHost(node: Node, stopAt: Node): boolean {
+  let cur: Node | null = node.parentNode;
+  while (cur && cur !== stopAt) {
+    if (cur.nodeType === Node.ELEMENT_NODE) {
+      const el = cur as HTMLElement;
+      if (MATH_SKIP_TAGS.has(el.tagName) || el.classList.contains('katex')) return true;
+    }
+    cur = cur.parentNode;
+  }
+  return false;
+}
+
+/** Repairs stored card HTML where `<br>` tags were previously inserted inside display formulas `$$…$$` or `\[…\]`. */
+function repairHtmlMath(html: string): string {
+  return html.replace(/(\$\$|\\\[|\\\\\[)([\s\S]*?)(\$\$|\\\]|\\\\\])/g, (_m, open: string, body: string, close: string) =>
+    `${open}${body.replace(/<br\s*\/?>/gi, '\n')}${close}`,
+  );
+}
+
 async function renderMath(el: HTMLElement, shadow?: ShadowRoot) {
-  const [{ default: renderMathInElement }] = await Promise.all([
-    import('katex/contrib/auto-render'),
-    import('katex/dist/katex.min.css'),
-  ]);
+  const katex = await loadKatex();
+  if (!el.isConnected) return;
   if (shadow && !shadow.querySelector('style[data-katex]')) {
     katexInline ??= import('katex/dist/katex.min.css?inline').then((m) => m.default as string);
     const st = document.createElement('style');
     st.setAttribute('data-katex', '');
     st.textContent = await katexInline;
-    shadow.prepend(st);
+    if (!shadow.querySelector('style[data-katex]')) shadow.prepend(st);
   }
-  renderMathInElement(el, {
-    delimiters: [
-      { left: '$$', right: '$$', display: true },
-      { left: '\\[', right: '\\]', display: true },
-      { left: '\\(', right: '\\)', display: false },
-    ],
-    throwOnError: false,
-  });
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  let cur: Node | null;
+  while ((cur = walker.nextNode())) {
+    const t = cur as Text;
+    if (t.data && hasMath(t.data) && !insideSkippedMathHost(t, el)) nodes.push(t);
+  }
+  for (const node of nodes) {
+    if (!node.parentNode) continue;
+    const pieces = splitMath(repairMath(node.data));
+    if (!pieces.some((p) => p.math)) continue;
+    const frag = document.createDocumentFragment();
+    for (const p of pieces) {
+      if (!p.math) {
+        frag.appendChild(document.createTextNode(p.text));
+      } else {
+        const span = document.createElement('span');
+        span.className = p.display ? 'math-block' : 'math-inline';
+        try {
+          span.innerHTML = katex.renderToString(p.inner, { displayMode: p.display, throwOnError: false, strict: 'ignore' });
+        } catch {
+          span.textContent = p.text;
+        }
+        frag.appendChild(span);
+      }
+    }
+    node.parentNode.replaceChild(frag, node);
+  }
 }
 
 /**
@@ -201,7 +254,7 @@ async function renderMath(el: HTMLElement, shadow?: ShadowRoot) {
  */
 export function CardContent({ text, html, className = '', look }: { text: string; html?: boolean; className?: string; look?: CardLook }) {
   const ref = useRef<HTMLDivElement>(null);
-  const clean = useMemo(() => (html ? sanitize(text) : ''), [text, html]);
+  const clean = useMemo(() => (html ? repairHtmlMath(sanitize(text)) : ''), [text, html]);
   const styled = !!(html && look && (look.css || look.cls));
   const css = look?.css ?? '';
   const cls = look?.cls ?? 'card';
@@ -242,29 +295,53 @@ export function CardContent({ text, html, className = '', look }: { text: string
     };
   }, [clean, html, styled, css, cls, dark]);
   if (!html) {
-    if (hasMath(text)) return <MathText text={text} className={className} />;
-    return <div className={`card-content plain ${className}`}>{text}</div>;
+    const repaired = repairMath(text);
+    if (hasMath(repaired)) return <MathText text={repaired} className={className} />;
+    return <div className={`card-content plain ${className}`}>{repaired}</div>;
   }
   return <div ref={ref} className={`card-content rich ${styled ? 'anki-look' : ''} ${className}`} />;
 }
 
-/** One formula inside other text (e.g. Markdown explanations): the delimited LaTeX, typeset by KaTeX. */
+/** One formula inside other text (e.g. Markdown explanations): raw or delimited LaTeX, typeset by KaTeX. */
 export function MathSpan({ tex, display }: { tex: string; display?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const inner = useMemo(() => unwrapMath(tex), [tex]);
+  const syncHtml = useMemo(() => {
+    if (!katexSync) return '';
+    try {
+      return katexSync.renderToString(inner, { displayMode: !!display, throwOnError: false, strict: 'ignore' });
+    } catch {
+      return '';
+    }
+  }, [inner, display]);
   useEffect(() => {
-    if (!ref.current) return;
-    ref.current.textContent = tex;
-    void renderMath(ref.current).catch(() => undefined);
-  }, [tex]);
+    const el = ref.current;
+    if (!el || syncHtml) return;
+    let cancelled = false;
+    el.textContent = tex;
+    void loadKatex()
+      .then((katex) => {
+        if (cancelled || !ref.current) return;
+        try {
+          ref.current.innerHTML = katex.renderToString(inner, { displayMode: !!display, throwOnError: false, strict: 'ignore' });
+        } catch {
+          ref.current.textContent = tex;
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [tex, inner, display, syncHtml]);
+  if (syncHtml) return <span className={display ? 'math-block' : 'math-inline'} dangerouslySetInnerHTML={{ __html: syncHtml }} />;
   return <span ref={ref} className={display ? 'math-block' : 'math-inline'} />;
 }
 
 function MathText({ text, className }: { text: string; className: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ref.current) return;
-    ref.current.textContent = text;
-    void renderMath(ref.current).catch(() => undefined);
-  }, [text]);
-  return <div ref={ref} className={`card-content plain ${className}`} />;
+  const pieces = useMemo(() => splitMath(text), [text]);
+  return (
+    <div className={`card-content plain ${className}`}>
+      {pieces.map((p, k) => (p.math ? <MathSpan key={k} tex={p.inner} display={p.display} /> : p.text))}
+    </div>
+  );
 }

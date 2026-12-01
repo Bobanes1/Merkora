@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CardContent } from '../../components/CardContent';
 import { CostHint } from '../../components/CostHint';
 import { estimate } from '../../lib/costs';
 import { useSearchParams } from 'react-router-dom';
@@ -341,7 +342,9 @@ function Writing({ deck, ex }: { deck: Deck; ex: MockExam }) {
               {TYPE_LABEL[q.type]} · {pts(q.points)} {q.points === 1 ? 'Punkt' : 'Punkte'}
             </small>
           </header>
-          <p className="mock-question">{q.question}</p>
+          <div className="mock-question">
+            <CardContent text={q.question} />
+          </div>
           {q.type === 'mc' ? (
             <div className="options">
               {q.options!.map((o, k) => (
@@ -353,7 +356,7 @@ function Writing({ deck, ex }: { deck: Deck; ex: MockExam }) {
                   onClick={() => setMockAnswer(deck.id, q.id, k)}
                 >
                   <span className="opt-letter">{'ABCD'[k] ?? k + 1}</span>
-                  {o}
+                  <CardContent text={o} className="inline" />
                 </button>
               ))}
             </div>
@@ -526,12 +529,14 @@ function Result({ deck, ex, onNew }: { deck: Deck; ex: MockExam; onNew: () => vo
                 {pts(g.points)} / {pts(q.points)} P.
               </span>
             </header>
-            <p className="mock-question">{q.question}</p>
+            <div className="mock-question">
+              <CardContent text={q.question} />
+            </div>
             {q.type === 'mc' ? (
               <ul className="mock-mc">
                 {q.options!.map((o, k) => (
                   <li key={k} className={k === q.answer ? 'right' : k === a ? 'wrong' : ''}>
-                    <span className="opt-letter">{'ABCD'[k]}</span> {o}
+                    <span className="opt-letter">{'ABCD'[k]}</span> <CardContent text={o} className="inline" />
                   </li>
                 ))}
               </ul>
@@ -540,10 +545,16 @@ function Result({ deck, ex, onNew }: { deck: Deck; ex: MockExam; onNew: () => vo
                 <h4>Deine Antwort</h4>
                 <p className="mock-given">{String(a ?? '').trim() || <i className="muted">keine Antwort</i>}</p>
                 <h4>Musterlösung</h4>
-                <p className="mock-solution">{q.solution}</p>
+                <div className="mock-solution">
+                  <CardContent text={q.solution} />
+                </div>
               </>
             )}
-            {g.feedback && <p className="mock-feedback">{g.feedback}</p>}
+            {g.feedback && (
+              <div className="mock-feedback">
+                <CardContent text={g.feedback} />
+              </div>
+            )}
           </section>
         );
       })}

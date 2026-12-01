@@ -9,6 +9,7 @@ import { Modal } from '../../components/Modal';
 import { PdfSourceDrawer } from '../../components/PdfStudio';
 import { FocusButton } from '../../components/Pomodoro';
 import { StoryExplainView } from '../../components/StoryExplainView';
+import { useLiveSpeechHighlight } from '../../components/useLiveSpeechHighlight';
 import { VoiceStudyMode } from '../../components/VoiceStudyMode';
 import { countAnswerTime } from '../../lib/pomodoro';
 import { compareCards, explainCard, gradeAnswer, hasKey, quickAnalogy, transferQuestionsBatch } from '../../lib/ai';
@@ -263,10 +264,13 @@ export default function LearnTab({
   const plain = (s: string) => (card?.html ? htmlToText(s) : s);
   const frontSpeech = card ? (card.html ? htmlSpeech(shownQuestion) : shownQuestion) : '';
   const backSpeech = card ? (card.html ? htmlSpeech(shownAnswer) : shownAnswer) : '';
+  const cardRef = useRef<HTMLDivElement>(null);
+  const cardScope = card ? `card-${card.id}` : undefined;
+  useLiveSpeechHighlight(cardRef, cardScope);
   // "Karten automatisch vorlesen": question when a card appears, answer when it is turned
   useEffect(() => {
     if (!autoRead || !card) return;
-    speak(flipped ? backSpeech : frontSpeech);
+    speak(flipped ? backSpeech : frontSpeech, undefined, { scope: cardScope });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRead, card?.id, flipped]);
   useEffect(() => () => stopSpeaking(), []);
@@ -745,6 +749,7 @@ export default function LearnTab({
       )}
       <Mascot className="learn-mascot" mood={mood} pulse={done + queue.length} size={64} say={moodSay} />
       <div
+        ref={cardRef}
         key={`${card.id}-${flipped ? 'b' : 'f'}`}
         className={`flashcard ${flipped ? 'flipped flip-in' : 'card-in'}`}
         onClick={() => !typeMode && setFlipped(true)}
@@ -753,7 +758,7 @@ export default function LearnTab({
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
           {activeTransfer ? (activeTransfer.kind === 'spot_error' ? 'Transfer · Finde den Fehler' : 'Transfer · Anwendung') : 'Frage'}{' '}
-          <SpeakButton text={activeTransfer ? activeTransfer.q : frontSpeech} label="Frage vorlesen" className="icon-btn fc-speak" />
+          <SpeakButton text={activeTransfer ? activeTransfer.q : frontSpeech} scope={cardScope} label="Frage vorlesen" className="icon-btn fc-speak" />
         </small>
         {activeTransfer ? (
           <div className="fc-front transfer-q">
@@ -780,7 +785,7 @@ export default function LearnTab({
             <hr />
             <small className="fc-label">
               {activeTransfer ? 'Transfer-Lösung' : 'Antwort'}{' '}
-              <SpeakButton text={activeTransfer ? activeTransfer.a : backSpeech} label="Antwort vorlesen" className="icon-btn fc-speak" />
+              <SpeakButton text={activeTransfer ? activeTransfer.a : backSpeech} scope={cardScope} label="Antwort vorlesen" className="icon-btn fc-speak" />
             </small>
             {gq && !activeTransfer && (
               <p className="gq-solution">

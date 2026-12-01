@@ -25,6 +25,7 @@ import { niceTicks } from '../../lib/diagram';
 import { MODELS_3D } from '../../lib/models3d';
 import { withParams, type LabSpec } from '../../lib/practice';
 import { formulaCurve, formulaValue, type FormulaLab as FormulaSpec } from '../../lib/visuals';
+import { LogicSimTool } from '../tools/LogicSimTool';
 import { Model3DLab } from './Model3DLab';
 
 /**
@@ -46,6 +47,7 @@ export const LAB_TITLES: Record<LabSpec['type'], string> = {
   vectors: 'Vektoren und Matrizen',
   formula: 'Formel zum Ausprobieren',
   model3d: 'Interaktives 3D-Modell',
+  logic: 'Logik-Labor (Logisim & CPU)',
 };
 
 /** Default starting values for every lab (for „Labore“ without an AI set). */
@@ -607,6 +609,8 @@ export function Lab({ spec }: { spec: LabSpec }) {
         return <FormulaLab spec={spec} />;
       case 'model3d':
         return <Model3DLab spec={spec} />;
+      case 'logic':
+        return <LogicSimTool compact initialMode={spec.mode ?? 'circuit'} initialPreset={spec.preset} />;
     }
   })();
   const heading =

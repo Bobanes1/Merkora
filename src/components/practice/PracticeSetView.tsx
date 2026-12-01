@@ -11,14 +11,16 @@ import { JavaSetup } from '../JavaSetup';
 import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconPause, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconSpeakerOff, IconStar, IconTarget } from '../Icons';
 import { useLearnFocus } from '../../lib/learnFocus';
 import { Lab } from '../labs/Labs';
+import { matchLogicPresetForTopic } from '../../lib/logicSim';
 import { matchModel3DForTopic } from '../../lib/models3d';
 import { completeJson, gradeAnswer, hasKey } from '../../lib/ai';
 import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
+import { useLiveSpeechHighlight } from '../useLiveSpeechHighlight';
 import { biteSpeechParts } from '../../lib/speechText';
 import { gapCheckPrompt, parseGapCheck } from '../../lib/tasks';
 import { openExternal } from '../../lib/desktop';
 import { buildHarness, harnessOffset, localJava, mapErrors, parseResults, runJavaLocal, runJavaOnline, type RunResult, type TestResult } from '../../lib/javaRun';
-import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, nextOpen, parseHarder, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, parseSimplerBite, simplerBitePrompt, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeSet, type ProblemProgress } from '../../lib/practice';
+import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, nextOpen, parseHarder, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, parseSimplerBite, simplerBitePrompt, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeSet, type ProblemProgress } from '../../lib/practice';
 import { setSettings, useStore } from '../../lib/store';
 import { CaseTaskView, ClassifyTaskView, ClozeTaskView, MultiTaskView, OrderTaskView } from './ActiveTasks';
 import { MusicTaskView } from './MusicTask';
@@ -57,7 +59,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
   // n = core tasks (for „x von y gelöst“ and finishing); total = all, also extra tasks Pip added
   const n = problemCount(set);
   const total = tasks.length;
-  const firstOpen = set.progress.findIndex((p) => !p.solved);
+  const firstOpen = set.progress.findIndex((p) => !isSettled(p));
   const [i, setI] = useState(firstOpen < 0 ? 0 : firstOpen);
   const done = solvedCount(set);
   // confetti only when the last task is solved here, not when an already solved set is opened again
@@ -80,20 +82,34 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
   const bites = guided ? bitesFrom(set) : [];
   const isSprint = !!guided && set.style === 'sprint';
   const effectiveLabs: LabSpec[] = (() => {
-    if (set.labs.some((l) => l.type === 'model3d')) return set.labs;
-    const matched = matchModel3DForTopic(set.topic);
-    if (!matched) return set.labs;
-    return [
-      {
-        type: 'model3d',
-        modelId: matched.modelId,
-        ...(matched.variantId ? { variantId: matched.variantId } : {}),
-        ask: 'Drehe das 3D-Modell, klicke die Markierungen an oder nutze Schichten & Röntgen-Modus.',
-      },
-      ...set.labs,
-    ];
+    const extras: LabSpec[] = [];
+    if (!set.labs.some((l) => l.type === 'model3d')) {
+      const matched = matchModel3DForTopic(set.topic);
+      if (matched) {
+        extras.push({
+          type: 'model3d',
+          modelId: matched.modelId,
+          ...(matched.variantId ? { variantId: matched.variantId } : {}),
+          ask: 'Drehe das 3D-Modell, klicke die Markierungen an oder nutze Schichten & Röntgen-Modus.',
+        });
+      }
+    }
+    if (!set.labs.some((l) => l.type === 'logic')) {
+      const logicMatch = matchLogicPresetForTopic(set.topic);
+      if (logicMatch) {
+        extras.push({
+          type: 'logic',
+          mode: logicMatch.mode,
+          preset: logicMatch.preset,
+          ask: 'Probiere die Schaltung oder CPU direkt selbst aus – schalte Eingänge um und verfolge den Signalfluss.',
+        });
+      }
+    }
+    return extras.length ? [...extras, ...set.labs] : set.labs;
   })();
-  const hasExample = !!(set.example || set.figures?.length || set.score || set.sketch || set.syntax?.length || set.tables?.length || set.program || effectiveLabs.length);
+  const biteFigIdx = new Set(bites.map((b) => b.figure).filter((n): n is number => n !== undefined && !!set.figures?.[n]));
+  const extraFigures = (set.figures ?? []).filter((_, idx) => !biteFigIdx.has(idx));
+  const hasExample = !!(set.example || extraFigures.length || set.score || set.sketch || set.syntax?.length || set.tables?.length || set.program || effectiveLabs.length);
   const order: Phase[] = isSprint
     ? [...(bites.length || hasExample ? (['learn'] as Phase[]) : []), 'practice']
     : [...(bites.length ? (['learn'] as Phase[]) : []), ...(hasExample ? (['example'] as Phase[]) : []), 'practice'];
@@ -167,7 +183,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
           {Array.from({ length: total }, (_, k) => {
             const p = set.progress[k];
             const helped = !!p && (p.hints > 0 || !!p.shown || !!p.dunno || p.tries > 1);
-            const skipped = !!p?.dunno && !p.solved;
+            const skipped = (!!p?.dunno || !!p?.shown) && !p?.solved;
             return (
               <button
                 key={k}
@@ -287,7 +303,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
             </button>
           </div>
           <section className="panel phase-panel">
-            <Explanation set={set} host={host} hideText />
+            <Explanation set={set} host={host} hideText skipFigures={biteFigIdx} />
           </section>
           {labs}
           <div className="phase-next">
@@ -414,11 +430,12 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
         {tfPick !== null &&
           (right ? (
             <p className="form-ok">
-              <IconCheck size={15} /> Richtig! {check.why}
+              <IconCheck size={15} /> Richtig! {check.why && <CardContent text={check.why} className="inline" />}
             </p>
           ) : (
             <p className={hookMode ? 'bite-reveal-note' : 'form-error'}>
-              {!hookMode && <IconClose size={15} />} {check.answer ? 'Tatsächlich stimmt das.' : 'Das ist ein Irrtum.'} {check.why}
+              {!hookMode && <IconClose size={15} />} {check.answer ? 'Tatsächlich stimmt das.' : 'Das ist ein Irrtum.'}{' '}
+              {check.why && <CardContent text={check.why} className="inline" />}
             </p>
           ))}
       </div>
@@ -480,7 +497,7 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
                   void submit(o);
                 }}
               >
-                {o}
+                <CardContent text={o} className="inline" />
               </button>
             ))}
             {gapState === 'wrong' && !done && (
@@ -525,10 +542,13 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
             <IconCheck size={15} /> Richtig!{' '}
             {gapNote ? (
               <>
-                Pip zählt „{gapVal.trim()}“ auch: {gapNote} <span className="muted">(Hinterlegt war: {check.answer[0]})</span>
+                Pip zählt „{gapVal.trim()}“ auch: {gapNote}{' '}
+                <span className="muted">
+                  (Hinterlegt war: <CardContent text={check.answer[0]} className="inline" />)
+                </span>
               </>
             ) : (
-              check.why
+              check.why && <CardContent text={check.why} className="inline" />
             )}
           </p>
         )}
@@ -539,8 +559,13 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
         )}
         {gapState === 'shown' && (
           <p className="bite-reveal-note">
-            <b>Lösung:</b> {check.answer[0]}
-            {check.why ? ` – ${check.why}` : ''}
+            <b>Lösung:</b> <CardContent text={check.answer[0]} className="inline" />
+            {check.why ? (
+              <>
+                {' – '}
+                <CardContent text={check.why} className="inline" />
+              </>
+            ) : null}
           </p>
         )}
       </div>
@@ -568,7 +593,11 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
         ) : (
           <div className="bite-reveal-box">
             <CardContent text={check.answer} />
-            {check.why && <p className="muted small">{check.why}</p>}
+            {check.why && (
+              <p className="muted small">
+                <CardContent text={check.why} className="inline" />
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -621,7 +650,8 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
                 <span className="bite-est-pin truth" style={{ left: pct(check.answer) }} title="Richtiger Wert" />
               </div>
               <p className={diff <= check.tolerance * 3 ? 'form-ok' : 'bite-reveal-note'}>
-                {diff <= check.tolerance * 3 && <IconCheck size={15} />} <b>{verdict}</b> Richtig ist <b>{formatEst(check.answer, check.unit)}</b>. {check.why}
+                {diff <= check.tolerance * 3 && <IconCheck size={15} />} <b>{verdict}</b> Richtig ist <b>{formatEst(check.answer, check.unit)}</b>.{' '}
+                {check.why && <CardContent text={check.why} className="inline" />}
               </p>
             </>
           )}
@@ -660,12 +690,17 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
       {pick !== null &&
         (pick === check.correct ? (
           <p className="form-ok">
-            <IconCheck size={15} /> Richtig! {check.why}
+            <IconCheck size={15} /> Richtig! {check.why && <CardContent text={check.why} className="inline" />}
           </p>
         ) : hookMode ? (
           <p className="bite-reveal-note">
-            <b>Auflösung:</b> {check.options[check.correct]}
-            {check.why ? ` – ${check.why}` : ''}
+            <b>Auflösung:</b> <CardContent text={check.options[check.correct]} className="inline" />
+            {check.why ? (
+              <>
+                {' – '}
+                <CardContent text={check.why} className="inline" />
+              </>
+            ) : null}
           </p>
         ) : (
           <p className="form-error">
@@ -707,6 +742,9 @@ function BiteCallouts({ bite }: { bite: Bite }) {
 function SprintOverview({ set, bites, host, hasExample, labs, onDone }: { set: PracticeSet; bites: Bite[]; host: SetHost; hasExample: boolean; labs: ReactNode; onDone: () => void }) {
   const canSpeak = useCanSpeak();
   const [speaking, setSpeaking] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
+  const speechScope = `sprint-${set.id}`;
+  useLiveSpeechHighlight(cardRef, speechScope);
   useEffect(() => () => stopSpeaking(), []);
   const toggleSpeak = () => {
     if (speaking) {
@@ -718,11 +756,18 @@ function SprintOverview({ set, bites, host, hasExample, labs, onDone }: { set: P
     speak(
       bites.flatMap((b) => biteSpeechParts(b)),
       () => setSpeaking(false),
+      { scope: speechScope },
     );
   };
+  const shownFigs = new Set<number>();
+  const biteFigures = bites.map((b) => {
+    if (b.figure === undefined || !set.figures?.[b.figure] || shownFigs.has(b.figure)) return null;
+    shownFigs.add(b.figure);
+    return set.figures[b.figure];
+  });
   return (
     <>
-      <section className="panel bite-card">
+      <section ref={cardRef} className="panel bite-card">
         <div className="bite-dots">
           <span className="muted small">Kompakt-Theorie · danach direkt üben</span>
           {canSpeak && (
@@ -733,15 +778,19 @@ function SprintOverview({ set, bites, host, hasExample, labs, onDone }: { set: P
         </div>
         {bites.map((b, k) => (
           <div key={k} className="sprint-bite" style={{ animationDelay: `${Math.min(0.45, k * 0.09).toFixed(2)}s` }}>
-            {b.title && <h3>{b.title}</h3>}
+            {b.title && (
+              <h3>
+                <CardContent text={b.title} className="inline" />
+              </h3>
+            )}
             <div className="md bite-text">
               <Markdown text={b.text} />
             </div>
             <BiteCallouts bite={b} />
-            {b.figure !== undefined && set.figures?.[b.figure] && <Figures figures={[set.figures[b.figure]]} />}
+            {biteFigures[k] && <Figures figures={[biteFigures[k]!]} />}
           </div>
         ))}
-        {hasExample && <Explanation set={set} host={host} hideText />}
+        {hasExample && <Explanation set={set} host={host} hideText skipFigures={shownFigs} />}
       </section>
       {labs}
       <div className="phase-next">
@@ -757,6 +806,9 @@ function SprintOverview({ set, bites, host, hasExample, labs, onDone }: { set: P
 function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: PracticeSet; bites: Bite[]; host: SetHost; hasExample: boolean; onDone: () => void; onSkip: () => void }) {
   const canSpeak = useCanSpeak();
   const [k, setK] = useState(() => Math.max(0, Math.min(set.bite ?? 0, bites.length - 1)));
+  const cardRef = useRef<HTMLElement>(null);
+  const speechScope = `bite-${set.id}-${k}`;
+  useLiveSpeechHighlight(cardRef, speechScope);
   const [dir, setDir] = useState<'init' | 'next' | 'prev'>('init');
   const [done, setDone] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -794,19 +846,23 @@ function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: Prac
     if (!autoPlay || !b) return;
     let cancelled = false;
     setSpeaking(true);
-    speak(biteSpeechParts(b), () => {
-      if (cancelled) return;
-      setSpeaking(false);
-      if (!autoRef.current) return;
-      if (!b.check && k < bites.length - 1) {
-        window.setTimeout(() => {
-          if (!cancelled && autoRef.current) go(k + 1, true);
-        }, 420);
-      } else {
-        autoRef.current = false;
-        setAutoPlay(false);
-      }
-    });
+    speak(
+      biteSpeechParts(b),
+      () => {
+        if (cancelled) return;
+        setSpeaking(false);
+        if (!autoRef.current) return;
+        if (!b.check && k < bites.length - 1) {
+          window.setTimeout(() => {
+            if (!cancelled && autoRef.current) go(k + 1, true);
+          }, 420);
+        } else {
+          autoRef.current = false;
+          setAutoPlay(false);
+        }
+      },
+      { scope: speechScope },
+    );
     return () => {
       cancelled = true;
       stopSpeaking();
@@ -843,7 +899,7 @@ function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: Prac
       return;
     }
     setSpeaking(true);
-    speak(biteSpeechParts(b), () => setSpeaking(false));
+    speak(biteSpeechParts(b), () => setSpeaking(false), { scope: speechScope });
   };
   const toggleAutoPlay = () => {
     if (autoPlay) {
@@ -874,7 +930,7 @@ function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: Prac
     }
   };
   return (
-    <section className={`panel bite-card bite-anim${dir !== 'init' ? ` anim-${dir}` : ''}`} key={k}>
+    <section ref={cardRef} className={`panel bite-card bite-anim${dir !== 'init' ? ` anim-${dir}` : ''}`} key={k}>
       {bites.length > 1 && (
         <div className="story-bars bite-story-bars" role="tablist" aria-label="Lektions-Schritte">
           {bites.map((bt, j) => (
@@ -898,7 +954,11 @@ function BitesView({ set, bites, host, hasExample, onDone, onSkip }: { set: Prac
           Kenn ich schon – direkt üben ›
         </button>
       </div>
-      {b.title && <h3 className="bite-title">{b.title}</h3>}
+      {b.title && (
+        <h3 className="bite-title">
+          <CardContent text={b.title} className="inline" />
+        </h3>
+      )}
       <div className="md bite-text">
         <Markdown text={b.text} />
       </div>
@@ -1035,7 +1095,7 @@ function WorkedExample({ example, code }: { example: NonNullable<PracticeSet['ex
 }
 
 /** The explanation and worked example – or the simpler version („Einfacher erklären“). */
-function Explanation({ set, host, hideText }: { set: PracticeSet; host: SetHost; hideText?: boolean }) {
+function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; host: SetHost; hideText?: boolean; skipFigures?: Set<number> }) {
   const [original, setOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -1044,6 +1104,7 @@ function Explanation({ set, host, hideText }: { set: PracticeSet; host: SetHost;
   const intro = simple ? set.simple!.intro : hideText ? '' : set.intro;
   const example = simple ? set.simple!.example : set.example;
   const code = !simple ? set.example?.code : undefined;
+  const shownFigures = (set.figures ?? []).filter((_, idx) => !skipFigures?.has(idx));
   const simplify = async () => {
     setBusy(true);
     setError('');
@@ -1077,7 +1138,7 @@ function Explanation({ set, host, hideText }: { set: PracticeSet; host: SetHost;
           <CardContent text={intro} />
         </div>
       )}
-      {set.figures?.length ? <Figures figures={set.figures} /> : null}
+      {shownFigures.length ? <Figures figures={shownFigures} /> : null}
       {set.score && <ScoreView score={set.score} />}
       {set.sketch && <SketchView sketch={set.sketch} />}
       {set.syntax?.length ? <SyntaxView sentences={set.syntax} /> : null}
@@ -1170,7 +1231,7 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
   // it goes very well and nothing harder is left: once per set a bonus task, one level harder
   const [bonus, setBonus] = useState<'' | 'busy' | string>('');
   const curLevel = taskList(ctx.set)[ctx.i]?.level ?? 2;
-  const harderLeft = taskList(ctx.set).some((t, k) => !ctx.set.progress[k]?.solved && !ctx.set.progress[k]?.dunno && (t.level ?? 0) > curLevel);
+  const harderLeft = taskList(ctx.set).some((t, k) => !isSettled(ctx.set.progress[k]) && (t.level ?? 0) > curLevel);
   const canBonus = !!ctx.host.updateSet && cleanSolve(ctx.prog) && !ctx.prog.extra && !ctx.set.bonusAsked && goingWell(ctx.set) && !harderLeft;
   const addBonus = async () => {
     const task = taskList(ctx.set)[ctx.i];
@@ -1218,7 +1279,7 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
         </div>
       )}
       <div className="row-gap">
-        {!ctx.prog.solved && !ctx.prog.dunno && (
+        {!ctx.prog.solved && !ctx.prog.dunno && !ctx.prog.shown && (
           <button type="button" className="btn ghost sm dunno-btn" onClick={dunno} disabled={why === 'busy'} title="Lösung ansehen – Pip erklärt den Weg und gibt dir eine ähnliche Aufgabe">
             <IconHelp size={14} /> Weiß nicht
           </button>
@@ -1251,7 +1312,7 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
             Nächste Aufgabe ›
           </button>
         )}
-        {ctx.prog.dunno && !ctx.prog.solved && (
+        {(ctx.prog.dunno || ctx.prog.shown) && !ctx.prog.solved && (
           <button type="button" className="btn primary sm next-btn" data-primary onClick={ctx.onNext}>
             Weiter <IconChevron size={14} />
           </button>
@@ -1273,11 +1334,11 @@ export function Verdict({ ok, text }: { ok: boolean | null; text?: string }) {
   if (ok === null) return null;
   return ok ? (
     <p className="form-ok">
-      <IconCheck size={15} /> Richtig! {text}
+      <IconCheck size={15} /> Richtig! {text && <CardContent text={text} className="inline" />}
     </p>
   ) : (
     <p className="form-error">
-      <IconClose size={15} /> Noch nicht. {text}
+      <IconClose size={15} /> Noch nicht. {text && <CardContent text={text} className="inline" />}
     </p>
   );
 }

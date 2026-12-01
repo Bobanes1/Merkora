@@ -393,7 +393,7 @@ const VOICE_SAMPLES: Record<TtsVoiceInfo['lang'], string> = {
   it: 'Ecco come suona Merkora leggendo le tue carte con la voce neurale locale, completamente offline.',
 };
 
-/** Reading aloud: Offline Neural-TTS (Piper on desktop), automatic language detection, system voice fallback & speed. */
+/** Reading aloud: Offline Neural-TTS (Piper on desktop), automatic language detection & playback speed. */
 function SpeechSettings() {
   const voices = useVoices();
   const neural = useNeuralTtsStatus();
@@ -401,14 +401,14 @@ function SpeechSettings() {
   const rate = useStore((x) => x.data.settings.speechRate ?? 1);
   const auto = useStore((x) => !!x.data.settings.speechAuto);
   const autoLang = useStore((x) => x.data.settings.speechAutoLang !== false);
-  const engine = useStore((x) => x.data.settings.speechEngine ?? 'neural');
   const neuralVoice = useStore((x) => x.data.settings.speechNeuralVoice ?? '');
 
   const [busy, setBusy] = useState<TtsProgress | null>(null);
   const [err, setErr] = useState('');
   const [testingId, setTestingId] = useState<string | null>(null);
 
-  const sorted = sortSystemVoices(voices);
+  const isDesktopNeural = Boolean(neural?.supported);
+  const sorted = isDesktopNeural ? [] : sortSystemVoices(voices);
   const installedSet = new Set(neural?.installedVoices ?? []);
   const hasNeural = Boolean(neural?.engineInstalled && installedSet.size > 0);
   const activeNeuralId = installedSet.has(neuralVoice) ? neuralVoice : neural?.installedVoices[0] ?? '';
@@ -462,37 +462,15 @@ function SpeechSettings() {
     <>
       <h3 className="settings-sub">Vorlesen &amp; Neural-TTS</h3>
 
-      {neural?.supported && (
+      {isDesktopNeural && neural && (
         <div className="tts-box">
           <div className="tts-head">
             <div>
               <b>Offline Neural-Stimmen (Piper)</b>
               <p className="muted small" style={{ margin: '2px 0 0' }}>
-                Natürliche KI-Stimmen direkt auf deinem PC – einmalig geladen, danach 100 % offline, kostenlos &amp; ohne Cloud.
+                Natürliche KI-Stimmen direkt auf deinem PC – einmalig geladen, danach 100 % offline, kostenlos &amp; ohne Systemstimme.
               </p>
             </div>
-            {hasNeural && (
-              <div className="seg compact" role="radiogroup" aria-label="Vorlese-Engine">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={engine !== 'system'}
-                  className={engine !== 'system' ? 'on' : ''}
-                  onClick={() => setSettings({ speechEngine: 'neural' })}
-                >
-                  Neural-TTS
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={engine === 'system'}
-                  className={engine === 'system' ? 'on' : ''}
-                  onClick={() => setSettings({ speechEngine: 'system' })}
-                >
-                  Systemstimme
-                </button>
-              </div>
-            )}
           </div>
 
           {busy && (
@@ -516,7 +494,7 @@ function SpeechSettings() {
           <div className="tts-grid">
             {neural.catalog.map((v) => {
               const installed = installedSet.has(v.id);
-              const isActive = installed && engine !== 'system' && activeNeuralId === v.id;
+              const isActive = installed && activeNeuralId === v.id;
               const isBusy = busy?.voiceId === v.id;
               return (
                 <div key={v.id} className={`tts-voice${installed ? ' installed' : ''}${isActive ? ' active' : ''}`}>
@@ -599,10 +577,11 @@ function SpeechSettings() {
         </div>
       )}
 
-      {!voices.length && !hasNeural ? (
+      {(isDesktopNeural ? !hasNeural : !voices.length) ? (
         <p className="muted small">
-          Auf diesem Gerät ist keine Vorlese-Stimme installiert.
-          {neural?.supported ? ' Lade oben eine lokale Neural-Stimme herunter – dann funktioniert Vorlesen sofort offline.' : ' Unter Windows kommen Stimmen über Einstellungen › Zeit und Sprache › Sprachausgabe dazu.'}
+          {isDesktopNeural
+            ? 'Lade oben mindestens eine lokale Neural-Stimme herunter – dann ist Vorlesen überall in Merkora sofort offline verfügbar.'
+            : 'Auf diesem Gerät ist keine Vorlese-Stimme verfügbar.'}
         </p>
       ) : (
         <>
@@ -624,14 +603,14 @@ function SpeechSettings() {
           </label>
           <input id="speech-rate" type="range" min={0.6} max={1.6} step={0.1} value={rate} onChange={(e) => setSettings({ speechRate: Number(e.target.value) })} />
 
-          {voices.length > 0 && (
+          {!isDesktopNeural && sorted.length > 0 && (
             <>
               <label className="field-label" htmlFor="speech-voice">
-                {hasNeural && engine !== 'system' ? 'Systemstimme (Fallback für weitere Sprachen)' : 'Systemstimme'}
+                Geräte-Stimme (Mobil / Web)
               </label>
               <div className="input-row">
                 <select id="speech-voice" className="input" value={voice} onChange={(e) => setSettings({ speechVoice: e.target.value || undefined })}>
-                  <option value="">Automatisch (beste Natural-/Systemstimme)</option>
+                  <option value="">Automatisch</option>
                   {sorted.map((v) => (
                     <option key={v.voiceURI} value={v.voiceURI}>
                       {v.name} ({v.lang})
@@ -641,7 +620,7 @@ function SpeechSettings() {
                 <button
                   type="button"
                   className="btn outline sm"
-                  onClick={() => speak('So klingt Merkora beim Vorlesen deiner Karteikarten.', undefined, { forceSystem: true, lang: 'de' })}
+                  onClick={() => speak('So klingt Merkora beim Vorlesen deiner Karteikarten.', undefined, { lang: 'de' })}
                 >
                   Probe hören
                 </button>
@@ -649,9 +628,9 @@ function SpeechSettings() {
             </>
           )}
           <p className="muted small">
-            {hasNeural && engine !== 'system'
-              ? 'Vorgelesen wird lokal über Piper Neural-TTS (mit automatischem Audio-Cache). Für Sprachen ohne geladene Neural-Stimme springt automatisch die beste Systemstimme ein.'
-              : 'Vorgelesen wird mit den Stimmen deines Geräts – hochwertige Natural-Stimmen werden automatisch bevorzugt.'}
+            {isDesktopNeural
+              ? 'Vorgelesen wird ausschließlich lokal über Piper Neural-TTS (mit Satz-Vorladen & Audio-Cache) – flüssig, offline und mit Live-Markierung im Text.'
+              : 'Vorgelesen wird mit der Stimme deines Geräts.'}
           </p>
         </>
       )}

@@ -3,7 +3,19 @@ import { speak, stopSpeaking, useCanSpeak } from '../lib/speech';
 import { IconSpeaker, IconStop } from './Icons';
 
 /** Read aloud / stop. Not shown on devices without a voice. */
-export function SpeakButton({ text, label = 'Vorlesen', className = 'icon-btn', withText = false }: { text: string | string[]; label?: string; className?: string; withText?: boolean }) {
+export function SpeakButton({
+  text,
+  label = 'Vorlesen',
+  className = 'icon-btn',
+  withText = false,
+  scope,
+}: {
+  text: string | string[];
+  label?: string;
+  className?: string;
+  withText?: boolean;
+  scope?: string;
+}) {
   const can = useCanSpeak();
   const [on, setOn] = useState(false);
   // stop when the content changes or the button goes away
@@ -19,7 +31,7 @@ export function SpeakButton({ text, label = 'Vorlesen', className = 'icon-btn', 
       setOn(false);
     } else {
       setOn(true);
-      speak(text, () => setOn(false));
+      speak(text, () => setOn(false), scope ? { scope } : undefined);
     }
   };
   return (

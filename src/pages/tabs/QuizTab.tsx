@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { playUi } from '../../lib/uiSound';
+import { CardContent } from '../../components/CardContent';
 import { CostHint } from '../../components/CostHint';
 import { estimate } from '../../lib/costs';
 import { materialFrom } from '../../lib/ai';
@@ -183,12 +184,23 @@ export default function QuizTab({ deck }: { deck: Deck }) {
             <div key={i} className={`quiz-rev ${answers[i] === q.answer ? 'ok' : 'bad'}`}>
               <span className="qr-icon">{answers[i] === q.answer ? <IconCheck size={16} /> : <IconClose size={16} />}</span>
               <div>
-                <b>{q.question}</b>
+                <b>
+                  <CardContent text={q.question} className="inline" />
+                </b>
                 <p>
-                  Richtig: {q.options[q.answer]}
-                  {answers[i] !== q.answer && answers[i] !== undefined && <span className="muted"> · Deine Antwort: {q.options[answers[i]]}</span>}
+                  Richtig: <CardContent text={q.options[q.answer]} className="inline" />
+                  {answers[i] !== q.answer && answers[i] !== undefined && (
+                    <span className="muted">
+                      {' '}
+                      · Deine Antwort: <CardContent text={q.options[answers[i]]} className="inline" />
+                    </span>
+                  )}
                 </p>
-                {q.explanation && <small className="muted">{q.explanation}</small>}
+                {q.explanation && (
+                  <small className="muted">
+                    <CardContent text={q.explanation} className="inline" />
+                  </small>
+                )}
               </div>
             </div>
           ))}
@@ -218,7 +230,9 @@ export default function QuizTab({ deck }: { deck: Deck }) {
         </div>
       </div>
       <div className="panel quiz-card">
-        <h3>{q.question}</h3>
+        <h3>
+          <CardContent text={q.question} className="inline" />
+        </h3>
         <div className="options">
           {q.options.map((o, k) => {
             const state = picked === undefined ? '' : k === q.answer ? 'right' : k === picked ? 'wrong' : 'dim';
@@ -231,7 +245,7 @@ export default function QuizTab({ deck }: { deck: Deck }) {
                 onClick={() => choose(k)}
               >
                 <span className="opt-letter">{'ABCD'[k] ?? k + 1}</span>
-                {o}
+                <CardContent text={o} className="inline" />
               </button>
             );
           })}
@@ -239,7 +253,11 @@ export default function QuizTab({ deck }: { deck: Deck }) {
         {picked !== undefined && (
           <div className={`grade ${picked === q.answer ? 'g4' : 'g1'}`}>
             <b>{picked === q.answer ? 'Richtig!' : 'Leider falsch'}</b>
-            {q.explanation && <p>{q.explanation}</p>}
+            {q.explanation && (
+              <p>
+                <CardContent text={q.explanation} className="inline" />
+              </p>
+            )}
           </div>
         )}
         <div className="row-gap between" style={{ marginTop: 12 }}>

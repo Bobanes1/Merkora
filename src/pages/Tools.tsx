@@ -27,6 +27,7 @@ import { Lab, LAB_DEFAULTS, LAB_TITLES } from '../components/labs/Labs';
 import { BreathingTool } from '../components/tools/BreathingTool';
 import { CalculatorTool } from '../components/tools/CalculatorTool';
 import { CodePlaygroundTool } from '../components/tools/CodePlaygroundTool';
+import { LogicSimTool } from '../components/tools/LogicSimTool';
 import { Models3DTool } from '../components/tools/Models3DTool';
 import { PeriodicTableTool } from '../components/tools/PeriodicTableTool';
 import { PianoTool } from '../components/tools/PianoTool';
@@ -56,6 +57,7 @@ type Tab =
   | 'visuals'
   | 'models3d'
   | 'code'
+  | 'logic'
   | 'calc'
   | 'labs'
   | 'periodic'
@@ -81,6 +83,7 @@ const TABS: TabDef[] = [
   { id: 'notes', group: 'focus', label: 'Notizblock', keywords: 'notizen schreiben skizze', popupId: 'notes', icon: IconNote },
   { id: 'breath', group: 'focus', label: 'Atem-Reset', keywords: 'entspannen pause atmen', icon: IconHeart },
   { id: 'code', group: 'stem', label: 'Code-Spielwiese', keywords: 'java python javascript sql programmieren', icon: IconCode },
+  { id: 'logic', group: 'stem', label: 'Logik-Labor', keywords: 'logisim gatter and or xor cpu alu schaltung digitaltechnik computer', popupId: 'logic', icon: IconGrid },
   { id: 'calc', group: 'stem', label: 'Rechner', keywords: 'taschenrechner formel mathe', popupId: 'calc', icon: IconTarget },
   { id: 'labs', group: 'stem', label: 'Mathe-Labore', keywords: 'simulation graphen statistik funktionen', icon: IconChart },
   { id: 'periodic', group: 'stem', label: 'Periodensystem', keywords: 'chemie elemente pse', icon: IconGrid },
@@ -286,6 +289,8 @@ export default function Tools() {
       {tab === 'models3d' && <Models3DTool />}
 
       {tab === 'code' && <CodePlaygroundTool />}
+
+      {tab === 'logic' && <LogicSimTool />}
 
       {tab === 'calc' && (
         <section className="panel">

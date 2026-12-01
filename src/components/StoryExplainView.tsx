@@ -8,8 +8,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { speak, stopSpeaking, useCanSpeak } from '../lib/speech';
 import { markdownToStoryDeck, type CalloutKind } from '../lib/storyExplain';
+import { CardContent } from './CardContent';
 import { IconChevron, IconPause, IconPlay, IconSpeaker } from './Icons';
 import { Markdown } from './Markdown';
+import { useLiveSpeechHighlight } from './useLiveSpeechHighlight';
 
 const CALLOUT_ICON: Record<CalloutKind, string> = {
   merke: '📌',
@@ -29,6 +31,9 @@ export function StoryExplainView({
 }) {
   const slides = useMemo(() => markdownToStoryDeck(markdown, title), [markdown, title]);
   const canSpeak = useCanSpeak();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const speechScope = useMemo(() => `story-${title}-${slides.length}`, [title, slides.length]);
+  useLiveSpeechHighlight(cardRef, speechScope);
 
   const [idx, setIdx] = useState(0);
   const [revealedSteps, setRevealedSteps] = useState(1);
@@ -70,22 +75,26 @@ export function StoryExplainView({
     if (!autoPlay || !slide) return;
     setRevealedSteps(99);
     let cancelled = false;
-    speak(slide.speech || slide.title, () => {
-      if (cancelled || !autoRef.current) return;
-      if (safeIdx < slides.length - 1) {
-        window.setTimeout(() => {
-          if (!cancelled && autoRef.current) setIdx((n) => n + 1);
-        }, 420);
-      } else {
-        autoRef.current = false;
-        setAutoPlay(false);
-      }
-    });
+    speak(
+      slide.speech || slide.title,
+      () => {
+        if (cancelled || !autoRef.current) return;
+        if (safeIdx < slides.length - 1) {
+          window.setTimeout(() => {
+            if (!cancelled && autoRef.current) setIdx((n) => n + 1);
+          }, 420);
+        } else {
+          autoRef.current = false;
+          setAutoPlay(false);
+        }
+      },
+      { scope: speechScope },
+    );
     return () => {
       cancelled = true;
       stopSpeaking();
     };
-  }, [autoPlay, safeIdx, slide, slides.length]);
+  }, [autoPlay, safeIdx, slide, slides.length, speechScope]);
 
   if (!slide) return <Markdown text={markdown} />;
 
@@ -113,7 +122,7 @@ export function StoryExplainView({
       )}
 
       {/* Main Story Card */}
-      <div key={safeIdx} className={`story-card kind-${slide.kind}`}>
+      <div ref={cardRef} key={safeIdx} className={`story-card kind-${slide.kind}`}>
         <div className="story-card-head">
           <span className={`story-badge kind-${slide.kind}`}>{slide.badge}</span>
           <span className="grow" />
@@ -141,7 +150,7 @@ export function StoryExplainView({
                   className="icon-btn sm"
                   title="Diese Karte vorlesen"
                   aria-label="Diese Karte vorlesen"
-                  onClick={() => speak(slide.speech || slide.title)}
+                  onClick={() => speak(slide.speech || slide.title, undefined, { scope: speechScope })}
                 >
                   <IconSpeaker size={14} />
                 </button>
@@ -150,7 +159,9 @@ export function StoryExplainView({
           )}
         </div>
 
-        <h3 className="story-title">{slide.title}</h3>
+        <h3 className="story-title">
+          <CardContent text={slide.title} className="inline" />
+        </h3>
 
         {slide.body && (
           <div className="story-body">
