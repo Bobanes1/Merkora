@@ -6,8 +6,11 @@ type DrawTool = 'select' | 'pen' | 'rect' | 'circle' | 'arrow' | 'sticky' | 'tex
 
 type BoardItem =
   | { id: string; kind: 'pen'; color: string; width: number; points: [number, number][] }
-  | { id: string; kind: 'rect' | 'circle' | 'arrow'; color: string; width: number; x1: number; y1: number; x2: number; y2: number }
-  | { id: string; kind: 'sticky' | 'text'; color: string; x: number; y: number; text: string };
+  | { id: string; kind: 'rect'; color: string; width: number; x1: number; y1: number; x2: number; y2: number }
+  | { id: string; kind: 'circle'; color: string; width: number; x1: number; y1: number; x2: number; y2: number }
+  | { id: string; kind: 'arrow'; color: string; width: number; x1: number; y1: number; x2: number; y2: number }
+  | { id: string; kind: 'sticky'; color: string; x: number; y: number; text: string }
+  | { id: string; kind: 'text'; color: string; x: number; y: number; text: string };
 
 const STORE_KEY = 'merkora.whiteboard.v1';
 const COLORS = ['#0f9390', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#e2f4f3'];
@@ -84,7 +87,10 @@ export function WhiteboardTool() {
     }
     if (tool === 'sticky' || tool === 'text') {
       const label = textDraft.trim() || (tool === 'sticky' ? 'Merksatz …' : 'Beschriftung');
-      const item: BoardItem = { id: uidItem(), kind: tool, color, x, y, text: label };
+      const item: BoardItem =
+        tool === 'sticky'
+          ? { id: uidItem(), kind: 'sticky', color, x, y, text: label }
+          : { id: uidItem(), kind: 'text', color, x, y, text: label };
       setItems((list) => [...list, item]);
       setSelectedId(item.id);
       setTextDraft('');
@@ -93,8 +99,12 @@ export function WhiteboardTool() {
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     if (tool === 'pen') {
       setDraft({ id: uidItem(), kind: 'pen', color, width: strokeW, points: [[x, y]] });
+    } else if (tool === 'rect') {
+      setDraft({ id: uidItem(), kind: 'rect', color, width: strokeW, x1: x, y1: y, x2: x, y2: y });
+    } else if (tool === 'circle') {
+      setDraft({ id: uidItem(), kind: 'circle', color, width: strokeW, x1: x, y1: y, x2: x, y2: y });
     } else {
-      setDraft({ id: uidItem(), kind: tool, color, width: strokeW, x1: x, y1: y, x2: x, y2: y });
+      setDraft({ id: uidItem(), kind: 'arrow', color, width: strokeW, x1: x, y1: y, x2: x, y2: y });
     }
   };
 
