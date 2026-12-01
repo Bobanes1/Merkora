@@ -1,6 +1,6 @@
 [package]
 name = "merkora"
-version = "0.14.3"
+version = "0.15.0"
 description = "Merkora – Lernen mit Karteikarten, Lernpfad und KI"
 authors = ["Merkora"]
 edition = "2021"
