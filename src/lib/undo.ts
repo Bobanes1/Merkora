@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { getState, update, type Data } from './store';
 
 type Item = Record<string, unknown>;
-const LISTS = ['workspaces', 'courses', 'decks', 'reviews', 'jobs', 'exams', 'todos', 'skills'] as const;
+const LISTS = ['workspaces', 'courses', 'decks', 'reviews', 'jobs', 'exams', 'todos', 'skills', 'homework'] as const;
 
 /**
  * Pure: `before` and `after` are the data right before and after the action, `current` is the data now.
@@ -40,6 +40,27 @@ export function restoreChange(before: Data, after: Data, current: Data): Data {
   const marks = { ...(current.deleted ?? {}) };
   for (const k of Object.keys(after.deleted ?? {})) if (!(before.deleted ?? {})[k]) delete marks[k];
   out.deleted = marks;
+  if (before.grades !== after.grades && before.grades) {
+    if (current.grades === after.grades) {
+      out.grades = { ...before.grades, updatedAt: Date.now() };
+    } else if (current.grades && after.grades) {
+      const afterItems = new Set(after.grades.items);
+      const curItems = [...current.grades.items];
+      before.grades.items.forEach((old, index) => {
+        if (afterItems.has(old)) return;
+        const idx = curItems.findIndex((x) => x.id === old.id);
+        if (idx < 0) curItems.splice(Math.min(index, curItems.length), 0, old);
+        else if (curItems[idx] === after.grades!.items.find((x) => x.id === old.id)) curItems[idx] = old;
+      });
+      const curSems = [...current.grades.semesters];
+      if (before.grades.semesters.length > after.grades.semesters.length) {
+        before.grades.semesters.forEach((s, index) => {
+          if (!curSems.includes(s)) curSems.splice(Math.min(index, curSems.length), 0, s);
+        });
+      }
+      out.grades = { ...current.grades, items: curItems, semesters: curSems, updatedAt: Date.now() };
+    }
+  }
   return out;
 }
 

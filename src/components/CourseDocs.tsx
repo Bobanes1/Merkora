@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { hasKey } from '../lib/ai';
 import type { CardDensity } from '../lib/cardCount';
 import { splitMaterial } from '../lib/chunks';
@@ -8,7 +8,9 @@ import { combineMaterialsText, fileSize, stemOfName, unifiedCourseMaterials, typ
 import { addCourseTextNote, linkExistingFilesToDeck, materialAsDeckFile, uploadCourseFiles } from '../lib/deckFiles';
 import { FILE_KIND_LABEL, fileKind } from '../lib/fileKind';
 import { MATERIAL_ACCEPT } from '../lib/files';
+import { importHomeworkFile } from '../lib/homeworkImport';
 import { pushToast, startCardJobs } from '../lib/jobs';
+import { useHomeworkDocs } from '../lib/useHomework';
 import {
   addDeck,
   deckUrl,
@@ -23,6 +25,7 @@ import { CostHint } from './CostHint';
 import { CreateWithAI } from './CreateWithAI';
 import { FileViewer } from './FileViewer';
 import { IconCards, IconDoc, IconNote, IconPlus, IconSparkle, IconTrash, IconUpload } from './Icons';
+import { LocalFoldersPanel } from './LocalFoldersPanel';
 import { Modal } from './Modal';
 import { StartSkillModal } from './StartSkillModal';
 
@@ -33,6 +36,8 @@ import { StartSkillModal } from './StartSkillModal';
 export function CourseDocs({ course }: { course: Course }) {
   const data = useData();
   const navigate = useNavigate();
+  const [, setSearchParams] = useSearchParams();
+  const { persist: persistHomework } = useHomeworkDocs();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const items = useMemo(() => unifiedCourseMaterials(course, data.decks), [course, data.decks]);
@@ -100,6 +105,12 @@ export function CourseDocs({ course }: { course: Course }) {
     } else {
       setDeckChoice(picked);
     }
+  };
+
+  const openLocalAsHomework = async (file: File) => {
+    const doc = await importHomeworkFile(file, { courseId: course.id });
+    persistHomework((prev) => [doc, ...prev]);
+    setSearchParams({ tab: 'homework', doc: doc.id });
   };
 
   const openDeck = openFile?.deckId ? data.decks.find((d) => d.id === openFile.deckId) : undefined;
@@ -177,6 +188,13 @@ export function CourseDocs({ course }: { course: Course }) {
           {error}
         </div>
       )}
+
+      <LocalFoldersPanel
+        mode="materials"
+        courseId={course.id}
+        onImportFiles={handleFiles}
+        onOpenAsHomework={openLocalAsHomework}
+      />
 
       {items.length > 0 ? (
         <>

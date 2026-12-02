@@ -15,7 +15,10 @@ import { DAY, dayKey } from '../../lib/util';
 import {
   IconCalendar,
   IconChecklist,
+  IconCode,
+  IconGrid,
   IconHeadphones,
+  IconMusic,
   IconPause,
   IconPlay,
   IconPopout,
@@ -25,6 +28,13 @@ import {
   IconTimer,
 } from '../Icons';
 import { TOOL_ICONS } from './toolIcons';
+
+const GROUP_STYLE: Record<ToolGroupId, { icon: typeof IconGrid; color: string }> = {
+  plan: { icon: IconCalendar, color: 'nav-c4' },
+  focus: { icon: IconTimer, color: 'nav-c5' },
+  stem: { icon: IconCode, color: 'nav-c3' },
+  creative: { icon: IconMusic, color: 'nav-c6' },
+};
 
 type Props = {
   badges: Partial<Record<ToolId, string>>;
@@ -180,23 +190,27 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
             type="button"
             role="tab"
             aria-selected={groupFilter === 'all'}
-            className={`chip${groupFilter === 'all' ? ' on' : ''}`}
+            className={`chip nav-c2${groupFilter === 'all' ? ' on' : ''}`}
             onClick={() => setGroupFilter('all')}
           >
-            Alle ({TOOL_CATALOG.length})
+            <IconGrid size={13} /> Alle ({TOOL_CATALOG.length})
           </button>
-          {TOOL_GROUPS.map((g) => (
-            <button
-              key={g.id}
-              type="button"
-              role="tab"
-              aria-selected={groupFilter === g.id}
-              className={`chip${groupFilter === g.id ? ' on' : ''}`}
-              onClick={() => setGroupFilter(g.id)}
-            >
-              {g.label}
-            </button>
-          ))}
+          {TOOL_GROUPS.map((g) => {
+            const meta = GROUP_STYLE[g.id];
+            const GIcon = meta.icon;
+            return (
+              <button
+                key={g.id}
+                type="button"
+                role="tab"
+                aria-selected={groupFilter === g.id}
+                className={`chip ${meta.color}${groupFilter === g.id ? ' on' : ''}`}
+                onClick={() => setGroupFilter(g.id)}
+              >
+                <GIcon size={13} /> {g.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 

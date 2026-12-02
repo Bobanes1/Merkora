@@ -3613,24 +3613,26 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   ok(
     TC.TOOL_CATALOG.length === 21 &&
       uniqueIds.size === 21 &&
-      uniqueIds.has('homework') &&
+      !uniqueIds.has('homework') &&
       uniqueIds.has('focus') &&
+      uniqueIds.has('trading') &&
       TC.TOOL_CATALOG.every((t) => validGroups.has(t.group) && t.label.trim().length > 0 && t.desc.trim().length > 0),
-    'Tools-Katalog: alle 21 Werkzeuge (inkl. Hausaufgaben & Deep-Focus) eindeutig mit gültiger Kategorie, Titel & Beschreibung',
+    'Tools-Katalog: alle 21 Werkzeuge (inkl. Deep-Focus & Börsen-Simulator, ohne redundantes Hausaufgaben-Studio) eindeutig mit gültiger Kategorie, Titel & Beschreibung',
   );
   ok(
     TC.resolveToolTab(null) === 'hub' &&
       TC.resolveToolTab('unknown') === 'hub' &&
       TC.resolveToolTab('java') === 'code' &&
       TC.resolveToolTab('algo') === 'algo' &&
-      TC.resolveToolTab('homework') === 'homework' &&
+      TC.resolveToolTab('homework') === 'hub' &&
+      TC.resolveToolTab('trading') === 'trading' &&
       TC.resolveToolTab('focus') === 'focus',
-    'Tools-Routing: Standard ist hub, Legacy ?tab=java landet in code, gültige IDs (inkl. homework & focus) bleiben erhalten',
+    'Tools-Routing: Standard ist hub, Legacy ?tab=java landet in code, gültige IDs (inkl. focus & trading) bleiben erhalten',
   );
   const logiHits = TC.filterTools('logisim', 'all');
   const stemHits = TC.filterTools('', 'stem');
   ok(
-    logiHits.length === 1 && logiHits[0].id === 'logic' && stemHits.length === 7 && stemHits.every((t) => t.group === 'stem'),
+    logiHits.length === 1 && logiHits[0].id === 'logic' && stemHits.length === 8 && stemHits.every((t) => t.group === 'stem'),
     'Tools-Filter: Suche nach Keywords (logisim) und Kategorie-Filter (stem) arbeiten exakt',
   );
   const rec = TC.pushRecentTool(['code', 'todos', 'pomodoro', 'notes'], 'todos', 4);
@@ -3886,6 +3888,332 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   boss = BR.answerBossCard(boss, true, 2000);
   boss = BR.answerBossCard(boss, false, 6000);
   ok(boss.hits === 1 && boss.hearts === 2 && boss.misses.length === 1 && boss.bestCombo === 1, 'Prüfungs-Bosskampf zählt Treffer, Kombo, Herzen & Lücken-Stapel');
+
+  // Sync-Merge für Hausaufgaben (inkl. Tombstones) & Notenrechner sowie erweiterte Strg+K-Suche
+  const SY = await import('../src/lib/sync');
+  const ST3 = await import('../src/lib/store');
+  const SR2 = await import('../src/lib/search');
+  const GR2 = await import('../src/lib/grades');
+
+  const localNorm = ST3.normalize({
+    version: 2,
+    workspaces: [],
+    courses: [],
+    decks: [],
+    reviews: [],
+    homework: [
+      { ...HW.createTaskHomework({ title: 'Alt lokal', courseId: 'c1' }), id: 'hw_same', updatedAt: 100 },
+      { ...HW.createTaskHomework({ title: 'Lokal behalten' }), id: 'hw_local', updatedAt: 150 },
+    ],
+    deleted: { hw_gone: 200 },
+    grades: { ...GR2.DEFAULT_STORED_GRADES, updatedAt: 100, semesters: ['HS26'] },
+  })!;
+  const remoteNorm = ST3.normalize({
+    version: 2,
+    workspaces: [],
+    courses: [],
+    decks: [],
+    reviews: [],
+    homework: [
+      { ...HW.createTaskHomework({ title: 'Neu remote', courseId: 'c1' }), id: 'hw_same', updatedAt: 300 },
+      { ...HW.createTaskHomework({ title: 'Nur remote' }), id: 'hw_remote', updatedAt: 250 },
+      { ...HW.createTaskHomework({ title: 'Bereits gelöscht' }), id: 'hw_gone', updatedAt: 500 },
+    ],
+    grades: { ...GR2.DEFAULT_STORED_GRADES, mode: 'de', updatedAt: 400, semesters: ['FS27'] },
+  })!;
+  const mergedSync = SY.mergeData(localNorm, remoteNorm);
+  ok(
+    Array.isArray(localNorm.homework) &&
+      !!localNorm.grades &&
+      mergedSync.homework?.find((h) => h.id === 'hw_same')?.title === 'Neu remote' &&
+      mergedSync.homework?.some((h) => h.id === 'hw_local') &&
+      mergedSync.homework?.some((h) => h.id === 'hw_remote') &&
+      !mergedSync.homework?.some((h) => h.id === 'hw_gone') &&
+      mergedSync.grades?.mode === 'de' &&
+      mergedSync.grades?.semesters[0] === 'FS27',
+    'mergeData synchronisiert Hausaufgaben (neuestes updatedAt + Tombstone-Löschung) und Notenrechner-Daten',
+  );
+
+  const searchCheckData = ST3.normalize({
+    version: 2,
+    workspaces: [{ id: 'w1', name: 'Studium', order: 0 }],
+    courses: [{ id: 'c1', workspaceId: 'w1', name: 'Physik', order: 0 }],
+    decks: [],
+    reviews: [],
+    homework: [
+      HW.createTaskHomework({ title: 'Lineare Algebra Blatt 3', courseId: 'c1', notes: 'Eigenwerte berechnen' }),
+      { ...HW.createTaskHomework({ title: 'Erledigtes Eigenwerte-Blatt', courseId: 'c1' }), status: 'done' as const },
+    ],
+  })!;
+  const hwHits = SR2.searchAll(searchCheckData, 'Eigenwerte').filter((h) => h.kind === 'homework');
+  ok(
+    hwHits.length === 1 && hwHits[0].title === 'Lineare Algebra Blatt 3',
+    'Strg+K findet offene Hausaufgaben (inkl. Notizen) und filtert erledigte heraus',
+  );
+  ok(
+    SR2.searchAll(searchCheckData, 'Notenrechner').some((h) => h.kind === 'tool' && h.id === 'grades') &&
+      SR2.searchAll(searchCheckData, 'Whiteboard').some((h) => h.kind === 'tool' && h.id === 'whiteboard') &&
+      SR2.searchAll(searchCheckData, 'Logik-Labor').some((h) => h.kind === 'tool' && h.id === 'logic') &&
+      SR2.searchAll(searchCheckData, 'Algo-Labor').some((h) => h.kind === 'tool' && h.id === 'algo') &&
+      SR2.searchAll(searchCheckData, 'Netzwerk-Labor').some((h) => h.kind === 'tool' && h.id === 'network') &&
+      SR2.searchAll(searchCheckData, 'Periodensystem').some((h) => h.kind === 'tool' && h.id === 'ptable' && h.route === '/tools?tab=periodic'),
+    'Strg+K findet Notenrechner, Whiteboard & Labs sowie Periodensystem unter /tools?tab=periodic',
+  );
+
+  // Notenrechner: Visuelle Score-/Qualitäts-Buckets & Undo für Fächer/Teilnoten
+  const UN = await import('../src/lib/undo');
+  const chMeta = GR2.resolveGradeMeta('ch-uni');
+  const deMeta = GR2.resolveGradeMeta('de');
+  const p15Meta = GR2.resolveGradeMeta('pts-15');
+  ok(
+    Math.abs(GR2.gradeScoreRatio(6, chMeta) - 1) < 1e-6 &&
+      Math.abs(GR2.gradeScoreRatio(1, deMeta) - 1) < 1e-6 &&
+      Math.abs(GR2.gradeScoreRatio(5, deMeta) - 0) < 1e-6 &&
+      GR2.gradeQuality(null, chMeta) === 'empty' &&
+      GR2.gradeQuality(5.5, chMeta) === 'great' &&
+      GR2.gradeQuality(4.75, chMeta) === 'good' &&
+      GR2.gradeQuality(4.0, chMeta) === 'warn' &&
+      GR2.gradeQuality(3.75, chMeta) === 'bad' &&
+      GR2.gradeQuality(1.3, deMeta) === 'great' &&
+      GR2.gradeQuality(4.3, deMeta) === 'bad' &&
+      GR2.gradeQuality(13, p15Meta) === 'great' &&
+      GR2.gradeQuality(4, p15Meta) === 'bad',
+    'Notenrechner: gradeScoreRatio & gradeQuality ordnen CH-, DE- und Punkte-Skalen korrekt ein',
+  );
+
+  const gItem1 = {
+    id: 'g1',
+    name: 'Analysis',
+    grade: null,
+    weight: 6,
+    parts: [
+      { id: 'p1', name: 'Projekt', grade: 5.5, weight: 30, weightExpr: '30%' },
+      { id: 'p2', name: 'Prüfung', grade: 5.0, weight: 70, weightExpr: '70%' },
+    ],
+  };
+  const gItem2 = { id: 'g2', name: 'Physik', grade: 5.25, weight: 5 };
+  const beforeDelItem = ST3.normalize({
+    version: 2,
+    workspaces: [],
+    courses: [],
+    decks: [],
+    reviews: [],
+    grades: { ...GR2.DEFAULT_STORED_GRADES, items: [gItem1, gItem2], updatedAt: 10 },
+  })!;
+  const afterDelItem = { ...beforeDelItem, grades: { ...beforeDelItem.grades!, items: [gItem2], updatedAt: 20 } };
+  const curWithAdded = {
+    ...afterDelItem,
+    grades: { ...afterDelItem.grades, items: [gItem2, { id: 'g3', name: 'Chemie', grade: 4.5, weight: 4 }], updatedAt: 30 },
+  };
+  const restoredItem = UN.restoreChange(beforeDelItem, afterDelItem, curWithAdded);
+  ok(
+    restoredItem.grades?.items.length === 3 &&
+      restoredItem.grades.items[0].id === 'g1' &&
+      restoredItem.grades.items[0].parts?.length === 2 &&
+      restoredItem.grades.items.some((x) => x.id === 'g3'),
+    'Undo restoreChange stellt gelöschtes Fach inkl. Teilnoten wieder her ohne neuere Einträge zu verlieren',
+  );
+
+  const afterDelSub = {
+    ...beforeDelItem,
+    grades: {
+      ...beforeDelItem.grades!,
+      items: [{ ...gItem1, parts: [gItem1.parts[1]] }, gItem2],
+      updatedAt: 25,
+    },
+  };
+  const restoredSub = UN.restoreChange(beforeDelItem, afterDelSub, afterDelSub);
+  ok(
+    restoredSub.grades?.items[0].parts?.length === 2 && restoredSub.grades.items[0].parts[0].id === 'p1',
+    'Undo restoreChange stellt auch eine gelöschte Teilnote vollständig wieder her',
+  );
+
+  // Verknüpfte Computer-Ordner: Dateifilter, Änderungs-Diff & Kurs/Rollen-Zuordnung
+  const LF = await import('../src/lib/localFolders');
+  ok(
+    LF.isSupportedFolderFile('Vorlesung_01.pdf') &&
+      LF.isSupportedFolderFile('Folien.pptx') &&
+      LF.isSupportedFolderFile('Übung_3.docx') &&
+      LF.isSupportedFolderFile('Notiz.md') &&
+      !LF.isSupportedFolderFile('~$Übung_3.docx') &&
+      !LF.isSupportedFolderFile('.DS_Store') &&
+      !LF.isSupportedFolderFile('archiv.zip'),
+    'LocalFolders: akzeptiert Folien/PDF/Word/Text und ignoriert versteckte & Office-Temp-Dateien',
+  );
+
+  const diffed = LF.diffFolderEntries(
+    [
+      { relPath: 'Woche1/Folien.pdf', name: 'Folien.pdf', size: 1024, mtimeMs: 1000 },
+      { relPath: 'Woche2/Folien.pdf', name: 'Folien.pdf', size: 2048, mtimeMs: 5000 },
+      { relPath: 'Blatt_05.pdf', name: 'Blatt_05.pdf', size: 512, mtimeMs: 6000 },
+    ],
+    { 'Woche1/Folien.pdf': 1000, 'Woche2/Folien.pdf': 2000 },
+  );
+  ok(
+    diffed[0].status === 'seen' && diffed[1].status === 'updated' && diffed[2].status === 'new',
+    'LocalFolders: diffFolderEntries erkennt neue, aktualisierte und bekannte Dateien exakt',
+  );
+
+  const normLinks = LF.normalizeLocalFolderLinks([
+    { id: 'f1', courseId: 'c1', name: 'Folien', role: 'materials', recursive: true, mode: 'tauri', path: 'C:\\Uni\\Folien', linkedAt: 1 },
+    { id: 'f2', courseId: 'c1', name: 'Alles', role: 'both', recursive: false, mode: 'web-fsa', linkedAt: 2 },
+    { id: 'bad', courseId: 'c1', name: 'Defekt', role: 'materials', mode: 'tauri' },
+  ]);
+  ok(
+    normLinks.length === 2 &&
+      LF.filterLinksForCourse(normLinks, 'c1', 'materials').length === 2 &&
+      LF.filterLinksForCourse(normLinks, 'c1', 'homework').length === 1 &&
+      LF.filterLinksForCourse(normLinks, 'c1', 'homework')[0].id === 'f2',
+    'LocalFolders: normalizeLocalFolderLinks & filterLinksForCourse filtern nach Fach & Rolle',
+  );
+
+  // Trading Simulator: Engine, Limit/Stop-Loss & Szenarien
+  const TE = await import('../src/lib/tradingEngine');
+  const MF = await import('../src/lib/marketFeed');
+  const TS_SYNC = await import('../src/lib/sync');
+
+  let tState = TE.createInitialTradingState('CHF', 10_000, 1000);
+  const buy1 = TE.executeMarketOrder(
+    tState,
+    {
+      symbol: 'AAPL',
+      name: 'Apple Inc.',
+      sector: 'Tech',
+      assetType: 'stock',
+      side: 'buy',
+      shares: 10,
+      note: 'Starke Bilanz',
+      mode: 'sim',
+    },
+    100,
+    2000,
+  );
+  ok(buy1.ok && buy1.state.cash === 9000 && buy1.state.positions.AAPL.avgPrice === 100, 'Trading: Market-Kauf bucht Cash & Einstiegspreis');
+  if (buy1.ok) {
+    tState = buy1.state;
+    const buy2 = TE.executeMarketOrder(
+      tState,
+      { symbol: 'AAPL', name: 'Apple Inc.', sector: 'Tech', assetType: 'stock', side: 'buy', shares: 10, mode: 'sim' },
+      120,
+      3000,
+    );
+    ok(
+      buy2.ok && buy2.state.positions.AAPL.shares === 20 && buy2.state.positions.AAPL.avgPrice === 110,
+      'Trading: Nachkauf berechnet gewichteten Durchschnittskurs exakt (110)',
+    );
+    if (buy2.ok) {
+      tState = buy2.state;
+      const sell1 = TE.executeMarketOrder(
+        tState,
+        { symbol: 'AAPL', name: 'Apple Inc.', sector: 'Tech', assetType: 'stock', side: 'sell', shares: 5, mode: 'sim' },
+        130,
+        4000,
+      );
+      ok(
+        sell1.ok && sell1.trade.realizedPnl === 100 && sell1.state.positions.AAPL.shares === 15,
+        'Trading: Teilverkauf realisiert Gewinn (+100) und reduziert Bestand',
+      );
+      if (sell1.ok) tState = sell1.state;
+    }
+  }
+
+  const badBuy = TE.executeMarketOrder(
+    tState,
+    { symbol: 'NVDA', name: 'NVIDIA', sector: 'Tech', assetType: 'stock', side: 'buy', shares: 1000, mode: 'sim' },
+    200,
+    5000,
+  );
+  ok(!badBuy.ok, 'Trading: Kauf über Bargeldlimit wird sauber abgewiesen');
+
+  // Stop-Loss & Limit-Buy Auslösung über processPriceTick
+  const limRes = TE.placePendingOrder(
+    tState,
+    {
+      symbol: 'URTH',
+      name: 'MSCI World',
+      sector: 'ETF / Index',
+      assetType: 'etf',
+      side: 'buy',
+      type: 'limit',
+      shares: 10,
+      triggerPrice: 150,
+    },
+    6000,
+  );
+  ok(limRes.ok, 'Trading: Limit-Kauf-Order wird platziert');
+  if (limRes.ok) {
+    const slRes = TE.placePendingOrder(
+      limRes.state,
+      {
+        symbol: 'AAPL',
+        name: 'Apple Inc.',
+        sector: 'Tech',
+        assetType: 'stock',
+        side: 'sell',
+        type: 'stop_loss',
+        shares: 15,
+        triggerPrice: 95,
+      },
+      6100,
+    );
+    ok(slRes.ok, 'Trading: Stop-Loss-Order wird platziert');
+    if (slRes.ok) {
+      const tickRes = TE.processPriceTick(slRes.state, { URTH: 148, AAPL: 90 }, 'sim', 7000);
+      ok(
+        tickRes.executed.length === 2 &&
+          tickRes.state.positions.URTH?.shares === 10 &&
+          !tickRes.state.positions.AAPL &&
+          tickRes.state.pendingOrders.length === 0,
+        'Trading: processPriceTick löst Limit-Kauf und Stop-Loss automatisch aus',
+      );
+      const metrics = TE.computePortfolioMetrics(tickRes.state, { URTH: 148 });
+      ok(metrics.equity > 0 && metrics.diversificationScore > 0, 'Trading: Portfolio-Kennzahlen & Diversifikation werden berechnet');
+
+      const merged = TS_SYNC.mergeData(
+        { version: 2, workspaces: [], courses: [], decks: [], reviews: [], settings: {} as never, game: { xpByDay: {}, dailyGoal: 20 }, jobs: [], exams: [], trading: tState },
+        { version: 2, workspaces: [], courses: [], decks: [], reviews: [], settings: {} as never, game: { xpByDay: {}, dailyGoal: 20 }, jobs: [], exams: [], trading: tickRes.state },
+      );
+      ok(
+        merged.trading?.updatedAt === tickRes.state.updatedAt && merged.trading?.positions.URTH?.shares === 10,
+        'Trading: mergeData synchronisiert neueren trading-Zustand korrekt',
+      );
+    }
+  }
+
+  // Deterministic Crash scenario test
+  let sim = MF.createSimState('crash', 42, 1_700_000_000_000);
+  for (let i = 0; i < 20; i++) sim = MF.stepSimulatedMarket(sim);
+  ok(
+    sim.step === 60 &&
+      sim.feedNews.length >= 2 &&
+      sim.candles.AAPL.every((c) => c.close > 0 && c.high >= c.low),
+    'MarketFeed: Offline-Crash-Szenario erzeugt valide Kerzen und Marktnachrichten',
+  );
+
+  // Offline Starter Skills & Mini-Starter-Skills
+  const SS = await import('../src/lib/starterSkills');
+  const PR2 = await import('../src/lib/practice');
+  const fullStarters = SS.STARTER_SKILLS.filter((x) => !x.mini);
+  const miniStarters = SS.STARTER_SKILLS.filter((x) => x.mini);
+  let allStartersValid = fullStarters.length === 4 && miniStarters.length === 3;
+  for (const meta of SS.STARTER_SKILLS) {
+    const sk = meta.build(1_700_000_000_000);
+    if (sk.status !== 'active' || sk.stages.length === 0) allStartersValid = false;
+    for (const st of sk.stages) {
+      if (!meta.mini && (!st.test || !st.sheet)) allStartersValid = false;
+      for (const l of st.lessons) {
+        if (!l.set || l.set.progress.length !== PR2.taskList(l.set).length) allStartersValid = false;
+      }
+    }
+  }
+  ok(allStartersValid, 'StarterSkills: 4 Voll-Starter (inkl. Stufentests & Spickzettel) + 3 Mini-Starter komplett offline spielbar');
+
+  const inst1 = SS.installStarterSkill('starter-logic', [], { courseId: 'c1', now: 1234 });
+  const inst2 = SS.installStarterSkill('starter-logic', inst1.skill ? [inst1.skill] : [], { now: 5678 });
+  ok(
+    !inst1.reused && inst1.skill?.courseId === 'c1' && inst2.reused && inst2.id === inst1.id,
+    'StarterSkills: installStarterSkill erstellt aktiven Skill und dedupliziert zuverlässig',
+  );
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

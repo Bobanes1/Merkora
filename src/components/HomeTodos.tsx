@@ -1,87 +1,254 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { pomodoro, usePomodoroMeta } from '../lib/pomodoro';
-import { addTodo, toggleTodo, useStore } from '../lib/store';
-import { dueText, parseQuickTodo, todoGroups, type Todo } from '../lib/todos';
-import { IconCheck, IconChevron, IconPlay, IconPlus } from './Icons';
+import { addTodo, toggleTodo, useData } from '../lib/store';
+import {
+  dueText,
+  parseQuickTodo,
+  PRIORITY_LABEL,
+  todoGroups,
+  type Todo,
+} from '../lib/todos';
+import { undoable } from '../lib/undo';
+import { dayKey } from '../lib/util';
+import {
+  IconCalendar,
+  IconCheck,
+  IconChevron,
+  IconClock,
+  IconFlag,
+  IconHash,
+  IconPlay,
+  IconPlus,
+} from './Icons';
 
-const SHOWN = 5;
+const SHOWN = 6;
 
-/**
- * The slim to-do list on the start page: quick entry (same shorthand as the To-do page: „morgen“, „#Deck“ …),
- * the next few open to-dos to tick off or to start the timer for, and a link to the full list.
- */
+/** Compact dashboard To-do widget styled with Merkora's sidebar icon/pill system. */
 export function HomeTodos() {
-  const data = useStore((s) => s.data);
-  const todos = data.todos ?? [];
+  const { todos = [], decks } = useData();
   const { activeTodoId } = usePomodoroMeta();
   const [text, setText] = useState('');
-  const [popped, setPopped] = useState<string | null>(null);
-  const now = Date.now();
-  // overdue and today first, then soon and without date – each group already sorted
-  const open = todoGroups(todos, now)
-    .filter((g) => g.id !== 'done')
-    .flatMap((g) => g.items.map((t) => ({ t, late: g.id === 'overdue' })));
+  const [doneIds, setDoneIds] = useState<Set<string>>(() => new Set());
 
-  const add = () => {
-    if (!text.trim()) return;
-    const q = parseQuickTodo(text, data.decks, Date.now());
-    addTodo({ ...q, text: q.text || text.trim() });
+  const now = Date.now();
+  const today = dayKey(now);
+  const groups = todoGroups(todos, now);
+  const overdue = groups.find((g) => g.id === 'overdue')?.items ?? [];
+  const todayDue = groups.find((g) => g.id === 'today')?.items ?? [];
+  const todayItems = [...overdue, ...todayDue];
+  const overdueIds = new Set(overdue.map((t) => t.id));
+  const allOpen = groups.filter((g) => g.id !== 'done').flatMap((g) => g.items);
+
+  const [scope, setScope] = useState<'today' | 'all'>(() =>
+    todayItems.length > 0 ? 'today' : 'all',
+  );
+
+  const doneTodayCount = todos.filter((t) => t.doneAt && dayKey(t.doneAt) === today).length;
+  const totalToday = doneTodayCount + todayItems.length;
+  const todayPct = totalToday > 0 ? Math.round((doneTodayCount / totalToday) * 100) : 0;
+
+  const list = scope === 'today' ? todayItems : allOpen;
+  const visible = list.slice(0, SHOWN);
+  const remaining = list.length - visible.length;
+
+  const deckNames = new Map(decks.map((d) => [d.id, d.name]));
+
+  const parsed = text.trim() ? parseQuickTodo(text, decks, now) : null;
+  const hasParsedMeta = Boolean(
+    parsed && (parsed.due || parsed.priority || parsed.minutes || parsed.deckId),
+  );
+
+  function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (!parsed || !parsed.text) return;
+    addTodo({
+      text: parsed.text,
+      due: parsed.due ?? (scope === 'today' ? today : undefined),
+      time: parsed.time,
+      priority: parsed.priority,
+      repeat: parsed.repeat,
+      minutes: parsed.minutes,
+      deckId: parsed.deckId,
+    });
     setText('');
-  };
-  const check = (t: Todo) => {
-    setPopped(t.id);
+  }
+
+  function check(t: Todo) {
+    setDoneIds((s) => new Set(s).add(t.id));
     setTimeout(() => {
-      setPopped(null);
-      if (activeTodoId === t.id) pomodoro.setActiveTodo(null);
-      toggleTodo(t.id);
-    }, 350);
-  };
+      undoable(`„${t.text}“ erledigt`, () => toggleTodo(t.id));
+      setDoneIds((s) => {
+        const n = new Set(s);
+        n.delete(t.id);
+        return n;
+      });
+    }, 280);
+  }
 
   return (
     <div className="home-todos">
-      <div className="home-todos-add">
+      <div className="ht-top">
+        <div className="ht-tabs" role="tablist" aria-label="To-do-Ansicht">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === 'today'}
+            className={scope === 'today' ? 'ht-tab active' : 'ht-tab'}
+            onClick={() => setScope('today')}
+          >
+            Heute
+            {todayItems.length > 0 && <span className="ht-tab-count">{todayItems.length}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === 'all'}
+            className={scope === 'all' ? 'ht-tab active' : 'ht-tab'}
+            onClick={() => setScope('all')}
+          >
+            Alle
+            {allOpen.length > 0 && <span className="ht-tab-count">{allOpen.length}</span>}
+          </button>
+        </div>
+
+        {totalToday > 0 && (
+          <div className="ht-prog" title={`${doneTodayCount} von ${totalToday} Aufgaben heute erledigt`}>
+            <span className="ht-prog-label">
+              {doneTodayCount}/{totalToday}
+            </span>
+            <span className="ht-prog-bar" aria-hidden="true">
+              <span className="ht-prog-fill" style={{ width: `${todayPct}%` }} />
+            </span>
+          </div>
+        )}
+      </div>
+
+      <form className="ht-add" onSubmit={add}>
         <input
           className="input"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && add()}
-          placeholder="Neues To-do, z. B. „Folien lesen morgen“"
-          aria-label="Neues To-do"
+          placeholder="To-do hinzufügen (z. B. morgen !hoch 20min #Fach) …"
+          aria-label="To-do schnell hinzufügen"
         />
-        <button type="button" className="btn primary sm" onClick={add} disabled={!text.trim()} aria-label="To-do hinzufügen">
+        <button
+          className="btn primary small"
+          type="submit"
+          disabled={!text.trim()}
+          aria-label="To-do hinzufügen"
+        >
           <IconPlus size={14} />
         </button>
-      </div>
-      {open.length === 0 ? (
-        <p className="muted small home-todos-empty">Nichts offen – was steht an?</p>
+      </form>
+
+      {hasParsedMeta && parsed && (
+        <div className="ht-parsed-preview" aria-live="polite">
+          {parsed.due && (
+            <span className="ht-chip">
+              <IconCalendar size={11} /> {dueText(parsed.due, now)}
+              {parsed.time ? ` · ${parsed.time}` : ''}
+            </span>
+          )}
+          {parsed.priority && (
+            <span className={`ht-chip ht-prio-${parsed.priority}`}>
+              <IconFlag size={11} /> {PRIORITY_LABEL[parsed.priority]}
+            </span>
+          )}
+          {parsed.minutes && (
+            <span className="ht-chip">
+              <IconClock size={11} /> {parsed.minutes} Min.
+            </span>
+          )}
+          {parsed.deckId && deckNames.get(parsed.deckId) && (
+            <span className="ht-chip">
+              <IconHash size={11} /> {deckNames.get(parsed.deckId)}
+            </span>
+          )}
+        </div>
+      )}
+
+      {visible.length === 0 ? (
+        <div className="ht-empty">
+          <div className="ht-empty-text">
+            {scope === 'today'
+              ? allOpen.length > 0
+                ? 'Für heute steht nichts mehr an.'
+                : 'Alles erledigt — nichts offen.'
+              : 'Noch keine offenen To-dos.'}
+          </div>
+          {scope === 'today' && allOpen.length > 0 && (
+            <button type="button" className="btn ghost small" onClick={() => setScope('all')}>
+              Alle {allOpen.length} offenen ansehen
+            </button>
+          )}
+        </div>
       ) : (
-        <ul className="home-todos-list">
-          {open.slice(0, SHOWN).map(({ t, late }) => (
-            <li key={t.id} className={`${popped === t.id ? 'pop' : ''} ${activeTodoId === t.id ? 'active' : ''}`}>
-              <button type="button" className="todo-check" role="checkbox" aria-checked={popped === t.id} aria-label={`${t.text} erledigt`} onClick={() => check(t)}>
-                {popped === t.id && <IconCheck size={12} />}
-              </button>
-              <span className="home-todo-text" title={t.text}>
-                {t.text}
-              </span>
-              {t.due && <small className={`home-todo-due ${late ? 'late' : ''}`}>{dueText(t.due, now)}</small>}
-              <button
-                type="button"
-                className="icon-btn sm home-todo-play"
-                aria-label={`Timer für ${t.text} starten`}
-                title={t.minutes ? `Pomodoro (${t.minutes} Min.) starten` : 'Pomodoro starten'}
-                onClick={() => pomodoro.startForTodo(t.id, t.minutes)}
+        <ul className="ht-list">
+          {visible.map((t) => {
+            const late = overdueIds.has(t.id);
+            const active = activeTodoId === t.id;
+            const deckName = t.deckId ? deckNames.get(t.deckId) : undefined;
+            const hasMeta = Boolean(t.priority || t.due || t.minutes || deckName);
+            return (
+              <li
+                key={t.id}
+                className={`ht-row${doneIds.has(t.id) ? ' pop' : ''}${active ? ' active' : ''}`}
               >
-                <IconPlay size={11} />
-              </button>
-            </li>
-          ))}
+                <button
+                  type="button"
+                  className="todo-check"
+                  onClick={() => check(t)}
+                  aria-label={`„${t.text}“ abhaken`}
+                >
+                  {doneIds.has(t.id) && <IconCheck size={12} />}
+                </button>
+                <div className="ht-main">
+                  <Link to={`/tools?tab=todos&todo=${t.id}`} className="ht-text">
+                    {t.text}
+                  </Link>
+                  {hasMeta && (
+                    <div className="ht-meta">
+                      {t.priority && (
+                        <span className={`ht-prio ht-prio-${t.priority}`}>
+                          <IconFlag size={10} /> {PRIORITY_LABEL[t.priority]}
+                        </span>
+                      )}
+                      {t.due && (
+                        <span className={late ? 'ht-due late' : 'ht-due'}>
+                          {dueText(t.due, now)}
+                          {t.time ? ` ${t.time}` : ''}
+                        </span>
+                      )}
+                      {t.minutes && (
+                        <span className="ht-tag">
+                          <IconClock size={10} /> {t.minutes} Min.
+                        </span>
+                      )}
+                      {deckName && <span className="ht-tag">#{deckName}</span>}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className={`icon-btn ht-play${active ? ' active' : ''}`}
+                  onClick={() => pomodoro.startForTodo(t.id, t.minutes)}
+                  title={active ? 'Läuft im Fokus-Timer' : 'Fokus-Timer für dieses To-do starten'}
+                  aria-label={`Fokus-Timer für ${t.text}`}
+                >
+                  <IconPlay size={12} />
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
-      <Link to="/tools?tab=todos" className="small-link home-todos-all">
-        Alle To-dos{open.length ? ` (${open.length})` : ''} <IconChevron size={12} />
-      </Link>
+
+      {remaining > 0 && (
+        <Link to="/tools?tab=todos" className="small-link ht-more">
+          + {remaining} weitere To-dos anzeigen <IconChevron size={12} />
+        </Link>
+      )}
     </div>
   );
 }

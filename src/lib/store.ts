@@ -12,6 +12,9 @@ import type { Diagram } from './diagram';
 import type { AskSide } from './askSide';
 import { nextDue, type Todo } from './todos';
 import { moveCardsIn } from './moveCards';
+import type { HomeworkDoc } from './homework';
+import { normalizeStoredGrades, type StoredGrades } from './grades';
+import { normalizeTradingState, type TradingState } from './tradingEngine';
 
 export type Provider = 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom';
 
@@ -390,6 +393,12 @@ export type Data = {
   todos?: Todo[];
   /** Skills: learning by doing, without decks (lib/skills.ts). */
   skills?: Skill[];
+  /** Homework assignments and interactive worksheets (lib/homework.ts). */
+  homework?: HomeworkDoc[];
+  /** Grade calculator state & settings (lib/grades.ts). */
+  grades?: StoredGrades;
+  /** Trading simulator portfolio, trades and academy progress (lib/tradingEngine.ts). */
+  trading?: TradingState;
   /** Deleted ids with time – so a sync doesn't bring them back. */
   deleted?: Record<string, number>;
   /** When this copy was last saved (to pick the newest copy on start). */
@@ -541,6 +550,9 @@ export function normalize(raw: unknown): Data | null {
     exams: d.exams ?? [],
     todos: d.todos ?? [],
     skills: d.skills ?? [],
+    homework: Array.isArray(d.homework) ? d.homework : [],
+    ...(normalizeStoredGrades(d.grades) ? { grades: normalizeStoredGrades(d.grades)! } : {}),
+    ...(d.trading ? { trading: normalizeTradingState(d.trading) } : {}),
     deleted,
     savedAt: d.savedAt,
   };
@@ -1144,6 +1156,33 @@ export function reorderTodos(orderedIds: string[]) {
   }));
 }
 
+// ---------- homework & grades ----------
+export function setHomeworkDocs(next: HomeworkDoc[] | ((prev: HomeworkDoc[]) => HomeworkDoc[])) {
+  update((d) => ({
+    ...d,
+    homework: typeof next === 'function' ? next(d.homework ?? []) : next,
+  }));
+}
+export function deleteHomeworkDoc(id: string) {
+  update((d) => ({
+    ...d,
+    homework: (d.homework ?? []).filter((h) => h.id !== id),
+    deleted: tomb(d, [id]),
+  }));
+}
+export function setGrades(next: StoredGrades | ((prev: StoredGrades | undefined) => StoredGrades)) {
+  update((d) => {
+    const val = typeof next === 'function' ? next(d.grades) : next;
+    return { ...d, grades: { ...val, updatedAt: Date.now() } };
+  });
+}
+export function setTradingState(next: TradingState | ((prev: TradingState | undefined) => TradingState)) {
+  update((d) => {
+    const val = typeof next === 'function' ? next(d.trading) : next;
+    return { ...d, trading: { ...val, updatedAt: Date.now() } };
+  });
+}
+
 // ---------- gamification ----------
 export function addXp(n: number) {
   if (n <= 0) return;
@@ -1210,6 +1249,8 @@ export async function collectMediaGarbage() {
     for (const c of data.courses) for (const m of c.materials ?? []) if (m.isFile) used.add(m.id);
     // material files of skills are kept too
     for (const s of data.skills ?? []) for (const f of s.files ?? []) used.add(f.id);
+    // attached PDFs / images of homework are kept too
+    for (const h of data.homework ?? []) if (h.mediaId) used.add(h.mediaId);
     const keys = (await mediaKeys()).map(String);
     const unused = keys.filter((k) => !used.has(k));
     if (unused.length) await mediaDeleteMany(unused);

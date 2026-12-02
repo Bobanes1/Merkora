@@ -3,7 +3,7 @@ import { PipTip } from './PipTip';
 import { MiniPlayer } from './MiniPlayer';
 import { Tour } from './Tour';
 import { UndoToast } from './UndoToast';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { aiReady, PROVIDERS } from '../lib/ai';
 import { isAndroid, isDesktop, useStore } from '../lib/store';
 import { SECOND_MODEL } from '../config';
@@ -11,14 +11,18 @@ import { CreateWithAI } from './CreateWithAI';
 import { NewDeckModal } from './NewDeck';
 import { QuickCaptureModal } from './QuickCaptureModal';
 import {
+  IconCards,
   IconCheck,
+  IconChevronDown,
   IconClose,
   IconDoc,
+  IconFolder,
   IconHome,
   IconKey,
   IconLibrary,
   IconMenu,
   IconSettings,
+  IconSparkle,
   IconTools,
   IconChart,
   IconPlus,
@@ -91,8 +95,10 @@ export function areaOf(pathname: string): string {
 }
 
 export function AppLayout({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [newDeck, setNewDeck] = useState(false);
+  const [newMenu, setNewMenu] = useState(false);
   const [aiCourse, setAiCourse] = useState<string | null>(null);
   // Strg+K / ⌘K or "/" (outside text fields): search everything
   const [search, setSearch] = useState(false);
@@ -141,8 +147,24 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   useEffect(() => {
     setOpen(false);
+    setNewMenu(false);
     setFocus(false);
   }, [pathname]);
+  useEffect(() => {
+    if (!newMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest('.sidebar-new-wrap')) setNewMenu(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNewMenu(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [newMenu]);
   const close = () => setOpen(false);
   const chatSeparate = useStore((s) => s.data.settings.chatSeparate);
   const chatProvider = useStore((s) => s.data.settings.chatProvider);
@@ -185,21 +207,46 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <IconClose />
           </button>
         </div>
-        <button type="button" className="new-deck-btn" title="Neues Deck" onClick={() => setNewDeck(true)}>
-          <span className="plus">
-            <IconPlus size={16} />
-          </span>
-          <span className="nav-text">Neues Deck</span>
-        </button>
+        <div className="sidebar-new-wrap">
+          <button
+            type="button"
+            className="new-deck-btn"
+            title="Neu erstellen"
+            aria-expanded={newMenu}
+            aria-haspopup="menu"
+            onClick={() => setNewMenu((v) => !v)}
+          >
+            <span className="plus">
+              <IconPlus size={16} />
+            </span>
+            <span className="nav-text">Neu</span>
+            {!collapsed && <IconChevronDown size={14} className="sidebar-new-chev" />}
+          </button>
+          {newMenu && (
+            <div className="add-menu sidebar-new-menu" role="menu">
+              <button type="button" role="menuitem" className="nav-c2" onClick={() => (setNewMenu(false), close(), setNewDeck(true))}>
+                <IconCards size={15} /> Neues Deck
+              </button>
+              <button type="button" role="menuitem" className="nav-c4" onClick={() => (setNewMenu(false), close(), navigate('/homework'))}>
+                <IconDoc size={15} /> Neue Hausaufgabe
+              </button>
+              <button type="button" role="menuitem" className="nav-c5" onClick={() => (setNewMenu(false), close(), navigate('/library'))}>
+                <IconFolder size={15} /> Neues Fach / Modul
+              </button>
+              <button type="button" role="menuitem" className="nav-c3" onClick={() => (setNewMenu(false), close(), navigate('/skills'))}>
+                <IconSparkle size={15} /> Neuer Skill
+              </button>
+              <div className="cards-menu-sep" />
+              <button type="button" role="menuitem" className="nav-c1" onClick={() => (setNewMenu(false), close(), setCapture(true))}>
+                <IconPlus size={15} /> Schnell erfassen <kbd>⇧N</kbd>
+              </button>
+            </div>
+          )}
+        </div>
         <button type="button" className="search-btn" onClick={() => setSearch(true)} title="Karten, Decks und Kurse durchsuchen">
           <IconSearch size={16} />
           <span className="nav-text">Suchen …</span>
           <kbd>Strg K</kbd>
-        </button>
-        <button type="button" className="search-btn" onClick={() => setCapture(true)} title="Blitzschnell To-do, Karteikarte oder Notiz erfassen (Strg+Shift+N)">
-          <IconPlus size={15} />
-          <span className="nav-text">Schnell erfassen</span>
-          <kbd>⇧N</kbd>
         </button>
         <div className="nav-main">
           <NavLink to="/dashboard" title="Start" className={({ isActive }) => `nav-link nav-c1 ${isActive ? 'active' : ''}`}>
@@ -210,9 +257,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </NavLink>
           <NavLink to="/skills" title="Skills" className={({ isActive }) => `nav-link nav-c3 ${isActive ? 'active' : ''}`}>
             <IconPractice /> <span className="nav-text">Skills</span>
-          </NavLink>
-          <NavLink to="/homework" title="Hausaufgaben-Studio" onClick={close} className={({ isActive }) => `nav-link nav-c4 ${isActive ? 'active' : ''}`}>
-            <IconDoc /> <span className="nav-text">Hausaufgaben</span>
           </NavLink>
           <NavLink to="/stats" title="Statistik" className={({ isActive }) => `nav-link nav-c5 ${isActive ? 'active' : ''}`}>
             <IconChart /> <span className="nav-text">Statistik</span>

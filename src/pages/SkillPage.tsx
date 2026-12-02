@@ -9,13 +9,15 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CardContent } from '../components/CardContent';
 import { ConfirmModal } from '../components/Modal';
 import { CostHint } from '../components/CostHint';
-import { IconArrowDown, IconArrowUp, IconCheck, IconSkip, IconTools, IconLock, IconPlus, IconSparkle, IconStar, IconTrash, IconTrophy } from '../components/Icons';
+import { IconArrowDown, IconArrowUp, IconCheck, IconChevronDown, IconGrid, IconList, IconLock, IconPlay, IconPlus, IconSkip, IconSparkle, IconStar, IconTools, IconTrash, IconTrophy } from '../components/Icons';
 import { FloorDecor, NodeDecor, PATH_OFFSETS, PathLink, SandFloor, SwimmingFish, themeFor, Waves } from '../components/PathDecor';
 import { Mascot } from '../components/Mascot';
 import { AiProgress } from '../components/AiProgress';
+import { hasKey } from '../lib/ai';
 import type { AiKind } from '../lib/aiTiming';
 import { PracticeSetView, type SetHost } from '../components/practice/PracticeSetView';
 import { checkKey, buildMini, makeNextIdeas, startMiniSkill, startSkill, askQuestions, ensureLesson, redoLesson, makePlacement, makeProposal, makeReview, makeStageTest, reviseProposal, useSkillTask } from '../lib/skillRun';
+import { installStarterSkill, STARTER_SKILLS } from '../lib/starterSkills';
 import {
   addLesson,
   canReview,
@@ -39,7 +41,24 @@ import {
   type Stage,
 } from '../lib/skills';
 import { DOMAIN_LABEL, problemCount, solvedCount, type PracticeSet, type ProblemProgress } from '../lib/practice';
-import { addCards, addCourse, addDeck, addWorkspace, addXp, deleteSkill, getState, updateSkill, useData } from '../lib/store';
+import { addCards, addCourse, addDeck, addSkill, addWorkspace, addXp, deleteSkill, getState, updateSkill, useData } from '../lib/store';
+
+const SKILL_VIEW_KEY = 'merkora.skillView';
+type SkillViewMode = 'list' | 'path';
+const readSkillView = (): SkillViewMode => {
+  try {
+    return localStorage.getItem(SKILL_VIEW_KEY) === 'path' ? 'path' : 'list';
+  } catch {
+    return 'list';
+  }
+};
+const saveSkillView = (m: SkillViewMode) => {
+  try {
+    localStorage.setItem(SKILL_VIEW_KEY, m);
+  } catch {
+    /* ignore */
+  }
+};
 
 /** Saves a task as a flashcard into the deck „{Skill} – Karten“ (made the first time). */
 function cardHost(skill: Skill, progress: SetHost['progress'], updateSet?: SetHost['updateSet']): SetHost {
@@ -123,11 +142,24 @@ function MiniBuilder({ skill }: { skill: Skill }) {
 function NextIdeas({ skill }: { skill: Skill }) {
   const navigate = useNavigate();
   const t = useSkillTask(skill.id + ':next');
+  const aiOk = hasKey();
   useEffect(() => {
-    if (!skill.nextIdeas?.length) void makeNextIdeas(skill.id);
+    if (aiOk && !skill.nextIdeas?.length) void makeNextIdeas(skill.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [skill.id]);
+  }, [skill.id, aiOk]);
+  if (!skill.nextIdeas?.length && !aiOk) return null;
   const level = getState().data.settings.skillLevel ?? skill.level;
+  const launchIdea = (n: { title: string; mini?: boolean }) => {
+    const starter = STARTER_SKILLS.find((m) => m.title === n.title);
+    if (starter) {
+      const res = installStarterSkill(starter.id, getState().data.skills ?? []);
+      if (res.skill) addSkill(res.skill);
+      navigate(`/skills/${res.id}`);
+      return;
+    }
+    if (!aiOk) return;
+    navigate(`/skills/${n.mini ? startMiniSkill(n.title, level) : startSkill(n.title, level)}`);
+  };
   return (
     <section className="panel next-ideas">
       <h2>Wie geht's weiter?</h2>
@@ -135,19 +167,23 @@ function NextIdeas({ skill }: { skill: Skill }) {
       {!skill.nextIdeas?.length && t.busy && <p className="muted">Pip überlegt, was gut passt …</p>}
       <Failed error={t.error} retry={() => void makeNextIdeas(skill.id)} />
       <div className="next-list">
-        {(skill.nextIdeas ?? []).map((n) => (
-          <div key={n.title} className="next-idea">
-            <span className="grow">
-              <span className="next-title">
-                <b>{n.title}</b> {n.mini && <span className="badge mini-badge">Mini</span>}
+        {(skill.nextIdeas ?? []).map((n) => {
+          const isStarter = STARTER_SKILLS.some((m) => m.title === n.title);
+          if (!isStarter && !aiOk) return null;
+          return (
+            <div key={n.title} className="next-idea">
+              <span className="grow">
+                <span className="next-title">
+                  <b>{n.title}</b> {n.mini && <span className="badge mini-badge">Mini</span>}
+                </span>
+                <small className="muted">{n.why}</small>
               </span>
-              <small className="muted">{n.why}</small>
-            </span>
-            <button type="button" className={'btn sm ' + (n.mini ? 'outline' : 'primary')} onClick={() => navigate(`/skills/${n.mini ? startMiniSkill(n.title, level) : startSkill(n.title, level)}`)}>
-              {n.mini ? 'Mini-Skill starten' : 'Lernpfad planen'}
-            </button>
-          </div>
-        ))}
+              <button type="button" className={'btn sm ' + (n.mini ? 'outline' : 'primary')} onClick={() => launchIdea(n)}>
+                {isStarter ? 'Sofort starten' : n.mini ? 'Mini-Skill starten' : 'Lernpfad planen'}
+              </button>
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -190,18 +226,32 @@ function Failed({ error, retry }: { error?: string; retry: () => void }) {
 
 // ---------- planning ----------
 function Planner({ skill }: { skill: Skill }) {
+  const data = useData();
   const navigate = useNavigate();
   const q = useSkillTask(skill.id + ':questions');
   const pl = useSkillTask(skill.id + ':placement');
   const pr = useSkillTask(skill.id + ':proposal');
   const [testing, setTesting] = useState(false);
   const questions = skill.plan.questions ?? [];
+  const linkedCourse = skill.courseId ? data.courses.find((c) => c.id === skill.courseId) : undefined;
+  const linkedWs = linkedCourse ? data.workspaces.find((w) => w.id === linkedCourse.workspaceId) : undefined;
 
   return (
     <>
-      <Link to="/skills" className="btn ghost sm">
-        ‹ Skills
-      </Link>
+      <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+        <Link to="/skills" className="btn ghost sm">
+          ‹ Skills
+        </Link>
+        {linkedCourse && linkedWs && (
+          <nav className="crumbs" aria-label="Pfad" style={{ margin: 0 }}>
+            <Link to="/library">Bibliothek</Link>
+            <span>›</span>
+            <Link to={`/library/${linkedWs.slug}/${linkedCourse.slug}?tab=skills`}>{linkedCourse.name}</Link>
+            <span>›</span>
+            <span>Skills</span>
+          </nav>
+        )}
+      </div>
       <header className="page-head planner-head">
         <div className="grow">
           <h1>{skill.title}</h1>
@@ -405,10 +455,162 @@ function Proposal({ skill }: { skill: Skill }) {
 type ReviewPlan = { focus?: string[]; count?: number };
 type View = { kind: 'lesson'; id: string } | { kind: 'test'; stageId: string } | { kind: 'project'; stageId: string } | { kind: 'sheet'; stageId: string } | { kind: 'review'; plan?: ReviewPlan } | null;
 
+/** Compact structured Chapter List view for fast orientation & uni/school study workflows. */
+function ChapterList({
+  skill,
+  nextLessonId,
+  aiOk,
+  onOpen,
+}: {
+  skill: Skill;
+  nextLessonId?: string;
+  aiOk: boolean;
+  onOpen: (v: Exclude<View, null>) => void;
+}) {
+  const [closedStages, setClosedStages] = useState<Set<string>>(() => {
+    const init = new Set<string>();
+    if (skill.stages.length > 2) {
+      for (const st of skill.stages) {
+        if (st.passed && !st.lessons.some((l) => l.id === nextLessonId)) init.add(st.id);
+      }
+    }
+    return init;
+  });
+
+  const toggleStage = (sid: string) =>
+    setClosedStages((cur) => {
+      const n = new Set(cur);
+      if (n.has(sid)) n.delete(sid);
+      else n.add(sid);
+      return n;
+    });
+
+  return (
+    <div className="sk-chapters">
+      {skill.stages.map((st, si) => {
+        const toLearn = st.lessons.filter((l) => !l.known);
+        const doneCount = toLearn.filter(lessonDone).length;
+        const pct = toLearn.length ? Math.round((doneCount / toLearn.length) * 100) : 100;
+        const ready = stageReady(st);
+        const isOpen = !closedStages.has(st.id);
+        const canTest = aiOk || Boolean(st.test);
+        const canSheet = Boolean(st.passed && (aiOk || st.sheet));
+        const canProject = aiOk || Boolean(st.project);
+
+        return (
+          <section key={st.id} className={`panel sk-stage-card${st.passed ? ' passed' : ''}`}>
+            <button
+              type="button"
+              className="sk-stage-head"
+              aria-expanded={isOpen}
+              onClick={() => toggleStage(st.id)}
+            >
+              <span className={`sk-stage-num${st.passed ? ' ok' : ''}`}>
+                {st.passed ? <IconTrophy size={15} /> : si + 1}
+              </span>
+              <div className="sk-stage-title">
+                <div className="sk-stage-row">
+                  <b>{st.name}</b>
+                  {st.passed && <span className="badge ok">Bestanden</span>}
+                </div>
+                {st.goal && <small className="muted">{st.goal}</small>}
+              </div>
+              <div className="sk-stage-meta">
+                <span className="small muted">
+                  {doneCount}/{toLearn.length}
+                </span>
+                <span className="sk-stage-bar" aria-hidden="true">
+                  <i style={{ width: `${pct}%` }} />
+                </span>
+                <IconChevronDown size={15} className={`sk-stage-chev${isOpen ? ' open' : ''}`} />
+              </div>
+            </button>
+
+            {isOpen && (
+              <div className="sk-stage-body">
+                <ul className="sk-lesson-list">
+                  {st.lessons.map((l) => {
+                    const done = lessonDone(l);
+                    const isNext = nextLessonId === l.id;
+                    const stars = lessonStars(l);
+                    const solved = l.set ? solvedCount(l.set) : 0;
+                    const total = l.set ? problemCount(l.set) : 0;
+                    return (
+                      <li key={l.id} className={`sk-lesson-row${isNext ? ' current' : ''}${done ? ' done' : ''}${l.known ? ' skipped' : ''}`}>
+                        <span className={`sk-lesson-ico${done ? ' ok' : isNext ? ' cur' : ''}`}>
+                          {done ? <IconCheck size={13} /> : isNext ? <IconPlay size={12} /> : l.known ? <IconSkip size={12} /> : <span className="sk-dot" />}
+                        </span>
+                        <div className="sk-lesson-copy">
+                          <b>{l.title}</b>
+                          <small className="muted">
+                            {l.known ? 'Übersprungen' : total > 0 ? `${solved}/${total} Aufgaben gelöst` : l.goal || 'Bereit zum Üben'}
+                          </small>
+                        </div>
+                        {done && (
+                          <span className="node-stars sk-stars" aria-label={`${stars} von 3 Sternen`}>
+                            {[1, 2, 3].map((s) => (
+                              <IconStar key={s} size={13} className={s <= stars ? 'on' : ''} />
+                            ))}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className={`btn sm ${isNext ? 'primary' : 'outline'}`}
+                          onClick={() => onOpen({ kind: 'lesson', id: l.id })}
+                        >
+                          {done ? 'Wiederholen' : isNext ? 'Lernen' : l.known ? 'Öffnen' : 'Üben'}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {!skill.mini && (
+                  <div className="sk-stage-actions">
+                    {canTest && (
+                      <button
+                        type="button"
+                        className={`btn sm ${st.passed ? 'outline' : ready ? 'primary' : 'ghost'}`}
+                        disabled={!ready && !st.passed}
+                        onClick={() => onOpen({ kind: 'test', stageId: st.id })}
+                      >
+                        {!ready && !st.passed ? <IconLock size={13} /> : <IconTrophy size={13} />}
+                        {st.passed ? 'Stufentest ansehen' : ready ? 'Stufentest starten' : 'Stufentest (erst Lektionen lösen)'}
+                      </button>
+                    )}
+                    {canSheet && (
+                      <button type="button" className="btn outline sm" onClick={() => onOpen({ kind: 'sheet', stageId: st.id })}>
+                        Spickzettel
+                      </button>
+                    )}
+                    {canProject && (
+                      <button
+                        type="button"
+                        className={`btn sm ${st.project?.done ? 'outline' : 'ghost'}`}
+                        disabled={!st.passed && !st.project}
+                        onClick={() => onOpen({ kind: 'project', stageId: st.id })}
+                      >
+                        <IconTools size={13} />
+                        {st.project?.done ? 'Mini-Projekt (fertig)' : st.passed ? 'Mini-Projekt anwenden' : 'Mini-Projekt (nach Test)'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 function Path({ skill }: { skill: Skill }) {
   const data = useData();
   const navigate = useNavigate();
+  const aiOk = hasKey();
   const [view, setView] = useState<View>(null);
+  const [viewMode, setViewMode] = useState<SkillViewMode>(readSkillView);
   const [confirm, setConfirm] = useState(false);
   const linkedCourse = skill.courseId ? data.courses.find((c) => c.id === skill.courseId) : undefined;
   const linkedWs = linkedCourse ? data.workspaces.find((w) => w.id === linkedCourse.workspaceId) : undefined;
@@ -449,14 +651,18 @@ function Path({ skill }: { skill: Skill }) {
 
   return (
     <>
-      <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+      <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
         <Link to="/skills" className="btn ghost sm">
           ‹ Skills
         </Link>
         {linkedCourse && linkedWs && (
-          <Link to={`/library/${linkedWs.slug}/${linkedCourse.slug}`} className="chip skill-course-pill">
-            Modul: {linkedCourse.name} ›
-          </Link>
+          <nav className="crumbs" aria-label="Pfad" style={{ margin: 0 }}>
+            <Link to="/library">Bibliothek</Link>
+            <span>›</span>
+            <Link to={`/library/${linkedWs.slug}/${linkedCourse.slug}?tab=skills`}>{linkedCourse.name}</Link>
+            <span>›</span>
+            <span>Skills</span>
+          </nav>
         )}
       </div>
       <header className="page-head skill-head">
@@ -470,9 +676,9 @@ function Path({ skill }: { skill: Skill }) {
         <span className="bar skill-bar" aria-hidden="true">
           <i style={{ width: `${Math.round(p.share * 100)}%` }} />
         </span>
-        <CompetenceStrip skill={skill} onOpen={(lid) => setView({ kind: 'lesson', id: lid })} onTrain={() => setView({ kind: 'review' })} />
+        <CompetenceStrip skill={skill} onOpen={(lid) => setView({ kind: 'lesson', id: lid })} onTrain={() => (aiOk ? setView({ kind: 'review' }) : next && setView({ kind: 'lesson', id: next.lesson.id }))} />
         <div className="row-gap">
-          {step?.kind === 'project' ? (
+          {step?.kind === 'project' && (aiOk || step.stage.project) ? (
             <span className="skill-next-row">
               <button type="button" className="btn primary" onClick={() => setView({ kind: 'project', stageId: step.stage.id })}>
                 Weiter: Mini-Projekt „{step.stage.name}“ ›
@@ -482,7 +688,7 @@ function Path({ skill }: { skill: Skill }) {
                 Projekt überspringen
               </button>
             </span>
-          ) : step && step.kind !== 'lesson' ? (
+          ) : step && step.kind !== 'lesson' && step.kind !== 'project' && aiOk ? (
             <span className="skill-next-row">
               <button
                 type="button"
@@ -503,16 +709,18 @@ function Path({ skill }: { skill: Skill }) {
               Weiter: {next.lesson.title} ›
             </button>
           ) : (
-            <p className="form-ok">{skill.mini ? 'Mini-Skill geschafft!' : 'Alle Lektionen geschafft! Mach die Stufentests oder erhöhe dein Ziel.'}</p>
+            <p className="form-ok">{skill.mini ? 'Mini-Skill geschafft!' : 'Alle Lektionen geschafft! Mach die Stufentests oder führe dein Wissen weiter.'}</p>
           )}
-          {canReview(skill) && (
+          {aiOk && canReview(skill) && (
             <button type="button" className="btn outline" onClick={() => setView({ kind: 'review' })}>
               Gemischte Wiederholung
             </button>
           )}
-          <button type="button" className="btn ghost sm" onClick={() => updateSkill(skill.id, { status: 'planning' })}>
-            Lernpfad ändern
-          </button>
+          {aiOk && (
+            <button type="button" className="btn ghost sm" onClick={() => updateSkill(skill.id, { status: 'planning' })}>
+              Lernpfad ändern
+            </button>
+          )}
           <button type="button" className="icon-btn" aria-label="Skill löschen" title="Löschen" onClick={() => undoable(`Skill „${skill.title}“ gelöscht`, () => (deleteSkill(skill.id), navigate('/skills')))}>
             <IconTrash size={15} />
           </button>
@@ -528,10 +736,36 @@ function Path({ skill }: { skill: Skill }) {
           Lektionen geschafft
           {p.skipped > 0 && <small className="muted"> · {p.skipped} übersprungen</small>}
         </span>
-        <span className="path-stars">
-          <IconStar size={16} /> {stars} / {p.total * 3}
-        </span>
+        <div className="row-gap">
+          <span className="path-stars">
+            <IconStar size={16} /> {stars} / {p.total * 3}
+          </span>
+          <div className="sk-view-seg" role="group" aria-label="Darstellung wählen">
+            <button
+              type="button"
+              className={viewMode === 'list' ? 'active' : ''}
+              onClick={() => (setViewMode('list'), saveSkillView('list'))}
+            >
+              <IconList size={13} /> Kapitel-Liste
+            </button>
+            <button
+              type="button"
+              className={viewMode === 'path' ? 'active' : ''}
+              onClick={() => (setViewMode('path'), saveSkillView('path'))}
+            >
+              <IconGrid size={13} /> Pfad-Ansicht
+            </button>
+          </div>
+        </div>
       </div>
+      {viewMode === 'list' ? (
+        <ChapterList
+          skill={skill}
+          nextLessonId={next?.lesson.id}
+          aiOk={aiOk}
+          onOpen={(v) => setView(v)}
+        />
+      ) : (
       <div className="path skill-path">
         {skill.stages.map((st, si) => {
           const theme = themeFor(si);
@@ -666,8 +900,9 @@ function Path({ skill }: { skill: Skill }) {
           );
         })}
       </div>
+      )}
       <div className="skill-below">
-        <SkillCompetence skill={skill} onOpen={(lid) => setView({ kind: 'lesson', id: lid })} onTrain={() => setView({ kind: 'review' })} />
+        <SkillCompetence skill={skill} onOpen={(lid) => setView({ kind: 'lesson', id: lid })} onTrain={() => (aiOk ? setView({ kind: 'review' }) : next && setView({ kind: 'lesson', id: next.lesson.id }))} />
         {skill.plan.approach && (
           <details className="panel skill-approach">
             <summary>So meisterst du den Skill</summary>
@@ -806,11 +1041,12 @@ function LessonEnd({ lesson, after, onPath, onNext }: { lesson: Lesson; after?: 
 
 function StageTestView({ skill, stageId, onBack, onProject }: { skill: Skill; stageId: string; onBack: () => void; onProject: () => void }) {
   const stage = skill.stages.find((st) => st.id === stageId);
+  const aiOk = hasKey();
   const t = useSkillTask(skill.id + ':test:' + stageId);
   useEffect(() => {
-    if (stage && !stage.test) void makeStageTest(skill.id, stageId);
+    if (aiOk && stage && !stage.test) void makeStageTest(skill.id, stageId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stageId]);
+  }, [stageId, aiOk]);
   if (!stage) return null;
   const host = cardHost(skill, tracked(skill.id, (s) => s.stages.find((st) => st.id === stageId)?.test, (i, patch) =>
     updateSkill(skill.id, (s) => ({
@@ -841,7 +1077,7 @@ function StageTestView({ skill, stageId, onBack, onProject }: { skill: Skill; st
               } onDone={
                 <div className="test-done">
                   <p className="form-ok">Stufe „{stage.name}“ erreicht! +50 XP</p>
-                  {!skill.mini && !stage.project?.done && (
+                  {!skill.mini && !stage.project?.done && (aiOk || stage.project) && (
                     <div className="project-teaser">
                       <IconTools size={22} />
                       <span className="grow">
@@ -855,9 +1091,11 @@ function StageTestView({ skill, stageId, onBack, onProject }: { skill: Skill; st
                   )}
                 </div>
               } />
-          <button type="button" className="btn ghost sm" onClick={() => void makeStageTest(skill.id, stageId)} disabled={t.busy}>
-            Neuen Stufentest erstellen
-          </button>
+          {aiOk && (
+            <button type="button" className="btn ghost sm" onClick={() => void makeStageTest(skill.id, stageId)} disabled={t.busy}>
+              Neuen Stufentest erstellen
+            </button>
+          )}
         </>
       )}
     </div>

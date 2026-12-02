@@ -1,26 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GoalRing } from '../components/GoalRing';
 import { HeroScene } from '../components/HeroScene';
 import { DeckCoverOf } from '../components/DeckCover';
 import { Plant } from '../components/Plant';
 import { GREETING, timeOfDay } from '../lib/look';
 import { Link, useNavigate } from 'react-router-dom';
-import { AnkiImport } from '../components/AnkiImport';
-import { CreateWithAI } from '../components/CreateWithAI';
 import { ExamDialog } from '../components/ExamDialog';
 import {
   IconCalendar,
-  IconCards,
   IconChevron,
   IconChecklist,
   IconFlame,
   IconPlay,
   IconPlus,
   IconPractice,
-  IconSparkle,
   IconStar,
   IconTarget,
-  IconUpload,
+  IconTimer,
 } from '../components/Icons';
 import { nextLesson, skillProgress, skillStreak, skillToday } from '../lib/skills';
 import { FoldPanel } from '../components/FoldPanel';
@@ -30,7 +26,7 @@ import { pokeMove, type PokeMove } from '../lib/pipLines';
 import { NoKeyHint } from '../components/NoKey';
 import { countdownText, dailyPlan, examAt, examCards, examForecast, forecastText, readiness, upcomingExams } from '../lib/exams';
 import { pathProgress, playerLevel, totalXp, xpStreak, xpToday } from '../lib/path';
-import { masteryPercent, sortDecks, streak, type DeckSort } from '../lib/stats';
+import { masteryPercent, streak } from '../lib/stats';
 import { deckUrl, dueCards, newCardsLeft, setSettings, useStore, type Deck } from '../lib/store';
 import { dueAcross } from '../lib/sessions';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
@@ -39,18 +35,8 @@ import { dayKey } from '../lib/util';
 import { shortName } from '../lib/deckNames';
 import { WeekReview } from '../components/WeekReview';
 import { HomeTodos } from '../components/HomeTodos';
-import { AutopilotCard } from '../components/AutopilotCard';
+import { buildAutopilotPlan } from '../lib/autopilot';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
-import { formatDueLabel, sortHomeworkDocs } from '../lib/homework';
-import { useHomeworkDocs } from '../lib/useHomework';
-import { IconDoc } from '../components/Icons';
-
-type Tab = 'tasks' | 'decks' | 'quick';
-const DECK_SORTS: { id: DeckSort; label: string }[] = [
-  { id: 'due', label: 'Fällig zuerst' },
-  { id: 'studied', label: 'Zuletzt gelernt' },
-  { id: 'created', label: 'Zuletzt erstellt' },
-];
 
 /** Streak, today's XP and level as one quiet line under the greeting (goals are set in the settings). */
 function HeroStats({ serie }: { serie: number }) {
@@ -107,12 +93,8 @@ export default function Dashboard() {
   const data = useStore((s) => s.data);
   const apiKey = useStore((s) => s.apiKey);
   const navigate = useNavigate();
-  const [tab, setTab] = useState<Tab>('tasks');
-  // phone: only the essentials (due decks, to-dos, next exam) – no tabs, side column or weekly review
+  // phone: only the essentials (due decks, to-dos, next exam)
   const phone = usePhone();
-  const shownTab: Tab = phone ? 'tasks' : tab;
-  const [create, setCreate] = useState<{ notes?: string; file?: File } | null>(null);
-  const [anki, setAnki] = useState(false);
   const [exam, setExam] = useState(false);
   const [session, setSession] = useState<{ title: string; items: SessionItem[] } | null>(null);
   useEffect(() => {
@@ -122,7 +104,6 @@ export default function Dashboard() {
   const [poke, setPoke] = useState<{ n: number; move: PokeMove; active: boolean } | null>(null);
   const pokeTimer = useRef<number>();
   useEffect(() => () => clearTimeout(pokeTimer.current), []);
-  const [deckQuery, setDeckQuery] = useState('');
 
   const now = Date.now();
   const today = dayKey(now);
@@ -144,15 +125,8 @@ export default function Dashboard() {
   // to-dos of today (and overdue ones) for the line on the start page
   const todayKey = dayKey(Date.now());
   const todosToday = (data.todos ?? []).filter((t) => !t.doneAt && t.due && t.due <= todayKey);
-  const { docs: hwDocs } = useHomeworkDocs();
-  const openHomework = useMemo(
-    () => sortHomeworkDocs(hwDocs.filter((h) => h.status !== 'done'), todayKey),
-    [hwDocs, todayKey],
-  );
-  const courseNameMap = useMemo(() => new Map(data.courses.map((c) => [c.id, c.name])), [data.courses]);
   const cardGoal = data.settings.cardGoal ?? 50;
   const minuteGoal = data.settings.minuteGoal ?? 60;
-  const deckSort = data.settings.homeDeckSort ?? 'due';
   const pokePip = () => {
     const n = (poke?.n ?? -1) + 1;
     const move = pokeMove(n);
@@ -169,7 +143,25 @@ export default function Dashboard() {
 
   const startAllDue = () => {
     const items = dueAcross(activeDecks, (d) => newCardsLeft(d));
-    if (items.length) setSession({ title: 'Alle fälligen Karten heute', items });
+    if (!items.length) return;
+    const rank = new Map<string, number>();
+    buildAutopilotPlan(data, 60).cards.forEach((c, i) => rank.set(`${c.deckId}|${c.cardId}`, i));
+    const sorted = [...items].sort((a, b) => {
+      const ra = rank.get(`${a.deckId}|${a.cardId}`) ?? 9999;
+      const rb = rank.get(`${b.deckId}|${b.cardId}`) ?? 9999;
+      return ra - rb;
+    });
+    setSession({ title: 'Alle fälligen Karten heute', items: sorted });
+  };
+
+  const startQuickMix = () => {
+    const plan = buildAutopilotPlan(data, 15);
+    if (plan.cards.length) {
+      setSession({
+        title: '15 Min. Fokus-Mix',
+        items: plan.cards.map(({ deckId, cardId }) => ({ deckId, cardId })),
+      });
+    }
   };
 
   if (session) {
@@ -179,12 +171,6 @@ export default function Dashboard() {
       </div>
     );
   }
-
-  const tabs: { id: Tab; label: string; icon: ReactNode }[] = [
-    { id: 'tasks', label: 'Aufgaben', icon: <IconCalendar size={16} /> },
-    { id: 'decks', label: 'Meine Decks', icon: <IconCards size={16} /> },
-    { id: 'quick', label: 'Schnell erstellen', icon: <IconSparkle size={16} /> },
-  ];
 
   return (
     <div className="home">
@@ -218,6 +204,16 @@ export default function Dashboard() {
                 <button type="button" className="btn hero-btn sm" onClick={startAllDue}>
                   <IconPlay size={13} /> Alle fälligen lernen ({due})
                 </button>
+                {due > 25 && !phone && (
+                  <button
+                    type="button"
+                    className="btn hero-btn-ghost sm"
+                    onClick={startQuickMix}
+                    title="Die 20 dringendsten Karten (Prüfung &amp; Problemkarten zuerst)"
+                  >
+                    15 Min.-Mix
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -228,22 +224,9 @@ export default function Dashboard() {
 
         {!apiKey && data.settings.provider !== 'custom' && !data.settings.noKeyHintClosed && <NoKeyHint />}
 
-        <AutopilotCard onStartSession={(title, items) => setSession({ title, items })} />
-
         {!phone && <WeekReview />}
 
-        {!phone && (
-          <div className="home-tabs" role="tablist">
-            {tabs.map((t) => (
-              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`home-tab ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)}>
-                {t.icon} {t.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {shownTab === 'tasks' && (
-          <div className="home-panel">
+        <div className="home-panel">
             <div className="home-tiles">
               {pathDeck && (
                 <Link to={deckUrl(data, pathDeck.deck, 'path') + '&play=1'} className="home-tile t-path" title={`Lernpfad: ${pathDeck.deck.name}`}>
@@ -314,30 +297,17 @@ export default function Dashboard() {
                   <small>Merkora plant bis zum Termin</small>
                 </button>
               )}
-              {openHomework.length > 0 && (() => {
-                const next = openHomework[0];
-                const dueInfo = formatDueLabel(next.dueDate, todayKey);
-                const cName = next.courseId ? courseNameMap.get(next.courseId) : undefined;
-                return (
-                  <Link to={`/homework?doc=${encodeURIComponent(next.id)}`} className="home-tile t-hw" title={next.title}>
-                    <span className="home-tile-icon">
-                      <IconDoc size={18} />
-                    </span>
-                    <b>Hausaufgaben{dueInfo ? ` · ${dueInfo.text}` : ''}</b>
-                    <span className="home-tile-text">{next.title}</span>
-                    <small>
-                      {cName ? `${cName} · ` : ''}
-                      {openHomework.length === 1 ? '1 offen' : `${openHomework.length} offen`}
-                    </small>
-                  </Link>
-                );
-              })()}
             </div>
             {!phone && (
               <div className="home-widgets">
-                <section className="home-widget">
+                <section className="home-widget" data-mode="pomodoro">
                   <div className="home-widget-head">
-                    <h2>Fokus</h2>
+                    <div className="home-widget-title">
+                      <span className="home-widget-ico" aria-hidden="true">
+                        <IconTimer size={15} />
+                      </span>
+                      <h2>Fokus</h2>
+                    </div>
                     <Link to="/tools?tab=pomodoro" className="small-link">
                       Großer Timer <IconChevron size={12} />
                     </Link>
@@ -346,7 +316,15 @@ export default function Dashboard() {
                 </section>
                 <section className="home-widget">
                   <div className="home-widget-head">
-                    <h2>To-dos</h2>
+                    <div className="home-widget-title">
+                      <span className="home-widget-ico nav-c5" aria-hidden="true">
+                        <IconChecklist size={15} />
+                      </span>
+                      <h2>To-dos</h2>
+                    </div>
+                    <Link to="/tools?tab=todos" className="small-link">
+                      Alle To-dos <IconChevron size={12} />
+                    </Link>
                   </div>
                   <HomeTodos />
                 </section>
@@ -367,79 +345,9 @@ export default function Dashboard() {
                 </div>
               </FoldPanel>
             )}
-          </div>
-        )}
-
-        {shownTab === 'decks' && (
-          <div className="home-panel">
-            {activeDecks.length ? (
-              <>
-                {dueDecks.length > 0 && (
-                  <div className="deck-due-line">
-                    <span>
-                      <b>{due}</b> {due === 1 ? 'Karte' : 'Karten'} in {dueDecks.length} {dueDecks.length === 1 ? 'Deck' : 'Decks'} fällig
-                      {estDueMin > 0 && <small className="muted"> ({formatEstMinutes(estDueMin)})</small>}
-                    </span>
-                    <button type="button" className="btn primary sm" onClick={startAllDue}>
-                      <IconPlay size={12} /> Alle fälligen lernen
-                    </button>
-                  </div>
-                )}
-                <div className="deck-tools">
-                  <div className="seg compact" role="radiogroup" aria-label="Sortierung">
-                    {DECK_SORTS.map((o) => (
-                      <button key={o.id} type="button" role="radio" aria-checked={deckSort === o.id} className={deckSort === o.id ? 'on' : ''} onClick={() => setSettings({ homeDeckSort: o.id === 'due' ? undefined : o.id })}>
-                        {o.label}
-                      </button>
-                    ))}
-                  </div>
-                  {activeDecks.length > 8 && (
-                    <input className="input deck-search" placeholder="Deck suchen …" aria-label="Deck suchen" value={deckQuery} onChange={(e) => setDeckQuery(e.target.value)} />
-                  )}
-                </div>
-                <div className="deck-list">
-                  {sortDecks(
-                    activeDecks.filter((d) => !deckQuery.trim() || d.name.toLowerCase().includes(deckQuery.trim().toLowerCase())),
-                    deckSort,
-                    data.reviews,
-                    (d) => dueCards(d).length,
-                  ).map((d) => (
-                    <DeckRow key={d.id} deck={d} />
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="muted">Noch keine aktiven Decks.</p>
-            )}
-            <Link to="/library" className="small-link">
-              Zur Bibliothek <IconChevron size={12} />
-            </Link>
-          </div>
-        )}
-
-        {shownTab === 'quick' && (
-          <div className="home-panel quick-grid">
-            <button type="button" className="quick-card" onClick={() => setCreate({})}>
-              <IconSparkle size={22} />
-              <b>Mit KI aus PDF, Word oder PowerPoint</b>
-              <small>Karten, Zusammenfassung und Quiz</small>
-            </button>
-            <button type="button" className="quick-card" onClick={() => setAnki(true)}>
-              <IconUpload size={22} />
-              <b>Anki-Stapel übernehmen</b>
-              <small>.apkg mit Bildern und Lernstand</small>
-            </button>
-            <button type="button" className="quick-card" onClick={() => navigate('/library')}>
-              <IconPlus size={22} />
-              <b>Leeres Deck</b>
-              <small>Karten selbst schreiben</small>
-            </button>
-          </div>
-        )}
+        </div>
       </div>
 
-      {create && <CreateWithAI initialNotes={create.notes} initialFile={create.file} onClose={() => setCreate(null)} />}
-      {anki && <AnkiImport onClose={() => setAnki(false)} />}
       {exam && <ExamDialog onClose={() => setExam(false)} />}
     </div>
   );

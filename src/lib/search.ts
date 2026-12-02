@@ -1,5 +1,7 @@
+import { TOOL_CATALOG, TOOL_GROUPS } from './toolsCatalog';
+
 /**
- * Global search (Strg+K): courses, decks, skills, exams, to-dos, tools, files and cards in one list.
+ * Global search (Strg+K): courses, decks, skills, homework, exams, to-dos, all tools, files and cards in one list.
  * Pure – tested in scripts/test-srs.mts.
  */
 type SCourse = { id: string; name: string; workspaceId: string };
@@ -13,27 +15,24 @@ type SDeck = {
 type SSkill = { id: string; title: string; topic: string; mini?: boolean };
 type SExam = { id: string; title: string; date: string; note?: string };
 type STodo = { id: string; text: string; due?: string; doneAt?: number };
+type SHw = { id: string; title: string; notes?: string; courseId?: string; dueDate?: string; status: string };
 
 export type SearchToolItem = { id: string; title: string; sub: string; keywords: string; route: string };
 
-export const SEARCHABLE_TOOLS: SearchToolItem[] = [
-  { id: 'pomodoro', title: 'Pomodoro-Timer', sub: 'Werkzeuge · Fokus & Pausen', keywords: 'timer fokus pause lernzeit uhr', route: '/tools?tab=pomodoro' },
-  { id: 'sounds', title: 'Klanglandschaften', sub: 'Werkzeuge · Regen, Café, Rauschen', keywords: 'sound musik regen cafe rauschen fokus audio', route: '/tools?tab=sounds' },
-  { id: 'calc', title: 'Wissenschaftlicher Rechner & Einheiten', sub: 'Werkzeuge · Mathe, Brüche, Umrechner', keywords: 'taschenrechner mathe rechnen sin cos einheiten umrechner', route: '/tools?tab=calc' },
-  { id: 'ptable', title: 'Interaktives Periodensystem', sub: 'Werkzeuge · 118 Elemente & Schalenmodell', keywords: 'chemie elemente pse atome bohr schalenmodell', route: '/tools?tab=ptable' },
-  { id: 'visuals', title: 'Animierte Grafik-Bibliothek', sub: 'Werkzeuge · 30+ interaktive Modelle', keywords: 'diagramm grafik animation physik biologie schaltkreis', route: '/tools?tab=visuals' },
-  { id: 'models3d', title: 'Interaktive 3D-Modelle', sub: 'Werkzeuge · DNA, Moleküle, Herz, Zelle, Kristalle, 3D', keywords: '3d modell dna molekül wasser benzol herz zelle kristall sonnensystem vektor würfel', route: '/tools?tab=models3d' },
-  { id: 'code', title: 'Code-Playground (Python, JS, SQL, Java)', sub: 'Werkzeuge · Programmieren, SQLite & Ausführen', keywords: 'programmieren javascript python sql sqlite datenbank editor konsole', route: '/tools?tab=code' },
-  { id: 'notes', title: 'Notizblock & Schmierblatt', sub: 'Werkzeuge · Text & Zeichnen', keywords: 'notizen schreiben zeichnen skizze whiteboard', route: '/tools?tab=notes' },
-  { id: 'breath', title: 'Atemübung (4-7-8 & Box)', sub: 'Werkzeuge · Entspannung & Fokus', keywords: 'atmen entspannung stress pause prüfungsangst', route: '/tools?tab=breath' },
-  { id: 'piano', title: 'Klavier, Musiktheorie & Metronom', sub: 'Werkzeuge · Tonleitern, Akkorde, Takt', keywords: 'musik klavier piano akkorde tonleiter metronom', route: '/tools?tab=piano' },
-  { id: 'plan', title: 'Arbeitsplanung', sub: 'Werkzeuge · Tagesplan & Energie-Profil', keywords: 'arbeitsplan zeitplan aufgaben planen', route: '/tools?tab=plan' },
-  { id: 'labs', title: 'Funktionsplotter & Mathe-Labor', sub: 'Werkzeuge · Graphen & Kurven', keywords: 'funktion plot graph parabel kurve ableitung', route: '/tools?tab=labs' },
-];
+const GROUP_NAME = Object.fromEntries(TOOL_GROUPS.map((g) => [g.id, g.label]));
+
+export const SEARCHABLE_TOOLS: SearchToolItem[] = TOOL_CATALOG.map((t) => ({
+  id: t.id === 'periodic' ? 'ptable' : t.id,
+  title: t.label,
+  sub: `Werkzeuge · ${GROUP_NAME[t.group] ?? t.group}`,
+  keywords: `${t.desc} ${t.keywords}`,
+  route: `/tools?tab=${t.id}`,
+}));
 
 export type SearchHit =
   | { kind: 'course'; id: string; title: string; sub: string }
   | { kind: 'deck'; id: string; title: string; sub: string }
+  | { kind: 'homework'; id: string; title: string; sub: string; courseId?: string }
   | { kind: 'skill'; id: string; title: string; sub: string }
   | { kind: 'exam'; id: string; title: string; sub: string }
   | { kind: 'todo'; id: string; title: string; sub: string }
@@ -68,7 +67,7 @@ export function snippetAround(text: string, word: string, size = 70): string {
  * and cards (front, back, tags, hint – a match in the question ranks first).
  */
 export function searchAll(
-  data: { courses: SCourse[]; decks: SDeck[]; skills?: SSkill[]; exams?: SExam[]; todos?: STodo[] },
+  data: { courses: SCourse[]; decks: SDeck[]; skills?: SSkill[]; exams?: SExam[]; todos?: STodo[]; homework?: SHw[] },
   query: string,
   max: { cards: number; other: number } = { cards: 20, other: 6 },
 ): SearchHit[] {
@@ -87,6 +86,20 @@ export function searchAll(
     .filter((d) => all(d.name))
     .slice(0, max.other)
     .map((d) => ({ kind: 'deck', id: d.id, title: d.name, sub: `${courseName.get(d.courseId) ?? ''} · ${d.cards.length} Karten` }));
+  const homework: SearchHit[] = (data.homework ?? [])
+    .filter((h) => h.status !== 'done' && all(`${h.title} ${h.notes ?? ''} ${courseName.get(h.courseId ?? '') ?? ''}`))
+    .slice(0, max.other)
+    .map((h) => {
+      const cName = h.courseId ? courseName.get(h.courseId) : undefined;
+      const parts = [cName, h.dueDate ? `fällig ${h.dueDate}` : undefined].filter(Boolean);
+      return {
+        kind: 'homework',
+        id: h.id,
+        title: h.title,
+        sub: parts.length ? parts.join(' · ') : 'Hausaufgabe',
+        ...(h.courseId ? { courseId: h.courseId } : {}),
+      };
+    });
   const skills: SearchHit[] = (data.skills ?? [])
     .filter((s) => all(`${s.title} ${s.topic}`))
     .slice(0, max.other)
@@ -119,5 +132,5 @@ export function searchAll(
       cards.push({ hit: { kind: 'card', id: c.id, deckId: d.id, title: f, sub: d.name, snippet: snippetAround(snippetSrc, term), term }, rank, i: i++ });
     }
   cards.sort((a, b) => a.rank - b.rank || a.i - b.i);
-  return [...courses, ...decks, ...skills, ...exams, ...todos, ...tools, ...files, ...cards.slice(0, max.cards).map((x) => x.hit)];
+  return [...courses, ...decks, ...homework, ...skills, ...exams, ...todos, ...tools, ...files, ...cards.slice(0, max.cards).map((x) => x.hit)];
 }

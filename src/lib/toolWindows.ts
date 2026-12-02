@@ -4,7 +4,7 @@
  */
 import { useSyncExternalStore } from 'react';
 
-export type ToolWindowId = 'pomodoro' | 'todos' | 'sounds' | 'notes' | 'calc' | 'logic';
+export type ToolWindowId = 'pomodoro' | 'todos' | 'sounds' | 'notes' | 'calc';
 
 export type ToolWindowState = {
   open: boolean;
@@ -16,14 +16,13 @@ export type ToolWindowState = {
 
 type WindowsMap = Record<ToolWindowId, ToolWindowState>;
 
-let zCounter = 46;
+let zCounter = 45;
 let state: WindowsMap = {
   pomodoro: { open: false, minimized: false, z: 40 },
   todos: { open: false, minimized: false, z: 41 },
   sounds: { open: false, minimized: false, z: 42 },
   notes: { open: false, minimized: false, z: 43 },
   calc: { open: false, minimized: false, z: 44 },
-  logic: { open: false, minimized: false, z: 45 },
 };
 
 const listeners = new Set<() => void>();

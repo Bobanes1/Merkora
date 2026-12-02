@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { deckFileBlob } from '../lib/deckFiles';
-import { inTauri, isAndroid } from '../lib/desktop';
+import { inTauri, isAndroid, openLocalPath } from '../lib/desktop';
 import { FILE_KIND_LABEL, fileKind } from '../lib/fileKind';
 import { openPdf } from '../lib/files';
 import type { Slide } from '../lib/officeHtml';
@@ -23,8 +23,8 @@ type Content =
   | { kind: 'table'; rows: string[][] }
   | { kind: 'text'; text: string };
 
-async function load(file: DeckFile): Promise<Content> {
-  const blob = await deckFileBlob(file.id);
+async function load(file: DeckFile, directBlob?: Blob): Promise<Content> {
+  const blob = directBlob ?? (await deckFileBlob(file.id));
   if (!blob) return { kind: 'missing' };
   const k = fileKind(file.name, file.type ?? 'application/pdf');
   if (k === 'pdf') return { kind: 'pdf', blob };
@@ -134,7 +134,19 @@ function PdfDocument({ blob }: { blob: Blob }) {
 }
 
 /** Full-screen view of a material file: PDF (document or slides), Word, PowerPoint, text, Markdown, CSV. */
-export function FileViewer({ file, deck, onClose }: { file: DeckFile; deck?: Deck; onClose: () => void }) {
+export function FileViewer({
+  file,
+  deck,
+  blob: directBlob,
+  localPath,
+  onClose,
+}: {
+  file: DeckFile;
+  deck?: Deck;
+  blob?: Blob;
+  localPath?: string;
+  onClose: () => void;
+}) {
   const [content, setContent] = useState<Content>({ kind: 'loading' });
   const [mode, setMode] = useState<'doc' | 'slides'>('doc');
   const [msg, setMsg] = useState('');
@@ -142,13 +154,13 @@ export function FileViewer({ file, deck, onClose }: { file: DeckFile; deck?: Dec
 
   useEffect(() => {
     let alive = true;
-    load(file)
+    load(file, directBlob)
       .then((c) => alive && setContent(c))
       .catch((e) => alive && setContent({ kind: 'error', text: `Die Datei konnte nicht angezeigt werden: ${(e as Error).message}` }));
     return () => {
       alive = false;
     };
-  }, [file.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [file.id, directBlob]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
@@ -156,10 +168,18 @@ export function FileViewer({ file, deck, onClose }: { file: DeckFile; deck?: Dec
   }, [onClose]);
 
   const save = async () => {
-    const blob = await deckFileBlob(file.id);
+    const blob = directBlob ?? (await deckFileBlob(file.id));
     if (blob) download(file.name, blob, file.type);
   };
   const openOutside = async () => {
+    if (localPath) {
+      try {
+        await openLocalPath(localPath);
+      } catch (e) {
+        setMsg(String(e));
+      }
+      return;
+    }
     const { invoke } = await import('@tauri-apps/api/core');
     try {
       await invoke('open_media_file', { id: file.id, name: file.name });

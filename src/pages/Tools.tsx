@@ -1,28 +1,16 @@
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { IconChevronDown, IconHome, IconMoon } from '../components/Icons';
 import { Sheet } from '../components/Sheet';
 import { Lab, LAB_DEFAULTS, LAB_TITLES } from '../components/labs/Labs';
-import { AlgoLabTool } from '../components/tools/AlgoLabTool';
 import { BreathingTool } from '../components/tools/BreathingTool';
 import { CalculatorTool } from '../components/tools/CalculatorTool';
-import { CodePlaygroundTool } from '../components/tools/CodePlaygroundTool';
-import { FocusRoomOverlay } from '../components/tools/FocusRoomOverlay';
-import { GradeCalcTool } from '../components/tools/GradeCalcTool';
-import { HomeworkStudio } from '../components/tools/HomeworkStudio';
-import { LogicSimTool } from '../components/tools/LogicSimTool';
-import { Models3DTool } from '../components/tools/Models3DTool';
-import { NetLabTool } from '../components/tools/NetLabTool';
-import { PeriodicTableTool } from '../components/tools/PeriodicTableTool';
-import { PianoTool } from '../components/tools/PianoTool';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
 import { ScratchpadTool } from '../components/tools/ScratchpadTool';
 import { SoundsTool } from '../components/tools/SoundsTool';
 import { ToolsHub } from '../components/tools/ToolsHub';
 import { ToolsTopbar } from '../components/tools/ToolsTopbar';
 import { TOOL_ICONS } from '../components/tools/toolIcons';
-import { VisualLibraryTool } from '../components/tools/VisualLibraryTool';
-import { WhiteboardTool } from '../components/tools/WhiteboardTool';
 import { WorkPlanner } from '../components/tools/WorkPlanner';
 import { useAmbient } from '../lib/ambient';
 import { usePhone } from '../lib/phone';
@@ -42,6 +30,19 @@ import {
 import { DAY, dayKey } from '../lib/util';
 import CalendarPage from './Calendar';
 import Todos from './Todos';
+
+const AlgoLabTool = lazy(() => import('../components/tools/AlgoLabTool').then((m) => ({ default: m.AlgoLabTool })));
+const CodePlaygroundTool = lazy(() => import('../components/tools/CodePlaygroundTool').then((m) => ({ default: m.CodePlaygroundTool })));
+const FocusRoomOverlay = lazy(() => import('../components/tools/FocusRoomOverlay').then((m) => ({ default: m.FocusRoomOverlay })));
+const GradeCalcTool = lazy(() => import('../components/tools/GradeCalcTool').then((m) => ({ default: m.GradeCalcTool })));
+const LogicSimTool = lazy(() => import('../components/tools/LogicSimTool').then((m) => ({ default: m.LogicSimTool })));
+const Models3DTool = lazy(() => import('../components/tools/Models3DTool').then((m) => ({ default: m.Models3DTool })));
+const NetLabTool = lazy(() => import('../components/tools/NetLabTool').then((m) => ({ default: m.NetLabTool })));
+const PeriodicTableTool = lazy(() => import('../components/tools/PeriodicTableTool').then((m) => ({ default: m.PeriodicTableTool })));
+const TradingSimTool = lazy(() => import('../components/tools/TradingSimTool').then((m) => ({ default: m.TradingSimTool })));
+const PianoTool = lazy(() => import('../components/tools/PianoTool').then((m) => ({ default: m.PianoTool })));
+const VisualLibraryTool = lazy(() => import('../components/tools/VisualLibraryTool').then((m) => ({ default: m.VisualLibraryTool })));
+const WhiteboardTool = lazy(() => import('../components/tools/WhiteboardTool').then((m) => ({ default: m.WhiteboardTool })));
 
 const RECENT_KEY = 'merkora.recentTools';
 
@@ -134,10 +135,18 @@ function ToolPicker({
  */
 export default function Tools() {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const tab = resolveToolTab(params.get('tab'));
   const phone = usePhone();
   const [recentIds, setRecentIds] = useState<ToolId[]>(() => readRecentTools());
   const [focusRoom, setFocusRoom] = useState(false);
+
+  useEffect(() => {
+    if (params.get('tab') === 'homework') {
+      const doc = params.get('doc');
+      navigate(doc ? `/homework?doc=${encodeURIComponent(doc)}` : '/homework', { replace: true });
+    }
+  }, [params, navigate]);
 
   const setTab = (id: ToolsRouteTab) => {
     if (id === 'hub') setParams({}, { replace: true });
@@ -201,6 +210,7 @@ export default function Tools() {
 
   const content = (
     <div className="tools-content" key={tab}>
+      <Suspense fallback={<section className="panel muted small">Werkzeug wird geladen …</section>}>
       {(tab === 'hub' || tab === 'focus') && (
         <ToolsHub
           badges={badges}
@@ -211,8 +221,6 @@ export default function Tools() {
       )}
 
       {tab === 'todos' && <Todos embedded />}
-
-      {tab === 'homework' && <HomeworkStudio />}
 
       {tab === 'plan' && <WorkPlanner />}
 
@@ -285,7 +293,10 @@ export default function Tools() {
 
       {tab === 'periodic' && <PeriodicTableTool />}
 
+      {tab === 'trading' && <TradingSimTool />}
+
       {tab === 'piano' && <PianoTool />}
+      </Suspense>
     </div>
   );
 
@@ -300,7 +311,11 @@ export default function Tools() {
       <div className="page tools-page" data-mode={tab}>
         {tab !== 'hub' && tab !== 'focus' && <ToolPicker tab={tab} setTab={selectTool} badges={badges} />}
         {content}
-        {showFocus && <FocusRoomOverlay onClose={closeFocus} />}
+        {showFocus && (
+          <Suspense fallback={null}>
+            <FocusRoomOverlay onClose={closeFocus} />
+          </Suspense>
+        )}
       </div>
     );
   }
@@ -321,7 +336,11 @@ export default function Tools() {
         )}
         {content}
       </div>
-      {showFocus && <FocusRoomOverlay onClose={closeFocus} />}
+      {showFocus && (
+        <Suspense fallback={null}>
+          <FocusRoomOverlay onClose={closeFocus} />
+        </Suspense>
+      )}
     </div>
   );
 }

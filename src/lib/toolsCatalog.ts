@@ -2,7 +2,6 @@ import type { ToolWindowId } from './toolWindows';
 
 export type ToolId =
   | 'todos'
-  | 'homework'
   | 'plan'
   | 'exams'
   | 'grades'
@@ -21,6 +20,7 @@ export type ToolId =
   | 'calc'
   | 'labs'
   | 'periodic'
+  | 'trading'
   | 'piano';
 
 export type ToolsRouteTab = 'hub' | ToolId;
@@ -51,13 +51,6 @@ export const TOOL_CATALOG: ToolMeta[] = [
     desc: 'Aufgaben nach Fälligkeit, Priorität, Deck & Lernplan organisieren.',
     keywords: 'aufgaben liste check todo erledigen',
     popupId: 'todos',
-  },
-  {
-    id: 'homework',
-    group: 'plan',
-    label: 'Hausaufgaben-Studio',
-    desc: 'PDF, Fotos & Word-Blätter hochladen, ausfüllen, mit KI klären & downloaden.',
-    keywords: 'hausaufgaben arbeitsblatt pdf word docx ausfüllen bearbeiten tutor download',
   },
   {
     id: 'plan',
@@ -131,7 +124,6 @@ export const TOOL_CATALOG: ToolMeta[] = [
     label: 'Logik-Labor',
     desc: 'Logikgatter per Drag & Drop, Wahrheitstabellen & CPU-Simulator.',
     keywords: 'logisim gatter and or xor cpu alu schaltung digitaltechnik computer',
-    popupId: 'logic',
   },
   {
     id: 'algo',
@@ -168,6 +160,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     label: 'Periodensystem',
     desc: 'Alle 118 Elemente mit Datenblatt & Schalenmodell.',
     keywords: 'chemie elemente pse periodensystem',
+  },
+  {
+    id: 'trading',
+    group: 'stem',
+    label: 'Börsen-Simulator',
+    desc: 'Aktienmarkt lernen & mit virtuellem Geld an echten Börsenkursen (TradingView) oder im Offline-Trainingsmarkt handeln.',
+    keywords: 'trading aktien börse tradingview etf depot simulator finanzen kurse chart paper',
   },
   {
     id: 'whiteboard',

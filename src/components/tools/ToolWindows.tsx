@@ -3,10 +3,9 @@ import { fmtClock, usePomodoro } from '../../lib/pomodoro';
 import { remaining } from '../../lib/pomodoroRule';
 import { useStore } from '../../lib/store';
 import { useToolWindows } from '../../lib/toolWindows';
-import { IconChecklist, IconCode, IconHeadphones, IconNote, IconTarget, IconTimer } from '../Icons';
+import { IconChecklist, IconHeadphones, IconNote, IconTarget, IconTimer } from '../Icons';
 import { CalculatorTool } from './CalculatorTool';
 import { FloatingWindow } from './FloatingWindow';
-import { LogicSimTool } from './LogicSimTool';
 import { PomodoroTool } from './PomodoroTool';
 import { ScratchpadTool } from './ScratchpadTool';
 import { SoundsTool } from './SoundsTool';
@@ -14,7 +13,7 @@ import { TodoTool } from './TodoTool';
 
 /**
  * Global overlay that renders open floating tool popups
- * (Pomodoro, To-dos, Klänge, Notizblock, Rechner, Logik-Labor) across all pages of the app.
+ * (Pomodoro, To-dos, Klänge, Notizblock, Rechner) across all pages of the app.
  */
 export function ToolWindows() {
   const wins = useToolWindows();
@@ -84,17 +83,6 @@ export function ToolWindows() {
         width={310}
       >
         <CalculatorTool compact />
-      </FloatingWindow>
-
-      <FloatingWindow
-        id="logic"
-        win={wins.logic}
-        title="Logik-Labor (Logisim & CPU)"
-        icon={<IconCode size={15} />}
-        defaultPos={{ right: 40, bottom: 60 }}
-        width={560}
-      >
-        <LogicSimTool compact />
       </FloatingWindow>
     </div>
   );

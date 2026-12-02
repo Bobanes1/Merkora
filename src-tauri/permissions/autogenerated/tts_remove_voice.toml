@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tts-remove-voice"
+description = "Enables the tts_remove_voice command without any pre-configured scope."
+commands.allow = ["tts_remove_voice"]
+
+[[permission]]
+identifier = "deny-tts-remove-voice"
+description = "Denies the tts_remove_voice command without any pre-configured scope."
+commands.deny = ["tts_remove_voice"]

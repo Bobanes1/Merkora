@@ -1,26 +1,27 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { watchAquarium } from './components/Aquarium';
 import { watchLevelUps } from './lib/uiSound';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import SyncCallback from './pages/SyncCallback';
 import { AppLayout } from './components/AppLayout';
 import { ConsentBanner } from './components/Consent';
 import { Toaster } from './components/Jobs';
 import { AnkiDropHost } from './components/AnkiDropHost';
 import Dashboard from './pages/Dashboard';
-import DeckPage from './pages/Deck';
-import ForgotKey from './pages/ForgotKey';
 import Library from './pages/Library';
-import Settings from './pages/Settings';
-import Stats from './pages/Stats';
-import Skills from './pages/Skills';
-import SkillPage from './pages/SkillPage';
-import Tools from './pages/Tools';
-import { HomeworkStudio } from './components/tools/HomeworkStudio';
 import Setup from './pages/Setup';
 import { useStore } from './lib/store';
 import { useApplyTheme } from './lib/theme';
 import { setTrayMode } from './lib/desktop';
+
+const DeckPage = lazy(() => import('./pages/Deck'));
+const ForgotKey = lazy(() => import('./pages/ForgotKey'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Stats = lazy(() => import('./pages/Stats'));
+const Skills = lazy(() => import('./pages/Skills'));
+const SkillPage = lazy(() => import('./pages/SkillPage'));
+const Tools = lazy(() => import('./pages/Tools'));
+const SyncCallback = lazy(() => import('./pages/SyncCallback'));
+const HomeworkStudio = lazy(() => import('./components/tools/HomeworkStudio').then((m) => ({ default: m.HomeworkStudio })));
 
 /** First visit: ask for the AI key (skippable) before showing the overview – instead of a login. */
 function DashboardGate() {
@@ -58,26 +59,28 @@ export default function App() {
   }, [trayOnClose]);
   return (
     <>
-      <Routes>
-        <Route path="/" element={<Setup />} />
-        <Route path="/login" element={<Navigate to="/" replace />} />
-        <Route path="/forgot-password" element={<ForgotKey />} />
-        <Route path="/dashboard" element={<DashboardGate />} />
-        <Route path="/library" element={<AppLayout><Library /></AppLayout>} />
-        <Route path="/library/:ws" element={<AppLayout><Library /></AppLayout>} />
-        <Route path="/library/:ws/:course" element={<AppLayout><Library /></AppLayout>} />
-        <Route path="/library/:ws/:course/:deck" element={<AppLayout><DeckPage /></AppLayout>} />
-        <Route path="/settings" element={<AppLayout><Settings /></AppLayout>} />
-        <Route path="/calendar" element={<Navigate to="/tools?tab=exams" replace />} />
-        <Route path="/stats" element={<AppLayout><Stats /></AppLayout>} />
-        <Route path="/skills" element={<AppLayout><Skills /></AppLayout>} />
-        <Route path="/todos" element={<TodosRedirect />} />
-        <Route path="/skills/:id" element={<AppLayout><SkillPage /></AppLayout>} />
-        <Route path="/homework" element={<AppLayout><div className="page wide"><HomeworkStudio /></div></AppLayout>} />
-        <Route path="/tools" element={<AppLayout><Tools /></AppLayout>} />
-        <Route path="/sync-callback" element={<SyncCallback />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
-      </Routes>
+      <Suspense fallback={<div className="page muted small" style={{ padding: 24 }}>Lädt …</div>}>
+        <Routes>
+          <Route path="/" element={<Setup />} />
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          <Route path="/forgot-password" element={<ForgotKey />} />
+          <Route path="/dashboard" element={<DashboardGate />} />
+          <Route path="/library" element={<AppLayout><Library /></AppLayout>} />
+          <Route path="/library/:ws" element={<AppLayout><Library /></AppLayout>} />
+          <Route path="/library/:ws/:course" element={<AppLayout><Library /></AppLayout>} />
+          <Route path="/library/:ws/:course/:deck" element={<AppLayout><DeckPage /></AppLayout>} />
+          <Route path="/settings" element={<AppLayout><Settings /></AppLayout>} />
+          <Route path="/calendar" element={<Navigate to="/tools?tab=exams" replace />} />
+          <Route path="/stats" element={<AppLayout><Stats /></AppLayout>} />
+          <Route path="/skills" element={<AppLayout><Skills /></AppLayout>} />
+          <Route path="/todos" element={<TodosRedirect />} />
+          <Route path="/skills/:id" element={<AppLayout><SkillPage /></AppLayout>} />
+          <Route path="/homework" element={<AppLayout><div className="page wide"><HomeworkStudio /></div></AppLayout>} />
+          <Route path="/tools" element={<AppLayout><Tools /></AppLayout>} />
+          <Route path="/sync-callback" element={<SyncCallback />} />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+      </Suspense>
       <ConsentBanner />
       <Toaster />
       <AnkiDropHost />

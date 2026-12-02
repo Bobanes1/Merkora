@@ -316,3 +316,25 @@ export const ttsUninstallAll = () => invoke<TtsStatus>('tts_uninstall_all');
 export const ttsSpeakWavB64 = (voiceId: string, text: string) => invoke<string>('tts_speak', { voiceId, text });
 export const ttsCancel = () => (isDesktop && !isAndroid ? invoke<void>('tts_cancel').catch(() => undefined) : Promise.resolve());
 
+// ---------- linked local folders (desktop only) ----------
+export type LocalDiskEntry = {
+  relPath: string;
+  name: string;
+  size: number;
+  mtimeMs: number;
+};
+
+export async function pickLocalFolder(title = 'Ordner mit Folien oder Aufgaben wählen'): Promise<string | null> {
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const r = await open({ directory: true, multiple: false, title });
+  return typeof r === 'string' ? r : null;
+}
+
+export const scanLocalFolder = (path: string, recursive = true) =>
+  invoke<LocalDiskEntry[]>('scan_local_folder', { path, recursive });
+
+export const readLocalFile = (folderPath: string, relPath: string) =>
+  invoke<ArrayBuffer>('read_local_file', { folderPath, relPath });
+
+export const openLocalPath = (path: string) => invoke<void>('open_local_path', { path });
+

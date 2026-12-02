@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tts-uninstall-all"
+description = "Enables the tts_uninstall_all command without any pre-configured scope."
+commands.allow = ["tts_uninstall_all"]
+
+[[permission]]
+identifier = "deny-tts-uninstall-all"
+description = "Denies the tts_uninstall_all command without any pre-configured scope."
+commands.deny = ["tts_uninstall_all"]

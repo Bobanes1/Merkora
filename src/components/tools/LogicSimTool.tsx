@@ -8,7 +8,6 @@ import {
   LOGIC_PRESETS,
   NODE_SPECS,
   portPosition,
-  SEVEN_SEG_MAP,
   simulateCircuit,
   stepCpu,
   type Bit,
@@ -17,7 +16,8 @@ import {
   type LogicNode,
   type LogicNodeKind,
 } from '../../lib/logicSim';
-import { IconGrip, IconPause, IconPlay, IconRefresh, IconTrash } from '../Icons';
+import { IconPause, IconPlay, IconRefresh, IconTrash } from '../Icons';
+import { LogicNodeVisual, PaletteSymbolIcon, type GateNotation } from './LogicGateShapes';
 
 const CUSTOM_KEY = 'merkora.logic.circuits.v1';
 
@@ -60,37 +60,6 @@ const PALETTE_GROUPS: { label: string; kinds: LogicNodeKind[] }[] = [
   { label: 'Bausteine', kinds: ['HALF_ADDER', 'FULL_ADDER', 'MUX2', 'SR_LATCH', 'D_FF'] },
 ];
 
-/** Renders a 7-segment display inside a SEVENSEG node at `(x, y)` for a 4-bit value `0..15`. */
-function SevenSegSvg({ x, y, val }: { x: number; y: number; val: number }) {
-  const segs = SEVEN_SEG_MAP[val & 0xf] ?? SEVEN_SEG_MAP[0];
-  const ox = x + 18;
-  const oy = y + 14;
-  const on = '#22c55e';
-  const off = 'rgba(148,163,184,0.18)';
-  return (
-    <g>
-      <rect x={ox - 5} y={oy - 5} width={44} height={64} rx={6} fill="#0f172a" stroke="rgba(148,163,184,0.35)" strokeWidth={1} />
-      {/* a (top) */}
-      <rect x={ox + 5} y={oy} width={24} height={5} rx={2.5} fill={segs[0] ? on : off} />
-      {/* b (top-right) */}
-      <rect x={ox + 29} y={oy + 5} width={5} height={21} rx={2.5} fill={segs[1] ? on : off} />
-      {/* c (bottom-right) */}
-      <rect x={ox + 29} y={oy + 29} width={5} height={21} rx={2.5} fill={segs[2] ? on : off} />
-      {/* d (bottom) */}
-      <rect x={ox + 5} y={oy + 50} width={24} height={5} rx={2.5} fill={segs[3] ? on : off} />
-      {/* e (bottom-left) */}
-      <rect x={ox} y={oy + 29} width={5} height={21} rx={2.5} fill={segs[4] ? on : off} />
-      {/* f (top-left) */}
-      <rect x={ox} y={oy + 5} width={5} height={21} rx={2.5} fill={segs[5] ? on : off} />
-      {/* g (middle) */}
-      <rect x={ox + 5} y={oy + 25} width={24} height={5} rx={2.5} fill={segs[6] ? on : off} />
-      <text x={ox + 17} y={oy + 70} textAnchor="middle" fontSize={10} fill="currentColor" opacity={0.8}>
-        = {val}
-      </text>
-    </g>
-  );
-}
-
 export function LogicSimTool({
   compact = false,
   initialMode = 'circuit',
@@ -121,6 +90,7 @@ export function LogicSimTool({
   } | null>(null);
   const [clockRun, setClockRun] = useState(false);
   const [showTruth, setShowTruth] = useState(false);
+  const [notation, setNotation] = useState<GateNotation>('ansi');
   const [saveName, setSaveName] = useState('');
   const [saveOpen, setSaveOpen] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -483,7 +453,7 @@ export function LogicSimTool({
                             }
                           }}
                         >
-                          <IconGrip size={12} />
+                          <PaletteSymbolIcon kind={k} notation={notation} />
                           <span className="logic-add-name">{NODE_SPECS[k].short}</span>
                         </button>
                       );
@@ -507,9 +477,16 @@ export function LogicSimTool({
                 }}
               >
                 <defs>
-                  <pattern id="logic-grid" width="20" height="20" patternUnits="userSpaceOnUse">
-                    <path d="M 20 0 L 0 0 0 20" fill="none" stroke="currentColor" strokeOpacity="0.08" strokeWidth="1" />
+                  <pattern id="logic-grid" width="16" height="16" patternUnits="userSpaceOnUse">
+                    <circle cx="1.5" cy="1.5" r="0.9" fill="currentColor" fillOpacity="0.16" />
                   </pattern>
+                  <filter id="logic-led-glow" x="-40%" y="-40%" width="180%" height="180%">
+                    <feGaussianBlur stdDeviation="2.5" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
                 </defs>
                 <rect width="620" height="310" fill="url(#logic-grid)" />
 
@@ -578,45 +555,18 @@ export function LogicSimTool({
                       }
                     }}
                   >
-                    <rect
-                      x={node.x}
-                      y={node.y}
-                      width={spec.w}
-                      height={spec.h}
-                      rx={10}
-                      className={`logic-box kind-${spec.group}${swOn || ledOn ? ' on' : ''}`}
-                    />
-
-                    {node.kind === 'SEVENSEG' ? (
-                      <SevenSegSvg x={node.x} y={node.y} val={segVal} />
-                    ) : node.kind === 'LED' ? (
-                      <>
-                        <circle
-                          cx={node.x + spec.w / 2}
-                          cy={node.y + spec.h / 2}
-                          r={12}
-                          fill={ledOn ? '#22c55e' : 'rgba(148,163,184,0.22)'}
-                          stroke={ledOn ? '#86efac' : 'rgba(148,163,184,0.55)'}
-                          strokeWidth={2}
-                        />
-                        <text x={node.x + spec.w / 2} y={node.y + spec.h / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700} fill={ledOn ? '#052e16' : 'currentColor'}>
-                          {ledOn ? '1' : '0'}
-                        </text>
-                      </>
-                    ) : node.kind === 'INPUT' || node.kind === 'CLOCK' ? (
-                      <>
-                        <text x={node.x + spec.w / 2} y={node.y + 24} textAnchor="middle" fontSize={14} fontWeight={800} fill={swOn ? '#16a34a' : 'currentColor'}>
-                          {node.kind === 'CLOCK' ? (swOn ? '⎍ 1' : '⎍ 0') : swOn ? '1' : '0'}
-                        </text>
-                        <text x={node.x + spec.w / 2} y={node.y + 36} textAnchor="middle" fontSize={8.5} fill="currentColor" opacity={0.65}>
-                          {node.kind === 'CLOCK' ? 'TAKT' : 'KLICK'}
-                        </text>
-                      </>
-                    ) : (
-                      <text x={node.x + spec.w / 2} y={node.y + spec.h / 2 + 4} textAnchor="middle" fontSize={12} fontWeight={800} fill="currentColor">
-                        {spec.short}
-                      </text>
-                    )}
+                    <g transform={`translate(${node.x}, ${node.y})`}>
+                      <LogicNodeVisual
+                        kind={node.kind}
+                        w={spec.w}
+                        h={spec.h}
+                        notation={notation}
+                        inVals={inVals}
+                        outVals={outVals}
+                        active={swOn || ledOn}
+                        segVal={segVal}
+                      />
+                    </g>
 
                     {/* Node label underneath */}
                     {node.label && (
@@ -629,6 +579,7 @@ export function LogicSimTool({
                     {spec.inPorts.map((pLabel, pi) => {
                       const pos = portPosition(node, 'in', pi);
                       const high = inVals[pi] === 1;
+                      const showPinText = spec.group === 'block' || node.kind === 'SEVENSEG';
                       return (
                         <g
                           key={`in-${pi}`}
@@ -639,9 +590,17 @@ export function LogicSimTool({
                             if (wiring) completeWire(node.id, pi);
                           }}
                         >
-                          <circle cx={pos.x} cy={pos.y} r={5.5} className={`logic-pin${high ? ' high' : ''}${wiring ? ' target' : ''}`} />
-                          {spec.inPorts.length > 1 && (
-                            <text x={pos.x + 8} y={pos.y + 3} fontSize={8.5} fill="currentColor" opacity={0.68} pointerEvents="none">
+                          <circle cx={pos.x} cy={pos.y} r={5} className={`logic-pin${high ? ' high' : ''}${wiring ? ' target' : ''}`} />
+                          {showPinText && (
+                            <text
+                              x={pos.x + (node.kind === 'D_FF' && pi === 1 ? 19 : 13)}
+                              y={pos.y + 3}
+                              fontSize={8}
+                              fontWeight={600}
+                              fill="currentColor"
+                              opacity={0.74}
+                              pointerEvents="none"
+                            >
                               {pLabel}
                             </text>
                           )}
@@ -653,6 +612,7 @@ export function LogicSimTool({
                     {spec.outPorts.map((pLabel, po) => {
                       const pos = portPosition(node, 'out', po);
                       const high = outVals[po] === 1;
+                      const showPinText = spec.group === 'block' && spec.outPorts.length > 1;
                       return (
                         <g
                           key={`out-${po}`}
@@ -663,9 +623,18 @@ export function LogicSimTool({
                             setWiring({ fromId: node.id, fromPort: po, x: pos.x, y: pos.y });
                           }}
                         >
-                          <circle cx={pos.x} cy={pos.y} r={5.5} className={`logic-pin out${high ? ' high' : ''}`} />
-                          {spec.outPorts.length > 1 && (
-                            <text x={pos.x - 8} y={pos.y + 3} textAnchor="end" fontSize={8.5} fill="currentColor" opacity={0.68} pointerEvents="none">
+                          <circle cx={pos.x} cy={pos.y} r={5} className={`logic-pin out${high ? ' high' : ''}`} />
+                          {showPinText && (
+                            <text
+                              x={pos.x - 13}
+                              y={pos.y + 3}
+                              textAnchor="end"
+                              fontSize={8}
+                              fontWeight={600}
+                              fill="currentColor"
+                              opacity={0.74}
+                              pointerEvents="none"
+                            >
                               {pLabel}
                             </text>
                           )}
@@ -680,29 +649,21 @@ export function LogicSimTool({
               {paletteDrag?.moved && paletteDrag.overCanvas && (() => {
                 const spec = NODE_SPECS[paletteDrag.kind];
                 return (
-                  <g className="logic-drop-ghost" pointerEvents="none">
-                    <rect
-                      x={paletteDrag.svgX}
-                      y={paletteDrag.svgY}
-                      width={spec.w}
-                      height={spec.h}
-                      rx={9}
-                      fill="var(--mode-soft, var(--primary-soft))"
-                      fillOpacity={0.75}
-                      stroke="var(--mode, var(--primary))"
-                      strokeWidth={1.8}
-                      strokeDasharray="4 3"
+                  <g
+                    className="logic-drop-ghost"
+                    transform={`translate(${paletteDrag.svgX}, ${paletteDrag.svgY})`}
+                    opacity={0.72}
+                    pointerEvents="none"
+                  >
+                    <LogicNodeVisual
+                      kind={paletteDrag.kind}
+                      w={spec.w}
+                      h={spec.h}
+                      notation={notation}
+                      inVals={[]}
+                      outVals={[]}
+                      ghost
                     />
-                    <text
-                      x={paletteDrag.svgX + spec.w / 2}
-                      y={paletteDrag.svgY + spec.h / 2 + 4}
-                      textAnchor="middle"
-                      fontSize={11}
-                      fontWeight={700}
-                      fill="var(--mode-ink, var(--primary))"
-                    >
-                      {spec.short}
-                    </text>
                   </g>
                 );
               })()}
@@ -731,6 +692,24 @@ export function LogicSimTool({
             <button type="button" className={'btn sm ' + (showTruth ? 'primary' : 'outline')} onClick={() => setShowTruth((v) => !v)}>
               Wahrheitstabelle
             </button>
+            <div className="logic-notation-seg" role="group" aria-label="Schaltzeichen-Standard">
+              <button
+                type="button"
+                className={notation === 'ansi' ? 'active' : ''}
+                onClick={() => setNotation('ansi')}
+                title="Amerikanische Formsymbole wie in Logisim"
+              >
+                ANSI (Logisim)
+              </button>
+              <button
+                type="button"
+                className={notation === 'iec' ? 'active' : ''}
+                onClick={() => setNotation('iec')}
+                title="Europäische DIN/IEC-Rechtecksymbole (&, ≥1, =1)"
+              >
+                DIN (IEC)
+              </button>
+            </div>
             {selectedId && (
               <button type="button" className="btn ghost sm" onClick={() => removeNode(selectedId)}>
                 <IconTrash size={13} /> Baustein löschen

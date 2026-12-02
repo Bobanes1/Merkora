@@ -21,17 +21,26 @@ import {
 } from '../../lib/homework';
 import { ACCEPT_HOMEWORK_FILES, importHomeworkFile, parseHomeworkFile } from '../../lib/homeworkImport';
 import { useHomeworkDocs } from '../../lib/useHomework';
+import { pickAndLinkLocalFolder, supportsLiveFolders } from '../../lib/localFolders';
 import { buildMultiPagePdf, renderAnnotatedImageToJpeg } from '../../lib/pdfExport';
-import { useStore } from '../../lib/store';
-import { dayKey } from '../../lib/util';
+import { deleteHomeworkDoc, useStore } from '../../lib/store';
+import { undoable } from '../../lib/undo';
+import { accentFor, dayKey } from '../../lib/util';
+import { LocalFoldersPanel } from '../LocalFoldersPanel';
 import {
   IconBulb,
   IconCalendar,
   IconCheck,
+  IconChecklist,
   IconChevron,
   IconDoc,
   IconDownload,
+  IconEdit,
   IconFolder,
+  IconGrid,
+  IconImage,
+  IconMore,
+  IconNote,
   IconPlus,
   IconSparkle,
   IconTrash,
@@ -57,12 +66,26 @@ const STATUS_LABEL: Record<HomeworkStatus, string> = {
   done: 'Erledigt',
 };
 
+const STATUS_NEXT_LABEL: Record<HomeworkStatus, string> = {
+  open: 'Als „In Arbeit“ markieren',
+  progress: 'Als erledigt markieren',
+  done: 'Wieder öffnen',
+};
+
 const KIND_LABEL: Record<HomeworkDoc['kind'], string> = {
   task: 'Aufgabe',
   pdf: 'PDF',
   image: 'Bild',
   docx: 'DOCX',
   text: 'Blatt',
+};
+
+const KIND_STYLE: Record<HomeworkDoc['kind'], { icon: typeof IconDoc; color: string }> = {
+  task: { icon: IconChecklist, color: 'nav-c4' },
+  pdf: { icon: IconDoc, color: 'nav-c1' },
+  image: { icon: IconImage, color: 'nav-c3' },
+  docx: { icon: IconNote, color: 'nav-c2' },
+  text: { icon: IconNote, color: 'nav-c5' },
 };
 
 const BUCKET_META: Record<HomeworkDueBucket, { label: string; tone?: 'bad' | 'warn' }> = {
@@ -73,6 +96,25 @@ const BUCKET_META: Record<HomeworkDueBucket, { label: string; tone?: 'bad' | 'wa
   nodate: { label: 'Ohne Abgabedatum' },
   done: { label: 'Erledigt' },
 };
+
+const DUE_GROUP_COLOR: Record<HomeworkDueBucket, string> = {
+  overdue: 'nav-danger',
+  today: 'nav-c4',
+  week: 'nav-c4',
+  later: 'nav-c2',
+  nodate: 'nav-c2',
+  done: 'nav-c5',
+};
+
+function courseVars(courseId?: string) {
+  if (!courseId) return undefined;
+  const idx = accentFor(courseId);
+  return {
+    ['--nc' as string]: `var(--c${idx})`,
+    ['--nc-soft' as string]: `var(--c${idx}-soft)`,
+    ['--nc-ink' as string]: `var(--c${idx}-ink)`,
+  };
+}
 
 const uidAnn = () => `a_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
 
@@ -103,23 +145,26 @@ function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
  * - Supports quick assignments (with due date & notes) AND interactive worksheets (PDF, Photo, Word, Blank)
  * - Built-in AI Homework Tutor + export of completed PDF / JPG / DOCX / HTML
  */
-export function HomeworkStudio() {
+export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
   const data = useStore((s) => s.data);
   const courses = useMemo(() => data.courses.filter((c) => !c.archived), [data.courses]);
   const courseMap = useMemo(() => new Map(data.courses.map((c) => [c.id, c])), [data.courses]);
   const wsMap = useMemo(() => new Map(data.workspaces.map((w) => [w.id, w])), [data.workspaces]);
+  const embeddedCourse = courseId ? courseMap.get(courseId) : undefined;
 
   const [searchParams, setSearchParams] = useSearchParams();
   const { docs, loaded, persist: persistDocs } = useHomeworkDocs();
 
   const [activeId, setActiveId] = useState<string | null>(() => searchParams.get('doc'));
   const [groupBy, setGroupBy] = useState<GroupMode>('course');
-  const [courseFilter, setCourseFilter] = useState<string>(() => searchParams.get('course') ?? '__all__');
+  const [courseFilter, setCourseFilter] = useState<string>(() => courseId ?? searchParams.get('course') ?? '__all__');
   const [showDone, setShowDone] = useState(false);
+  const [rowMenuId, setRowMenuId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Quick-add form state
   const [quickTitle, setQuickTitle] = useState('');
-  const [quickCourse, setQuickCourse] = useState<string>(() => searchParams.get('course') ?? '');
+  const [quickCourse, setQuickCourse] = useState<string>(() => courseId ?? searchParams.get('course') ?? '');
   const [quickDue, setQuickDue] = useState('');
   const [busyImport, setBusyImport] = useState(false);
   const [importErr, setImportErr] = useState('');
@@ -158,12 +203,33 @@ export function HomeworkStudio() {
   useEffect(() => {
     const qDoc = searchParams.get('doc');
     const qCourse = searchParams.get('course');
-    if (qDoc && qDoc !== activeId) setActiveId(qDoc);
-    if (qCourse) {
+    if (qDoc !== activeId) setActiveId(qDoc);
+    if (!courseId && qCourse) {
       setCourseFilter(qCourse);
       setQuickCourse(qCourse);
     }
-  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [searchParams, courseId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Close row menu / delete confirmation on outside click or Escape
+  useEffect(() => {
+    if (!rowMenuId && !confirmDeleteId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setRowMenuId(null);
+        setConfirmDeleteId(null);
+      }
+    };
+    const onPointer = (e: PointerEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      if (rowMenuId && !targetEl?.closest('.hw-menu-wrap')) setRowMenuId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointer);
+    };
+  }, [rowMenuId, confirmDeleteId]);
 
   const openDoc = (id: string | null) => {
     setActiveId(id);
@@ -173,7 +239,10 @@ export function HomeworkStudio() {
     setSearchParams(next, { replace: true });
   };
 
-  const activeDoc = useMemo(() => docs.find((d) => d.id === activeId) ?? null, [docs, activeId]);
+  const activeDoc = useMemo(
+    () => docs.find((d) => d.id === activeId && (!courseId || d.courseId === courseId)) ?? null,
+    [docs, activeId, courseId],
+  );
   const updateActiveDoc = (fn: (d: HomeworkDoc) => HomeworkDoc) => {
     if (!activeId) return;
     persistDocs((list) => list.map((d) => (d.id === activeId ? { ...fn(d), updatedAt: Date.now() } : d)));
@@ -264,17 +333,18 @@ export function HomeworkStudio() {
   }, [activeDoc?.chat.length, tutorBusy]);
 
   const defaultCourseForNew = (): string | undefined => {
+    if (courseId) return courseId;
     if (quickCourse) return quickCourse;
     if (courseFilter !== '__all__' && courseFilter !== '__none__') return courseFilter;
     return undefined;
   };
 
-  const handleFile = async (file: File) => {
+  const handleFile = async (file: File, overrideCourseId?: string) => {
     setBusyImport(true);
     setImportErr('');
     try {
       const newDoc = await importHomeworkFile(file, {
-        courseId: defaultCourseForNew(),
+        courseId: overrideCourseId ?? defaultCourseForNew(),
         dueDate: quickDue || undefined,
       });
       persistDocs((prev) => [newDoc, ...prev]);
@@ -374,12 +444,11 @@ export function HomeworkStudio() {
     persistDocs((prev) => prev.map((d) => (d.id === doc.id ? { ...d, status: next, updatedAt: Date.now() } : d)));
   };
 
-  const deleteHomework = async (doc: HomeworkDoc) => {
-    if (doc.mediaId) {
-      await mediaDeleteMany([doc.mediaId]).catch(() => undefined);
-    }
-    if (activeId === doc.id) openDoc(null);
-    persistDocs((prev) => prev.filter((d) => d.id !== doc.id));
+  const deleteHomework = (doc: HomeworkDoc) => {
+    undoable(`Hausaufgabe „${doc.title}“ gelöscht`, () => {
+      if (activeId === doc.id) openDoc(null);
+      deleteHomeworkDoc(doc.id);
+    });
   };
 
   const onFileInput = (e: ChangeEvent<HTMLInputElement>) => {
@@ -636,23 +705,25 @@ export function HomeworkStudio() {
     }
   };
 
-  const courseLinkOf = (courseId?: string): string | null => {
-    if (!courseId) return null;
-    const c = courseMap.get(courseId);
+  const courseLinkOf = (cid?: string): string | null => {
+    if (!cid) return null;
+    const c = courseMap.get(cid);
     if (!c) return null;
     const ws = wsMap.get(c.workspaceId);
-    return ws ? `/library/${ws.slug}/${c.slug}` : null;
+    return ws ? `/library/${ws.slug}/${c.slug}?tab=homework` : null;
   };
 
   // ==================== VIEW 1: CENTRAL HOMEWORK HUB ====================
   if (!activeDoc) {
     const today = dayKey(Date.now());
     const sortedAll = sortHomeworkDocs(docs, today);
-    const openCount = sortedAll.filter((d) => d.status !== 'done').length;
-    const doneCount = sortedAll.length - openCount;
+    const scopedDocs = courseId ? sortedAll.filter((d) => d.courseId === courseId) : sortedAll;
+    const openCount = scopedDocs.filter((d) => d.status !== 'done').length;
+    const doneCount = scopedDocs.length - openCount;
 
-    const visibleDocs = sortedAll.filter((d) => {
+    const visibleDocs = scopedDocs.filter((d) => {
       if (!showDone && d.status === 'done') return false;
+      if (courseId) return true;
       if (courseFilter === '__none__') return !d.courseId || !courseMap.has(d.courseId);
       if (courseFilter !== '__all__') return d.courseId === courseFilter;
       return true;
@@ -663,51 +734,132 @@ export function HomeworkStudio() {
       const due = d.status !== 'done' ? formatDueLabel(d.dueDate, today) : null;
       const isDone = d.status === 'done';
       const annCount = Object.values(d.annotations).reduce((n, list) => n + list.length, 0);
+      const ks = KIND_STYLE[d.kind];
+      const KindIcon = ks.icon;
+      const isMenuOpen = rowMenuId === d.id;
+      const isConfirm = confirmDeleteId === d.id;
 
       return (
-        <div key={d.id} className={`chw-row status-${d.status}`}>
-          <button
-            type="button"
-            className={`chw-check status-${d.status}`}
-            title={`Status: ${STATUS_LABEL[d.status]} (klicken zum Wechseln)`}
-            aria-label={`Status von „${d.title}“ ändern`}
-            onClick={() => toggleDocStatus(d)}
-          >
-            {isDone ? <IconCheck size={12} /> : d.status === 'progress' ? <span className="chw-dot" /> : null}
-          </button>
-
-          <button type="button" className="chw-main" onClick={() => openDoc(d.id)}>
-            <div className="chw-title-line">
-              <b className={isDone ? 'done' : ''}>{d.title}</b>
-              {showCourseChip && c && <span className="hw-course-chip">{c.name}</span>}
-              {d.kind !== 'task' && <span className={`hw-kind kind-${d.kind}`}>{KIND_LABEL[d.kind]}</span>}
-              {d.status === 'progress' && <span className="chw-state-chip">In Arbeit</span>}
-            </div>
-            {(d.notes || annCount > 0) && (
-              <p className="chw-notes">
-                {d.notes ? d.notes : `${d.pageCount} ${d.pageCount === 1 ? 'Seite' : 'Seiten'} · ${annCount} Einträge`}
-              </p>
-            )}
-          </button>
-
-          <div className="chw-right">
-            {due && (
-              <span className={`hw-due-pill tone-${due.tone}`}>
-                <IconCalendar size={11} /> {due.text}
-              </span>
-            )}
-            <button type="button" className="btn ghost sm" onClick={() => openDoc(d.id)}>
-              {d.kind === 'task' ? 'Öffnen' : 'Bearbeiten'}
-            </button>
+        <div key={d.id} className={`chw-card status-${d.status}${isConfirm ? ' confirming' : ''}`}>
+          <div className="chw-row">
             <button
               type="button"
-              className="icon-btn sm"
-              aria-label={`„${d.title}“ löschen`}
-              onClick={() => void deleteHomework(d)}
+              className={`chw-check status-${d.status}`}
+              title={`Status: ${STATUS_LABEL[d.status]} (klicken zum Wechseln)`}
+              aria-label={`Status von „${d.title}“ ändern`}
+              onClick={() => toggleDocStatus(d)}
             >
-              <IconTrash size={14} />
+              {isDone ? <IconCheck size={12} /> : d.status === 'progress' ? <span className="chw-dot" /> : null}
             </button>
+
+            <span className={`hw-kind-ico ${ks.color}`} aria-hidden="true" title={KIND_LABEL[d.kind]}>
+              <KindIcon size={15} />
+            </span>
+
+            <button type="button" className="chw-main" onClick={() => openDoc(d.id)}>
+              <div className="chw-title-line">
+                <b className={isDone ? 'done' : ''}>{d.title}</b>
+                {showCourseChip && c && (
+                  <span className="hw-course-chip" style={courseVars(c.id)}>
+                    {c.name}
+                  </span>
+                )}
+                {d.kind !== 'task' && <span className={`hw-kind kind-${d.kind}`}>{KIND_LABEL[d.kind]}</span>}
+                {d.status === 'progress' && <span className="chw-state-chip">In Arbeit</span>}
+              </div>
+              {(d.notes || annCount > 0) && (
+                <p className="chw-notes">
+                  {d.notes ? d.notes : `${d.pageCount} ${d.pageCount === 1 ? 'Seite' : 'Seiten'} · ${annCount} Einträge`}
+                </p>
+              )}
+            </button>
+
+            <div className="chw-right">
+              {due && (
+                <span className={`hw-due-pill tone-${due.tone}`}>
+                  <IconCalendar size={11} /> {due.text}
+                </span>
+              )}
+              <button type="button" className="btn ghost sm" onClick={() => openDoc(d.id)}>
+                {d.kind === 'task' ? 'Öffnen' : 'Bearbeiten'}
+              </button>
+
+              <div className="hw-menu-wrap">
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  aria-haspopup="menu"
+                  aria-expanded={isMenuOpen}
+                  aria-label={`Aktionen für „${d.title}“`}
+                  onClick={() => setRowMenuId((cur) => (cur === d.id ? null : d.id))}
+                >
+                  <IconMore size={15} />
+                </button>
+
+                {isMenuOpen && (
+                  <div className="add-menu hw-row-menu" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="nav-c2"
+                      onClick={() => {
+                        setRowMenuId(null);
+                        openDoc(d.id);
+                      }}
+                    >
+                      <IconEdit size={14} /> {d.kind === 'task' ? 'Öffnen' : 'Bearbeiten'}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="nav-c5"
+                      onClick={() => {
+                        setRowMenuId(null);
+                        toggleDocStatus(d);
+                      }}
+                    >
+                      <IconCheck size={14} /> {STATUS_NEXT_LABEL[d.status]}
+                    </button>
+                    <div className="cards-menu-sep" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="danger nav-danger"
+                      onClick={() => {
+                        setRowMenuId(null);
+                        setConfirmDeleteId(d.id);
+                      }}
+                    >
+                      <IconTrash size={14} /> Löschen …
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
+
+          {isConfirm && (
+            <div className="hw-confirm-bar" role="alert">
+              <span>
+                Hausaufgabe <b>„{d.title}“</b> wirklich löschen?
+              </span>
+              <div className="hw-confirm-acts">
+                <button type="button" className="btn outline sm" onClick={() => setConfirmDeleteId(null)}>
+                  Abbrechen
+                </button>
+                <button
+                  type="button"
+                  className="btn danger sm"
+                  onClick={() => {
+                    setConfirmDeleteId(null);
+                    void deleteHomework(d);
+                  }}
+                >
+                  <IconTrash size={13} /> Endgültig löschen
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       );
     };
@@ -743,149 +895,231 @@ export function HomeworkStudio() {
 
     return (
       <section
-        className={`panel hw-studio${dragOver ? ' drag-over' : ''}`}
+        className={`panel hw-studio${courseId ? ' embedded' : ''}${dragOver ? ' drag-over' : ''}`}
         onDragOver={(e) => (e.preventDefault(), setDragOver(true))}
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
       >
         <div className="panel-head">
           <div>
-            <h2>Hausaufgaben</h2>
+            <h2>{courseId ? `Hausaufgaben${embeddedCourse ? ` in ${embeddedCourse.name}` : ''}` : 'Hausaufgaben'}</h2>
             <p className="muted small">
-              Alle Hausaufgaben deiner Fächer &amp; Module an einem Ort – mit Abgabedatum, Arbeitsblatt-Editor, KI-Tutor und Export.
+              {courseId
+                ? 'Aufgaben verwalten, Arbeitsblätter (PDF, Foto, Word) ausfüllen, KI-Tutor nutzen & exportieren.'
+                : 'Alle Hausaufgaben deiner Fächer & Module an einem Ort – mit Abgabedatum, Arbeitsblatt-Editor, KI-Tutor und Export.'}
             </p>
           </div>
-          <div className="seg compact" role="tablist" aria-label="Gruppierung">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={groupBy === 'course'}
-              className={groupBy === 'course' ? 'on' : ''}
-              onClick={() => setGroupBy('course')}
-            >
-              Nach Fächern
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={groupBy === 'due'}
-              className={groupBy === 'due' ? 'on' : ''}
-              onClick={() => setGroupBy('due')}
-            >
-              Nach Fälligkeit
-            </button>
-          </div>
+          {!courseId && (
+            <div className="hw-group-tabs" role="tablist" aria-label="Gruppierung">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={groupBy === 'course'}
+                className={`hw-group-tab nav-c2${groupBy === 'course' ? ' on' : ''}`}
+                onClick={() => setGroupBy('course')}
+              >
+                <IconFolder size={14} /> Nach Fächern
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={groupBy === 'due'}
+                className={`hw-group-tab nav-c4${groupBy === 'due' ? ' on' : ''}`}
+                onClick={() => setGroupBy('due')}
+              >
+                <IconCalendar size={14} /> Nach Fälligkeit
+              </button>
+            </div>
+          )}
         </div>
 
         <input ref={fileInputRef} type="file" accept={ACCEPT_HOMEWORK_FILES} hidden onChange={onFileInput} />
 
-        {/* Quick-Add Bar: task or direct worksheet upload */}
-        <div className="hw-quick-add">
-          <input
-            className="input sm grow"
-            placeholder="Neue Hausaufgabe eintragen (z. B. Mathe S. 42 Nr. 1–4) …"
-            aria-label="Titel der neuen Hausaufgabe"
-            value={quickTitle}
-            onChange={(e) => setQuickTitle(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && addQuickTask()}
-          />
-          {courses.length > 0 && (
-            <select
-              className="input sm hw-course-select"
-              aria-label="Fach auswählen"
-              value={quickCourse}
-              onChange={(e) => setQuickCourse(e.target.value)}
+        {/* Cleanly Separated Creation Bar: Task Input Left + Worksheet Actions Right */}
+        <div className="hw-create-bar">
+          <div className="hw-quick-add">
+            <input
+              className="input sm grow"
+              placeholder="Neue Hausaufgabe eintragen (z. B. Mathe S. 42 Nr. 1–4) …"
+              aria-label="Titel der neuen Hausaufgabe"
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addQuickTask()}
+            />
+            {!courseId && courses.length > 0 && (
+              <select
+                className="input sm hw-course-select"
+                aria-label="Fach auswählen"
+                value={quickCourse}
+                onChange={(e) => setQuickCourse(e.target.value)}
+              >
+                <option value="">Ohne Fach</option>
+                {courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <input
+              type="date"
+              className="input sm chw-date"
+              aria-label="Abgabedatum (optional)"
+              title="Abgabedatum (optional)"
+              value={quickDue}
+              onChange={(e) => setQuickDue(e.target.value)}
+            />
+            <button type="button" className="btn primary sm" disabled={!quickTitle.trim()} onClick={addQuickTask}>
+              <IconPlus size={14} /> Aufgabe
+            </button>
+          </div>
+
+          <div className="hw-sheet-actions" aria-label="Arbeitsblatt-Aktionen">
+            <button
+              type="button"
+              className="hw-sheet-btn nav-c3"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={busyImport}
+              title="PDF, Foto/Scan, Word (.docx) oder Text als Arbeitsblatt laden"
             >
-              <option value="">Ohne Fach</option>
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <input
-            type="date"
-            className="input sm chw-date"
-            aria-label="Abgabedatum (optional)"
-            title="Abgabedatum (optional)"
-            value={quickDue}
-            onChange={(e) => setQuickDue(e.target.value)}
-          />
-          <button type="button" className="btn primary sm" disabled={!quickTitle.trim()} onClick={addQuickTask}>
-            <IconPlus size={14} /> Aufgabe
-          </button>
-          <button type="button" className="btn outline sm" onClick={() => fileInputRef.current?.click()} disabled={busyImport}>
-            <IconUpload size={14} /> {busyImport ? 'Lädt …' : 'Arbeitsblatt'}
-          </button>
-          <button type="button" className="btn ghost sm" onClick={createBlankHomework} title="Neues leeres Aufgabenblatt erstellen">
-            <IconDoc size={14} /> Leeres Blatt
-          </button>
+              <IconUpload size={14} />
+              <span>{busyImport ? 'Lädt …' : 'Arbeitsblatt'}</span>
+            </button>
+            <button
+              type="button"
+              className="hw-sheet-btn nav-c5"
+              onClick={createBlankHomework}
+              title="Neues leeres Aufgabenblatt erstellen"
+            >
+              <IconDoc size={14} />
+              <span>Leeres Blatt</span>
+            </button>
+            {supportsLiveFolders() && (
+              <button
+                type="button"
+                className="hw-sheet-btn nav-c4"
+                onClick={() => void pickAndLinkLocalFolder(courseId ?? '__global__', 'homework', true)}
+                title="Lokalen Ordner mit Übungs-/Hausaufgabenblättern verknüpfen"
+              >
+                <IconFolder size={14} />
+                <span>Ordner</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {importErr && <div className="alert bad">{importErr}</div>}
 
-        {/* Subject Filter Strip */}
-        {(courses.length > 0 || doneCount > 0) && (
-          <div className="hw-filter-bar" role="region" aria-label="Nach Fach filtern">
-            <button
-              type="button"
-              className={`tag${courseFilter === '__all__' ? ' on' : ''}`}
-              onClick={() => setCourseFilter('__all__')}
-            >
-              Alle Fächer ({openCount})
-            </button>
-            {courses.map((c) => {
-              const cnt = sortedAll.filter((d) => d.status !== 'done' && d.courseId === c.id).length;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  className={`tag${courseFilter === c.id ? ' on' : ''}`}
-                  onClick={() => {
-                    setCourseFilter(c.id);
-                    setQuickCourse(c.id);
-                  }}
-                >
-                  {c.name}
-                  {cnt > 0 ? ` (${cnt})` : ''}
-                </button>
-              );
-            })}
-            {unlinkedOpenCount > 0 && (
+        {/* Sidebar-Style Subject Filter Strip */}
+        {courseId ? (
+          doneCount > 0 && (
+            <div className="hw-filter-bar" role="region" aria-label="Erledigte filtern">
               <button
                 type="button"
-                className={`tag${courseFilter === '__none__' ? ' on' : ''}`}
-                onClick={() => setCourseFilter('__none__')}
-              >
-                Ohne Fach ({unlinkedOpenCount})
-              </button>
-            )}
-            {doneCount > 0 && (
-              <button
-                type="button"
-                className={`tag hw-done-toggle${showDone ? ' on' : ''}`}
+                className={`hw-filter-pill nav-c5 hw-done-toggle${showDone ? ' on' : ''}`}
                 onClick={() => setShowDone((v) => !v)}
               >
-                <IconCheck size={11} /> Erledigte ({doneCount})
+                <IconCheck size={13} />
+                <span>Erledigte ({doneCount})</span>
               </button>
-            )}
-          </div>
+            </div>
+          )
+        ) : (
+          (courses.length > 0 || doneCount > 0) && (
+            <div className="hw-filter-bar" role="region" aria-label="Nach Fach filtern">
+              <button
+                type="button"
+                className={`hw-filter-pill nav-c2${courseFilter === '__all__' ? ' on' : ''}`}
+                onClick={() => setCourseFilter('__all__')}
+              >
+                <IconGrid size={13} />
+                <span>Alle Fächer ({openCount})</span>
+              </button>
+              {courses.map((c) => {
+                const cnt = sortedAll.filter((d) => d.status !== 'done' && d.courseId === c.id).length;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    style={courseVars(c.id)}
+                    className={`hw-filter-pill${courseFilter === c.id ? ' on' : ''}`}
+                    onClick={() => {
+                      setCourseFilter(c.id);
+                      setQuickCourse(c.id);
+                    }}
+                  >
+                    <IconFolder size={13} />
+                    <span>
+                      {c.name}
+                      {cnt > 0 ? ` (${cnt})` : ''}
+                    </span>
+                  </button>
+                );
+              })}
+              {unlinkedOpenCount > 0 && (
+                <button
+                  type="button"
+                  className={`hw-filter-pill nav-c4${courseFilter === '__none__' ? ' on' : ''}`}
+                  onClick={() => setCourseFilter('__none__')}
+                >
+                  <IconDoc size={13} />
+                  <span>Ohne Fach ({unlinkedOpenCount})</span>
+                </button>
+              )}
+              {doneCount > 0 && (
+                <button
+                  type="button"
+                  className={`hw-filter-pill nav-c5 hw-done-toggle${showDone ? ' on' : ''}`}
+                  onClick={() => setShowDone((v) => !v)}
+                >
+                  <IconCheck size={13} />
+                  <span>Erledigte ({doneCount})</span>
+                </button>
+              )}
+            </div>
+          )
         )}
 
-        {loaded && docs.length === 0 ? (
+        <LocalFoldersPanel
+          mode="homework"
+          courseId={courseId}
+          onOpenAsHomework={async (file, cid) => {
+            await handleFile(file, cid);
+          }}
+        />
+
+        {loaded && scopedDocs.length === 0 ? (
           <div
             className={`hw-dropzone${dragOver ? ' over' : ''}`}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest('button')) return;
+              fileInputRef.current?.click();
+            }}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => e.key === 'Enter' && fileInputRef.current?.click()}
           >
-            <IconUpload size={26} />
+            <span className="hw-drop-ico" aria-hidden="true">
+              <IconUpload size={26} />
+            </span>
             <b>Erste Hausaufgabe anlegen oder Arbeitsblatt hier ablegen</b>
             <small className="muted">
-              Trage oben eine Hausaufgabe für ein Fach ein oder lade PDF, Foto/Scan, Word (.docx) oder Text hoch, um sie direkt auszufüllen &amp; von der KI erklären zu lassen.
+              Trage oben eine Hausaufgabe{courseId ? '' : ' für ein Fach'} ein oder ziehe eine Datei hierher, um sie direkt auszufüllen &amp; vom KI-Tutor erklären zu lassen.
             </small>
+            <div className="hw-drop-formats" aria-hidden="true">
+              <span>PDF</span>
+              <span>Foto / Scan</span>
+              <span>Word (.docx)</span>
+              <span>Text</span>
+            </div>
+            <div className="hw-drop-acts">
+              <button type="button" className="btn primary sm" onClick={() => fileInputRef.current?.click()}>
+                <IconUpload size={14} /> Arbeitsblatt hochladen
+              </button>
+              <button type="button" className="btn outline sm" onClick={createBlankHomework}>
+                <IconDoc size={14} /> Leeres Blatt erstellen
+              </button>
+            </div>
           </div>
         ) : visibleDocs.length === 0 ? (
           <div className="chw-empty">
@@ -897,6 +1131,8 @@ export function HomeworkStudio() {
                 : 'Lege oben eine neue Aufgabe an oder ziehe ein Arbeitsblatt direkt hier hinein.'}
             </p>
           </div>
+        ) : courseId ? (
+          <div className="chw-list">{visibleDocs.map((d) => renderHwRow(d, false))}</div>
         ) : groupBy === 'course' ? (
           <div className="hw-groups">
             {courseGroups.map((g) => {
@@ -905,7 +1141,13 @@ export function HomeworkStudio() {
                 <section key={g.key} className="hw-group">
                   <div className="hw-group-head">
                     <span className="hw-group-title">
-                      <IconFolder size={15} />
+                      <span
+                        className={`hw-group-ico${g.courseId ? '' : ' nav-c4'}`}
+                        style={g.courseId ? courseVars(g.courseId) : undefined}
+                        aria-hidden="true"
+                      >
+                        <IconFolder size={14} />
+                      </span>
                       <b>{g.title}</b>
                       <span className="count-badge">{g.items.length}</span>
                     </span>
@@ -926,6 +1168,9 @@ export function HomeworkStudio() {
               <section key={g.bucket} className="hw-group">
                 <div className="hw-group-head">
                   <span className={`hw-group-title${g.meta.tone ? ` tone-${g.meta.tone}` : ''}`}>
+                    <span className={`hw-group-ico ${DUE_GROUP_COLOR[g.bucket]}`} aria-hidden="true">
+                      <IconCalendar size={14} />
+                    </span>
                     <b>{g.meta.label}</b>
                     <span className="count-badge">{g.items.length}</span>
                   </span>
@@ -946,12 +1191,12 @@ export function HomeworkStudio() {
   const textItems = pageAnns.filter((a): a is Extract<SheetAnnotation, { kind: 'text' }> => a.kind === 'text');
 
   return (
-    <section className="panel hw-workspace">
+    <section className={`panel hw-workspace${courseId ? ' embedded' : ''}`}>
       <input ref={attachInputRef} type="file" accept={ACCEPT_HOMEWORK_FILES} hidden onChange={onAttachInput} />
 
       <header className="hw-topbar">
         <button type="button" className="btn ghost sm" onClick={() => openDoc(null)}>
-          ← Alle Hausaufgaben
+          {courseId ? '← Zurück zur Liste' : '← Alle Hausaufgaben'}
         </button>
 
         <input
@@ -961,7 +1206,7 @@ export function HomeworkStudio() {
           onChange={(e) => updateActiveDoc((d) => ({ ...d, title: e.target.value }))}
         />
 
-        {courses.length > 0 && (
+        {!courseId && courses.length > 0 && (
           <select
             className="input sm hw-course-select"
             value={activeDoc.courseId ?? ''}

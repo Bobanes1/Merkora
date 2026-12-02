@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { playUi } from '../lib/uiSound';
 import { Link, useLocation } from 'react-router-dom';
 import { ManagePrivacy, PrivacyText } from '../components/Consent';
-import { IconDownload, IconEye, IconEyeOff, IconUpload } from '../components/Icons';
+import { IconCards, IconDownload, IconEye, IconEyeOff, IconHelp, IconMoon, IconRefresh, IconSparkle, IconUpload } from '../components/Icons';
 import { ConfirmModal } from '../components/Modal';
 import { PROVIDERS, listModels, testConnection } from '../lib/ai';
 import { desktop, getState, isAndroid, isDesktop, replaceAll, resetAll, setApiKey, setChatKey, setPrivacy, setSettings, useStore, type Data, type Provider } from '../lib/store';
@@ -10,14 +10,15 @@ import { download } from '../lib/util';
 import { APP_VERSION, SECOND_MODEL, SLIDE_FIGURES } from '../config';
 import { SyncPanel } from '../components/SyncPanel';
 import { ApkUpdatePanel } from '../components/ApkUpdate';
+import { JavaSetup } from '../components/JavaSetup';
 import { BackupsPanel, BoldSettings, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SlideFigureSettings } from '../components/SettingsExtras';
 
 const AREAS = [
-  { id: 'ki', label: 'KI' },
-  { id: 'lernen', label: 'Lernen' },
-  { id: 'darstellung', label: 'Darstellung' },
-  { id: 'daten', label: 'Daten & Sync' },
-  { id: 'app', label: 'Über die App' },
+  { id: 'ki', label: 'KI', icon: IconSparkle, color: 'nav-c3' },
+  { id: 'lernen', label: 'Lernen', icon: IconCards, color: 'nav-c2' },
+  { id: 'darstellung', label: 'Darstellung', icon: IconMoon, color: 'nav-c6' },
+  { id: 'daten', label: 'Daten & Sync', icon: IconRefresh, color: 'nav-c5' },
+  { id: 'app', label: 'Über die App', icon: IconHelp, color: 'nav-c4' },
 ] as const;
 
 /** Tabs for the areas (left, or on top on small windows) plus a search over all settings. */
@@ -46,7 +47,7 @@ function SettingsNav({ tab, setTab, query, setQuery }: { tab: string; setTab: (t
             href={`#${a.id}`}
             role="tab"
             aria-selected={!query && tab === a.id}
-            className={!query && tab === a.id ? 'on' : ''}
+            className={`${a.color}${!query && tab === a.id ? ' on' : ''}`}
             onClick={(e) => {
               e.preventDefault();
               setQuery('');
@@ -54,7 +55,8 @@ function SettingsNav({ tab, setTab, query, setQuery }: { tab: string; setTab: (t
               window.history.replaceState(null, '', `#${a.id}`);
             }}
           >
-            {a.label}
+            <a.icon size={15} />
+            <span>{a.label}</span>
           </a>
         ))}
       </div>
@@ -311,6 +313,15 @@ export default function Settings() {
       <LearningPanel />
       <GoalSettings />
       <RemindersPanel />
+      {isDesktop && !isAndroid && (
+        <section className="panel" id="java-runtime">
+          <h2>Lokale Laufzeiten (Java)</h2>
+          <p className="muted">
+            Für Java-Code im Code-Labor und in Programmieraufgaben – läuft direkt auf diesem PC, schnell und ohne Internet.
+          </p>
+          <JavaSetup />
+        </section>
+      )}
       </div>
 
       <div id="darstellung" className="settings-area">

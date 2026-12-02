@@ -63,7 +63,10 @@
     "allow-tts-remove-voice",
     "allow-tts-uninstall-all",
     "allow-tts-speak",
-    "allow-tts-cancel"
+    "allow-tts-cancel",
+    "allow-scan-local-folder",
+    "allow-read-local-file",
+    "allow-open-local-path"
   ],
   "platforms": [
     "windows",

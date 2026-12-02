@@ -101,7 +101,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   const [undo, setUndo] = useState<{ id: number; text: string; run: () => void } | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(undoTimer.current), []);
-  const [adding, setAdding] = useState<string | null>(null);
+  const quickInputRef = useRef<HTMLInputElement>(null);
   const [quickDraft, setQuickDraft] = useState('');
   const [party, setParty] = useState(0);
   // a checked to-do stays a moment with its tick before it leaves the list
@@ -221,7 +221,11 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
       if (e.key === 'Escape' && open) return setOpen(null);
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = flat[focus];
-      if (e.key === 'n' || e.key === 'N' || e.key === 'q' || e.key === 'Q') (e.preventDefault(), setAdding(sections[0]?.id ?? 'top'));
+      if (e.key === 'n' || e.key === 'N' || e.key === 'q' || e.key === 'Q') {
+        e.preventDefault();
+        if (view === 'done') setView('today');
+        requestAnimationFrame(() => quickInputRef.current?.focus());
+      }
       else if (e.key === 'ArrowDown') (e.preventDefault(), setFocus((f) => Math.min(flat.length - 1, f + 1)));
       else if (e.key === 'ArrowUp') (e.preventDefault(), setFocus((f) => Math.max(0, f - 1)));
       else if (e.key === ' ' && t) (e.preventDefault(), check(t));
@@ -268,7 +272,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
 
       <nav className="td-views" role="tablist" aria-label="Ansicht">
         {VIEWS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => (setView(id), setFocus(0), setAdding(null))}>
+          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => (setView(id), setFocus(0))}>
             {label}
             {counts[id] > 0 && <span className="td-count">{counts[id]}</span>}
           </button>
@@ -300,6 +304,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
             <IconPlus size={15} />
           </span>
           <input
+            ref={quickInputRef}
             type="text"
             value={quickDraft}
             onChange={(e) => setQuickDraft(e.target.value)}
@@ -376,9 +381,6 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
           )}
         </div>
       )}
-      {sections.length === 0 && view !== 'done' && (
-        <AddRow active={adding === 'top'} onOpen={() => setAdding('top')} onClose={() => setAdding(null)} due={view === 'today' ? today : undefined} deckId={deckFilter} />
-      )}
       {sections.length === 0 && view === 'done' && (
         <div className="td-empty">
           <Mascot mood="idle" size={84} />
@@ -431,16 +433,9 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
                 />
               ))}
             </ul>
-            {view !== 'done' && sec.id !== 'overdue' && (
-              <AddRow active={adding === sec.id} onOpen={() => setAdding(sec.id)} onClose={() => setAdding(null)} due={sec.addDue} deckId={deckFilter} />
-            )}
           </section>
         );
       })}
-
-      {view !== 'done' && sections.length > 0 && !sections.some((s) => s.id !== 'overdue') && (
-        <AddRow active={adding === 'top'} onOpen={() => setAdding('top')} onClose={() => setAdding(null)} due={view === 'today' ? today : undefined} deckId={deckFilter} />
-      )}
 
       {ideas.length > 0 && view !== 'done' && (
         <div className="td-ideas">
@@ -506,158 +501,6 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
           </div>,
           document.body,
         )}
-    </div>
-  );
-}
-
-/**
- * „+ To-do hinzufügen“ at the end of a list: opens an inline editor – title (with recognition of date, time,
- * !priority, #deck, 30min), a description and small chips for the details.
- */
-function AddRow({ active, onOpen, onClose, due, deckId }: { active: boolean; onOpen: () => void; onClose: () => void; due?: string; deckId: string }) {
-  const data = useData();
-  const skills = data.skills ?? [];
-  const [text, setText] = useState('');
-  const [note, setNote] = useState('');
-  const [extra, setExtra] = useState<{ due?: string; time?: string; priority?: TodoPriority; repeat?: TodoRepeat; minutes?: number; deckId?: string; skillId?: string }>({});
-  const [field, setField] = useState<'' | 'date' | 'prio' | 'deck' | 'skill' | 'more'>('');
-  const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (active) inputRef.current?.focus();
-  }, [active]);
-  if (!active)
-    return (
-      <button type="button" className="td-add" onClick={onOpen}>
-        <span className="td-add-plus">
-          <IconPlus size={14} />
-        </span>
-        To-do hinzufügen
-      </button>
-    );
-  const parsed = parseQuickTodo(text, data.decks, Date.now());
-  const final = { ...parsed, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined && v !== '')) } as typeof parsed & { skillId?: string };
-  const when = final.due ?? due;
-  const deck = data.decks.find((d) => d.id === (final.deckId || deckId));
-  const skill = skills.find((s) => s.id === final.skillId);
-  const reset = () => (setText(''), setNote(''), setExtra({}), setField(''));
-  const add = () => {
-    if (!final.text.trim()) return;
-    addTodo({
-      text: final.text,
-      ...(note.trim() ? { note: note.trim() } : {}),
-      ...(when ? { due: when } : {}),
-      ...(final.time ? { time: final.time } : {}),
-      ...(final.priority ? { priority: final.priority } : {}),
-      ...(final.repeat ? { repeat: final.repeat } : {}),
-      ...(final.minutes ? { minutes: final.minutes } : {}),
-      ...(deck ? { deckId: deck.id } : {}),
-      ...(skill ? { skillId: skill.id } : {}),
-    });
-    reset();
-    inputRef.current?.focus();
-  };
-  return (
-    <div className="td-composer">
-      <input
-        ref={inputRef}
-        className="td-composer-title"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => (e.key === 'Enter' ? add() : e.key === 'Escape' ? (reset(), onClose()) : undefined)}
-        placeholder="z. B. Zusammenfassung schreiben morgen 14:00 !hoch #Biologie 30min"
-        aria-label="Neues To-do"
-      />
-      <input className="td-composer-note" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder="Beschreibung" aria-label="Beschreibung" />
-      <div className="td-composer-chips">
-        <button type="button" className={'chip' + (when ? ' on' : '')} onClick={() => setField(field === 'date' ? '' : 'date')}>
-          <IconCalendar size={13} /> {when ? dueText(when) + (final.time ? ` ${final.time}` : '') : 'Datum'}
-        </button>
-        <button type="button" className={'chip' + (final.priority ? ' on prio-' + final.priority : '')} onClick={() => setField(field === 'prio' ? '' : 'prio')}>
-          <IconFlag size={13} /> {final.priority ? PRIORITY_LABEL[final.priority] : 'Priorität'}
-        </button>
-        {data.decks.length > 0 && (
-          <button type="button" className={'chip' + (deck ? ' on' : '')} onClick={() => setField(field === 'deck' ? '' : 'deck')}>
-            <IconHash size={13} /> {deck ? deck.name : 'Deck'}
-          </button>
-        )}
-        {skills.length > 0 && (
-          <button type="button" className={'chip' + (skill ? ' on' : '')} onClick={() => setField(field === 'skill' ? '' : 'skill')}>
-            <IconPractice size={13} /> {skill ? skill.title : 'Skill'}
-          </button>
-        )}
-        <button type="button" className={'chip' + (final.minutes || final.repeat ? ' on' : '')} onClick={() => setField(field === 'more' ? '' : 'more')}>
-          {final.repeat ? <IconRepeat size={13} /> : <IconTimer size={13} />}{' '}
-          {[final.minutes ? `${final.minutes} Min.` : '', final.repeat ? REPEAT_LABEL[final.repeat] : ''].filter(Boolean).join(' · ') || 'Dauer & Wiederholen'}
-        </button>
-      </div>
-      {field === 'date' && (
-        <div className="td-composer-field">
-          <button type="button" className="chip" onClick={() => setExtra({ ...extra, due: dayKey(Date.now()) })}>
-            Heute
-          </button>
-          <button type="button" className="chip" onClick={() => setExtra({ ...extra, due: dayKey(Date.now() + DAY) })}>
-            Morgen
-          </button>
-          <input className="input sm" type="date" value={extra.due ?? parsed.due ?? due ?? ''} onChange={(e) => setExtra({ ...extra, due: e.target.value || undefined })} aria-label="Datum" />
-          <input className="input sm" type="time" value={extra.time ?? parsed.time ?? ''} onChange={(e) => setExtra({ ...extra, time: e.target.value || undefined })} aria-label="Uhrzeit" />
-        </div>
-      )}
-      {field === 'prio' && (
-        <div className="td-composer-field">
-          {(Object.keys(PRIORITY_LABEL) as TodoPriority[]).map((p) => (
-            <button key={p} type="button" className={'chip prio-' + p + (final.priority === p ? ' on' : '')} onClick={() => (setExtra({ ...extra, priority: p }), setField(''))}>
-              <IconFlag size={13} /> {PRIORITY_LABEL[p]}
-            </button>
-          ))}
-        </div>
-      )}
-      {field === 'deck' && (
-        <div className="td-composer-field">
-          <select className="input sm" value={extra.deckId ?? parsed.deckId ?? deckId} onChange={(e) => (setExtra({ ...extra, deckId: e.target.value || undefined }), setField(''))} aria-label="Deck">
-            <option value="">Kein Deck</option>
-            {data.decks.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      {field === 'skill' && (
-        <div className="td-composer-field">
-          <select className="input sm" value={extra.skillId ?? ''} onChange={(e) => (setExtra({ ...extra, skillId: e.target.value || undefined }), setField(''))} aria-label="Skill">
-            <option value="">Kein Skill</option>
-            {skills.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.title}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      {field === 'more' && (
-        <div className="td-composer-field">
-          <label>
-            Dauer <input className="input sm" type="number" min={1} max={600} value={extra.minutes ?? parsed.minutes ?? ''} onChange={(e) => setExtra({ ...extra, minutes: Number(e.target.value) || undefined })} /> Min.
-          </label>
-          <select className="input sm" value={extra.repeat ?? parsed.repeat ?? ''} onChange={(e) => setExtra({ ...extra, repeat: (e.target.value || undefined) as TodoRepeat | undefined })} aria-label="Wiederholen">
-            <option value="">Nicht wiederholen</option>
-            {(Object.keys(REPEAT_LABEL) as TodoRepeat[]).map((r) => (
-              <option key={r} value={r}>
-                {REPEAT_LABEL[r]}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      <div className="td-composer-foot">
-        <button type="button" className="btn ghost sm" onClick={() => (reset(), onClose())}>
-          Abbrechen
-        </button>
-        <button type="button" className="btn primary sm" onClick={add} disabled={!final.text.trim()}>
-          To-do hinzufügen
-        </button>
-      </div>
     </div>
   );
 }

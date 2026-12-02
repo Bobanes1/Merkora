@@ -45,6 +45,151 @@ fn open_data_folder() {
     let _ = open::that_detached(dir);
 }
 
+// ---------- linked local folders (lecture slides & homework sheets) ----------
+#[derive(Serialize)]
+struct LocalFolderEntry {
+    #[serde(rename = "relPath")]
+    rel_path: String,
+    name: String,
+    size: u64,
+    #[serde(rename = "mtimeMs")]
+    mtime_ms: u64,
+}
+
+fn is_supported_local_file(name: &str) -> bool {
+    if name.starts_with('.') || name.starts_with("~$") {
+        return false;
+    }
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "pdf"
+            | "pptx"
+            | "docx"
+            | "odt"
+            | "odp"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "webp"
+            | "bmp"
+            | "gif"
+            | "md"
+            | "markdown"
+            | "csv"
+            | "html"
+            | "htm"
+            | "txt"
+    )
+}
+
+fn should_skip_dir(name: &str) -> bool {
+    name.starts_with('.') || matches!(name, "node_modules" | "target" | "__MACOSX" | "$RECYCLE.BIN" | "System Volume Information")
+}
+
+fn collect_local_folder_entries(
+    root: &std::path::Path,
+    cur: &std::path::Path,
+    recursive: bool,
+    depth: usize,
+    out: &mut Vec<LocalFolderEntry>,
+) -> Result<(), String> {
+    if out.len() >= 1000 || depth > 5 {
+        return Ok(());
+    }
+    let read_dir = std::fs::read_dir(cur).map_err(|e| format!("Ordner konnte nicht gelesen werden: {e}"))?;
+    for entry in read_dir.flatten() {
+        if out.len() >= 1000 {
+            break;
+        }
+        let path = entry.path();
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_dir() {
+            if recursive && !should_skip_dir(&file_name) {
+                let _ = collect_local_folder_entries(root, &path, true, depth + 1, out);
+            }
+            continue;
+        }
+        if !meta.is_file() || !is_supported_local_file(&file_name) {
+            continue;
+        }
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        let rel_path = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        let mtime_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        out.push(LocalFolderEntry {
+            rel_path,
+            name: file_name,
+            size: meta.len(),
+            mtime_ms,
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn scan_local_folder(path: String, recursive: bool) -> Result<Vec<LocalFolderEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = std::path::PathBuf::from(&path);
+        if !root.is_dir() {
+            return Err("Dieser lokale Ordner existiert nicht mehr oder wurde verschoben.".into());
+        }
+        let mut entries = Vec::new();
+        collect_local_folder_entries(&root, &root, recursive, 0, &mut entries)?;
+        entries.sort_by(|a, b| a.rel_path.to_lowercase().cmp(&b.rel_path.to_lowercase()));
+        Ok(entries)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn read_local_file(folder_path: String, rel_path: String) -> Result<Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = std::fs::canonicalize(&folder_path)
+            .map_err(|_| "Der verknüpfte Ordner wurde nicht gefunden.".to_string())?;
+        let candidate = root.join(&rel_path);
+        let target = std::fs::canonicalize(&candidate)
+            .map_err(|_| "Die Datei wurde im Ordner nicht gefunden.".to_string())?;
+        if !target.starts_with(&root) || !target.is_file() {
+            return Err("Zugriff auf Dateien außerhalb des verknüpften Ordners ist nicht erlaubt.".into());
+        }
+        let bytes = std::fs::read(&target).map_err(|e| format!("Datei konnte nicht gelesen werden: {e}"))?;
+        Ok(Response::new(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_local_path(path: String) -> Result<(), String> {
+    let p = std::path::Path::new(&path);
+    if !p.exists() {
+        return Err("Der Pfad existiert nicht mehr auf diesem Gerät.".into());
+    }
+    #[cfg(desktop)]
+    {
+        open::that_detached(p).map_err(|e| e.to_string())
+    }
+    #[cfg(mobile)]
+    {
+        Err("Lokale Computer-Pfade sind nur am PC verfügbar.".into())
+    }
+}
+
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     let lower = url.to_lowercase();
@@ -851,6 +996,9 @@ pub fn run() {
             tts_uninstall_all,
             tts_speak,
             tts_cancel,
+            scan_local_folder,
+            read_local_file,
+            open_local_path,
         ])
         .setup(|app| {
             // Android: learning data and pictures live in the app's own private folder

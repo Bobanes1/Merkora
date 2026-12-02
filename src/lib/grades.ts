@@ -36,6 +36,7 @@ export type GradeItem = {
   weight: number; // ECTS (uni), factor (gym), or fraction
   weightExpr?: string; // original user expression (e.g. "1/2", "5", "0,5")
   semester?: string; // optional semester grouping label
+  courseId?: string; // optional link to library course for consistent accent color
   parts?: SubGrade[]; // optional sub-grades (projects, midterms, finals)
 };
 
@@ -46,6 +47,96 @@ export const DEFAULT_CUSTOM_SCALE: CustomGradeScale = {
   higherIsBetter: true,
   step: 1,
 };
+
+export type StoredGrades = {
+  mode: GradeMode;
+  rounding: GradeRounding;
+  doublePenalty: boolean;
+  maxInsufficient: number;
+  customScale: CustomGradeScale;
+  useSemesters: boolean;
+  semesters: string[];
+  activeSemester: string; // '__all__' or semester name
+  items: GradeItem[];
+  updatedAt?: number;
+};
+
+export const DEFAULT_STORED_GRADES: StoredGrades = {
+  mode: 'ch-uni',
+  rounding: 'exact',
+  doublePenalty: true,
+  maxInsufficient: 4,
+  customScale: { ...DEFAULT_CUSTOM_SCALE },
+  useSemesters: false,
+  semesters: ['Semester 1', 'Semester 2'],
+  activeSemester: '__all__',
+  items: [],
+};
+
+const VALID_MODES: GradeMode[] = ['ch-gym', 'ch-uni', 'de', 'pts-15', 'custom'];
+const VALID_ROUNDING: GradeRounding[] = ['exact', '0.5', '0.25', '0.1'];
+
+/** Normalizes any saved or imported StoredGrades payload into a safe complete object. */
+export function normalizeStoredGrades(raw: unknown): StoredGrades | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<StoredGrades>;
+  if (!r.mode || !VALID_MODES.includes(r.mode) || !Array.isArray(r.items)) return null;
+  return {
+    mode: r.mode,
+    rounding: r.rounding && VALID_ROUNDING.includes(r.rounding) ? r.rounding : 'exact',
+    doublePenalty: r.doublePenalty !== false,
+    maxInsufficient: typeof r.maxInsufficient === 'number' && r.maxInsufficient >= 0 ? r.maxInsufficient : 4,
+    customScale: r.customScale
+      ? {
+          min: Number.isFinite(r.customScale.min) ? r.customScale.min : DEFAULT_CUSTOM_SCALE.min,
+          max: Number.isFinite(r.customScale.max) ? r.customScale.max : DEFAULT_CUSTOM_SCALE.max,
+          pass: Number.isFinite(r.customScale.pass) ? r.customScale.pass : DEFAULT_CUSTOM_SCALE.pass,
+          higherIsBetter: r.customScale.higherIsBetter !== false,
+          step: Number.isFinite(r.customScale.step) && r.customScale.step > 0 ? r.customScale.step : 0.5,
+        }
+      : { ...DEFAULT_CUSTOM_SCALE },
+    useSemesters: Boolean(r.useSemesters),
+    semesters: Array.isArray(r.semesters) && r.semesters.length ? r.semesters : [...DEFAULT_STORED_GRADES.semesters],
+    activeSemester: typeof r.activeSemester === 'string' ? r.activeSemester : '__all__',
+    items: r.items,
+    ...(typeof r.updatedAt === 'number' ? { updatedAt: r.updatedAt } : {}),
+  };
+}
+
+/** One-time migration helper for legacy localStorage keys (`merkora.grades.v2` / `v1`). */
+export function loadLegacyGradesFromLocalStorage(): StoredGrades | null {
+  try {
+    const rawV2 = JSON.parse(localStorage.getItem('merkora.grades.v2') ?? 'null');
+    const normV2 = normalizeStoredGrades(rawV2);
+    if (normV2) return normV2;
+
+    const legacy = JSON.parse(localStorage.getItem('merkora.grades.v1') ?? 'null') as { system?: 'ch' | 'de'; items?: GradeItem[] } | null;
+    if (legacy && Array.isArray(legacy.items)) {
+      const isDummy =
+        legacy.items.length === 2 &&
+        legacy.items[0]?.id === 'g1' &&
+        legacy.items[0]?.name === 'Modul 1' &&
+        legacy.items[1]?.id === 'g2' &&
+        legacy.items[1]?.name === 'Modul 2';
+      if (!isDummy) {
+        return {
+          ...DEFAULT_STORED_GRADES,
+          mode: legacy.system === 'de' ? 'de' : 'ch-uni',
+          items: legacy.items.map((it) => ({
+            id: it.id,
+            name: it.name,
+            grade: typeof it.grade === 'number' && Number.isFinite(it.grade) ? it.grade : null,
+            weight: Number.isFinite(it.weight) && it.weight > 0 ? it.weight : 5,
+            ...(Array.isArray(it.parts) && it.parts.length ? { parts: it.parts } : {}),
+          })),
+        };
+      }
+    }
+  } catch {
+    /* ignore malformed legacy storage */
+  }
+  return null;
+}
 
 export const GRADE_SYSTEM_META: Record<
   'ch' | 'de',
@@ -378,4 +469,26 @@ export function fmtGrade(n: number): string {
 export function fmtSigned(n: number): string {
   const s = Math.abs(n).toFixed(2).replace('.', ',');
   return n > 0 ? `+${s}` : n < 0 ? `−${s}` : `±${s}`;
+}
+
+export type GradeQuality = 'great' | 'good' | 'warn' | 'bad' | 'empty';
+
+/** Normalizes any grade value onto [0, 1] for visual gauges and bar charts (1 = best possible). */
+export function gradeScoreRatio(grade: number, meta: GradeMeta): number {
+  if (!Number.isFinite(grade) || meta.max === meta.min) return 0;
+  const raw = meta.higherIsBetter
+    ? (grade - meta.min) / (meta.max - meta.min)
+    : (meta.max - grade) / (meta.max - meta.min);
+  return Math.min(1, Math.max(0, raw));
+}
+
+/** Semantic grade quality bucket for color-coded pills and chart bars across all scales. */
+export function gradeQuality(grade: number | null, meta: GradeMeta): GradeQuality {
+  if (grade === null || !Number.isFinite(grade)) return 'empty';
+  if (!isPassing(grade, meta)) return 'bad';
+  const score = gradeScoreRatio(grade, meta);
+  const passRatio = gradeScoreRatio(meta.pass, meta);
+  if (score >= passRatio + (1 - passRatio) * 0.55) return 'great';
+  if (score >= passRatio + (1 - passRatio) * 0.18) return 'good';
+  return 'warn';
 }

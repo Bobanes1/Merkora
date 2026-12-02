@@ -23,8 +23,9 @@ import {
 import { Modal } from './Modal';
 
 const GROUP: Record<SearchHit['kind'], string> = {
-  course: 'Kurse',
+  course: 'Fächer / Module',
   deck: 'Decks',
+  homework: 'Hausaufgaben',
   skill: 'Skills',
   exam: 'Prüfungen',
   todo: 'To-dos',
@@ -33,11 +34,24 @@ const GROUP: Record<SearchHit['kind'], string> = {
   card: 'Karten',
 };
 
+const KIND_COLOR: Record<SearchHit['kind'], string> = {
+  course: 'nav-c5',
+  deck: 'nav-c2',
+  homework: 'nav-c4',
+  skill: 'nav-c3',
+  exam: 'nav-c1',
+  todo: 'nav-c5',
+  tool: 'nav-c6',
+  file: 'nav-c4',
+  card: 'nav-c2',
+};
+
 type QuickAction = {
   id: string;
   group: string;
   title: string;
   sub: string;
+  color: string;
   icon: ReactNode;
   run: () => void;
 };
@@ -80,6 +94,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         group: 'Schnellaktionen',
         title: `Fällige Karten lernen (${totalDue})`,
         sub: `Startet mit „${dueDecks[0].name}“`,
+        color: 'nav-c2',
         icon: <IconPlay size={16} />,
         run: () => navigate(deckUrl(data, dueDecks[0], 'learn')),
       });
@@ -90,6 +105,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         group: 'Schnellaktionen',
         title: 'Pomodoro-Timer öffnen',
         sub: 'Schwebendes Fokus-Fenster',
+        color: 'nav-c1',
         icon: <IconTimer size={16} />,
         run: () => toolWindows.open('pomodoro'),
       },
@@ -98,6 +114,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         group: 'Schnellaktionen',
         title: 'Wissenschaftlicher Rechner',
         sub: 'Schwebender Rechner & Einheiten',
+        color: 'nav-c3',
         icon: <IconTools size={16} />,
         run: () => toolWindows.open('calc'),
       },
@@ -106,6 +123,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         group: 'Schnellaktionen',
         title: 'Notizblock & Schmierblatt',
         sub: 'Schwebende Notizen öffnen',
+        color: 'nav-c4',
         icon: <IconNote size={16} />,
         run: () => toolWindows.open('notes'),
       },
@@ -113,15 +131,26 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         id: 'act-lib',
         group: 'Navigation',
         title: 'Bibliothek',
-        sub: 'Alle Kurse, Ordner und Decks',
+        sub: 'Alle Fächer, Module, Ordner und Decks',
+        color: 'nav-c5',
         icon: <IconLibrary size={16} />,
         run: () => navigate('/library'),
+      },
+      {
+        id: 'act-hw',
+        group: 'Navigation',
+        title: 'Hausaufgaben-Studio',
+        sub: 'Alle Aufgaben, Arbeitsblätter & KI-Tutor',
+        color: 'nav-c4',
+        icon: <IconDoc size={16} />,
+        run: () => navigate('/homework'),
       },
       {
         id: 'act-skills',
         group: 'Navigation',
         title: 'Skills & Mini-Skills',
         sub: 'Interaktive Lernpfade',
+        color: 'nav-c3',
         icon: <IconPractice size={16} />,
         run: () => navigate('/skills'),
       },
@@ -130,6 +159,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         group: 'Navigation',
         title: 'Prüfungen & Kalender',
         sub: 'Termine, Tagesplan und Probeprüfungen',
+        color: 'nav-c1',
         icon: <IconCalendar size={16} />,
         run: () => navigate('/tools?tab=exams'),
       },
@@ -138,6 +168,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         group: 'Navigation',
         title: 'Statistik & Aquarium',
         sub: 'Serie, Lernzeit und 30-Tage-Prognose',
+        color: 'nav-c5',
         icon: <IconChart size={16} />,
         run: () => navigate('/stats'),
       },
@@ -154,6 +185,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         group: 'Zuletzt bearbeitet',
         title: d.name,
         sub: `${d.cards.length} Karten${n > 0 ? ` · ${n} fällig` : ''}`,
+        color: 'nav-c2',
         icon: <IconCards size={16} />,
         run: () => navigate(deckUrl(data, d)),
       });
@@ -172,6 +204,11 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
       const c = data.courses.find((x) => x.id === h.id);
       const w = c && data.workspaces.find((x) => x.id === c.workspaceId);
       if (c && w) navigate(`/library/${w.slug}/${c.slug}`);
+    } else if (h.kind === 'homework') {
+      const c = h.courseId ? data.courses.find((x) => x.id === h.courseId) : undefined;
+      const w = c ? data.workspaces.find((x) => x.id === c.workspaceId) : undefined;
+      if (c && w) navigate(`/library/${w.slug}/${c.slug}?tab=homework&doc=${encodeURIComponent(h.id)}`);
+      else navigate(`/homework?doc=${encodeURIComponent(h.id)}`);
     } else if (h.kind === 'skill') {
       navigate(`/skills/${h.id}`);
     } else if (h.kind === 'exam') {
@@ -204,6 +241,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         return <IconChecklist size={16} />;
       case 'tool':
         return <IconTools size={16} />;
+      case 'homework':
       case 'file':
         return <IconDoc size={16} />;
       default:
@@ -223,7 +261,12 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         );
       rows.push(
         <li key={h.kind + h.id} role="option" aria-selected={i === active}>
-          <button type="button" className={'search-hit' + (i === active ? ' on' : '')} onMouseEnter={() => setActive(i)} onClick={() => openHit(h)}>
+          <button
+            type="button"
+            className={`search-hit ${KIND_COLOR[h.kind]}${i === active ? ' on' : ''}`}
+            onMouseEnter={() => setActive(i)}
+            onClick={() => openHit(h)}
+          >
             {hitIcon(h.kind)}
             <span className="search-text">
               <b>
@@ -251,7 +294,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         <li key={a.id} role="option" aria-selected={i === active}>
           <button
             type="button"
-            className={'search-hit' + (i === active ? ' on' : '')}
+            className={`search-hit ${a.color}${i === active ? ' on' : ''}`}
             onMouseEnter={() => setActive(i)}
             onClick={() => {
               a.run();

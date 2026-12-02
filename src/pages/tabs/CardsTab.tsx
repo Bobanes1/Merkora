@@ -291,10 +291,12 @@ export default function CardsTab({
   deck,
   onLearn: _onLearn,
   onPracticeIds,
+  embedded = false,
 }: {
   deck: Deck;
   onLearn: () => void;
   onPracticeIds?: (ids: string[], label: string) => void;
+  embedded?: boolean;
 }) {
   const [params] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
@@ -323,6 +325,7 @@ export default function CardsTab({
   // compact overflow menus (toolbar + per-card)
   const [toolsMenu, setToolsMenu] = useState(false);
   const [cardMenuId, setCardMenuId] = useState<string | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
 
   // Esc closes overflow menus or selection
@@ -377,6 +380,14 @@ export default function CardsTab({
   const cards = filtered.slice(0, limit);
   const job = useJob(deck.id, 'cards');
   const isFiltered = Boolean(term || tag || status !== 'all' || onlyMarked || onlyLeech);
+  const activeFilterCount = (status !== 'all' ? 1 : 0) + (tag ? 1 : 0) + (onlyMarked ? 1 : 0) + (onlyLeech ? 1 : 0);
+  const filtersVisible = !embedded || showFilters || activeFilterCount > 0;
+  const resetChipFilters = () => {
+    setStatus('all');
+    setTag('');
+    setOnlyMarked(false);
+    setOnlyLeech(false);
+  };
 
   const selIds = sel ? [...sel] : [];
   const applyBulkTag = () => {
@@ -409,105 +420,165 @@ export default function CardsTab({
     setSel(null);
   };
 
-  return (
-    <div className="cards-tab">
-      <div className="toolbar cards-toolbar">
-        <div className="cards-count-group">
-          <b className="toolbar-title">
-            {deck.cards.length} {deck.cards.length === 1 ? 'Karteikarte' : 'Karteikarten'}
-          </b>
-          {isFiltered && (
-            <small className="muted">
-              · {filtered.length} {filtered.length === 1 ? 'Treffer' : 'Treffer'}
-            </small>
-          )}
-        </div>
-        <span className="grow" />
-        {sel && (
-          <button type="button" className="btn soft sm" onClick={() => setSel(null)}>
-            Auswahl beenden
-          </button>
-        )}
-        <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
-          <IconSparkle size={14} /> Mit KI
-        </button>
-        <button type="button" className="btn primary sm" onClick={() => setEdit('new')}>
-          <IconPlus size={14} /> Karte
-        </button>
-        <div className="cards-menu-wrap" ref={toolsMenuRef}>
+  const toolsPopover = (
+    <div className="cards-menu-wrap" ref={toolsMenuRef}>
+      <button
+        type="button"
+        className={`icon-btn cards-more-btn${toolsMenu ? ' on' : ''}`}
+        aria-label="Weitere Aktionen (Auswählen, Duplikate, Import, Export)"
+        aria-expanded={toolsMenu}
+        aria-haspopup="menu"
+        title="Weitere Aktionen"
+        onClick={() => setToolsMenu((v) => !v)}
+      >
+        ⋯
+        {dupGroups.length > 0 && <span className="cards-more-dot" aria-hidden="true" />}
+      </button>
+      {toolsMenu && (
+        <div className="cards-popover-menu" role="menu">
           <button
             type="button"
-            className={`icon-btn cards-more-btn${toolsMenu ? ' on' : ''}`}
-            aria-label="Weitere Aktionen (Auswählen, Duplikate, Import, Export)"
-            aria-expanded={toolsMenu}
-            aria-haspopup="menu"
-            title="Weitere Aktionen"
-            onClick={() => setToolsMenu((v) => !v)}
+            role="menuitem"
+            disabled={!deck.cards.length}
+            onClick={() => {
+              setToolsMenu(false);
+              setSel(sel ? null : new Set());
+            }}
           >
-            ⋯
-            {dupGroups.length > 0 && <span className="cards-more-dot" aria-hidden="true" />}
+            <IconStar size={14} /> {sel ? 'Auswahl abbrechen' : 'Karten auswählen'}
           </button>
-          {toolsMenu && (
-            <div className="cards-popover-menu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                disabled={!deck.cards.length}
-                onClick={() => {
-                  setToolsMenu(false);
-                  setSel(sel ? null : new Set());
-                }}
-              >
-                <IconStar size={14} /> {sel ? 'Auswahl abbrechen' : 'Karten auswählen'}
-              </button>
-              {deck.cards.length > 1 && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setToolsMenu(false);
-                    setShowDups(true);
-                  }}
-                >
-                  <IconRefresh size={14} /> Duplikate prüfen{dupGroups.length ? ` (${dupGroups.length})` : ''}
-                </button>
-              )}
-              <div className="cards-menu-sep" />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setToolsMenu(false);
-                  setTextImport(true);
-                }}
-              >
-                <IconUpload size={14} /> CSV / Quizlet importieren
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setToolsMenu(false);
-                  setAnki(true);
-                }}
-              >
-                <IconUpload size={14} /> Anki (.apkg) importieren
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={!deck.cards.length}
-                onClick={() => {
-                  setToolsMenu(false);
-                  setExporting(true);
-                }}
-              >
-                <IconDownload size={14} /> Deck exportieren
-              </button>
-            </div>
+          {deck.cards.length > 1 && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setToolsMenu(false);
+                setShowDups(true);
+              }}
+            >
+              <IconRefresh size={14} /> Duplikate prüfen{dupGroups.length ? ` (${dupGroups.length})` : ''}
+            </button>
           )}
+          <div className="cards-menu-sep" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setToolsMenu(false);
+              setTextImport(true);
+            }}
+          >
+            <IconUpload size={14} /> CSV / Quizlet importieren
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setToolsMenu(false);
+              setAnki(true);
+            }}
+          >
+            <IconUpload size={14} /> Anki (.apkg) importieren
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!deck.cards.length}
+            onClick={() => {
+              setToolsMenu(false);
+              setExporting(true);
+            }}
+          >
+            <IconDownload size={14} /> Deck exportieren
+          </button>
         </div>
-      </div>
+      )}
+    </div>
+  );
+
+  const searchBox = (
+    <div className="search cards-search">
+      <IconSearch size={15} />
+      <input
+        placeholder="Karten, Hinweise oder Tags durchsuchen …"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        aria-label="Karten durchsuchen"
+      />
+    </div>
+  );
+
+  const sortSelect = (
+    <select className="input sm cards-sort-select" aria-label="Sortieren" value={sortBy} onChange={(e) => setSortBy(e.target.value as CardSort)}>
+      <option value="order">Standard</option>
+      <option value="newest">Neueste zuerst</option>
+      <option value="hardest">Schwierigste</option>
+      <option value="due">Als Nächstes fällig</option>
+      <option value="alpha">A–Z</option>
+    </select>
+  );
+
+  return (
+    <div className={`cards-tab${embedded ? ' embedded' : ''}`}>
+      {embedded ? (
+        <div className="cards-embedded-bar">
+          {deck.cards.length > 0 && (
+            <>
+              {searchBox}
+              {sortSelect}
+              <button
+                type="button"
+                className={`btn sm ${showFilters || activeFilterCount > 0 ? 'soft' : 'outline'} cards-filter-btn`}
+                aria-expanded={filtersVisible}
+                onClick={() => setShowFilters((v) => !v)}
+              >
+                Filter
+                {activeFilterCount > 0 && <span className="count-badge">{activeFilterCount}</span>}
+              </button>
+            </>
+          )}
+          <div className="cards-embedded-acts">
+            {sel && (
+              <button type="button" className="btn soft sm" onClick={() => setSel(null)}>
+                Auswahl beenden
+              </button>
+            )}
+            <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
+              <IconSparkle size={14} /> Mit KI
+            </button>
+            <button type="button" className="btn primary sm" onClick={() => setEdit('new')}>
+              <IconPlus size={14} /> Karte
+            </button>
+            {toolsPopover}
+          </div>
+        </div>
+      ) : (
+        <div className="toolbar cards-toolbar">
+          <div className="cards-count-group">
+            <b className="toolbar-title">
+              {deck.cards.length} {deck.cards.length === 1 ? 'Karteikarte' : 'Karteikarten'}
+            </b>
+            {isFiltered && (
+              <small className="muted">
+                · {filtered.length} {filtered.length === 1 ? 'Treffer' : 'Treffer'}
+              </small>
+            )}
+          </div>
+          <span className="grow" />
+          {sel && (
+            <button type="button" className="btn soft sm" onClick={() => setSel(null)}>
+              Auswahl beenden
+            </button>
+          )}
+          <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
+            <IconSparkle size={14} /> Mit KI
+          </button>
+          <button type="button" className="btn primary sm" onClick={() => setEdit('new')}>
+            <IconPlus size={14} /> Karte
+          </button>
+          {toolsPopover}
+        </div>
+      )}
 
       {sel && (
         <div className="select-bar bulk-bar" role="region" aria-label="Auswahl">
@@ -577,60 +648,55 @@ export default function CardsTab({
 
       {deck.cards.length > 0 && (
         <>
-          <div className="cards-filter-top">
-            <div className="search cards-search">
-              <IconSearch size={15} />
-              <input
-                placeholder="Karten, Hinweise oder Tags durchsuchen …"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                aria-label="Karten durchsuchen"
-              />
+          {!embedded && (
+            <div className="cards-filter-top">
+              {searchBox}
+              {sortSelect}
             </div>
-            <select className="input sm cards-sort-select" aria-label="Sortieren" value={sortBy} onChange={(e) => setSortBy(e.target.value as CardSort)}>
-              <option value="order">Standard</option>
-              <option value="newest">Neueste zuerst</option>
-              <option value="hardest">Schwierigste</option>
-              <option value="due">Als Nächstes fällig</option>
-              <option value="alpha">A–Z</option>
-            </select>
-          </div>
-          <div className="tag-filter cards-chip-bar" aria-label="Nach Status und Tag filtern">
-            {STATUS_CHIPS.filter((s) => s.id !== 'suspended' || suspendedCount > 0).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className={`tag ${status === s.id ? 'on' : ''}`}
-                onClick={() => setStatus(s.id)}
-              >
-                {s.label}
-                {s.id === 'suspended' ? ` (${suspendedCount})` : ''}
-              </button>
-            ))}
-            {markedCount > 0 && (
-              <button type="button" className={`tag mark-filter ${onlyMarked ? 'on' : ''}`} aria-pressed={onlyMarked} onClick={() => setOnlyMarked(!onlyMarked)}>
-                <IconStar size={12} /> Markiert ({markedCount})
-              </button>
-            )}
-            {leechCount > 0 && (
-              <button
-                type="button"
-                className={`tag leech-filter ${onlyLeech ? 'on' : ''}`}
-                aria-pressed={onlyLeech}
-                title="Karten, die du immer wieder vergisst"
-                onClick={() => setOnlyLeech(!onlyLeech)}
-              >
-                Problemkarten ({leechCount})
-              </button>
-            )}
-            {tags.length > 0 && <span className="cards-tag-sep" aria-hidden="true" />}
-            {tags.length > 0 && <IconTag size={13} />}
-            {tags.slice(0, 24).map((t) => (
-              <button key={t} type="button" className={`tag ${tag === t ? 'on' : ''}`} onClick={() => setTag(tag === t ? '' : t)}>
-                #{t}
-              </button>
-            ))}
-          </div>
+          )}
+          {filtersVisible && (
+            <div className="tag-filter cards-chip-bar" aria-label="Nach Status und Tag filtern">
+              {STATUS_CHIPS.filter((s) => s.id !== 'suspended' || suspendedCount > 0).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`tag ${status === s.id ? 'on' : ''}`}
+                  onClick={() => setStatus(s.id)}
+                >
+                  {s.label}
+                  {s.id === 'suspended' ? ` (${suspendedCount})` : ''}
+                </button>
+              ))}
+              {markedCount > 0 && (
+                <button type="button" className={`tag mark-filter ${onlyMarked ? 'on' : ''}`} aria-pressed={onlyMarked} onClick={() => setOnlyMarked(!onlyMarked)}>
+                  <IconStar size={12} /> Markiert ({markedCount})
+                </button>
+              )}
+              {leechCount > 0 && (
+                <button
+                  type="button"
+                  className={`tag leech-filter ${onlyLeech ? 'on' : ''}`}
+                  aria-pressed={onlyLeech}
+                  title="Karten, die du immer wieder vergisst"
+                  onClick={() => setOnlyLeech(!onlyLeech)}
+                >
+                  Problemkarten ({leechCount})
+                </button>
+              )}
+              {tags.length > 0 && <span className="cards-tag-sep" aria-hidden="true" />}
+              {tags.length > 0 && <IconTag size={13} />}
+              {tags.slice(0, 24).map((t) => (
+                <button key={t} type="button" className={`tag ${tag === t ? 'on' : ''}`} onClick={() => setTag(tag === t ? '' : t)}>
+                  #{t}
+                </button>
+              ))}
+              {embedded && activeFilterCount > 0 && (
+                <button type="button" className="link-btn small" onClick={resetChipFilters}>
+                  Zurücksetzen
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
 

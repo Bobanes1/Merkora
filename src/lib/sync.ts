@@ -489,6 +489,22 @@ export function mergeData(local: Data, remote: Data): Data {
   for (const [d, n] of Object.entries(local.game.xpByDay)) xp[d] = Math.max(n, xp[d] ?? 0);
   const minutes = { ...(remote.game?.minutesByDay ?? {}) };
   for (const [d, n] of Object.entries(local.game.minutesByDay ?? {})) minutes[d] = Math.max(n, minutes[d] ?? 0);
+  const localG = local.grades;
+  const remoteG = remote.grades;
+  const grades =
+    localG && remoteG
+      ? (remoteG.updatedAt ?? 0) > (localG.updatedAt ?? 0)
+        ? remoteG
+        : localG
+      : (localG ?? remoteG);
+  const localT = local.trading;
+  const remoteT = remote.trading;
+  const trading =
+    localT && remoteT
+      ? (remoteT.updatedAt ?? 0) > (localT.updatedAt ?? 0)
+        ? remoteT
+        : localT
+      : (localT ?? remoteT);
   return {
     ...local,
     workspaces: unionById(local.workspaces, remote.workspaces ?? [], isDel),
@@ -499,6 +515,9 @@ export function mergeData(local: Data, remote: Data): Data {
     })),
     decks: unionById(local.decks, remote.decks ?? [], isDel, (x, y) => mergeDeck(x, y, isDel)),
     skills: unionById(local.skills ?? [], remote.skills ?? [], isDel, mergeSkill),
+    homework: unionById(local.homework ?? [], remote.homework ?? [], isDel, (x, y) => ((y.updatedAt ?? y.createdAt) > (x.updatedAt ?? x.createdAt) ? y : x)),
+    ...(grades ? { grades } : {}),
+    ...(trading ? { trading } : {}),
     reviews: reviews.sort((x, y) => x.at - y.at),
     exams: unionById(local.exams ?? [], remote.exams ?? [], isDel, (x, y) => ((y.updatedAt ?? y.createdAt) > (x.updatedAt ?? x.createdAt) ? y : x)),
     todos: mergeTodos(local.todos ?? [], remote.todos ?? [], isDel),
@@ -518,6 +537,8 @@ function referencedMedia(d: Data) {
   for (const crs of d.courses) for (const m of crs.materials ?? []) if (m.isFile) ids.add(m.id);
   // the documents of skills travel along too
   for (const sk of d.skills ?? []) for (const f of sk.files ?? []) ids.add(f.id);
+  // attached homework worksheets travel along too
+  for (const hw of d.homework ?? []) if (hw.mediaId) ids.add(hw.mediaId);
   return ids;
 }
 

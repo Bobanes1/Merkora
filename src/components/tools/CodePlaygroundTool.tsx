@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CodeEditor } from '../CodeEditor';
 import { JavaSetup } from '../JavaSetup';
-import { IconPlay, IconRefresh } from '../Icons';
+import { IconCheck, IconPlay, IconRefresh } from '../Icons';
 import { extractErrorLine } from '../../lib/codeComplete';
 import { runJs, runPython, runSql, type SqlTable } from '../../lib/codeRun';
 import { buildHarness, localJava, runJavaLocal, runJavaOnline } from '../../lib/javaRun';
@@ -105,12 +106,28 @@ export function CodePlaygroundTool() {
   const [table, setTable] = useState<SqlTable | null>(null);
   const [busy, setBusy] = useState(false);
   const [onlineJava, setOnlineJava] = useState(false);
+  const [javaVersion, setJavaVersion] = useState<string | null | undefined>(undefined);
   const [history, setHistory] = useState<{ lang: PlayLang; code: string; at: number }[]>([]);
 
   const code = saved[lang] ?? SNIPPETS[lang][0].code;
   const setCode = (next: string) => setSaved((s) => ({ ...s, [lang]: next }));
 
   const schemaTables = useMemo(() => parseSchemaTables(sqlSchema), [sqlSchema]);
+
+  useEffect(() => {
+    if (lang !== 'java') return;
+    let cancelled = false;
+    localJava()
+      .then((v) => {
+        if (!cancelled) setJavaVersion(v ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setJavaVersion(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lang]);
 
   useEffect(() => {
     try {
@@ -242,7 +259,7 @@ export function CodePlaygroundTool() {
           </div>
         )}
 
-        {lang === 'java' && <JavaSetup />}
+        {lang === 'java' && <JavaSetup compact onReady={(v) => setJavaVersion(v)} />}
 
         <CodeEditor
           value={code}
@@ -259,7 +276,7 @@ export function CodePlaygroundTool() {
             <IconPlay size={14} /> {busy ? 'Läuft …' : `${LANG_LABEL[lang]} ausführen`}
           </button>
           <small className="muted">Strg+Enter ausführen · Strg+Leertaste Vorschläge</small>
-          {lang === 'java' && (
+          {lang === 'java' && javaVersion === null && (
             <label className="check-row">
               <input
                 type="checkbox"
@@ -268,6 +285,15 @@ export function CodePlaygroundTool() {
               />{' '}
               Online ausführen (wandbox.org), wenn kein Java da ist
             </label>
+          )}
+          {lang === 'java' && javaVersion && (
+            <Link
+              to="/settings#lernen"
+              className="java-status-pill"
+              title={`Java ${javaVersion} lokal installiert – in den Einstellungen verwalten`}
+            >
+              <IconCheck size={12} /> Java {javaVersion.match(/^\d+/)?.[0] ?? javaVersion} · Lokal
+            </Link>
           )}
         </div>
 

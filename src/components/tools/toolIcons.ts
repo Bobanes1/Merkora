@@ -4,7 +4,6 @@ import {
   IconChart,
   IconChecklist,
   IconCode,
-  IconDoc,
   IconEdit,
   IconGrid,
   IconHeadphones,
@@ -18,6 +17,7 @@ import {
   IconSparkle,
   IconTarget,
   IconTimer,
+  IconTrend,
   IconTrophy,
 } from '../Icons';
 import type { ToolId } from '../../lib/toolsCatalog';
@@ -26,7 +26,6 @@ export type ToolIconComponent = (props: { size?: number }) => ReactElement;
 
 export const TOOL_ICONS: Record<ToolId, ToolIconComponent> = {
   todos: IconChecklist,
-  homework: IconDoc,
   plan: IconSparkle,
   exams: IconCalendar,
   grades: IconTrophy,
@@ -42,6 +41,7 @@ export const TOOL_ICONS: Record<ToolId, ToolIconComponent> = {
   calc: IconTarget,
   labs: IconChart,
   periodic: IconGrid,
+  trading: IconTrend,
   whiteboard: IconEdit,
   visuals: IconImage,
   models3d: IconMindmap,

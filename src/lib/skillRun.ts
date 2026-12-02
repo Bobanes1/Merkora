@@ -173,7 +173,7 @@ export function startSkill(
   topic: string,
   level: string,
   material?: string,
-  opts?: { courseId?: string; files?: import('./store').DeckFile[] },
+  opts?: { courseId?: string; files?: import('./store').DeckFile[]; targetDate?: string },
 ): string {
   const id = newId();
   const now = Date.now();
@@ -188,6 +188,7 @@ export function startSkill(
     ...(material?.trim() ? { material: material.trim().slice(0, 60000) } : {}),
     ...(opts?.courseId ? { courseId: opts.courseId } : {}),
     ...(opts?.files?.length ? { files: opts.files } : {}),
+    ...(opts?.targetDate ? { targetDate: opts.targetDate } : {}),
     status: 'planning',
     plan: {},
     stages: [],

@@ -321,3 +321,9 @@ export const IconHelp = mk(
     <path d="M12 17h.01" />
   </>,
 );
+export const IconTrend = mk(
+  <>
+    <polyline points="3 17 9 11 13 15 21 7" />
+    <polyline points="15 7 21 7 21 13" />
+  </>,
+);

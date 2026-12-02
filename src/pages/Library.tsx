@@ -1,13 +1,12 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { DeckCoverOf } from '../components/DeckCover';
 import { DeckSettingsModal } from '../components/DeckSettingsModal';
-import { Plant } from '../components/Plant';
 import { Mascot } from '../components/Mascot';
 import { isLeech } from '../lib/cardLinks';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
 import { undoable } from '../lib/undo';
 import { accentFor } from '../lib/util';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CreateWithAI } from '../components/CreateWithAI';
 import { Mastery } from '../components/Mastery';
 import { ExamDialog } from '../components/ExamDialog';
@@ -21,8 +20,10 @@ import {
   IconFolder,
   IconGrid,
   IconList,
+  IconMindmap,
   IconPlay,
   IconPlus,
+  IconPractice,
   IconSearch,
   IconSettings,
   IconShuffle,
@@ -34,15 +35,19 @@ import {
 import { ConfirmModal, Modal, PromptModal } from '../components/Modal';
 import { NewDeckModal } from '../components/NewDeck';
 import { SessionBuilder } from '../components/SessionBuilder';
+import { StartSkillModal } from '../components/StartSkillModal';
 import { StudySession, type SessionItem } from '../components/StudySession';
 import { countdownText, examCovers, upcomingExams } from '../lib/exams';
 import { courseSummary, masteryPercent, sortCourses, type CourseSort } from '../lib/stats';
 import { allAcross, dueAcross } from '../lib/sessions';
-import { unifiedCourseMaterials } from '../lib/courseDocs';
+import { combineMaterialsText, unifiedCourseMaterials } from '../lib/courseDocs';
+import { materialAsDeckFile } from '../lib/deckFiles';
 import { CourseDocs } from '../components/CourseDocs';
-import { CourseHomework } from '../components/CourseHomework';
+import { CourseOverview, type CourseTab } from '../components/CourseOverview';
 import { CourseSkills } from '../components/CourseSkills';
-import { KnowledgeGraphView } from '../components/KnowledgeGraphView';
+
+const HomeworkStudio = lazy(() => import('../components/tools/HomeworkStudio').then((m) => ({ default: m.HomeworkStudio })));
+const KnowledgeGraphView = lazy(() => import('../components/KnowledgeGraphView').then((m) => ({ default: m.KnowledgeGraphView })));
 import { useHomeworkDocs } from '../lib/useHomework';
 import { usePhone } from '../lib/phone';
 import {
@@ -69,6 +74,7 @@ import {
   useData,
   type Course,
   type Deck,
+  type DeckFile,
   type Folder,
   type Workspace,
 } from '../lib/store';
@@ -94,11 +100,12 @@ type Dialog =
   | { kind: 'exam' }
   | null;
 
-type LibFilter = 'all' | 'due' | 'exam' | 'leech' | 'pinned' | 'archived';
+type LibFilter = 'all' | 'due' | 'hw' | 'exam' | 'leech' | 'pinned' | 'archived';
 
 export default function Library() {
   const { ws, course } = useParams();
   const data = useData();
+  const { docs: hwDocs } = useHomeworkDocs();
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [create, setCreate] = useState<{ courseId?: string; back?: Course } | null>(null);
@@ -114,6 +121,7 @@ export default function Library() {
   const view = phone ? 'list' : (data.settings.libraryView ?? 'tiles');
 
   const archivedCourseCount = data.courses.filter((c) => c.archived).length;
+  const openHwCount = hwDocs.filter((h) => h.status !== 'done').length;
   const exams = upcomingExams(data);
 
   useEffect(() => {
@@ -146,6 +154,7 @@ export default function Library() {
       const cDecks = data.decks.filter((d) => d.courseId === c.id && !d.archived);
       if (libFilter === 'pinned' && !c.pinned && !cDecks.some((d) => d.pinned)) return false;
       if (libFilter === 'due' && cDecks.reduce((n, d) => n + dueCards(d).length, 0) === 0) return false;
+      if (libFilter === 'hw' && !hwDocs.some((h) => h.courseId === c.id && h.status !== 'done')) return false;
       if (libFilter === 'exam' && !exams.some((e) => cDecks.some((d) => examCovers(e, d)))) return false;
       if (libFilter === 'leech' && !cDecks.some((d) => d.cards.some(isLeech))) return false;
       if (qLower) {
@@ -175,13 +184,23 @@ export default function Library() {
       )}
 
       {crs && workspace ? (
-        <CourseView course={crs} workspace={workspace} setDialog={setDialog} onStudy={(title, items) => setSession({ title, items })} />
+        <CourseView
+          course={crs}
+          workspace={workspace}
+          setDialog={setDialog}
+          onCreateAi={() => setCreate({ courseId: crs.id, back: crs })}
+          onStudy={(title, items) => setSession({ title, items })}
+        />
       ) : (
         <>
           <header className="page-head">
             <div className="page-title">
               <h1>{workspace?.name ?? 'Bibliothek'}</h1>
-              {!workspace && <p className="page-intro">Deine Kurse und Decks mit allen Karteikarten – hier legst du neue an, sortierst sie und startest das Lernen.</p>}
+              {!workspace && (
+                <p className="page-intro">
+                  Deine Fächer und Module mit Karteikarten, Hausaufgaben, Skills und Lernmaterial – alles an einem Ort.
+                </p>
+              )}
             </div>
             <div className="row-gap">
               {!phone && (
@@ -194,6 +213,9 @@ export default function Library() {
                 </button>
               </div>
               )}
+              <Link to="/homework" className="btn outline">
+                <IconDoc size={16} /> Alle Hausaufgaben{openHwCount > 0 ? ` (${openHwCount})` : ''}
+              </Link>
               <button type="button" className="btn outline" onClick={() => setBuilder(true)} disabled={!data.decks.length}>
                 <IconShuffle size={16} /> Lernrunde
               </button>
@@ -202,7 +224,7 @@ export default function Library() {
               </button>
               {workspace ? (
                 <button type="button" className="btn primary" onClick={() => setDialog({ kind: 'course', ws: workspace })}>
-                  <IconPlus size={16} /> Neuer Kurs
+                  <IconPlus size={16} /> Neues Fach
                 </button>
               ) : (
                 <button type="button" className="btn primary" onClick={() => setDialog({ kind: 'ws' })}>
@@ -217,7 +239,7 @@ export default function Library() {
               <IconSearch size={15} />
               <input
                 type="search"
-                placeholder="Kurse oder Decks filtern …"
+                placeholder="Fächer, Module oder Decks filtern …"
                 value={libQuery}
                 onChange={(e) => setLibQuery(e.target.value)}
                 aria-label="Bibliothek filtern"
@@ -228,6 +250,7 @@ export default function Library() {
                 [
                   ['all', 'Alle'],
                   ['due', 'Fällig'],
+                  ['hw', 'Hausaufgaben offen'],
                   ['exam', 'Prüfung bald'],
                   ['leech', 'Problemkarten'],
                   ['pinned', 'Angeheftet'],
@@ -255,7 +278,7 @@ export default function Library() {
                   <h2>
                     <IconFolder size={18} /> <Link to={`/library/${w.slug}`}>{w.name}</Link>
                     <small className="muted">
-                      {courses.length} {courses.length === 1 ? 'Kurs' : 'Kurse'}
+                      {courses.length} {courses.length === 1 ? 'Fach' : 'Fächer'}
                     </small>
                   </h2>
                   <div className="row-gap">
@@ -277,8 +300,8 @@ export default function Library() {
                   {libFilter !== 'archived' && (
                     <button type="button" className="course-card add" onClick={() => setDialog({ kind: 'course', ws: w })}>
                       <IconPlus size={22} />
-                      <b>Neuer Kurs</b>
-                      <small>z. B. ein Fach oder Semester</small>
+                      <b>Neues Fach / Modul</b>
+                      <small>Karten, Hausaufgaben &amp; Skills bündeln</small>
                     </button>
                   )}
                 </div>
@@ -294,8 +317,8 @@ export default function Library() {
       )}
       {dialog?.kind === 'course' && (
         <PromptModal
-          title="Neuer Kurs"
-          label="Name des Kurses"
+          title="Neues Fach / Modul"
+          label="Name des Fachs / Moduls"
           confirm="Erstellen"
           onClose={() => setDialog(null)}
           onSubmit={(v) => {
@@ -413,17 +436,21 @@ export default function Library() {
   );
 }
 
-/** A course as a card: folder look, decks, progress, due cards, pin/archive and the next exam. */
+/** A subject/module as a card: folder look, decks, open homework, linked skills, progress, pin/archive & quick-jump buttons. */
 function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; setDialog: (d: Dialog) => void }) {
   const data = useData();
+  const { docs: hwDocs } = useHomeworkDocs();
   const decks = data.decks.filter((d) => d.courseId === course.id && !d.archived);
   const sum = courseSummary(course, decks, (d) => dueCards(d as Deck).length);
   const pct = sum.mastery;
   const due = sum.due;
+  const openHw = hwDocs.filter((h) => h.courseId === course.id && h.status !== 'done').length;
+  const skillCount = (data.skills ?? []).filter((s) => s.courseId === course.id).length;
   const exam = upcomingExams(data).find((e) => decks.some((d) => examCovers(e, d)));
+  const baseUrl = `/library/${ws.slug}/${course.slug}`;
   return (
     <div className={`course-card${course.pinned ? ' pinned' : ''}${course.archived ? ' archived' : ''}`} style={{ ['--acc' as string]: `var(--c${accentFor(course.id)})` }}>
-      <Link to={`/library/${ws.slug}/${course.slug}`} className="course-card-link">
+      <Link to={baseUrl} className="course-card-link">
         <span className="course-icon">
           <IconFolder size={22} />
         </span>
@@ -434,6 +461,8 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
         <small>
           {decks.length} {decks.length === 1 ? 'Deck' : 'Decks'}
           {sum.folders > 0 && ` · ${sum.folders} Ordner`} · {sum.cards} Karten
+          {openHw > 0 ? ` · ${openHw} Aufgaben` : ''}
+          {skillCount > 0 ? ` · ${skillCount} Skills` : ''}
         </small>
         <span className="course-bar">
           <span className="bar">
@@ -447,8 +476,9 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
           ) : due > 0 ? (
             <span className="pill-count">{due} fällig</span>
           ) : (
-            <span className="pill-ok">alles erledigt</span>
+            <span className="pill-ok">Karten erledigt</span>
           )}
+          {openHw > 0 && <span className="hw-due-pill tone-warn">{openHw} {openHw === 1 ? 'Aufgabe' : 'Aufgaben'}</span>}
           {exam && (
             <span className="exam-chip small">
               <IconCalendar size={12} /> {countdownText(exam)}
@@ -456,17 +486,36 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
           )}
         </span>
       </Link>
+      {!course.archived && (
+        <div className="course-card-quick">
+          <Link to={`${baseUrl}?tab=cards`} className="course-quick-btn" title="Karteikarten & Decks öffnen">
+            <IconCards size={13} />
+            <span>Karten</span>
+            {due > 0 && <span className="course-quick-n">{due}</span>}
+          </Link>
+          <Link to={`${baseUrl}?tab=homework`} className="course-quick-btn" title="Hausaufgaben in diesem Fach">
+            <IconDoc size={13} />
+            <span>Aufgaben</span>
+            {openHw > 0 && <span className="course-quick-n warn">{openHw}</span>}
+          </Link>
+          <Link to={`${baseUrl}?tab=skills`} className="course-quick-btn" title="Skills in diesem Fach">
+            <IconPractice size={13} />
+            <span>Skills</span>
+            {skillCount > 0 && <span className="course-quick-n soft">{skillCount}</span>}
+          </Link>
+        </div>
+      )}
       <div className="course-card-actions">
         <button type="button" className={'icon-btn' + (course.pinned ? ' on' : '')} aria-label={course.pinned ? 'Lösen' : 'Anheften'} title={course.pinned ? 'Nicht mehr anheften' : 'Oben anheften'} onClick={() => togglePinCourse(course.id)}>
           {course.pinned ? <IconStar size={14} /> : <IconStarLine size={14} />}
         </button>
-        <button type="button" className="icon-btn" aria-label={course.archived ? 'Aus Archiv holen' : 'Archivieren'} title={course.archived ? 'Aus Archiv holen' : 'Kurs archivieren'} onClick={() => toggleArchiveCourse(course.id)}>
+        <button type="button" className="icon-btn" aria-label={course.archived ? 'Aus Archiv holen' : 'Archivieren'} title={course.archived ? 'Aus Archiv holen' : 'Fach archivieren'} onClick={() => toggleArchiveCourse(course.id)}>
           <IconFolder size={14} />
         </button>
-        <button type="button" className="icon-btn" aria-label="Kurs umbenennen" onClick={() => setDialog({ kind: 'rename-course', course })}>
+        <button type="button" className="icon-btn" aria-label="Fach umbenennen" onClick={() => setDialog({ kind: 'rename-course', course })}>
           <IconEdit size={15} />
         </button>
-        <button type="button" className="icon-btn" aria-label="Kurs löschen" onClick={() => undoable(`Kurs „${course.name}“ gelöscht`, () => deleteCourse(course.id))}>
+        <button type="button" className="icon-btn" aria-label="Fach löschen" onClick={() => undoable(`Fach „${course.name}“ gelöscht`, () => deleteCourse(course.id))}>
           <IconTrash size={15} />
         </button>
       </div>
@@ -474,9 +523,10 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
   );
 }
 
-/** Library as a list: one row per course (sortable), folders and decks fold out below it. */
+/** Library as a list: one row per subject (sortable), folders and decks fold out below it. */
 function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspace; setDialog: (d: Dialog) => void }) {
   const data = useData();
+  const { docs: hwDocs } = useHomeworkDocs();
   const [sort, setSort] = useState<{ by: CourseSort; asc: boolean }>({ by: 'name', asc: true });
   const [open, setOpen] = useState<Set<string>>(new Set());
   const exams = upcomingExams(data);
@@ -512,7 +562,7 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
   return (
     <div className="clist">
       <div className="clist-head">
-        <span className="clist-name">{head('name', 'Kurs')}</span>
+        <span className="clist-name">{head('name', 'Fach / Modul')}</span>
         <span className="clist-num">{head('cards', 'Karten')}</span>
         <span className="clist-pct">{head('mastery', 'Fortschritt')}</span>
         <span className="clist-due">{head('due', 'Fällig')}</span>
@@ -524,6 +574,8 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
         const folders = (c.folders ?? []).filter((f) => decks.some((d) => d.folderId === f.id));
         const loose = decks.filter((d) => !d.folderId || !(c.folders ?? []).some((f) => f.id === d.folderId));
         const exam = exams.find((e) => decks.some((d) => examCovers(e, d)));
+        const openHw = hwDocs.filter((h) => h.courseId === c.id && h.status !== 'done').length;
+        const skillCount = (data.skills ?? []).filter((s) => s.courseId === c.id).length;
         const isOpen = open.has(c.id);
         return (
           <div key={c.id} className={'clist-course' + (isOpen ? ' open' : '')}>
@@ -547,7 +599,8 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
               <span className="clist-num">
                 <small className="muted">
                   {sum.decks} {sum.decks === 1 ? 'Deck' : 'Decks'}
-                  {sum.folders > 0 && ` · ${sum.folders} Ordner`} ·{' '}
+                  {openHw > 0 && ` · ${openHw} Aufg.`}
+                  {skillCount > 0 && ` · ${skillCount} Skills`} ·{' '}
                 </small>
                 {sum.cards}
               </span>
@@ -566,10 +619,10 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
                 )}
               </span>
               <span className="clist-act">
-                <button type="button" className="icon-btn" aria-label="Kurs umbenennen" onClick={() => setDialog({ kind: 'rename-course', course: c })}>
+                <button type="button" className="icon-btn" aria-label="Fach umbenennen" onClick={() => setDialog({ kind: 'rename-course', course: c })}>
                   <IconEdit size={15} />
                 </button>
-                <button type="button" className="icon-btn" aria-label="Kurs löschen" onClick={() => undoable(`Kurs „${c.name}“ gelöscht`, () => deleteCourse(c.id))}>
+                <button type="button" className="icon-btn" aria-label="Fach löschen" onClick={() => undoable(`Fach „${c.name}“ gelöscht`, () => deleteCourse(c.id))}>
                   <IconTrash size={15} />
                 </button>
               </span>
@@ -591,30 +644,40 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
         );
       })}
       <button type="button" className="clist-add" onClick={() => setDialog({ kind: 'course', ws })}>
-        <IconPlus size={15} /> Neuer Kurs
+        <IconPlus size={15} /> Neues Fach / Modul
       </button>
     </div>
   );
 }
 
-/** Course page: key figures on top, decks in folders on the left (drag & drop), the chosen deck's cards on the right. */
+const COURSE_TABS: CourseTab[] = ['overview', 'cards', 'homework', 'skills', 'docs', 'graph'];
+
+/** Subject/Module hub page: full-width tabs (Übersicht | Karteikarten | Hausaufgaben | Skills | Material | Graph) + central "+ Neu" menu. */
 function CourseView({
   course,
   workspace,
   setDialog,
+  onCreateAi,
   onStudy,
 }: {
   course: Course;
   workspace: Workspace;
   setDialog: (d: Dialog) => void;
+  onCreateAi: () => void;
   onStudy: (title: string, items: SessionItem[]) => void;
 }) {
   const data = useData();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [deckQuery, setDeckQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [dragDeckId, setDragDeckId] = useState<string | null>(null);
   const [overTarget, setOverTarget] = useState<string | null>(null);
+  const [newMenu, setNewMenu] = useState(false);
+  const [startSkillOpen, setStartSkillOpen] = useState(false);
+
+  const rawTab = searchParams.get('tab');
+  const tab: CourseTab = COURSE_TABS.includes(rawTab as CourseTab) ? (rawTab as CourseTab) : 'overview';
 
   const rawCourseDecks = data.decks.filter((d) => d.courseId === course.id);
   const archivedCount = rawCourseDecks.filter((d) => d.archived).length;
@@ -627,17 +690,63 @@ function CourseView({
       return true;
     }),
   );
-  const activeCourseDecks = rawCourseDecks.filter((d) => !d.archived);
-  const [selected, setSelected] = useState<string | null>(null);
-  // right column: the chosen deck's cards, the module Materialbox, homework, linked skills, or knowledge graph
-  const [view, setView] = useState<'deck' | 'docs' | 'homework' | 'skills' | 'graph'>(() => (activeCourseDecks.length === 0 ? 'docs' : 'deck'));
+  const activeCourseDecks = sortGroup(rawCourseDecks.filter((d) => !d.archived));
+  const [selected, setSelected] = useState<string | null>(() => searchParams.get('deck'));
+  useEffect(() => {
+    const qDeck = searchParams.get('deck');
+    if (qDeck && qDeck !== selected) setSelected(qDeck);
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openTab = (nextTab: CourseTab, extra?: { deckId?: string; docId?: string }) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === 'overview') next.delete('tab');
+    else next.set('tab', nextTab);
+
+    if (extra?.deckId) {
+      setSelected(extra.deckId);
+      next.set('deck', extra.deckId);
+    } else if (nextTab !== 'cards') {
+      next.delete('deck');
+    }
+
+    if (extra?.docId) {
+      next.set('doc', extra.docId);
+    } else if (nextTab !== 'homework') {
+      next.delete('doc');
+    }
+    setSearchParams(next, { replace: true });
+  };
+
   const phone = usePhone();
   const { docs: hwDocs } = useHomeworkDocs();
-  const docCount = unifiedCourseMaterials(course, data.decks).length;
+  const materials = unifiedCourseMaterials(course, data.decks);
+  const docCount = materials.length;
   const hwCount = hwDocs.filter((h) => h.courseId === course.id && h.status !== 'done').length;
   const skillCount = (data.skills ?? []).filter((s) => s.courseId === course.id).length;
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [addMenu, setAddMenu] = useState(false);
+  const [openDeckMenu, setOpenDeckMenu] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openDeckMenu && !newMenu) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (openDeckMenu && !target?.closest('.cdeck-more-wrap')) setOpenDeckMenu(null);
+      if (newMenu && !target?.closest('.course-title-acts .add-wrap')) setNewMenu(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenDeckMenu(null);
+        setNewMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [openDeckMenu, newMenu]);
   const deck = decks.find((d) => d.id === selected) ?? decks[0];
   const cards = activeCourseDecks.flatMap((d) => d.cards);
   const pct = masteryPercent(cards);
@@ -647,6 +756,12 @@ function CourseView({
   const folders = course.folders ?? [];
   const names = shortNames(decks);
   const loose = decks.filter((d) => !d.folderId || !folders.some((f) => f.id === d.folderId));
+
+  const combinedMaterialText = combineMaterialsText(materials, 60000);
+  const linkedFiles: DeckFile[] = materials
+    .map((m) => materialAsDeckFile(m))
+    .filter((f): f is DeckFile => f !== null);
+
   // a whole folder or course in one round: due cards first; with nothing due, practise all of them
   const studyButton = (title: string, group: Deck[], label: (n: number) => string, cls = 'btn outline sm') => {
     const items = dueAcross(group, (d) => newCardsLeft(d as Deck));
@@ -689,11 +804,14 @@ function CourseView({
 
   const deckRow = (d: Deck) => {
     const n = dueCards(d).length;
+    const deckPct = masteryPercent(d.cards);
+    const menuOpen = openDeckMenu === d.id;
     return (
       <div
         key={d.id}
         draggable
         onDragStart={(e) => {
+          setOpenDeckMenu(null);
           setDragDeckId(d.id);
           e.dataTransfer.effectAllowed = 'move';
         }}
@@ -710,302 +828,418 @@ function CourseView({
           dropOntoDeck(d);
         }}
         onDragEnd={() => (setDragDeckId(null), setOverTarget(null))}
-        className={`cdeck ${deck?.id === d.id ? 'on' : ''}${d.pinned ? ' pinned' : ''}${overTarget === 'deck:' + d.id ? ' drag-over' : ''}`}
+        className={`cdeck${deck?.id === d.id ? ' on' : ''}${d.pinned ? ' pinned' : ''}${overTarget === 'deck:' + d.id ? ' drag-over' : ''}${menuOpen ? ' menu-open' : ''}`}
       >
         <button
           type="button"
           className="cdeck-main"
           title={selected === d.id ? 'Nochmal klicken zum Öffnen · ziehbar zum Sortieren' : 'Ziehbar in Ordner oder zum Sortieren'}
           onClick={() => {
-            if (phone || (selected === d.id && view === 'deck')) return navigate(deckUrl(data, d));
+            if (phone || selected === d.id) return navigate(deckUrl(data, d));
             setSelected(d.id);
-            setView('deck');
           }}
         >
-          <DeckCoverOf deck={d} size={22} />
-          <span className="cdeck-name" title={d.name}>
-            {names.get(d.id)}
-            {d.pinned && <IconStar size={11} className="pin-star" />}
+          <DeckCoverOf deck={d} size={24} />
+          <span className="cdeck-info">
+            <span className="cdeck-top">
+              <span className="cdeck-name" title={d.name}>
+                {names.get(d.id)}
+                {d.pinned && <IconStar size={11} className="pin-star" />}
+              </span>
+              {n > 0 && <span className="pill-count">{n}</span>}
+            </span>
+            <span className="cdeck-sub">
+              <small>
+                {d.cards.length} {d.cards.length === 1 ? 'Karte' : 'Karten'} · {deckPct} %
+              </small>
+              <span className="cdeck-bar" aria-hidden="true">
+                <i style={{ width: `${deckPct}%` }} />
+              </span>
+            </span>
           </span>
-          {n > 0 && <span className="pill-count">{n}</span>}
-          <Plant pct={masteryPercent(d.cards)} size={22} />
-          <small className="cdeck-pct">{masteryPercent(d.cards)}%</small>
         </button>
-        <span className="cdeck-actions">
-          <button type="button" className={'icon-btn' + (d.pinned ? ' on' : '')} aria-label={d.pinned ? 'Lösen' : 'Anheften'} title={d.pinned ? 'Nicht mehr anheften' : 'Oben anheften'} onClick={() => togglePinDeck(d.id)}>
-            {d.pinned ? <IconStar size={13} /> : <IconStarLine size={13} />}
+
+        <div className="cdeck-more-wrap">
+          <button
+            type="button"
+            className={`icon-btn cdeck-more${menuOpen ? ' on' : ''}`}
+            aria-label={`Aktionen für „${d.name}“`}
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            title="Deck-Aktionen"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpenDeckMenu(menuOpen ? null : d.id);
+            }}
+          >
+            ⋯
           </button>
-          <button type="button" className="icon-btn" aria-label="Deck-Einstellungen" title="Limits, Duplizieren, Zusammenführen, Archiv" onClick={() => setDialog({ kind: 'deck-settings', deck: d })}>
-            <IconSettings size={14} />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Verschieben" title="In Ordner oder anderen Kurs verschieben" onClick={() => setDialog({ kind: 'move-deck', deck: d })}>
-            <IconFolder size={14} />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Umbenennen" onClick={() => setDialog({ kind: 'rename-deck', id: d.id, name: d.name })}>
-            <IconEdit size={14} />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Löschen" onClick={() => undoable(`Deck „${d.name}“ gelöscht`, () => deleteDeck(d.id))}>
-            <IconTrash size={14} />
-          </button>
-        </span>
+          {menuOpen && (
+            <div className="cards-popover-menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                className="nav-c4"
+                onClick={() => {
+                  setOpenDeckMenu(null);
+                  togglePinDeck(d.id);
+                }}
+              >
+                {d.pinned ? <IconStar size={14} /> : <IconStarLine size={14} />}
+                {d.pinned ? 'Aus Favoriten lösen' : 'Oben anheften'}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="nav-c6"
+                onClick={() => {
+                  setOpenDeckMenu(null);
+                  setDialog({ kind: 'deck-settings', deck: d });
+                }}
+              >
+                <IconSettings size={14} /> Deck-Einstellungen
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="nav-c5"
+                onClick={() => {
+                  setOpenDeckMenu(null);
+                  setDialog({ kind: 'move-deck', deck: d });
+                }}
+              >
+                <IconFolder size={14} /> Verschieben
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="nav-c2"
+                onClick={() => {
+                  setOpenDeckMenu(null);
+                  setDialog({ kind: 'rename-deck', id: d.id, name: d.name });
+                }}
+              >
+                <IconEdit size={14} /> Umbenennen
+              </button>
+              <div className="cards-menu-sep" />
+              <button
+                type="button"
+                role="menuitem"
+                className="danger nav-danger"
+                onClick={() => {
+                  setOpenDeckMenu(null);
+                  undoable(`Deck „${d.name}“ gelöscht`, () => deleteDeck(d.id));
+                }}
+              >
+                <IconTrash size={14} /> Löschen
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     );
   };
 
   return (
-    <>
-      <header className="course-head">
+    <div className="course-view" style={{ ['--acc' as string]: `var(--c${accentFor(course.id)})` }}>
+      <header className="course-head course-hero">
         <div className="course-title">
-          <span className="course-icon">
-            <IconFolder size={22} />
-          </span>
-          <h1>{course.name}</h1>
-          <button type="button" className="icon-btn" aria-label="Kurs umbenennen" onClick={() => setDialog({ kind: 'rename-course', course })}>
-            <IconEdit size={16} />
-          </button>
-          <span className="grow" />
-          <button type="button" className={'btn sm ' + (view === 'docs' ? 'soft' : 'outline')} aria-pressed={view === 'docs'} onClick={() => setView(view === 'docs' ? 'deck' : 'docs')}>
-            <IconFolder size={14} /> Material{docCount > 0 ? ` (${docCount})` : ''}
-          </button>
-          <button type="button" className={'btn sm ' + (view === 'homework' ? 'soft' : 'outline')} aria-pressed={view === 'homework'} onClick={() => setView(view === 'homework' ? 'deck' : 'homework')}>
-            <IconDoc size={14} /> Hausaufgaben{hwCount > 0 ? ` (${hwCount})` : ''}
-          </button>
-          <button type="button" className={'btn sm ' + (view === 'skills' ? 'soft' : 'outline')} aria-pressed={view === 'skills'} onClick={() => setView(view === 'skills' ? 'deck' : 'skills')}>
-            <IconStar size={14} /> Skills{skillCount > 0 ? ` (${skillCount})` : ''}
-          </button>
-          <button type="button" className={'btn sm ' + (view === 'graph' ? 'soft' : 'outline')} aria-pressed={view === 'graph'} onClick={() => setView(view === 'graph' ? 'deck' : 'graph')}>
-            Graph
-          </button>
-          {studyButton(`Kurs: ${course.name}`, activeCourseDecks, (n) => (n ? `Ganzen Kurs lernen (${n}${dueEst ? ` · ${dueEst}` : ''})` : 'Ganzen Kurs üben'), 'btn primary sm')}
-        </div>
-        <div className="course-stats">
-          <div className="cstat">
-            <small>Prüfungstermin</small>
-            {exam ? (
-              <Link to="/tools?tab=exams" className="cstat-val">
-                {exam.title} · {countdownText(exam)}
-              </Link>
-            ) : (
-              <button type="button" className="link-btn cstat-val" onClick={() => setDialog({ kind: 'exam' })}>
-                <IconPlus size={14} /> Prüfung festlegen
+          <div className="course-title-left">
+            <span className="course-icon" aria-hidden="true">
+              <IconFolder size={22} />
+            </span>
+            <h1>{course.name}</h1>
+            <button type="button" className="icon-btn sm" aria-label="Fach umbenennen" title="Fach umbenennen" onClick={() => setDialog({ kind: 'rename-course', course })}>
+              <IconEdit size={15} />
+            </button>
+          </div>
+
+          <div className="course-title-acts">
+            <div className="add-wrap">
+              <button type="button" className="btn outline sm" aria-expanded={newMenu} onClick={() => setNewMenu((v) => !v)}>
+                <IconPlus size={14} /> Neu <IconChevronDown size={13} />
               </button>
-            )}
-          </div>
-          <div className="cstat ring-stat">
-            <Mastery pct={pct} size={46} />
-            <div>
-              <small>Beherrschung</small>
-              <b className="cstat-big">{pct}%</b>
+              {newMenu && (
+                <div className="add-menu course-new-menu" role="menu">
+                  <button type="button" role="menuitem" className="nav-c2" onClick={() => (setNewMenu(false), setDialog({ kind: 'deck', course }))}>
+                    <IconCards size={15} /> Neues Deck / Karteikarten
+                  </button>
+                  <button type="button" role="menuitem" className="nav-c3" onClick={() => (setNewMenu(false), onCreateAi())}>
+                    <IconSparkle size={15} /> Karteikarten mit KI
+                  </button>
+                  <button type="button" role="menuitem" className="nav-c4" onClick={() => (setNewMenu(false), openTab('homework'))}>
+                    <IconDoc size={15} /> Neue Hausaufgabe
+                  </button>
+                  <button type="button" role="menuitem" className="nav-c3" onClick={() => (setNewMenu(false), setStartSkillOpen(true))}>
+                    <IconPractice size={15} /> Neuen Skill starten
+                  </button>
+                  <button type="button" role="menuitem" className="nav-c5" onClick={() => (setNewMenu(false), openTab('docs'))}>
+                    <IconFolder size={15} /> Material hochladen
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
-          <div className="cstat">
-            <small>Heute fällig{dueEst ? ` (${dueEst})` : ''}</small>
-            <b className="cstat-big">{due}</b>
-          </div>
-          <div className="cstat">
-            <small>Karten</small>
-            <b className="cstat-big">{cards.length}</b>
+            {studyButton(`Fach: ${course.name}`, activeCourseDecks, (n) => (n ? `Fach lernen (${n}${dueEst ? ` · ${dueEst}` : ''})` : 'Fach üben'), 'btn primary sm')}
           </div>
         </div>
+
+        <div className="course-meta-strip" aria-label="Fach-Kennzahlen">
+          <span className="course-meta-item">
+            <Mastery pct={pct} size={20} />
+            <b>{pct} %</b> beherrscht
+          </span>
+          <span className="course-meta-dot" aria-hidden="true">·</span>
+          <span className="course-meta-item">
+            <b>{due}</b> fällig{dueEst ? ` (${dueEst})` : ''}
+          </span>
+          <span className="course-meta-dot" aria-hidden="true">·</span>
+          <span className="course-meta-item">
+            <b>{cards.length}</b> Karten
+          </span>
+          <span className="course-meta-dot" aria-hidden="true">·</span>
+          <button type="button" className="course-meta-btn" onClick={() => openTab('homework')}>
+            <b>{hwCount}</b> {hwCount === 1 ? 'Aufgabe' : 'Aufgaben'}
+          </button>
+          <span className="course-meta-dot" aria-hidden="true">·</span>
+          <button type="button" className="course-meta-btn" onClick={() => openTab('skills')}>
+            <b>{skillCount}</b> {skillCount === 1 ? 'Skill' : 'Skills'}
+          </button>
+          <span className="course-meta-dot" aria-hidden="true">·</span>
+          {exam ? (
+            <Link to="/tools?tab=exams" className="course-meta-exam">
+              <IconCalendar size={13} /> {exam.title} · {countdownText(exam)}
+            </Link>
+          ) : (
+            <button type="button" className="course-meta-btn accent" onClick={() => setDialog({ kind: 'exam' })}>
+              <IconPlus size={12} /> Prüfung festlegen
+            </button>
+          )}
+        </div>
+
+        <nav className="course-tabs" role="tablist" aria-label="Fach-Bereiche">
+          <button type="button" role="tab" aria-selected={tab === 'overview'} className={`course-tab nav-c1${tab === 'overview' ? ' on' : ''}`} onClick={() => openTab('overview')}>
+            <IconGrid size={15} /> Übersicht
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'cards'} className={`course-tab nav-c2${tab === 'cards' ? ' on' : ''}`} onClick={() => openTab('cards')}>
+            <IconCards size={15} /> Karteikarten
+            {activeCourseDecks.length > 0 && <span className="count-badge">{activeCourseDecks.length}</span>}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'homework'} className={`course-tab nav-c4${tab === 'homework' ? ' on' : ''}`} onClick={() => openTab('homework')}>
+            <IconDoc size={15} /> Hausaufgaben
+            {hwCount > 0 && <span className="pill-count">{hwCount}</span>}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'skills'} className={`course-tab nav-c3${tab === 'skills' ? ' on' : ''}`} onClick={() => openTab('skills')}>
+            <IconPractice size={15} /> Skills
+            {skillCount > 0 && <span className="count-badge">{skillCount}</span>}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'docs'} className={`course-tab nav-c5${tab === 'docs' ? ' on' : ''}`} onClick={() => openTab('docs')}>
+            <IconFolder size={15} /> Material
+            {docCount > 0 && <span className="count-badge">{docCount}</span>}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'graph'} className={`course-tab nav-c6${tab === 'graph' ? ' on' : ''}`} onClick={() => openTab('graph')}>
+            <IconMindmap size={15} /> Graph
+          </button>
+        </nav>
       </header>
 
-      <div className="course-split">
-        {phone && view === 'docs' ? (
-          <section className="panel">
-            <CourseDocs course={course} />
-          </section>
-        ) : phone && view === 'homework' ? (
-          <section className="panel">
-            <CourseHomework course={course} />
-          </section>
-        ) : phone && view === 'skills' ? (
-          <section className="panel">
-            <CourseSkills course={course} onOpenMaterial={() => setView('docs')} />
-          </section>
-        ) : phone && view === 'graph' ? (
-          <section className="panel">
+      {tab === 'overview' ? (
+        <CourseOverview
+          course={course}
+          decks={activeCourseDecks}
+          onOpenTab={openTab}
+          onStudy={onStudy}
+          onNewDeck={() => setDialog({ kind: 'deck', course })}
+          onCreateAi={onCreateAi}
+          onStartSkill={() => setStartSkillOpen(true)}
+          onNewExam={() => setDialog({ kind: 'exam' })}
+        />
+      ) : tab === 'homework' ? (
+        <Suspense fallback={<section className="panel muted small">Hausaufgaben-Studio wird geladen …</section>}>
+          <HomeworkStudio courseId={course.id} />
+        </Suspense>
+      ) : tab === 'skills' ? (
+        <section className="panel">
+          <CourseSkills course={course} onOpenMaterial={() => openTab('docs')} />
+        </section>
+      ) : tab === 'docs' ? (
+        <section className="panel">
+          <CourseDocs course={course} />
+        </section>
+      ) : tab === 'graph' ? (
+        <section className="panel">
+          <Suspense fallback={<div className="muted small">Wissens-Graph wird geladen …</div>}>
             <KnowledgeGraphView courseId={course.id} />
-          </section>
-        ) : (
-        <section className="panel course-decks">
-          <div className="panel-head">
-            <h2>
-              {showArchived ? 'Archivierte Decks' : 'Alle Decks'} <span className="count-badge">{decks.length}</span>
-            </h2>
-            <div className="add-wrap">
-              <button type="button" className="btn outline sm" onClick={() => setAddMenu((v) => !v)} aria-expanded={addMenu}>
-                <IconPlus size={14} /> Neu hinzufügen
-              </button>
-              {addMenu && (
-                <div className="add-menu" role="menu" onMouseLeave={() => setAddMenu(false)}>
-                  <button type="button" role="menuitem" onClick={() => (setAddMenu(false), setDialog({ kind: 'deck', course }))}>
-                    <IconCards size={15} /> Deck
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => (setAddMenu(false), setDialog({ kind: 'folder', course }))}>
-                    <IconFolder size={15} /> Ordner
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {(rawCourseDecks.length > 3 || archivedCount > 0) && (
-            <div className="cdeck-filter-row">
-              <div className="search grow">
-                <IconSearch size={14} />
-                <input
-                  type="search"
-                  placeholder="Decks suchen …"
-                  value={deckQuery}
-                  onChange={(e) => setDeckQuery(e.target.value)}
-                  aria-label="Decks im Kurs suchen"
-                />
-              </div>
-              {archivedCount > 0 && (
-                <button type="button" className={`chip ${showArchived ? 'on' : ''}`} onClick={() => setShowArchived((v) => !v)}>
-                  Archiv ({archivedCount})
+          </Suspense>
+        </section>
+      ) : (
+        <div className="course-split">
+          <section className="panel course-decks">
+            <div className="panel-head">
+              <h2>
+                {showArchived ? 'Archivierte Decks' : 'Alle Decks'} <span className="count-badge">{decks.length}</span>
+              </h2>
+              <div className="add-wrap">
+                <button type="button" className="btn outline sm" onClick={() => setAddMenu((v) => !v)} aria-expanded={addMenu}>
+                  <IconPlus size={14} /> Neu hinzufügen
                 </button>
-              )}
-            </div>
-          )}
-
-          {!showArchived &&
-            folders.map((f) => {
-              const inside = decks.filter((d) => d.folderId === f.id);
-              const isClosed = closed[f.id];
-              const isOver = overTarget === 'folder:' + f.id;
-              return (
-                <div
-                  key={f.id}
-                  className={`cfolder${isOver ? ' drag-over' : ''}`}
-                  onDragOver={(e) => {
-                    if (!dragDeckId) return;
-                    e.preventDefault();
-                    setOverTarget('folder:' + f.id);
-                  }}
-                  onDragLeave={() => isOver && setOverTarget(null)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    dropIntoFolder(f.id);
-                  }}
-                >
-                  <div className="cfolder-head">
-                    <button type="button" className="cfolder-toggle" onClick={() => setClosed((c) => ({ ...c, [f.id]: !c[f.id] }))}>
-                      {isClosed ? <IconChevron size={14} /> : <IconChevronDown size={14} />}
-                      <IconFolder size={16} />
-                      <b>{f.name}</b>
-                      <small className="muted">{inside.length}</small>
+                {addMenu && (
+                  <div className="add-menu" role="menu" onMouseLeave={() => setAddMenu(false)}>
+                    <button type="button" role="menuitem" className="nav-c2" onClick={() => (setAddMenu(false), setDialog({ kind: 'deck', course }))}>
+                      <IconCards size={15} /> Deck
                     </button>
-                    {studyButton(`Ordner: ${f.name}`, inside, (n) => (n ? `Lernen ${n}` : 'Üben'), 'btn ghost sm cfolder-study')}
-                    <span className="cdeck-actions">
-                      <button type="button" className="icon-btn" aria-label="Deck in diesem Ordner" title="Neues Deck in diesem Ordner" onClick={() => setDialog({ kind: 'deck', course, folderId: f.id })}>
-                        <IconPlus size={14} />
-                      </button>
-                      <button type="button" className="icon-btn" aria-label="Ordner umbenennen" onClick={() => setDialog({ kind: 'rename-folder', course, folder: f })}>
-                        <IconEdit size={14} />
-                      </button>
-                      <button type="button" className="icon-btn" aria-label="Ordner löschen" onClick={() => undoable(`Ordner „${f.name}“ entfernt – die Decks bleiben im Kurs`, () => deleteFolder(course.id, f.id))}>
-                        <IconTrash size={14} />
-                      </button>
-                    </span>
+                    <button type="button" role="menuitem" className="nav-c5" onClick={() => (setAddMenu(false), setDialog({ kind: 'folder', course }))}>
+                      <IconFolder size={15} /> Ordner
+                    </button>
                   </div>
-                  {!isClosed && (
-                    <div className="cfolder-body">{inside.length ? inside.map(deckRow) : <p className="muted small">Leer – ziehe Decks per Drag &amp; Drop hierher.</p>}</div>
-                  )}
+                )}
+              </div>
+            </div>
+
+            {(rawCourseDecks.length > 3 || archivedCount > 0) && (
+              <div className="cdeck-filter-row">
+                <div className="search grow">
+                  <IconSearch size={14} />
+                  <input
+                    type="search"
+                    placeholder="Decks suchen …"
+                    value={deckQuery}
+                    onChange={(e) => setDeckQuery(e.target.value)}
+                    aria-label="Decks im Fach suchen"
+                  />
                 </div>
-              );
-            })}
-          <div
-            className={`cdeck-loose-zone${overTarget === 'loose' ? ' drag-over' : ''}`}
-            onDragOver={(e) => {
-              if (!dragDeckId) return;
-              e.preventDefault();
-              setOverTarget('loose');
-            }}
-            onDragLeave={() => overTarget === 'loose' && setOverTarget(null)}
-            onDrop={(e) => {
-              e.preventDefault();
-              dropIntoFolder(undefined);
-            }}
-          >
-            {loose.map(deckRow)}
-            {dragDeckId && folders.length > 0 && <small className="muted cdeck-drop-hint">Hier ablegen, um aus Ordner zu lösen</small>}
-          </div>
-          {!decks.length && (
-            <div className="empty">
-              <Mascot mood="wave" size={84} />
-              <b>{showArchived ? 'Keine archivierten Decks' : deckQuery ? 'Kein Deck gefunden' : 'Noch keine Decks'}</b>
-              {!showArchived && !deckQuery && (
+                {archivedCount > 0 && (
+                  <button type="button" className={`chip ${showArchived ? 'on' : ''}`} onClick={() => setShowArchived((v) => !v)}>
+                    Archiv ({archivedCount})
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!showArchived &&
+              folders.map((f) => {
+                const inside = decks.filter((d) => d.folderId === f.id);
+                const isClosed = closed[f.id];
+                const isOver = overTarget === 'folder:' + f.id;
+                return (
+                  <div
+                    key={f.id}
+                    className={`cfolder${isOver ? ' drag-over' : ''}`}
+                    onDragOver={(e) => {
+                      if (!dragDeckId) return;
+                      e.preventDefault();
+                      setOverTarget('folder:' + f.id);
+                    }}
+                    onDragLeave={() => isOver && setOverTarget(null)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      dropIntoFolder(f.id);
+                    }}
+                  >
+                    <div className="cfolder-head">
+                      <button type="button" className="cfolder-toggle" onClick={() => setClosed((c) => ({ ...c, [f.id]: !c[f.id] }))}>
+                        {isClosed ? <IconChevron size={14} /> : <IconChevronDown size={14} />}
+                        <IconFolder size={16} />
+                        <b>{f.name}</b>
+                        <small className="muted">{inside.length}</small>
+                      </button>
+                      {studyButton(`Ordner: ${f.name}`, inside, (n) => (n ? `Lernen ${n}` : 'Üben'), 'btn ghost sm cfolder-study')}
+                      <span className="cdeck-actions">
+                        <button type="button" className="icon-btn" aria-label="Deck in diesem Ordner" title="Neues Deck in diesem Ordner" onClick={() => setDialog({ kind: 'deck', course, folderId: f.id })}>
+                          <IconPlus size={14} />
+                        </button>
+                        <button type="button" className="icon-btn" aria-label="Ordner umbenennen" onClick={() => setDialog({ kind: 'rename-folder', course, folder: f })}>
+                          <IconEdit size={14} />
+                        </button>
+                        <button type="button" className="icon-btn" aria-label="Ordner löschen" onClick={() => undoable(`Ordner „${f.name}“ entfernt – die Decks bleiben im Fach`, () => deleteFolder(course.id, f.id))}>
+                          <IconTrash size={14} />
+                        </button>
+                      </span>
+                    </div>
+                    {!isClosed && (
+                      <div className="cfolder-body">{inside.length ? inside.map(deckRow) : <p className="muted small">Leer – ziehe Decks per Drag &amp; Drop hierher.</p>}</div>
+                    )}
+                  </div>
+                );
+              })}
+            <div
+              className={`cdeck-loose-zone${overTarget === 'loose' ? ' drag-over' : ''}`}
+              onDragOver={(e) => {
+                if (!dragDeckId) return;
+                e.preventDefault();
+                setOverTarget('loose');
+              }}
+              onDragLeave={() => overTarget === 'loose' && setOverTarget(null)}
+              onDrop={(e) => {
+                e.preventDefault();
+                dropIntoFolder(undefined);
+              }}
+            >
+              {loose.map(deckRow)}
+              {dragDeckId && folders.length > 0 && <small className="muted cdeck-drop-hint">Hier ablegen, um aus Ordner zu lösen</small>}
+            </div>
+            {!decks.length && (
+              <div className="empty">
+                <Mascot mood="wave" size={84} />
+                <b>{showArchived ? 'Keine archivierten Decks' : deckQuery ? 'Kein Deck gefunden' : 'Noch keine Decks'}</b>
+                {!showArchived && !deckQuery && (
+                  <>
+                    <p className="muted">Lege direkt ein Deck an, erstelle Karten mit KI oder lade zuerst Unterlagen hoch.</p>
+                    <div className="row-gap" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+                      <button type="button" className="btn primary" onClick={() => setDialog({ kind: 'deck', course })}>
+                        <IconPlus size={16} /> Neues Deck
+                      </button>
+                      <button type="button" className="btn outline" onClick={() => openTab('docs')}>
+                        <IconFolder size={15} /> Dateien hochladen
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </section>
+
+          {!phone && (
+            <section className="panel course-preview">
+              {deck ? (
                 <>
-                  <p className="muted">Lade deine Modul-Dateien hoch oder lege direkt ein Deck an.</p>
-                  <div className="row-gap" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
-                    <button type="button" className="btn primary" onClick={() => setDialog({ kind: 'deck', course })}>
-                      <IconPlus size={16} /> Neues Deck
-                    </button>
-                    <button type="button" className="btn outline" onClick={() => setView('docs')}>
-                      <IconFolder size={15} /> Dateien hochladen
-                    </button>
+                  <div className="preview-head">
+                    <div className="preview-head-title">
+                      <h2 title={deck.name}>{names.get(deck.id) ?? deck.name}</h2>
+                      <span className="count-badge">{deck.cards.length}</span>
+                    </div>
+                    <div className="preview-head-acts">
+                      <Link to={deckUrl(data, deck, 'cards')} className="btn ghost sm">
+                        Deck öffnen
+                      </Link>
+                      <button type="button" className="btn primary sm" onClick={() => navigate(deckUrl(data, deck, 'learn'))}>
+                        <IconPlay size={12} /> Lernen
+                      </button>
+                    </div>
                   </div>
+                  <CardsTab key={deck.id} deck={deck} embedded onLearn={() => navigate(deckUrl(data, deck, 'learn'))} />
                 </>
-              )}
-            </div>
-          )}
-        </section>
-        )}
-
-        {!phone && (
-        <section className="panel course-preview">
-          <div className="seg compact preview-switch" role="tablist" aria-label="Ansicht">
-            <button type="button" role="tab" aria-selected={view === 'deck'} className={view === 'deck' ? 'on' : ''} onClick={() => setView('deck')}>
-              Kartendeck
-            </button>
-            <button type="button" role="tab" aria-selected={view === 'docs'} className={view === 'docs' ? 'on' : ''} onClick={() => setView('docs')}>
-              Material{docCount > 0 ? ` (${docCount})` : ''}
-            </button>
-            <button type="button" role="tab" aria-selected={view === 'homework'} className={view === 'homework' ? 'on' : ''} onClick={() => setView('homework')}>
-              Hausaufgaben{hwCount > 0 ? ` (${hwCount})` : ''}
-            </button>
-            <button type="button" role="tab" aria-selected={view === 'skills'} className={view === 'skills' ? 'on' : ''} onClick={() => setView('skills')}>
-              Skills{skillCount > 0 ? ` (${skillCount})` : ''}
-            </button>
-            <button type="button" role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'on' : ''} onClick={() => setView('graph')}>
-              Wissens-Graph
-            </button>
-          </div>
-          {view === 'docs' ? (
-            <CourseDocs course={course} />
-          ) : view === 'homework' ? (
-            <CourseHomework course={course} />
-          ) : view === 'skills' ? (
-            <CourseSkills course={course} onOpenMaterial={() => setView('docs')} />
-          ) : view === 'graph' ? (
-            <KnowledgeGraphView courseId={course.id} />
-          ) : deck ? (
-            <>
-              <div className="preview-head">
-                <div>
-                  <small className="muted">
-                    {folders.find((f) => f.id === deck.folderId)?.name ?? workspace.name} › {course.name}
-                  </small>
-                  <h2 title={deck.name}>{names.get(deck.id) ?? deck.name}</h2>
+              ) : (
+                <div className="empty">
+                  <Mascot mood="wave" size={76} />
+                  <b>Wähle ein Deck aus</b>
+                  <p className="muted">Klicke links auf ein Kartendeck oder erstelle ein neues Deck für {course.name}.</p>
                 </div>
-                <span className="grow" />
-                <Link to={deckUrl(data, deck, 'cards')} className="btn ghost sm">
-                  Deck öffnen
-                </Link>
-                <button type="button" className="btn primary sm" onClick={() => navigate(deckUrl(data, deck, 'learn'))}>
-                  <IconPlay size={12} /> Lernen
-                </button>
-              </div>
-              <CardsTab key={deck.id} deck={deck} onLearn={() => navigate(deckUrl(data, deck, 'learn'))} />
-            </>
-          ) : (
-            <CourseDocs course={course} />
+              )}
+            </section>
           )}
-        </section>
-        )}
-      </div>
-    </>
+        </div>
+      )}
+
+      {startSkillOpen && (
+        <StartSkillModal
+          initialTopic={course.name}
+          material={combinedMaterialText}
+          files={linkedFiles}
+          courseId={course.id}
+          onClose={() => setStartSkillOpen(false)}
+        />
+      )}
+    </div>
   );
 }
 

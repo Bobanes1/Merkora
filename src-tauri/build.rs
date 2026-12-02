@@ -42,6 +42,9 @@ const COMMANDS: &[&str] = &[
     "tts_uninstall_all",
     "tts_speak",
     "tts_cancel",
+    "scan_local_folder",
+    "read_local_file",
+    "open_local_path",
 ];
 
 fn main() {
