@@ -1,23 +1,54 @@
-export type GradeSystem = 'ch' | 'de';
-export type GradeMode = 'ch-gym' | 'ch-uni' | 'de';
+export type GradeSystem = 'ch' | 'de' | 'pts' | 'custom';
+export type GradeMode = 'ch-gym' | 'ch-uni' | 'de' | 'pts-15' | 'custom';
+export type GradeRounding = 'exact' | '0.5' | '0.25' | '0.1';
+
+export type CustomGradeScale = {
+  min: number;
+  max: number;
+  pass: number;
+  higherIsBetter: boolean;
+  step: number;
+};
+
+export type GradeMeta = {
+  label: string;
+  shortLabel: string;
+  min: number;
+  max: number;
+  pass: number;
+  higherIsBetter: boolean;
+  step: number;
+  defaultTarget: number;
+};
 
 export type SubGrade = {
   id: string;
   name: string;
   grade: number | null;
-  weight: number; // e.g. percentage (30, 70) or factor (1, 2)
+  weight: number; // resolved numeric weight (e.g. 30, 0.3333, 1, 2)
+  weightExpr?: string; // original user expression (e.g. "1/3", "30%", "2,5")
 };
 
 export type GradeItem = {
   id: string;
   name: string;
   grade: number | null; // null = not yet graded
-  weight: number; // ECTS (uni) or subject factor (gym, default 1)
+  weight: number; // ECTS (uni), factor (gym), or fraction
+  weightExpr?: string; // original user expression (e.g. "1/2", "5", "0,5")
+  semester?: string; // optional semester grouping label
   parts?: SubGrade[]; // optional sub-grades (projects, midterms, finals)
 };
 
+export const DEFAULT_CUSTOM_SCALE: CustomGradeScale = {
+  min: 0,
+  max: 100,
+  pass: 60,
+  higherIsBetter: true,
+  step: 1,
+};
+
 export const GRADE_SYSTEM_META: Record<
-  GradeSystem,
+  'ch' | 'de',
   { label: string; min: number; max: number; pass: number; higherIsBetter: boolean; step: number; defaultTarget: number }
 > = {
   ch: {
@@ -40,12 +71,137 @@ export const GRADE_SYSTEM_META: Record<
   },
 };
 
-export function systemOfMode(mode: GradeMode): GradeSystem {
-  return mode === 'de' ? 'de' : 'ch';
+export const GRADE_MODE_LIST: { id: GradeMode; label: string; short: string; desc: string }[] = [
+  { id: 'ch-gym', label: 'Gymnasium CH (Pluspunkte)', short: 'Gymnasium CH', desc: 'Noten 1–6 mit Plus-/Minuspunkten & Kompensation' },
+  { id: 'ch-uni', label: 'Studium CH (1–6 · ECTS)', short: 'Studium CH', desc: 'Noten 1–6 gewichtet nach ECTS oder Faktor' },
+  { id: 'de', label: 'Deutschland (1,0–5,0)', short: 'DE 1–5', desc: 'Noten 1,0 (beste) bis 5,0 nach ECTS oder Gewicht' },
+  { id: 'pts-15', label: 'Punkte (0–15)', short: 'Punkte 0–15', desc: 'Oberstufen-/Abiturpunkte von 0 bis 15 (ab 5 bestanden)' },
+  { id: 'custom', label: 'Eigene Skala', short: 'Eigene Skala', desc: 'Frei konfigurierbare Min-/Max-Werte & Bestehensgrenze' },
+];
+
+export const ROUNDING_OPTIONS: { id: GradeRounding; label: string; short: string }[] = [
+  { id: 'exact', label: 'Exakt (0,01)', short: 'Exakt' },
+  { id: '0.5', label: 'Halbnoten (0,5)', short: '0,5' },
+  { id: '0.25', label: 'Viertelnoten (0,25)', short: '0,25' },
+  { id: '0.1', label: 'Zehntelnoten (0,1)', short: '0,1' },
+];
+
+export function resolveGradeMeta(mode: GradeMode, custom?: CustomGradeScale): GradeMeta {
+  if (mode === 'ch-gym') {
+    return {
+      ...GRADE_SYSTEM_META.ch,
+      label: 'Gymnasium CH (1–6)',
+      shortLabel: 'Gymnasium CH · Pluspunkte',
+    };
+  }
+  if (mode === 'ch-uni') {
+    return {
+      ...GRADE_SYSTEM_META.ch,
+      label: 'Studium CH (1–6)',
+      shortLabel: 'Studium CH (1–6)',
+    };
+  }
+  if (mode === 'de') {
+    return {
+      ...GRADE_SYSTEM_META.de,
+      shortLabel: 'Deutschland (1–5)',
+    };
+  }
+  if (mode === 'pts-15') {
+    return {
+      label: 'Punkte (0–15)',
+      shortLabel: 'Punkte (0–15)',
+      min: 0,
+      max: 15,
+      pass: 5,
+      higherIsBetter: true,
+      step: 1,
+      defaultTarget: 11,
+    };
+  }
+  const c = custom ?? DEFAULT_CUSTOM_SCALE;
+  const min = Number.isFinite(c.min) ? c.min : 0;
+  const max = Number.isFinite(c.max) && c.max > min ? c.max : min + 10;
+  const pass = Number.isFinite(c.pass) ? Math.min(max, Math.max(min, c.pass)) : (min + max) / 2;
+  const step = Number.isFinite(c.step) && c.step > 0 ? c.step : 0.5;
+  const higherIsBetter = c.higherIsBetter !== false;
+  const span = max - min;
+  const defaultTarget = higherIsBetter
+    ? Math.round((min + span * 0.75) * 100) / 100
+    : Math.round((min + span * 0.25) * 100) / 100;
+  return {
+    label: `Eigene Skala (${min}–${max})`,
+    shortLabel: `Skala ${min}–${max}`,
+    min,
+    max,
+    pass,
+    higherIsBetter,
+    step,
+    defaultTarget,
+  };
 }
 
-export function isPassing(grade: number, system: GradeSystem): boolean {
-  const m = GRADE_SYSTEM_META[system];
+export function systemOfMode(mode: GradeMode): GradeSystem {
+  if (mode === 'de') return 'de';
+  if (mode === 'pts-15') return 'pts';
+  if (mode === 'custom') return 'custom';
+  return 'ch';
+}
+
+function metaFromArg(sysOrMeta: GradeSystem | GradeMeta, custom?: CustomGradeScale): GradeMeta {
+  if (typeof sysOrMeta !== 'string') return sysOrMeta;
+  if (sysOrMeta === 'de') return resolveGradeMeta('de');
+  if (sysOrMeta === 'pts') return resolveGradeMeta('pts-15');
+  if (sysOrMeta === 'custom') return resolveGradeMeta('custom', custom);
+  return resolveGradeMeta('ch-uni');
+}
+
+/**
+ * Parses a flexible weight string supporting decimals, German commas, percentages, and fractions.
+ * Examples:
+ * - "30" -> 30
+ * - "30%" -> 30
+ * - "12,5%" -> 12.5
+ * - "1/3" -> 0.3333333333333333
+ * - "2 / 5" -> 0.4
+ * - "0,5" -> 0.5
+ * Returns null for empty, incomplete ("1/"), non-numeric, or <= 0 values.
+ */
+export function parseWeightExpr(raw: string): number | null {
+  const cleaned = raw.trim().replace(/\s+/g, '').replace(/,/g, '.').replace(/%$/, '');
+  if (!cleaned) return null;
+  if (cleaned.includes('/')) {
+    const parts = cleaned.split('/');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+    const num = Number(parts[0]);
+    const den = Number(parts[1]);
+    if (!Number.isFinite(num) || !Number.isFinite(den) || num <= 0 || den <= 0) return null;
+    return num / den;
+  }
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
+/** Formats a weight for clean display in text inputs, preserving original expressions like "1/3" or "30%". */
+export function formatWeightDisplay(weight: number, expr?: string): string {
+  if (expr && expr.trim() && parseWeightExpr(expr) !== null) return expr.trim();
+  if (!Number.isFinite(weight)) return '';
+  const rounded = Math.round(weight * 1000) / 1000;
+  return String(rounded).replace('.', ',');
+}
+
+/** Applies Swiss/German grade rounding rules. */
+export function roundGrade(n: number, rounding: GradeRounding = 'exact'): number {
+  if (!Number.isFinite(n)) return n;
+  if (rounding === '0.5') return Math.round(n * 2) / 2;
+  if (rounding === '0.25') return Math.round(n * 4) / 4;
+  if (rounding === '0.1') return Math.round(n * 10) / 10;
+  return Math.round(n * 100) / 100;
+}
+
+export function isPassing(grade: number, system: GradeSystem | GradeMeta, custom?: CustomGradeScale): boolean {
+  const m = metaFromArg(system, custom);
   return m.higherIsBetter ? grade >= m.pass : grade <= m.pass;
 }
 
@@ -54,7 +210,7 @@ export function isPassing(grade: number, system: GradeSystem): boolean {
  * - If `parts` (Teilnoten) are present, returns the weighted average of all graded sub-parts (or `null` if none graded yet).
  * - Otherwise returns the direct `item.grade` (or `null` if empty).
  */
-export function effectiveModuleGrade(item: GradeItem): number | null {
+export function effectiveModuleGrade(item: GradeItem, rounding: GradeRounding = 'exact'): number | null {
   if (item.parts && item.parts.length > 0) {
     let sum = 0;
     let wSum = 0;
@@ -63,24 +219,27 @@ export function effectiveModuleGrade(item: GradeItem): number | null {
       sum += p.grade * p.weight;
       wSum += p.weight;
     }
-    return wSum > 0 ? Math.round((sum / wSum) * 100) / 100 : null;
+    return wSum > 0 ? roundGrade(sum / wSum, rounding) : null;
   }
   return item.grade !== null && Number.isFinite(item.grade) ? item.grade : null;
 }
 
-export function calcWeightedAverage(items: GradeItem[]): { average: number | null; totalWeight: number; gradedCount: number } {
+export function calcWeightedAverage(
+  items: GradeItem[],
+  rounding: GradeRounding = 'exact',
+): { average: number | null; totalWeight: number; gradedCount: number } {
   let sum = 0;
   let totalWeight = 0;
   let gradedCount = 0;
   for (const it of items) {
-    const g = effectiveModuleGrade(it);
+    const g = effectiveModuleGrade(it, rounding);
     if (g === null || !Number.isFinite(it.weight) || it.weight <= 0) continue;
     sum += g * it.weight;
     totalWeight += it.weight;
     gradedCount++;
   }
   return {
-    average: totalWeight > 0 ? Math.round((sum / totalWeight) * 100) / 100 : null,
+    average: totalWeight > 0 ? roundGrade(sum / totalWeight, rounding) : null,
     totalWeight: Math.round(totalWeight * 100) / 100,
     gradedCount,
   };
@@ -100,7 +259,12 @@ export type PlusPointsSummary = {
  * - Grades >= 4.0 earn `(grade - 4.0) * weight` Pluspunkte.
  * - Grades < 4.0 incur `(4.0 - grade) * (doublePenalty ? 2 : 1) * weight` Minuspunkte (doppelte Kompensation).
  */
-export function calcPlusPoints(items: GradeItem[], doublePenalty = true): PlusPointsSummary {
+export function calcPlusPoints(
+  items: GradeItem[],
+  doublePenalty = true,
+  maxInsufficient = 4,
+  rounding: GradeRounding = 'exact',
+): PlusPointsSummary {
   let plus = 0;
   let minus = 0;
   let insufficientCount = 0;
@@ -108,7 +272,7 @@ export function calcPlusPoints(items: GradeItem[], doublePenalty = true): PlusPo
   const factor = doublePenalty ? 2 : 1;
 
   for (const it of items) {
-    const g = effectiveModuleGrade(it);
+    const g = effectiveModuleGrade(it, rounding);
     if (g === null || !Number.isFinite(it.weight) || it.weight <= 0) continue;
     gradedCount++;
     if (g >= 4) {
@@ -127,7 +291,7 @@ export function calcPlusPoints(items: GradeItem[], doublePenalty = true): PlusPo
     net,
     insufficientCount,
     gradedCount,
-    promoted: gradedCount > 0 && net >= 0 && insufficientCount <= 4,
+    promoted: gradedCount > 0 && net >= 0 && insufficientCount <= maxInsufficient,
   };
 }
 
@@ -143,14 +307,15 @@ export function neededGradeForTarget(
   existing: GradeItem[],
   nextWeight: number,
   target: number,
-  system: GradeSystem,
+  system: GradeSystem | GradeMeta,
+  rounding: GradeRounding = 'exact',
 ): TargetResult | null {
   if (!Number.isFinite(nextWeight) || nextWeight <= 0 || !Number.isFinite(target)) return null;
-  const meta = GRADE_SYSTEM_META[system];
+  const meta = metaFromArg(system);
   let sum = 0;
   let wSum = 0;
   for (const it of existing) {
-    const g = effectiveModuleGrade(it);
+    const g = effectiveModuleGrade(it, rounding);
     if (g === null || !Number.isFinite(it.weight) || it.weight <= 0) continue;
     sum += g * it.weight;
     wSum += it.weight;
@@ -175,7 +340,7 @@ export function neededGradeForTarget(
 export function neededSubGradeForTarget(
   parts: SubGrade[],
   targetModuleGrade: number,
-  system: GradeSystem,
+  system: GradeSystem | GradeMeta,
 ): TargetResult | null {
   if (!Number.isFinite(targetModuleGrade)) return null;
   let gradedSum = 0;
@@ -191,7 +356,7 @@ export function neededSubGradeForTarget(
     }
   }
   if (openW <= 0) return null;
-  const meta = GRADE_SYSTEM_META[system];
+  const meta = metaFromArg(system);
   const raw = (targetModuleGrade * (gradedW + openW) - gradedSum) / openW;
   const needed = Math.round(raw * 100) / 100;
 

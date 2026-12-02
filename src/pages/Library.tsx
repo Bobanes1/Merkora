@@ -16,6 +16,7 @@ import {
   IconCards,
   IconChevron,
   IconChevronDown,
+  IconDoc,
   IconEdit,
   IconFolder,
   IconGrid,
@@ -39,8 +40,10 @@ import { courseSummary, masteryPercent, sortCourses, type CourseSort } from '../
 import { allAcross, dueAcross } from '../lib/sessions';
 import { unifiedCourseMaterials } from '../lib/courseDocs';
 import { CourseDocs } from '../components/CourseDocs';
+import { CourseHomework } from '../components/CourseHomework';
 import { CourseSkills } from '../components/CourseSkills';
 import { KnowledgeGraphView } from '../components/KnowledgeGraphView';
+import { useHomeworkDocs } from '../lib/useHomework';
 import { usePhone } from '../lib/phone';
 import {
   addCourse,
@@ -626,10 +629,12 @@ function CourseView({
   );
   const activeCourseDecks = rawCourseDecks.filter((d) => !d.archived);
   const [selected, setSelected] = useState<string | null>(null);
-  // right column: the chosen deck's cards, the module Materialbox, linked skills, or knowledge graph
-  const [view, setView] = useState<'deck' | 'docs' | 'skills' | 'graph'>(() => (activeCourseDecks.length === 0 ? 'docs' : 'deck'));
+  // right column: the chosen deck's cards, the module Materialbox, homework, linked skills, or knowledge graph
+  const [view, setView] = useState<'deck' | 'docs' | 'homework' | 'skills' | 'graph'>(() => (activeCourseDecks.length === 0 ? 'docs' : 'deck'));
   const phone = usePhone();
+  const { docs: hwDocs } = useHomeworkDocs();
   const docCount = unifiedCourseMaterials(course, data.decks).length;
+  const hwCount = hwDocs.filter((h) => h.courseId === course.id && h.status !== 'done').length;
   const skillCount = (data.skills ?? []).filter((s) => s.courseId === course.id).length;
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [addMenu, setAddMenu] = useState(false);
@@ -762,6 +767,9 @@ function CourseView({
           <button type="button" className={'btn sm ' + (view === 'docs' ? 'soft' : 'outline')} aria-pressed={view === 'docs'} onClick={() => setView(view === 'docs' ? 'deck' : 'docs')}>
             <IconFolder size={14} /> Material{docCount > 0 ? ` (${docCount})` : ''}
           </button>
+          <button type="button" className={'btn sm ' + (view === 'homework' ? 'soft' : 'outline')} aria-pressed={view === 'homework'} onClick={() => setView(view === 'homework' ? 'deck' : 'homework')}>
+            <IconDoc size={14} /> Hausaufgaben{hwCount > 0 ? ` (${hwCount})` : ''}
+          </button>
           <button type="button" className={'btn sm ' + (view === 'skills' ? 'soft' : 'outline')} aria-pressed={view === 'skills'} onClick={() => setView(view === 'skills' ? 'deck' : 'skills')}>
             <IconStar size={14} /> Skills{skillCount > 0 ? ` (${skillCount})` : ''}
           </button>
@@ -805,6 +813,10 @@ function CourseView({
         {phone && view === 'docs' ? (
           <section className="panel">
             <CourseDocs course={course} />
+          </section>
+        ) : phone && view === 'homework' ? (
+          <section className="panel">
+            <CourseHomework course={course} />
           </section>
         ) : phone && view === 'skills' ? (
           <section className="panel">
@@ -950,6 +962,9 @@ function CourseView({
             <button type="button" role="tab" aria-selected={view === 'docs'} className={view === 'docs' ? 'on' : ''} onClick={() => setView('docs')}>
               Material{docCount > 0 ? ` (${docCount})` : ''}
             </button>
+            <button type="button" role="tab" aria-selected={view === 'homework'} className={view === 'homework' ? 'on' : ''} onClick={() => setView('homework')}>
+              Hausaufgaben{hwCount > 0 ? ` (${hwCount})` : ''}
+            </button>
             <button type="button" role="tab" aria-selected={view === 'skills'} className={view === 'skills' ? 'on' : ''} onClick={() => setView('skills')}>
               Skills{skillCount > 0 ? ` (${skillCount})` : ''}
             </button>
@@ -959,6 +974,8 @@ function CourseView({
           </div>
           {view === 'docs' ? (
             <CourseDocs course={course} />
+          ) : view === 'homework' ? (
+            <CourseHomework course={course} />
           ) : view === 'skills' ? (
             <CourseSkills course={course} onOpenMaterial={() => setView('docs')} />
           ) : view === 'graph' ? (

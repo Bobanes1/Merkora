@@ -3818,6 +3818,68 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     'Hausaufgaben-Tutor übernimmt Aufgabenstellung & eingetragene Schüler-Antworten in den Prüf-Prompt',
   );
 
+  // Notenrechner Pro 2.0: Brüche, Prozent, Rundung, Punkte 0–15 & eigene Skala
+  ok(
+    Math.abs((GR.parseWeightExpr('1/3') ?? 0) - 1 / 3) < 1e-6 &&
+      GR.parseWeightExpr('2 / 5') === 0.4 &&
+      GR.parseWeightExpr('30%') === 30 &&
+      GR.parseWeightExpr('12,5%') === 12.5 &&
+      GR.parseWeightExpr('0,5') === 0.5 &&
+      GR.parseWeightExpr('') === null &&
+      GR.parseWeightExpr('1/') === null &&
+      GR.parseWeightExpr('0') === null,
+    'Notenrechner: parseWeightExpr unterstützt Brüche (1/3, 2/5), Prozent, Kommazahlen & gibt bei leer/unvollständig null zurück',
+  );
+  ok(
+    GR.roundGrade(5.23, '0.5') === 5 &&
+      GR.roundGrade(5.26, '0.5') === 5.5 &&
+      GR.roundGrade(5.13, '0.25') === 5.25 &&
+      GR.roundGrade(5.26, '0.1') === 5.3,
+    'Notenrechner: Rundungsregeln (0,5 / 0,25 / 0,1) arbeiten exakt',
+  );
+  const fracMod = GR.effectiveModuleGrade({
+    id: 'fm',
+    name: 'Analysis',
+    grade: null,
+    weight: 1,
+    parts: [
+      { id: 'f1', name: 'Übungen', grade: 6, weight: GR.parseWeightExpr('1/3')!, weightExpr: '1/3' },
+      { id: 'f2', name: 'Prüfung', grade: 4.5, weight: GR.parseWeightExpr('2/3')!, weightExpr: '2/3' },
+    ],
+  });
+  ok(fracMod === 5, 'Notenrechner: Teilnoten mit Brüchen (1/3 & 2/3) ergeben exakten Schnitt 5,00');
+  const ptsMeta = GR.resolveGradeMeta('pts-15');
+  const customMeta = GR.resolveGradeMeta('custom', { min: 0, max: 100, pass: 60, higherIsBetter: true, step: 1 });
+  ok(
+    ptsMeta.max === 15 && GR.isPassing(5, ptsMeta) && !GR.isPassing(4, ptsMeta) && GR.isPassing(60, customMeta) && !GR.isPassing(59, customMeta),
+    'Notenrechner: Punkte-System (0–15) & eigene Skala (0–100) bewerten Bestehensgrenze korrekt',
+  );
+
+  // Hausaufgaben: Fach-Aufgaben, Fälligkeits-Buckets & Sortierung
+  const taskHw = HW.createTaskHomework({
+    title: 'Mathe S. 42 Nr. 1–4',
+    courseId: 'c_math',
+    dueDate: '2026-12-03',
+    notes: 'Aufgaben 1 bis 4 im Heft lösen.',
+  });
+  const overdueHw = HW.createTaskHomework({ title: 'Überfällig', courseId: 'c_math', dueDate: '2026-11-30' });
+  const doneHw = { ...HW.createTaskHomework({ title: 'Fertig', courseId: 'c_math', dueDate: '2026-12-02' }), status: 'done' as const };
+  const sortedHw = HW.sortHomeworkDocs([doneHw, taskHw, overdueHw], '2026-12-01');
+  ok(
+    HW.dueBucket(overdueHw, '2026-12-01') === 'overdue' &&
+      HW.dueBucket(taskHw, '2026-12-01') === 'week' &&
+      HW.dueBucket(doneHw, '2026-12-01') === 'done' &&
+      sortedHw[0].id === overdueHw.id &&
+      sortedHw[1].id === taskHw.id &&
+      sortedHw[2].id === doneHw.id,
+    'Hausaufgaben: Fälligkeits-Buckets & Sortierung (überfällig → bald fällig → erledigt) korrekt',
+  );
+  const taskPrompt = HW.homeworkTutorMessages(taskHw, 1, 'explain');
+  ok(
+    taskPrompt.messages[0].content.includes('Mathe S. 42 Nr. 1–4') && taskPrompt.messages[0].content.includes('Aufgaben 1 bis 4'),
+    'Hausaufgaben-Tutor unterstützt auch reine Text-Aufgaben inkl. Beschreibung',
+  );
+
   // Prüfungs-Bosskampf
   const BR = await import('../src/lib/bossRush');
   let boss = BR.createBossRush([{ id: 'c1', front: 'Q1', back: 'A1' }, { id: 'c2', front: 'Q2', back: 'A2' }]);
