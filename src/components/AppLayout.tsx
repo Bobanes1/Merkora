@@ -137,11 +137,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
       } else if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         setSearch(true);
+      } else if (e.key === '?' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('.session')) {
+        e.preventDefault();
+        navigate('/settings#shortcuts');
       }
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, []);
+  }, [navigate]);
   const apiKey = useStore((s) => s.apiKey);
   const provider = useStore((s) => s.data.settings.provider);
   const { pathname } = useLocation();
@@ -227,18 +230,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
               <button type="button" role="menuitem" className="nav-c2" onClick={() => (setNewMenu(false), close(), setNewDeck(true))}>
                 <IconCards size={15} /> Neues Deck
               </button>
-              <button type="button" role="menuitem" className="nav-c4" onClick={() => (setNewMenu(false), close(), navigate('/homework'))}>
+              <button type="button" role="menuitem" className="nav-c4" onClick={() => (setNewMenu(false), close(), navigate('/homework?new=1'))}>
                 <IconDoc size={15} /> Neue Hausaufgabe
               </button>
-              <button type="button" role="menuitem" className="nav-c5" onClick={() => (setNewMenu(false), close(), navigate('/library'))}>
+              <button type="button" role="menuitem" className="nav-c5" onClick={() => (setNewMenu(false), close(), navigate('/library?newCourse=1'))}>
                 <IconFolder size={15} /> Neues Fach / Modul
               </button>
-              <button type="button" role="menuitem" className="nav-c3" onClick={() => (setNewMenu(false), close(), navigate('/skills'))}>
+              <button type="button" role="menuitem" className="nav-c3" onClick={() => (setNewMenu(false), close(), navigate('/skills?tab=discover'))}>
                 <IconSparkle size={15} /> Neuer Skill
               </button>
               <div className="cards-menu-sep" />
               <button type="button" role="menuitem" className="nav-c1" onClick={() => (setNewMenu(false), close(), setCapture(true))}>
-                <IconPlus size={15} /> Schnell erfassen <kbd>⇧N</kbd>
+                <IconPlus size={15} /> Schnell erfassen <kbd>Strg⇧N</kbd>
               </button>
             </div>
           )}
@@ -271,20 +274,33 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <JobsIndicator />
         {!isDesktop && <InstallButton />}
         <SaveState />
-        <Link to="/settings#ki" title={connected && ready ? 'KI verbunden' : 'Kein API-Key'} className={`ai-status ${connected ? 'ok' : ''}`}>
+        <Link
+          to="/settings#ki"
+          title={connected && ready ? 'KI verbunden' : 'Lokal nutzbar – KI optional in den Einstellungen aktivieren'}
+          className={`ai-status ${connected ? 'ok' : ''}`}
+        >
           <IconKey size={16} />
           <span>
-            <b>{connected && ready ? 'KI verbunden' : 'Kein API-Key'}</b>
-            <small>{connected && ready
+            <b>{connected && ready ? 'KI verbunden' : 'Lokal · Offline bereit'}</b>
+            <small>
+              {connected && ready
                 ? PROVIDERS[provider].short + (SECOND_MODEL && chatSeparate ? ` · Chat: ${PROVIDERS[chatProvider].short}` : '')
-                : 'Jetzt hinterlegen'}</small>
+                : 'KI optional (Key hinterlegen)'}
+            </small>
           </span>
         </Link>
       </nav>
       {open && <div className="sidebar-backdrop" onClick={close} />}
       {newDeck && <NewDeckModal onClose={() => setNewDeck(false)} onAi={(courseId) => setAiCourse(courseId)} />}
       {aiCourse && <CreateWithAI courseId={aiCourse} onClose={() => setAiCourse(null)} onBack={() => (setAiCourse(null), setNewDeck(true))} />}
-      {search && <SearchPalette onClose={() => setSearch(false)} />}
+      {search && (
+        <SearchPalette
+          onClose={() => setSearch(false)}
+          onNewDeck={() => setNewDeck(true)}
+          onQuickCapture={() => setCapture(true)}
+          onToggleSidebar={toggleCollapsed}
+        />
+      )}
       {capture && <QuickCaptureModal onClose={() => setCapture(false)} />}
       <UndoToast />
       <PipTip area={areaOf(pathname)} />

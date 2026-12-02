@@ -2488,6 +2488,7 @@
   justify-content: space-between;
   gap: 6px;
   width: 100%;
+  min-width: 0;
 }
 .skill-tile-tools {
   display: inline-flex;
@@ -8568,12 +8569,46 @@ mark.tts-sentence-active {
 .sk-head-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.sk-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
 }
 .sk-head-left h1 {
   margin: 0;
   font-size: 20px;
+}
+.skill-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.skill-head-copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.skill-head-copy .badge {
+  justify-self: start;
+}
+.sk-skill-pip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 340px;
+  min-width: 0;
+}
+.sk-skill-pip .skills-pip-bubble {
+  margin-top: 0;
+  align-self: center;
 }
 .sk-head-ico {
   width: 38px;
@@ -8800,8 +8835,11 @@ mark.tts-sentence-active {
 }
 .sk-starter-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: space-between;
   gap: 8px;
+  min-width: 0;
+  overflow: hidden;
   padding: 14px;
   border-radius: 14px;
   border: 1px solid var(--line);
@@ -8845,7 +8883,10 @@ mark.tts-sentence-active {
 }
 .sk-mini-starter-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
+  min-width: 0;
+  overflow: hidden;
   padding: 11px 12px;
   border-radius: 12px;
   border: 1px solid var(--line);

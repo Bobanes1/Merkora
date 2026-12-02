@@ -14,10 +14,11 @@ import { FloorDecor, NodeDecor, PATH_OFFSETS, PathLink, SandFloor, SwimmingFish,
 import { Mascot } from '../components/Mascot';
 import { AiProgress } from '../components/AiProgress';
 import { hasKey } from '../lib/ai';
+import { pokeMove, type PokeMove } from '../lib/pipLines';
 import type { AiKind } from '../lib/aiTiming';
 import { PracticeSetView, type SetHost } from '../components/practice/PracticeSetView';
 import { checkKey, buildMini, makeNextIdeas, startMiniSkill, startSkill, askQuestions, ensureLesson, redoLesson, makePlacement, makeProposal, makeReview, makeStageTest, reviseProposal, useSkillTask } from '../lib/skillRun';
-import { installStarterSkill, STARTER_SKILLS } from '../lib/starterSkills';
+import { hydrateStarterSkillContent, installStarterSkill, STARTER_SKILLS } from '../lib/starterSkills';
 import {
   addLesson,
   canReview,
@@ -623,6 +624,20 @@ function Path({ skill }: { skill: Skill }) {
   const currentRef = useRef<HTMLButtonElement>(null);
   // the lesson just finished: back on the path its station tips over, the stars pop in and Pip hops on
   const [justDone, setJustDone] = useState<string | null>(null);
+  const [poke, setPoke] = useState<{ move: PokeMove; n: number; active: boolean } | null>(null);
+  const pokeTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (pokeTimer.current) window.clearTimeout(pokeTimer.current); }, []);
+  const pokePip = () => {
+    const n = (poke?.n ?? 0) + 1;
+    const move = pokeMove(n);
+    setPoke({ move, n, active: true });
+    if (pokeTimer.current) window.clearTimeout(pokeTimer.current);
+    pokeTimer.current = window.setTimeout(() => setPoke((px) => (px && px.n === n ? { ...px, active: false } : px)), 1500);
+  };
+  useEffect(() => {
+    const enriched = hydrateStarterSkillContent(skill);
+    if (enriched) updateSkill(skill.id, { stages: enriched.stages });
+  }, [skill.id]);
   useEffect(() => {
     if (!view) currentRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [view]);
@@ -666,11 +681,38 @@ function Path({ skill }: { skill: Skill }) {
         )}
       </div>
       <header className="page-head skill-head">
-        <span className={'badge ' + skill.domain} data-domain={skill.domain}>{DOMAIN_LABEL[skill.domain]}</span>
-        <h1>{skill.title}</h1>
-        <p className="muted">
-          {p.done} von {p.total} Lektionen{p.skipped ? ` · ${p.skipped} übersprungen` : ''} · erreicht: {reached >= 0 ? skill.stages[reached].name : 'noch keine Stufe'} · Ziel: {skill.levels[skill.targetLevel] ?? '–'}
-        </p>
+        <div className="skill-head-top">
+          <div className="skill-head-copy">
+            <span className={'badge ' + skill.domain} data-domain={skill.domain}>{DOMAIN_LABEL[skill.domain]}</span>
+            <h1>{skill.title}</h1>
+            <p className="muted">
+              {p.done} von {p.total} Lektionen{p.skipped ? ` · ${p.skipped} übersprungen` : ''} · erreicht: {reached >= 0 ? skill.stages[reached].name : 'noch keine Stufe'} · Ziel: {skill.levels[skill.targetLevel] ?? '–'}
+            </p>
+          </div>
+          <div className="sk-skill-pip">
+            <button
+              type="button"
+              className={`skills-pip-btn${poke?.active && poke.move === 'flip' ? ' poke-flip' : ''}`}
+              aria-label="Pip anstupsen"
+              title="Pip anstupsen"
+              onClick={pokePip}
+            >
+              <Mascot
+                who="pip"
+                mood={poke?.active ? (poke.move === 'flip' ? 'happy' : poke.move) : p.total > 0 && p.done >= p.total ? 'cheer' : 'wave'}
+                pulse={poke ? `${poke.n}${poke.active ? 'a' : 'r'}` : undefined}
+                size={64}
+              />
+            </button>
+            <span className="skills-pip-bubble">
+              {p.total > 0 && p.done >= p.total
+                ? 'Alles gemeistert — stark!'
+                : next
+                  ? `Als Nächstes wartet „${next.lesson.title}“.`
+                  : `Schon ${Math.round(p.share * 100)} % geschafft – weiter so!`}
+            </span>
+          </div>
+        </div>
         <SkillSchedule skill={skill} />
         <SkillGoal skill={skill} />
         <span className="bar skill-bar" aria-hidden="true">

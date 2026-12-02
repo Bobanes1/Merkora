@@ -7,6 +7,7 @@ import { ConfirmModal } from '../components/Modal';
 import { PROVIDERS, listModels, testConnection } from '../lib/ai';
 import { desktop, getState, isAndroid, isDesktop, replaceAll, resetAll, setApiKey, setChatKey, setPrivacy, setSettings, useStore, type Data, type Provider } from '../lib/store';
 import { download } from '../lib/util';
+import { notify } from '../lib/undo';
 import { APP_VERSION, SECOND_MODEL, SLIDE_FIGURES } from '../config';
 import { SyncPanel } from '../components/SyncPanel';
 import { ApkUpdatePanel } from '../components/ApkUpdate';
@@ -24,10 +25,14 @@ const AREAS = [
 /** Tabs for the areas (left, or on top on small windows) plus a search over all settings. */
 function SettingsNav({ tab, setTab, query, setQuery }: { tab: string; setTab: (t: string) => void; query: string; setQuery: (q: string) => void }) {
   const location = useLocation();
-  // a link like /settings#lernen opens that tab
+  // a link like /settings#lernen or /settings#shortcuts opens that tab (and scrolls if needed)
   useEffect(() => {
     const h = location.hash.slice(1);
     if (AREAS.some((a) => a.id === h)) setTab(h);
+    else if (h === 'shortcuts') {
+      setTab('app');
+      requestAnimationFrame(() => document.getElementById('shortcuts')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.hash]);
   return (
@@ -93,7 +98,11 @@ export default function Settings() {
   const settings = useStore((s) => s.data.settings);
   const apiKey = useStore((s) => s.apiKey);
   const privacy = useStore((s) => s.privacy);
-  const [tab, setTab] = useState<string>(() => (AREAS.some((a) => a.id === window.location.hash.slice(1)) ? window.location.hash.slice(1) : AREAS[0].id));
+  const [tab, setTab] = useState<string>(() => {
+    const h = window.location.hash.slice(1);
+    if (h === 'shortcuts') return 'app';
+    return AREAS.some((a) => a.id === h) ? h : AREAS[0].id;
+  });
   const [query, setQuery] = useState('');
   useSettingsSearch(query, [tab, settings]);
   const [key, setKey] = useState(apiKey);
@@ -396,7 +405,14 @@ export default function Settings() {
           <button type="button" className="btn outline" onClick={() => setManage(true)}>
             Datenschutz-Auswahl ändern
           </button>
-          <button type="button" className="btn outline" onClick={() => download(`merkora-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(getState().data, null, 2))}>
+          <button
+            type="button"
+            className="btn outline"
+            onClick={() => {
+              download(`merkora-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(getState().data, null, 2));
+              notify('Sicherung heruntergeladen.');
+            }}
+          >
             <IconDownload size={16} /> Sicherung herunterladen
           </button>
           <button type="button" className="btn outline" onClick={() => fileRef.current?.click()}>
@@ -428,6 +444,45 @@ export default function Settings() {
         <button type="button" className="btn outline" onClick={() => setSettings({ tourDone: false })}>
           Einführung nochmal ansehen
         </button>
+      </section>
+      <section className="panel" id="shortcuts">
+        <h2>Tastenkürzel</h2>
+        <p className="muted">
+          Überall in Merkora mit <kbd>?</kbd> direkt erreichbar – im Lernmodus öffnet <kbd>?</kbd> die Schnellhilfe zur Runde.
+        </p>
+        <div className="sc-groups">
+          <div className="sc-group">
+            <h3>Global</h3>
+            <div className="shortcuts-list">
+              <kbd>Strg + K</kbd> <span>Suchen &amp; Befehle</span>
+              <kbd>/</kbd> <span>Schnellsuche öffnen</span>
+              <kbd>Strg + Shift + N</kbd> <span>Schnell erfassen</span>
+              <kbd>Strg + B</kbd> <span>Seitenleiste ein-/ausklappen</span>
+              <kbd>?</kbd> <span>Tastenkürzel öffnen</span>
+              <kbd>Esc</kbd> <span>Dialog schließen</span>
+            </div>
+          </div>
+          <div className="sc-group">
+            <h3>Lernrunde</h3>
+            <div className="shortcuts-list">
+              <kbd>Leertaste</kbd> <span>Karte umdrehen</span>
+              <kbd>1</kbd> <span>Nochmal</span>
+              <kbd>2</kbd> <span>Schwer</span>
+              <kbd>3</kbd> <span>Gut</span>
+              <kbd>4</kbd> <span>Einfach</span>
+              <kbd>Z</kbd> <span>Bewertung rückgängig</span>
+              <kbd>H</kbd> <span>Hinweis ein-/ausblenden</span>
+              <kbd>E</kbd> <span>Karte bearbeiten</span>
+            </div>
+          </div>
+          <div className="sc-group">
+            <h3>Code-Labor</h3>
+            <div className="shortcuts-list">
+              <kbd>Strg + Enter</kbd> <span>Code ausführen</span>
+              <kbd>Strg + Leertaste</kbd> <span>Vorschläge anzeigen</span>
+            </div>
+          </div>
+        </div>
       </section>
       <p className="muted small version-line">Merkora Version {APP_VERSION}</p>
       </div>

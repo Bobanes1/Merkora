@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useSwipe } from './useSwipe';
 import { ASK_SIDES, asksBack, sidesFor, type AskSide } from '../lib/askSide';
 import { stopSpeaking } from '../lib/speech';
@@ -9,13 +10,16 @@ import { PhoneFullscreen } from '../pages/tabs/LearnTab';
 import { CardEditor } from '../pages/tabs/CardsTab';
 import { MarkButton } from './MarkButton';
 import { DrawPad } from './DrawPad';
+import { Mascot } from './Mascot';
 import { Modal } from './Modal';
 import { capForExam, nextExamAt } from '../lib/exams';
 import { hasCloze, renderClozeAnswer, renderClozeQuestion } from '../lib/deckTools';
 import { RATINGS, formatDelay, schedule, type Rating } from '../lib/srs';
-import { addXp, logReview, reviewCard, toggleSuspendCard, undoReview, useStore, type Card } from '../lib/store';
+import { skillProgress } from '../lib/skills';
+import { addXp, deckUrl, dueCards, logReview, reviewCard, toggleSuspendCard, undoReview, useStore, type Card } from '../lib/store';
+import { undoable } from '../lib/undo';
 import { CardContent, lookOf } from './CardContent';
-import { IconBulb, IconClose, IconDoc, IconEdit, IconHelp, IconPause, IconRefresh } from './Icons';
+import { IconBulb, IconClose, IconDoc, IconEdit, IconHelp, IconPause, IconPlay, IconPractice, IconRefresh } from './Icons';
 import { FocusButton } from './Pomodoro';
 import { PdfSourceDrawer } from './PdfStudio';
 import { pdfFiles } from '../lib/deckFiles';
@@ -85,7 +89,7 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
 
   const suspendCurrent = useCallback(() => {
     if (!card || !deck) return;
-    toggleSuspendCard(deck.id, card.id);
+    undoable('Karte pausiert', () => toggleSuspendCard(deck.id, card.id));
     setQueue((q) => q.slice(1));
     setFlipped(false);
     setShowHint(false);
@@ -168,10 +172,21 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
       })
       .filter((x): x is { item: SessionItem; deck: typeof data.decks[number]; card: Card } => !!x);
 
+    const nextDueDeck = data.decks
+      .filter((d) => !d.archived && dueCards(d).length > 0)
+      .sort((a, b) => dueCards(b).length - dueCards(a).length)[0];
+    const nextDueCount = nextDueDeck ? dueCards(nextDueDeck).length : 0;
+    const activeSkill = (data.skills ?? []).find((s) => {
+      if (s.status !== 'active') return false;
+      const p = skillProgress(s);
+      return p.total === 0 || p.done < p.total;
+    });
+
     return (
       <div className="panel session">
         {head}
         <div className="empty">
+          <Mascot who="pip" mood={done ? 'cheer' : 'wave'} size={76} />
           <b>{done ? `Geschafft! ${done} ${done === 1 ? 'Karte' : 'Karten'} wiederholt.` : 'Keine Karten in dieser Runde.'}</b>
           {missedCards.length > 0 && (
             <div className="learn-missed-box">
@@ -201,9 +216,21 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
               </ul>
             </div>
           )}
-          <button type="button" className="btn primary" onClick={onExit}>
-            Fertig
-          </button>
+          <div className="session-next-row">
+            <button type="button" className="btn primary" onClick={onExit}>
+              Fertig
+            </button>
+            {nextDueDeck && (
+              <Link to={deckUrl(data, nextDueDeck, 'learn')} className="btn outline" onClick={onExit}>
+                <IconPlay size={14} /> Nächstes Deck: {nextDueDeck.name} ({nextDueCount})
+              </Link>
+            )}
+            {activeSkill && (
+              <Link to={`/skills/${activeSkill.id}`} className="btn ghost" onClick={onExit}>
+                <IconPractice size={14} /> Weiter bei „{activeSkill.title}“
+              </Link>
+            )}
+          </div>
         </div>
       </div>
     );

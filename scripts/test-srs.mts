@@ -3604,7 +3604,20 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   let mulCpu = LS.createCpuState('mul');
   for (let step = 0; step < 120 && mulCpu.phase !== 'HALT'; step++) mulCpu = LS.stepCpu(mulCpu);
   ok(mulCpu.phase === 'HALT' && mulCpu.ram[12] === 12, 'CPU-Simulator: Multiplikations-Schleife 3 × 4 berechnet 12');
-  ok(LS.matchLogicPresetForTopic('Von-Neumann-Architektur & CPU')?.mode === 'cpu' && LS.matchLogicPresetForTopic('Volladdierer in der Digitaltechnik')?.preset === 'full-adder', 'Logik-Labor: Skill-Themen werden automatisch dem passenden Simulator zugeordnet');
+  ok(
+    LS.matchLogicPresetForTopic('Von-Neumann-Architektur & CPU')?.mode === 'cpu' &&
+      LS.matchLogicPresetForTopic('Volladdierer in der Digitaltechnik')?.preset === 'full-adder' &&
+      LS.matchLogicPresetForTopic('Flip-Flop und SR-Latch')?.preset === 'memory' &&
+      LS.matchLogicPresetForTopic('Boolesche Algebra & Wahrheitstabelle')?.preset === 'gates',
+    'Logik-Labor: Skill-Themen werden automatisch dem passenden Simulator zugeordnet',
+  );
+  ok(
+    LS.matchLogicPresetForTopic('Java programmieren bis Bachelor-Niveau') === null &&
+      LS.matchLogicPresetForTopic('Java Grundlagen: Variablen, boolean & Speicher') === null &&
+      LS.matchLogicPresetForTopic('JavaScript fetch API & Parameter') === null &&
+      LS.matchLogicPresetForTopic('Statistik: Normalverteilung & Evaluation') === null,
+    'Logik-Labor: keine Fehlzuordnung durch Substrings (z. B. ram in programmieren, boolean, fetch, Evaluation)',
+  );
 
   // Merkora Tools catalog, route resolution, search/group filtering & recents
   const TC = await import('../src/lib/toolsCatalog');
@@ -4200,19 +4213,65 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     const sk = meta.build(1_700_000_000_000);
     if (sk.status !== 'active' || sk.stages.length === 0) allStartersValid = false;
     for (const st of sk.stages) {
-      if (!meta.mini && (!st.test || !st.sheet)) allStartersValid = false;
+      if (!st.sheet) allStartersValid = false;
+      if (!meta.mini && !st.test) allStartersValid = false;
       for (const l of st.lessons) {
-        if (!l.set || l.set.progress.length !== PR2.taskList(l.set).length) allStartersValid = false;
+        const bites = l.set?.bites ?? [];
+        if (
+          !l.set ||
+          l.set.progress.length !== PR2.taskList(l.set).length ||
+          bites.length < (meta.mini ? 2 : 1) ||
+          bites.some((b) => !b.title || !b.text) ||
+          (meta.mini && !l.set.example)
+        ) {
+          allStartersValid = false;
+        }
       }
     }
   }
-  ok(allStartersValid, 'StarterSkills: 4 Voll-Starter (inkl. Stufentests & Spickzettel) + 3 Mini-Starter komplett offline spielbar');
+  ok(
+    allStartersValid,
+    'StarterSkills: 4 Voll-Starter + 3 Mini-Starter komplett offline mit Spickzettel & ausführlichen Story-Karten',
+  );
 
   const inst1 = SS.installStarterSkill('starter-logic', [], { courseId: 'c1', now: 1234 });
   const inst2 = SS.installStarterSkill('starter-logic', inst1.skill ? [inst1.skill] : [], { now: 5678 });
   ok(
     !inst1.reused && inst1.skill?.courseId === 'c1' && inst2.reused && inst2.id === inst1.id,
     'StarterSkills: installStarterSkill erstellt aktiven Skill und dedupliziert zuverlässig',
+  );
+
+  // Auto-Hydration älterer Mini-/Starter-Skills ohne bestehende Bites/Beispiele/Spickzettel
+  const legacyMini = SS.STARTER_SKILLS.find((x) => x.id === 'mini-learning')!.build(999);
+  legacyMini.stages[0].sheet = undefined;
+  legacyMini.stages[0].lessons[0].set = {
+    ...legacyMini.stages[0].lessons[0].set!,
+    bites: undefined,
+    example: undefined,
+    style: undefined,
+    progress: [{ solved: true, tries: 1, hints: 0 }],
+  };
+  const hydrated = SS.hydrateStarterSkillContent(legacyMini);
+  const hydratedTwice = hydrated ? SS.hydrateStarterSkillContent(hydrated) : null;
+  ok(
+    !!hydrated &&
+      hydrated.stages[0].sheet !== undefined &&
+      (hydrated.stages[0].lessons[0].set?.bites?.length ?? 0) >= 2 &&
+      !!hydrated.stages[0].lessons[0].set?.example &&
+      hydrated.stages[0].lessons[0].set?.progress[0]?.solved === true &&
+      hydratedTwice === null,
+    'StarterSkills: hydrateStarterSkillContent ergänzt fehlende Theorie unter Erhalt des Lernstands (idempotent)',
+  );
+
+  // Toast-Bestätigungen über notify() ohne Rückgängig-Zwang
+  UN.notify('Sicherung heruntergeladen.', 1000);
+  const toastAfterNotify = UN.currentOffer();
+  UN.dismissUndo();
+  ok(
+    toastAfterNotify?.text === 'Sicherung heruntergeladen.' &&
+      toastAfterNotify.undo === undefined &&
+      UN.currentOffer() === null,
+    'Undo/Notify: notify() zeigt ruhigen Bestätigungs-Toast ohne Undo-Button und lässt sich sauber schließen',
   );
 }
 

@@ -1175,6 +1175,12 @@ function buildSqlMini(now: number): Skill {
         id: 'msql-st1',
         name: 'SQL-Praxis in 3 Schritten',
         goal: 'Tabellen gezielt abfragen, filtern und auswerten.',
+        sheet: `# SQL Mini-Spickzettel
+
+- **Lesen & Filtern:** \`SELECT spalte1, spalte2 FROM tabelle WHERE bedingung;\`
+- **Sortieren & Begrenzen:** \`ORDER BY spalte DESC LIMIT 3;\` (\`ASC\` aufsteigend, \`DESC\` absteigend)
+- **Zählen & Gruppieren:** \`SELECT fach, COUNT(*) FROM kurse GROUP BY fach;\`
+- **Reihenfolge in SQL:** \`SELECT\` → \`FROM\` → \`WHERE\` → \`GROUP BY\` → \`ORDER BY\` → \`LIMIT\``,
         lessons: [
           {
             id: 'msql-l1',
@@ -1184,6 +1190,43 @@ function buildSqlMini(now: number): Skill {
               kind: 'java',
               topic: 'SELECT & WHERE',
               intro: 'Mit `SELECT spalten FROM tabelle WHERE bedingung;` fragst du relationale Datenbanken ab.',
+              style: 'classic',
+              bites: [
+                {
+                  title: 'Tabellen wie Excel-Blätter mit Bauplan',
+                  text: 'Eine relationale Datenbank speichert Daten in **Tabellen** (z. B. `kurse`): Jede **Spalte** ist eine Eigenschaft (`name`, `fach`, `ects`), jede **Zeile** ein Datensatz. Mit `SELECT` wählst du die Spalten, mit `FROM` die Tabelle.',
+                  analogy: 'Wie ein Filter auf einer großen Excel-Liste: Du blendest erst die unwichtigen Spalten aus und pickst dann genau die passenden Zeilen heraus.',
+                  takeaway: '`SELECT *` holt alle Spalten — besser explizit die gewünschten Spalten nennen.',
+                  check: {
+                    type: 'choice',
+                    q: 'Wofür steht `WHERE` in einer SQL-Abfrage?',
+                    options: ['Welche Tabelle geöffnet wird', 'Welche Zeilen die Bedingung erfüllen', 'In welcher Reihenfolge sortiert wird'],
+                    correct: 1,
+                    why: '`FROM` bestimmt die Tabelle, `WHERE` filtert die Zeilen.',
+                  },
+                },
+                {
+                  title: 'Text, Zahlen & Vergleiche in WHERE',
+                  text: 'Zahlen vergleichst du direkt (`ects >= 6`), Texte stehen immer in einfachen Anführungszeichen (`fach = \'Informatik\'`). Bedingungen lassen sich mit `AND` und `OR` kombinieren.',
+                  pitfall: "In SQL prüfst du Gleichheit mit einem **einfachen** `=` (nicht `==`), und Strings brauchen `'...'` statt doppelter Anführungszeichen.",
+                  takeaway: 'Texte in `\'...\'`, Vergleiche mit `=`, `!=`, `<`, `>=`.',
+                  check: {
+                    type: 'tf',
+                    statement: 'In SQL schreibt man `WHERE fach = \'Informatik\'` mit einfachem Gleichheitszeichen.',
+                    answer: true,
+                    why: 'Genau! Anders als in Python/Java nutzt SQL ein einfaches `=`.',
+                  },
+                },
+              ],
+              example: {
+                problem: 'Alle Informatik-Kurse mit ihren ECTS-Punkten aus `kurse` auslesen.',
+                steps: [
+                  'Gewünschte Spalten wählen: `SELECT name, ects`',
+                  'Tabelle angeben: `FROM kurse`',
+                  'Zeilen nach Fach filtern: `WHERE fach = \'Informatik\';`',
+                ],
+                code: "SELECT name, ects FROM kurse\nWHERE fach = 'Informatik';",
+              },
               labs: [],
               tasks: [
                 {
@@ -1208,6 +1251,43 @@ function buildSqlMini(now: number): Skill {
               kind: 'java',
               topic: 'ORDER BY & LIMIT',
               intro: '`ORDER BY spalte DESC` sortiert absteigend, `LIMIT 2` liefert die ersten zwei Zeilen.',
+              style: 'classic',
+              bites: [
+                {
+                  title: 'ASC & DESC: Richtung festlegen',
+                  text: 'Ohne Sortierung darf eine Datenbank Zeilen in beliebiger Reihenfolge zurückgeben. Mit `ORDER BY spalte ASC` sortierst du aufsteigend (klein → groß, Standard), mit `DESC` absteigend (groß → klein).',
+                  analogy: 'Wie eine Bestenliste im Spiel: Erst absteigend nach Punkten sortieren (`DESC`), damit Platz 1 ganz oben steht.',
+                  takeaway: '`DESC` = descending (absteigend), `ASC` = ascending (aufsteigend).',
+                  check: {
+                    type: 'choice',
+                    q: 'Welche Sortierung bringt die **größten** ECTS-Werte nach oben?',
+                    options: ['ORDER BY ects ASC', 'ORDER BY ects DESC', 'LIMIT ects'],
+                    correct: 1,
+                    why: '`DESC` (descending) sortiert vom größten zum kleinsten Wert.',
+                  },
+                },
+                {
+                  title: 'Nur die Top-N mit LIMIT',
+                  text: 'In echten Apps brauchst du selten alle 100.000 Zeilen auf einmal. `LIMIT n` schneidet das Ergebnis nach `n` Zeilen ab — in Kombination mit `ORDER BY` bekommst du so mühelos jede Top-Liste.',
+                  pitfall: '`LIMIT` steht immer ganz am **Ende** der Abfrage — **nach** `WHERE` und `ORDER BY`.',
+                  takeaway: 'Top-Liste = erst filtern (`WHERE`), dann sortieren (`ORDER BY`), dann kürzen (`LIMIT`).',
+                  check: {
+                    type: 'tf',
+                    statement: '`LIMIT 3` ohne `ORDER BY` liefert beliebige 3 Zeilen statt garantiert die besten 3.',
+                    answer: true,
+                    why: 'Richtig! Erst `ORDER BY` legt fest, welche 3 Zeilen oben stehen.',
+                  },
+                },
+              ],
+              example: {
+                problem: 'Den kleinsten Kurs nach ECTS anzeigen.',
+                steps: [
+                  'Spalten wählen: `SELECT name, ects FROM kurse`',
+                  'Aufsteigend sortieren: `ORDER BY ects ASC`',
+                  'Nur den ersten Treffer behalten: `LIMIT 1;`',
+                ],
+                code: 'SELECT name, ects FROM kurse\nORDER BY ects ASC\nLIMIT 1;',
+              },
               labs: [],
               tasks: [
                 {
@@ -1232,6 +1312,43 @@ function buildSqlMini(now: number): Skill {
               kind: 'java',
               topic: 'Aggregation mit GROUP BY',
               intro: 'Mit `COUNT(*)` und `GROUP BY` fasst du hunderte Zeilen zu kompakten Übersichten zusammen.',
+              style: 'classic',
+              bites: [
+                {
+                  title: 'Aggregatfunktionen: COUNT, SUM & AVG',
+                  text: 'Statt einzelne Zeilen aufzulisten, verdichtest du mit Aggregatfunktionen ganze Gruppen zu einer Kennzahl: `COUNT(*)` zählt Zeilen, `SUM(spalte)` addiert Werte und `AVG(spalte)` berechnet den Durchschnitt.',
+                  analogy: 'Wie die Zusammenfassung auf dem Kassenbon: Statt jedes Artikels interessiert dich am Ende „Anzahl Positionen“ und „Gesamtsumme“.',
+                  takeaway: '`COUNT(*)` zählt alle Zeilen einer Gruppe, `SUM` und `AVG` rechnen auf Zahlen-Spalten.',
+                  check: {
+                    type: 'choice',
+                    q: 'Welche Funktion berechnet die Gesamt-ECTS über mehrere Kurse?',
+                    options: ['COUNT(ects)', 'SUM(ects)', 'GROUP(ects)'],
+                    correct: 1,
+                    why: '`COUNT` zählt die Anzahl Zeilen, `SUM` addiert die Zahlenwerte.',
+                  },
+                },
+                {
+                  title: 'Gruppen bilden mit GROUP BY',
+                  text: 'Willst du *pro Fach* zählen oder summieren, teilt `GROUP BY fach` die Tabelle zuerst in kleine Töpfe (Mathe, Informatik, Wirtschaft) und wendet `COUNT(*)` danach auf jeden Topf einzeln an.',
+                  pitfall: 'In `SELECT` dürfen neben Aggregaten (`COUNT`, `SUM`) nur Spalten stehen, nach denen auch in `GROUP BY` gruppiert wird!',
+                  takeaway: 'Merksatz: `WHERE` filtert **vor** der Gruppierung einzelne Zeilen; `GROUP BY` fasst sie danach zusammen.',
+                  check: {
+                    type: 'tf',
+                    statement: 'In einer SQL-Abfrage kommt `WHERE` immer **vor** `GROUP BY`.',
+                    answer: true,
+                    why: 'Genau! Zuerst werden Zeilen mit `WHERE` gefiltert, dann mit `GROUP BY` gruppiert.',
+                  },
+                },
+              ],
+              example: {
+                problem: 'Anzahl Kurse und Summe der ECTS pro Fach berechnen.',
+                steps: [
+                  'Gruppierspalte + Aggregate wählen: `SELECT fach, COUNT(*), SUM(ects)`',
+                  'Aus Tabelle `kurse` lesen',
+                  'Nach `fach` gruppieren: `GROUP BY fach;`',
+                ],
+                code: 'SELECT fach, COUNT(*) AS anzahl, SUM(ects) AS gesamt_ects\nFROM kurse\nGROUP BY fach;',
+              },
               labs: [],
               tasks: [
                 {
@@ -1270,6 +1387,12 @@ function buildLearningMini(now: number): Skill {
         id: 'mlrn-st1',
         name: 'Wissenschaftlich besser lernen',
         goal: 'Passive Lernzeit durch wirksame Methoden ersetzen.',
+        sheet: `# Lernpsychologie – Spickzettel
+
+- **Active Recall:** Stoff aus dem Kopf abrufen statt passiv wiederlesen (vermeidet die *Fluency Illusion*).
+- **Feynman-Check:** Kannst du ein Konzept einem Freund einfach erklären? Wo es hakt, liegt deine echte Lücke.
+- **Spaced Repetition (FSRS):** Abruf **kurz vor dem Vergessen** vervielfacht die Langzeitstabilität.
+- **Interleaving & Fokus:** Verwandte Aufgabentypen mischen + 25–45 Min. am Stück ohne Handy-Ablenkung.`,
         lessons: [
           {
             id: 'mlrn-l1',
@@ -1279,6 +1402,64 @@ function buildLearningMini(now: number): Skill {
               kind: 'general',
               topic: 'Active Recall',
               intro: 'Wiederlesen fühlt sich flüssig an — täuscht aber oft Wissen vor („Fluency Illusion“).',
+              style: 'classic',
+              bites: [
+                {
+                  title: 'Die Fluency Illusion: Warum Wiederlesen täuscht',
+                  text: 'Wenn du ein Skript zum zweiten oder dritten Mal liest, gleiten die Augen schnell über die Zeilen. Dein Gehirn verwechselt **Wiedererkennen** („Kommt mir bekannt vor“) mit **Abrufenkönnen** („Ich weiß das in der Prüfung ohne Hilfsmittel“).',
+                  analogy: 'Wie den Weg auf dem Navi anzuschauen: Es fühlt sich leicht an, aber erst ohne Karte an der Kreuzung merkst du, ob du ihn wirklich kennst.',
+                  pitfall: 'Schönes Ausmalen mit drei Textmarker-Farben fühlt sich produktiv an, erzeugt aber kaum aktive Gedächtnisspuren.',
+                  takeaway: 'Wenn sich Lernen fast mühelos anfühlt, bleibt meistens wenig hängen.',
+                  check: {
+                    type: 'choice',
+                    q: 'Was beschreibt die „Fluency Illusion“?',
+                    options: [
+                      'Man liest schneller als man spricht',
+                      'Flüssiges Wiedererkennen beim Lesen wird fälschlich für echtes Wissen gehalten',
+                      'Karteikarten sind schwerer als Zusammenfassungen',
+                    ],
+                    correct: 1,
+                    why: 'Bekanntes Material liest sich flüssig — aber erst beim Abrufen ohne Vorlage zeigt sich, ob du es kannst.',
+                  },
+                },
+                {
+                  title: 'Der Testing-Effekt: Anstrengung baut den Speicherpfad',
+                  text: 'Sobald du den Deckel zuklappst und versuchst, die Antwort selbst aus dem Gedächtnis zu holen (**Active Recall**), feuern genau die neuronalen Pfade, die später in der Klausur gefragt sind. Selbst ein fehlgeschlagener Abrufversuch bereitet das Gehirn viel besser aufs Nachlesen vor als passives Lesen.',
+                  analogy: 'Muskeln wachsen beim Stemmen des Gewichts, nicht beim Zuschauen — im Gedächtnis zählt der Abrufversuch.',
+                  takeaway: 'Erst selbst abrufen oder hinschreiben, **danach** kurz prüfen und korrigieren.',
+                  check: {
+                    type: 'tf',
+                    statement: 'Ein kurzer Selbsttest ohne Nachschauen festigt Wissen auch dann, wenn man beim ersten Versuch noch Lücken hat.',
+                    answer: true,
+                    why: 'Richtig! Durch den Abrufversuch erkennt das Gehirn die Lücke und speichert die anschließende Korrektur deutlich tiefer.',
+                  },
+                },
+                {
+                  title: 'Die 30-Sekunden-Regel & Feynman-Technik',
+                  text: 'Mach Active Recall im Alltag winzig klein: Nach jeder Vorlesungsfolie oder Seite kurz hochschauen und in **1–2 eigenen Sätzen** laut oder stichwortartig erklären, was gerade die Kernaussage war. Wo du ins Stocken kommst, liest du gezielt nach.',
+                  takeaway: 'Lieber 10 Minuten aktiv erklären & testen als 40 Minuten passiv anstarren.',
+                  check: {
+                    type: 'choice',
+                    q: 'Woran merkst du mit der Feynman-Technik sofort eine Verständnislücke?',
+                    options: [
+                      'Wenn du ein Konzept nicht in einfachen Worten ohne Fachjargon erklären kannst',
+                      'Wenn deine Schrift beim Abschreiben unleserlich wird',
+                      'Wenn ein Kapitel mehr als 5 Seiten hat',
+                    ],
+                    correct: 0,
+                    why: 'Wer etwas nur auswendig abliest, scheitert meist genau an der einfachen Erklärung in eigenen Worten.',
+                  },
+                },
+              ],
+              example: {
+                problem: 'Ein 30-seitiges Skript effektiv für eine Prüfung in 2 Wochen lernen statt es 4× zu markieren.',
+                steps: [
+                  'Abschnitt einmal aufmerksam lesen (ohne Gelb-Flut), dabei pro Unterkapitel 2–3 Testfragen an den Rand oder in Merkora schreiben.',
+                  'Skript schließen und die Fragen direkt aus dem Kopf beantworten oder laut erklären.',
+                  'Nur die wirklich vergessenen Stellen nochmal kurz nachschlagen und in den Lernstapel aufnehmen.',
+                ],
+                answer: 'Gleiche Lernzeit — aber deutlich sichererer Abruf in der Prüfung.',
+              },
               labs: [],
               tasks: [
                 {
@@ -1304,6 +1485,58 @@ function buildLearningMini(now: number): Skill {
               kind: 'general',
               topic: 'Spaced Repetition',
               intro: 'Kurz bevor du etwas vergisst, festigt eine einzige Wiederholung das Gedächtnis dramatisch.',
+              style: 'classic',
+              bites: [
+                {
+                  title: 'Ebbinghaus’ Vergessenskurve: Warum Pauken verpufft',
+                  text: 'Schon Hermann Ebbinghaus zeigte 1885: Neues Wissen fällt ohne Wiederholung in den ersten 24–48 Stunden steil ab. Wer alles in einer einzigen Marathonsitzung vor der Klausur paukt (*Cramming*), merkt es sich vielleicht bis morgen früh — aber eine Woche später ist fast alles weg.',
+                  analogy: 'Wie ein unverdichteter Trampelpfad im Wald: Einmal 20× hin und her laufen sieht man heute, aber nach einem Monat überwuchert wieder alles.',
+                  takeaway: 'Verteilte Lernzeit schlägt gleiche Gesamtzeit am Stück um Längen.',
+                  check: {
+                    type: 'tf',
+                    statement: '4 Stunden am Stück am Vorabend bringen fürs Langzeitgedächtnis genauso viel wie 4 × 1 Stunde über zwei Wochen verteilt.',
+                    answer: false,
+                    why: 'Falsch — beim Bulimie-Lernen fällt die Vergessenskurve nach der Prüfung extrem schnell wieder ab.',
+                  },
+                },
+                {
+                  title: 'Wünschenswerte Schwierigkeit: Der magische Zeitpunkt',
+                  text: 'Wiederholst du schon nach 5 Minuten, ist es zu leicht — kaum Lerneffekt. Wartest du bis zum **genauen Moment kurz vorm Vergessen**, braucht dein Gehirn leichte Anstrengung beim Abruf: Die Erinnerung wird neu verankert und hält beim nächsten Mal **doppelt bis dreimal so lange** (z. B. 1 T. → 3 T. → 10 T. → 1 Mon.).',
+                  takeaway: 'Leichte Mühe beim Abrufen („Desirable Difficulty“) ist kein Fehler, sondern das Signal für echtes Lernen.',
+                  check: {
+                    type: 'choice',
+                    q: 'Wann bringt eine Wiederholung pro investierter Minute den größten Gewinn?',
+                    options: [
+                      'Sofort 3× direkt hintereinander, solange man die Antwort noch wörtlich im Kopf hat',
+                      'Kurz bevor man die Information sonst vergessen hätte',
+                      'Erst nach Monaten, wenn man komplett neu anfangen muss',
+                    ],
+                    correct: 1,
+                    why: 'Genau vor dem Vergessen ist der Abruf gerade noch möglich, aber anspruchsvoll — das maximiert das neue Intervall.',
+                  },
+                },
+                {
+                  title: 'Wie FSRS in Merkora dein Gedächtnis modelliert',
+                  text: 'Moderne Algorithmen wie **FSRS** (Free Spaced Repetition Scheduler) merken sich für jede Karte zwei Werte: wie **schwierig** sie für dich ist und wie **stabil** sie gerade sitzt. Auf *Einfach* springt das Intervall stark nach vorn, auf *Nochmal* kommt die Karte kurzfristig zurück — während der Prüfungsmodus zusätzlich aufs Zieldatum hinarbeitet.',
+                  pitfall: 'Bewusst ehrlich bewerten (*Nochmal* statt schönreden *Gut*), sonst rechnet der Algorithmus mit falschen Intervallen.',
+                  takeaway: 'Spaced Repetition reduziert deine Gesamtlernzeit drastisch, weil leichte Karten kaum noch auftauchen.',
+                  check: {
+                    type: 'tf',
+                    statement: 'Bei FSRS wachsen die Abstände einer sicher gewussten Karte automatisch immer weiter an.',
+                    answer: true,
+                    why: 'Stimmt! Mit jeder erfolgreichen Wiederholung steigt die Gedächtnis-Stabilität.',
+                  },
+                },
+              ],
+              example: {
+                problem: 'Wie sich 6 Wiederholungen über 4 Wochen clever aufbauen lassen.',
+                steps: [
+                  'Tag 1: Neu lernen + erste kurze Festigung (10 Min.).',
+                  'Tag 2 & Tag 5: Frühe Abrufe flachen die steile Vergessenskurve ab.',
+                  'Tag 12 & Tag 26: Die Erinnerung sitzt schon stabiler — die Lücken dazwischen werden größer, der Zeitaufwand pro Karte sinkt.',
+                ],
+                answer: 'Wenige Minuten verteilt über den Monat halten über 90 % prüfungsbereit.',
+              },
               labs: [],
               tasks: [
                 {
@@ -1328,6 +1561,47 @@ function buildLearningMini(now: number): Skill {
               kind: 'general',
               topic: 'Fokus & Interleaving',
               intro: 'Gemischtes Üben zwingt dein Gehirn zu entscheiden, *welche* Strategie gerade passt.',
+              style: 'classic',
+              bites: [
+                {
+                  title: 'Block-Üben vs. Interleaving: Warum Mischen klüger macht',
+                  text: 'Wer 20× denselben Aufgabentyp (AAA BBB CCC) rechnet, arbeitet irgendwann wie auf Autopilot. Beim **Interleaving** mischst du verwandte Typen (ABC BCA CAB): Du übst nicht nur die Rechnung, sondern auch das wichtigste Prüfungsskill — **erkennen, welche Methode überhaupt gebraucht wird**.',
+                  analogy: 'Im Tennis bringt es wenig, 100 Vorhandbälle auf genau denselben Punkt zu schlagen — im Match weißt du vorher nicht, ob Vorhand, Rückhand oder Stopp kommt.',
+                  pitfall: 'Gemischtes Üben fühlt sich anfangs etwas schwerer an als Block-Üben, schneidet in unangekündigten Prüfungen aber deutlich besser ab.',
+                  takeaway: 'Sobald die Grundlagen stehen, verschiedene Aufgabentypen bunt mischen.',
+                  check: {
+                    type: 'choice',
+                    q: 'Was trainiert „Interleaving“ besonders im Vergleich zum reinen Block-Üben?',
+                    options: [
+                      'Man schreibt schneller mit der Tastatur',
+                      'Das Auswählen der passenden Lösungsstrategie pro Aufgabe',
+                      'Man braucht gar keine Pausen mehr',
+                    ],
+                    correct: 1,
+                    why: 'In Prüfungen steht über der Aufgabe selten „Verwende Formel B“ — genau diese Auswahl trainiert Interleaving.',
+                  },
+                },
+                {
+                  title: 'Attention Residue & echte Fokus-Blöcke',
+                  text: 'Jeder kurze Blick aufs Handy („nur 10 Sekunden WhatsApp“) hinterlässt sogenannte **Attention Residue**: Ein Teil deiner Aufmerksamkeit klebt noch Minuten später am Thema zuvor. Darum wirken **klare 25–45-Minuten-Fokusblöcke** (z. B. mit Merkoras Fokus-Timer) mit anschließender kurzer bildschirmfreier Pause so stark.',
+                  takeaway: 'Handy in der Lernphase aus dem Blickfeld — in der Pause dafür bewusst entspannen.',
+                  check: {
+                    type: 'tf',
+                    statement: 'Kurzes Nachrichten-Checken alle paar Minuten kostet deutlich mehr kognitive Leistung als nur die reine Tippzeit.',
+                    answer: true,
+                    why: 'Genau — jeder Kontextwechsel hinterlässt „Aufmerksamkeits-Reste“ (Attention Residue).',
+                  },
+                },
+              ],
+              example: {
+                problem: 'Mathe- oder Programmierübungen für eine gemischte Klausur trainieren.',
+                steps: [
+                  'Handy stumm und in die Tasche legen, 25-Min.-Timer starten.',
+                  'Statt 10× Typ A hintereinander: je 2–3 gemischte Aufgaben aus alten Übungsblättern (15 Min.-Mix) lösen.',
+                  'In 5 Min. Pause kurz bewegen oder Wasser trinken statt Social Media, danach im zweiten Block Fehler gezielt nachbereiten.',
+                ],
+                answer: 'Hohe Konzentration + echtes Prüfungs-Entscheidungstraining.',
+              },
               labs: [],
               tasks: [
                 {
@@ -1364,6 +1638,12 @@ function buildNetworkMini(now: number): Skill {
         id: 'mnet-st1',
         name: 'Die Reise eines Datenpakets',
         goal: 'DNS, IP, TCP/TLS und HTTP-Codes sicher verstehen.',
+        sheet: `# Netzwerke – Mini-Spickzettel
+
+- **DNS:** Übersetzt Domainnamen (\`merkora.app\`) in eine IP-Adresse.
+- **IP & Port:** **IP** = Rechner/Hausnummer · **Port** = Dienst/Wohnung (\`80\` HTTP, \`443\` HTTPS, \`22\` SSH).
+- **TCP + TLS:** TCP sorgt für verlässliche Paketzustellung (3-Wege-Handshake), TLS für Verschlüsselung.
+- **HTTP-Codes:** \`2xx\` Erfolg (\`200 OK\`) · \`3xx\` Weiterleitung · \`4xx\` Client-Fehler (\`404\`, \`401\`) · \`5xx\` Server-Fehler (\`500\`).`,
         lessons: [
           {
             id: 'mnet-l1',
@@ -1373,6 +1653,48 @@ function buildNetworkMini(now: number): Skill {
               kind: 'java',
               topic: 'Anfrage-Kette im Web',
               intro: 'Zwischen Enter-Taste und fertiger Seite laufen blitzschnell vier Schichten zusammen.',
+              style: 'classic',
+              bites: [
+                {
+                  title: 'DNS: Das Telefonbuch des Internets',
+                  text: 'Computer finden sich im Netz nicht über Namen wie `merkora.app`, sondern über numerische **IP-Adressen**. Als allererstes fragt dein Browser deshalb einen **DNS-Server** (Domain Name System), welche IP zu diesem Namen gehört — meistens aus dem lokalen Cache oder vom Router.',
+                  analogy: 'Wie die Kontaktliste im Handy: Du tippst auf „Lena“ (Domainname), aber im Hintergrund wählt das Netz die eigentliche Telefonnummer (IP).',
+                  takeaway: 'Ohne DNS-Auflösung weiß dein Gerät gar nicht, an welche IP das erste Paket geschickt werden soll.',
+                  check: {
+                    type: 'choice',
+                    q: 'Was passiert als **erster** Schritt beim Aufruf einer noch unbekannten URL im Browser?',
+                    options: [
+                      'Der Server sendet sofort das HTML',
+                      'DNS übersetzt den Domainnamen in eine IP-Adresse',
+                      'TLS entschlüsselt die Cookies',
+                    ],
+                    correct: 1,
+                    why: 'Bevor irgendeine Verbindung zum Zielserver aufgebaut wird, braucht der Client zuerst dessen IP per DNS.',
+                  },
+                },
+                {
+                  title: 'TCP-Handshake & TLS-Verschlüsselung',
+                  text: 'Sobald die IP feststeht, öffnen Client und Server eine verlässliche **TCP-Verbindung** („Hallo — Hallo gehört — Alles klar“, 3-Wege-Handshake). Bei **HTTPS** folgt direkt danach der **TLS-Handshake**: Das Server-Zertifikat wird geprüft und ein geheimer Sitzungsschlüssel ausgehandelt.',
+                  pitfall: 'Erst wenn sowohl TCP als auch TLS stehen, sendet der Browser die eigentliche `GET /`-Anfrage — sonst wären URL-Pfad und Cookies unverschlüsselt sichtbar.',
+                  takeaway: 'Reihenfolge merken: **DNS → TCP → TLS → HTTP GET**.',
+                  check: {
+                    type: 'tf',
+                    statement: 'Bei HTTPS beginnt der TLS-Schutz erst, nachdem die TCP-Verbindung grundsätzlich aufgebaut wurde.',
+                    answer: true,
+                    why: 'Stimmt! TCP baut den verlässlichen Transportkanal auf, TLS verschlüsselt anschließend darüber.',
+                  },
+                },
+              ],
+              example: {
+                problem: 'Aufruf von `https://example.com/start` im Zeitraffer nachvollziehen.',
+                steps: [
+                  '1. DNS liefert z. B. `93.184.216.34` zurück.',
+                  '2. TCP-Handshake (SYN → SYN-ACK → ACK) öffnet den Kanal zu Port 443.',
+                  '3. TLS prüft das Zertifikat und verschlüsselt den Tunnel.',
+                  '4. Browser sendet `GET /start` und empfängt das HTML.',
+                ],
+                answer: 'Alles dauert bei guter Verbindung oft nur 30–80 Millisekunden.',
+              },
               labs: [],
               tasks: [
                 {
@@ -1392,6 +1714,41 @@ function buildNetworkMini(now: number): Skill {
               kind: 'java',
               topic: 'IP & Ports',
               intro: 'Die IP-Adresse ist die Hausnummer des Rechners, der Port die Wohnungsnummer des Programms.',
+              style: 'classic',
+              bites: [
+                {
+                  title: 'IPv4 vs. IPv6: Jedes Gerät hat eine Adresse',
+                  text: 'Eine **IP-Adresse** identifiziert ein Gerät (bzw. Netz-Interface) im Netzwerk — z. B. `192.168.1.42` (IPv4, 32 Bit) oder `2001:db8::1` (IPv6, 128 Bit). Im privaten WLAN nutzt dein Router **NAT**, damit mehrere Geräte über eine einzige öffentliche IP ins Internet gehen können.',
+                  takeaway: 'Die IP-Adresse bringt das Datenpaket bis zum richtigen **Computer**.',
+                  check: {
+                    type: 'tf',
+                    statement: 'IPv4-Adressen bestehen aus 4 Bytes (32 Bit) und sind deshalb weltweit knapp geworden.',
+                    answer: true,
+                    why: 'Genau — 32 Bit ergeben rund 4,3 Milliarden Adressen, weshalb IPv6 (128 Bit) eingeführt wurde.',
+                  },
+                },
+                {
+                  title: 'Ports: Die richtige Tür am Rechner finden',
+                  text: 'Auf demselben Server laufen oft mehrere Dienste gleichzeitig (Webserver, Datenbank, SSH). Ein **Port** (Zahl `0–65535`) sorgt dafür, dass ein Paket genau bei der richtigen Anwendung landet: Standardmäßig nutzt HTTP Port `80`, HTTPS Port `443` und SSH Port `22`.',
+                  analogy: 'Die IP ist die Postanschrift des Hochhauses, der Port der Name am Briefkasten (Wohnung 443).',
+                  takeaway: '**IP + Port** zusammen bilden einen eindeutigen Endpunkt (Socket), z. B. `127.0.0.1:5173`.',
+                  check: {
+                    type: 'choice',
+                    q: 'Welchen Standard-Port verwendet verschlüsseltes **HTTPS**?',
+                    options: ['22', '80', '443'],
+                    correct: 2,
+                    why: 'Port 80 ist unverschlüsseltes HTTP, Port 443 HTTPS und Port 22 SSH.',
+                  },
+                },
+              ],
+              example: {
+                problem: 'Warum kann dein lokaler Entwicklungsserver unter `http://localhost:5173` laufen, obwohl auf Port 80 nichts antwortet?',
+                steps: [
+                  '`localhost` (`127.0.0.1`) zeigt immer auf deinen eigenen Rechner (Loopback).',
+                  '`:5173` adressiert gezielt den Prozess (Vite Dev-Server), der auf Port 5173 lauscht.',
+                ],
+                answer: 'Mehrere Server können problemlos parallel auf demselben Rechner laufen — solange jeder einen eigenen Port nutzt.',
+              },
               labs: [],
               tasks: [
                 {
@@ -1413,6 +1770,43 @@ function buildNetworkMini(now: number): Skill {
               kind: 'java',
               topic: 'HTTP Statuscodes',
               intro: 'Die erste Ziffer verrät schon die Kategorie: 2xx Erfolg, 4xx Client-Fehler, 5xx Server-Fehler.',
+              style: 'classic',
+              bites: [
+                {
+                  title: 'Die 5 Gruppen auf einen Blick',
+                  text: 'Jede HTTP-Antwort beginnt mit einem 3-stelligen Statuscode. Schon die **erste Ziffer** verrät die Bedeutung: `2xx` = hat geklappt (`200 OK`, `201 Created`), `3xx` = woanders suchen (Weiterleitung), `4xx` = Fehler auf **Client-Seite**, `5xx` = Fehler auf **Server-Seite**.',
+                  analogy: 'Wie im Restaurant: `200` = Essen wird serviert, `404` = Gericht gibt es auf der Karte nicht (deine Bestellung), `500` = Herd in der Küche ausgefallen (Serverproblem).',
+                  takeaway: '`2xx` gut · `3xx` Umleitung · `4xx` Anfrage/Client-Problem · `5xx` Server-Problem.',
+                  check: {
+                    type: 'choice',
+                    q: 'Ein API-Aufruf liefert `502 Bad Gateway`. Wo liegt wahrscheinlich das Problem?',
+                    options: ['Beim Nutzer-Browser bzw. Tippfehler in der Anfrage', 'Auf der Server-/Backend-Seite', 'Erfolgreiche Weiterleitung'],
+                    correct: 1,
+                    why: 'Alle Codes mit einer `5` vorne (`5xx`) zeigen einen Fehler beim Server oder Upstream-Dienst an.',
+                  },
+                },
+                {
+                  title: '401 vs. 403 vs. 404 unterscheiden',
+                  text: 'Beim Web-Debugging begegnen dir drei `4xx`-Codes besonders oft: `401 Unauthorized` heißt *„Ich kenne dich noch nicht (Login/Token fehlt)“*, `403 Forbidden` heißt *„Ich kenne dich, aber du darfst hier nicht rein“* und `404 Not Found` bedeutet *„Diese Adresse existiert nicht“*.',
+                  pitfall: '`401` heißt historisch „Unauthorized“, meint aber eigentlich **Unauthenticated** (nicht angemeldet)!',
+                  takeaway: '`401` = Einloggen nötig · `403` = keine Berechtigung · `404` = Pfad existiert nicht.',
+                  check: {
+                    type: 'tf',
+                    statement: 'Statuscode `404` bedeutet, dass die angeforderte Ressource auf dem Server nicht gefunden wurde.',
+                    answer: true,
+                    why: 'Richtig! Häufig wegen eines Tippfehlers in der URL oder einer gelöschten Seite.',
+                  },
+                },
+              ],
+              example: {
+                problem: 'Fehleranalyse im Netzwerk-Tab: Warum schlägt ein API-Fetch fehl?',
+                steps: [
+                  'Bei `404`: URL-Pfad, Schreibweise oder Route prüfen.',
+                  'Bei `401` / `403`: API-Key, Login-Session oder Berechtigung prüfen.',
+                  'Bei `500`: Server-Logs anschauen — hier liegt ein Absturz im Backend vor.',
+                ],
+                answer: 'Ein Blick auf die erste Ziffer zeigt sofort, ob du im Frontend oder im Backend suchen musst.',
+              },
               labs: [],
               tasks: [
                 {
@@ -1538,4 +1932,58 @@ export function installStarterSkill(
       ...(nextIdeas ? { nextIdeas } : {}),
     },
   };
+}
+
+/**
+ * Upgrades already-installed starter/mini skills in-place when curated theory (`bites`, `example`, `sheet`)
+ * was added later, while keeping all user progress, tasks, pins and linked course data untouched.
+ * Returns `null` when nothing is missing (idempotent).
+ */
+export function hydrateStarterSkillContent(skill: Skill): Skill | null {
+  const meta = STARTER_SKILLS.find((m) => m.id === skill.id);
+  if (!meta) return null;
+  const tpl = meta.build(skill.createdAt);
+  let changed = false;
+
+  const stages = skill.stages.map((st, si) => {
+    const tplStage = tpl.stages.find((x) => x.id === st.id) ?? tpl.stages[si];
+    if (!tplStage) return st;
+
+    let stageChanged = false;
+    let sheet = st.sheet;
+    if (!sheet && tplStage.sheet) {
+      sheet = tplStage.sheet;
+      stageChanged = true;
+    }
+
+    const lessons = st.lessons.map((l, li) => {
+      const tplLesson = tplStage.lessons.find((x) => x.id === l.id) ?? tplStage.lessons[li];
+      if (!l.set || !tplLesson?.set) return l;
+
+      let setChanged = false;
+      const nextSet = { ...l.set };
+      if ((!nextSet.bites || nextSet.bites.length === 0) && tplLesson.set.bites?.length) {
+        nextSet.bites = tplLesson.set.bites;
+        setChanged = true;
+      }
+      if (!nextSet.example && tplLesson.set.example) {
+        nextSet.example = tplLesson.set.example;
+        setChanged = true;
+      }
+      if (!nextSet.style && tplLesson.set.style) {
+        nextSet.style = tplLesson.set.style;
+        setChanged = true;
+      }
+      if (!setChanged) return l;
+      stageChanged = true;
+      return { ...l, set: nextSet };
+    });
+
+    if (!stageChanged) return st;
+    changed = true;
+    return { ...st, ...(sheet ? { sheet } : {}), lessons };
+  });
+
+  if (!changed) return null;
+  return { ...skill, stages };
 }

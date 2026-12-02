@@ -5704,6 +5704,8 @@ a.deck-row:hover {
 }
 .course-card {
   position: relative;
+  min-width: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--white);

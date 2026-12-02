@@ -373,18 +373,26 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
       {sections.length === 0 && view !== 'done' && (
         <div className="td-empty">
           <Mascot mood={view === 'today' ? 'cheer' : 'idle'} size={84} />
-          <b>{view === 'today' ? 'Für heute ist alles erledigt.' : 'Keine To-dos.'}</b>
-          {view === 'today' && counts.all > 0 && (
-            <button type="button" className="link-btn" onClick={() => setView('all')}>
-              Alle {counts.all} offenen ansehen
+          <b>{view === 'today' ? 'Für heute ist alles erledigt.' : 'Noch keine offenen To-dos.'}</b>
+          <div className="row-gap" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn primary sm" onClick={() => quickInputRef.current?.focus()}>
+              <IconPlus size={13} /> To-do erstellen
             </button>
-          )}
+            {view === 'today' && counts.all > 0 && (
+              <button type="button" className="btn outline sm" onClick={() => setView('all')}>
+                Alle {counts.all} offenen ansehen
+              </button>
+            )}
+          </div>
         </div>
       )}
       {sections.length === 0 && view === 'done' && (
         <div className="td-empty">
           <Mascot mood="idle" size={84} />
           <b>Noch nichts erledigt.</b>
+          <button type="button" className="btn outline sm" onClick={() => setView('today')}>
+            Zu heutigen To-dos
+          </button>
         </div>
       )}
 

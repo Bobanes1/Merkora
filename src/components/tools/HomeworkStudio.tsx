@@ -194,19 +194,28 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachInputRef = useRef<HTMLInputElement>(null);
+  const quickTitleRef = useRef<HTMLInputElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const docEditRef = useRef<HTMLDivElement>(null);
   const moveRef = useRef<{ id: string; lastX: number; lastY: number } | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
-  // Sync URL query params (?doc=... / ?course=...) when navigating from Library, Calendar or Dashboard
+  // Sync URL query params (?doc=... / ?course=... / ?new=1) when navigating from Library, Calendar or +Neu
   useEffect(() => {
     const qDoc = searchParams.get('doc');
     const qCourse = searchParams.get('course');
+    const qNew = searchParams.get('new');
     if (qDoc !== activeId) setActiveId(qDoc);
     if (!courseId && qCourse) {
       setCourseFilter(qCourse);
       setQuickCourse(qCourse);
+    }
+    if (qNew === '1') {
+      setActiveId(null);
+      const next = new URLSearchParams(searchParams);
+      next.delete('new');
+      setSearchParams(next, { replace: true });
+      requestAnimationFrame(() => quickTitleRef.current?.focus());
     }
   }, [searchParams, courseId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -939,6 +948,7 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
         <div className="hw-create-bar">
           <div className="hw-quick-add">
             <input
+              ref={quickTitleRef}
               className="input sm grow"
               placeholder="Neue Hausaufgabe eintragen (z. B. Mathe S. 42 Nr. 1–4) …"
               aria-label="Titel der neuen Hausaufgabe"

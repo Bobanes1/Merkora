@@ -352,9 +352,14 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
                 </div>
               )}
               {!selExams.length && !selHw.length && !selTodos.length && !selDue && (
-                <p className="muted small" style={{ margin: '4px 0 0' }}>
-                  Keine Einträge an diesem Tag.
-                </p>
+                <div className="row-gap between" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                  <p className="muted small" style={{ margin: 0 }}>
+                    Keine Einträge an diesem Tag.
+                  </p>
+                  <button type="button" className="btn ghost sm" onClick={() => setEdit({ date: selectedDay })}>
+                    <IconPlus size={13} /> Prüfung an diesem Tag
+                  </button>
+                </div>
               )}
             </div>
           )}

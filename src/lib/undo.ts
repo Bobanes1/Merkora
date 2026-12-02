@@ -64,7 +64,7 @@ export function restoreChange(before: Data, after: Data, current: Data): Data {
   return out;
 }
 
-type Offer = { id: number; text: string; undo: () => void };
+type Offer = { id: number; text: string; undo?: () => void };
 let offer: Offer | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
@@ -90,10 +90,22 @@ export function undoable(text: string, run: () => void) {
   timer = setTimeout(() => offer?.id === id && dismissUndo(), 8000);
 }
 
+/** Shows a quiet status confirmation toast for a few seconds. */
+export function notify(text: string, ms = 3500) {
+  clearTimeout(timer);
+  const id = Date.now();
+  offer = { id, text };
+  emit();
+  timer = setTimeout(() => offer?.id === id && dismissUndo(), ms);
+}
+
 export function dismissUndo() {
+  clearTimeout(timer);
   offer = null;
   emit();
 }
+
+export const currentOffer = () => offer;
 
 export function useUndoOffer() {
   return useSyncExternalStore(

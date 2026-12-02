@@ -175,7 +175,7 @@ export default function DeckPage() {
               <IconChat size={15} /> <span className="act-label">Tutor</span>
             </button>
             <button type="button" className="btn primary sm" onClick={() => (setCustomRound(null), setTab('learn'))} title={est ? `Geschätzte Lernzeit: ${est}` : undefined}>
-              <IconPlay size={12} /> Lernen{due > 0 ? ` (${due}${est ? ` · ${est}` : ''})` : ''}
+              <IconPlay size={12} /> {due > 0 ? `Jetzt lernen (${due}${est ? ` · ${est}` : ''})` : 'Lernen'}
             </button>
           </div>
         </div>

@@ -208,9 +208,17 @@ export default function Tools() {
 
   const curTab = tab === 'hub' || tab === 'focus' ? null : getToolMeta(tab);
 
+  const toolFallback = (
+    <section className="panel tool-skel" role="status" aria-label="Werkzeug wird geladen">
+      <div className="tool-skel-bar w40" />
+      <div className="tool-skel-bar w75" />
+      <div className="tool-skel-bar box" />
+    </section>
+  );
+
   const content = (
     <div className="tools-content" key={tab}>
-      <Suspense fallback={<section className="panel muted small">Werkzeug wird geladen …</section>}>
+      <Suspense fallback={toolFallback}>
       {(tab === 'hub' || tab === 'focus') && (
         <ToolsHub
           badges={badges}

@@ -1034,8 +1034,11 @@ html.phone .lab-num { width: 96px; }
 .skill-more { margin-top: 8px; }
 .skill-more summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 .skill-more > * + * { margin-top: 6px; }
-.skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.skill-tile { position: relative; display: grid; align-content: start; gap: 4px; padding: 12px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface-2); color: inherit; text-decoration: none; }
+.skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.skill-tile { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; min-width: 0; overflow: hidden; padding: 12px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface-2); color: inherit; text-decoration: none; }
+.skill-tile > * { min-width: 0; }
+.skill-tile b, .skill-tile small { overflow-wrap: anywhere; }
+.skill-tile .bar { width: 100%; max-width: 100%; min-width: 0; }
 .skill-tile:hover { border-color: var(--primary); }
 .skill-tile .badge { justify-self: start; align-self: start; }
 .skill-tile-del { position: absolute; top: 8px; right: 8px; opacity: 0.6; }

@@ -2,9 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { hasKey } from '../lib/ai';
 import { levelLabel } from '../lib/mockExamCore';
+import { DOMAIN_LABEL } from '../lib/practice';
 import { startSkill } from '../lib/skillRun';
-import { setSettings, useData, type DeckFile } from '../lib/store';
-import { IconSparkle } from './Icons';
+import { installStarterSkill, STARTER_SKILLS } from '../lib/starterSkills';
+import { addSkill, setSettings, useData, type DeckFile } from '../lib/store';
+import { IconPlay, IconSparkle } from './Icons';
 import { Modal } from './Modal';
 import { NoKeyNotice } from './NoKey';
 
@@ -45,9 +47,44 @@ export function StartSkillModal({
   const [courseId, setCourseId] = useState(presetCourseId ?? '');
 
   if (!hasKey()) {
+    const existingIds = new Set((data.skills ?? []).map((s) => s.id));
     return (
-      <Modal title="Skill erstellen" onClose={onClose}>
-        <NoKeyNotice />
+      <Modal title="Offline-Skill starten" onClose={onClose}>
+        <NoKeyNotice compact />
+        <p className="muted small" style={{ margin: '10px 0 8px' }}>
+          Oder starte direkt einen unserer vorinstallierten Offline-Starter-Skills (ohne API-Key &amp; ohne Internet):
+        </p>
+        <div className="ssm-starter-list">
+          {STARTER_SKILLS.map((meta) => {
+            const added = existingIds.has(meta.id);
+            return (
+              <div key={meta.id} className="ssm-starter-item">
+                <div className="ssm-starter-copy">
+                  <div className="row-gap" style={{ gap: 6 }}>
+                    <span className={'badge ' + meta.domain} data-domain={meta.domain}>
+                      {DOMAIN_LABEL[meta.domain]}
+                    </span>
+                    <small className="muted">{meta.minutes}</small>
+                  </div>
+                  <b>{meta.title}</b>
+                  <small className="muted">{meta.desc}</small>
+                </div>
+                <button
+                  type="button"
+                  className={`btn sm ${added ? 'outline' : 'primary'}`}
+                  onClick={() => {
+                    const res = installStarterSkill(meta.id, data.skills ?? [], { courseId: courseId || undefined });
+                    if (res.skill) addSkill(res.skill);
+                    onClose();
+                    navigate(`/skills/${res.id}`);
+                  }}
+                >
+                  <IconPlay size={12} /> {added ? 'Öffnen' : 'Starten'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </Modal>
     );
   }

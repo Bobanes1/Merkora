@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   IconCalendar,
   IconCheck,
@@ -9,7 +9,6 @@ import {
   IconFolder,
   IconNote,
   IconPlay,
-  IconPractice,
   IconSearch,
   IconShuffle,
   IconSparkle,
@@ -33,7 +32,7 @@ import { nextLesson, nextStep, pageTopics, skillProgress, skillStreak, skillToda
 import { installStarterSkill, STARTER_SKILLS, type StarterSkillMeta } from '../lib/starterSkills';
 import { addSkill, deleteSkill, setSettings, updateSkill, useData, type DeckFile } from '../lib/store';
 import { CAT_LABEL, MINI_IDEAS, SKILL_IDEAS, TOPIC_CATS, type TopicCat, type TopicIdea } from '../lib/topicPool';
-import { undoable } from '../lib/undo';
+import { notify, undoable } from '../lib/undo';
 import { dayKey } from '../lib/util';
 
 const todaySeed = () => Math.floor(Date.now() / 86_400_000);
@@ -66,6 +65,8 @@ export default function Skills() {
   const st = data.settings;
 
   const [mainTab, setMainTab] = useState<SkillsMainTab>(() => (skills.length > 0 ? 'mine' : 'discover'));
+  const [searchParams, setSearchParams] = useSearchParams();
+  const topicInputRef = useRef<HTMLInputElement>(null);
   const [topic, setTopic] = useState('');
   const [level, setLevel] = useState(() => defaultLevel(st));
   const [targetDate, setTargetDate] = useState('');
@@ -203,6 +204,17 @@ export default function Skills() {
   const [poke, setPoke] = useState<{ move: PokeMove; n: number; active: boolean } | null>(null);
   const pokeTimer = useRef<number | null>(null);
   useEffect(() => () => { if (pokeTimer.current) window.clearTimeout(pokeTimer.current); }, []);
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    const isNew = searchParams.get('new') === '1';
+    if (t !== 'discover' && !isNew) return;
+    setMainTab('discover');
+    const next = new URLSearchParams(searchParams);
+    next.delete('tab');
+    next.delete('new');
+    setSearchParams(next, { replace: true });
+    requestAnimationFrame(() => topicInputRef.current?.focus());
+  }, [searchParams, setSearchParams]);
   const pokePip = () => {
     const n = (poke?.n ?? 0) + 1;
     const move = pokeMove(n);
@@ -213,9 +225,11 @@ export default function Skills() {
 
   const pipSay = topic.trim()
     ? `Klingt spannend – soll ich dir einen Lernpfad zu „${topic.trim()}“ bauen?`
-    : skills.length > 0
-      ? 'Mach dort weiter, wo du aufgehört hast – oder starte unten einen Starter-Skill.'
-      : 'Starte sofort mit einem kostenlosen Starter-Skill oder erstelle deinen eigenen aus Vorlesungsfolien!';
+    : mainTab === 'mine' && continueSkill
+      ? `Mach weiter bei „${continueSkill.title}“ – ich feuere dich an!`
+      : skills.length > 0
+        ? 'Schön dich zu sehen! Übe an einem Skill weiter oder starte etwas Neues.'
+        : 'Starte sofort mit einem kostenlosen Starter-Skill oder erstelle deinen eigenen aus Vorlesungsfolien!';
 
   const starterFull = STARTER_SKILLS.filter((s) => !s.mini);
   const starterMini = STARTER_SKILLS.filter((s) => s.mini);
@@ -223,17 +237,29 @@ export default function Skills() {
 
   return (
     <div className="page skills-page">
-      {/* Unified Page Header */}
+      {/* Unified Page Header mit Pip */}
       <header className="sk-head">
         <div className="sk-head-left">
-          <span className="sk-head-ico nav-c3" aria-hidden="true">
-            <IconPractice size={18} />
-          </span>
-          <div>
+          <button
+            type="button"
+            className={`skills-pip-btn${poke?.active && poke.move === 'flip' ? ' poke-flip' : ''}`}
+            aria-label="Pip anstupsen"
+            title="Pip anstupsen"
+            onClick={pokePip}
+          >
+            <Mascot
+              who="pip"
+              mood={poke?.active ? (poke.move === 'flip' ? 'happy' : poke.move) : topic.trim() ? 'think' : 'wave'}
+              pulse={poke ? `${poke.n}${poke.active ? 'a' : 'r'}` : undefined}
+              size={72}
+            />
+          </button>
+          <div className="sk-head-copy">
             <h1>Skills</h1>
             <p className="muted small" style={{ margin: 0 }}>
               Aktiv lernen statt nur lesen: mit Aufgaben, Laboren, Code und deinen eigenen Vorlesungsfolien.
             </p>
+            <span className="skills-pip-bubble">{pipSay}</span>
           </div>
         </div>
 
@@ -450,38 +476,20 @@ export default function Skills() {
 
           {/* 1. Prominent Uni / School AI Skill Builder */}
           <section className="panel skill-new">
-            <div className="sk-builder-head">
-              <button
-                type="button"
-                className={`skills-pip-btn sk-pip-mini${poke?.active && poke.move === 'flip' ? ' poke-flip' : ''}`}
-                aria-label="Pip anstupsen"
-                title="Pip anstupsen"
-                onClick={pokePip}
-              >
-                <Mascot
-                  who="pip"
-                  mood={poke?.active ? (poke.move === 'flip' ? 'happy' : poke.move) : topic.trim() ? 'think' : 'wave'}
-                  pulse={poke ? `${poke.n}${poke.active ? 'a' : 'r'}` : undefined}
-                  size={60}
-                />
-              </button>
-              <div className="grow">
-                <div className="mini-head">
-                  <h2>Eigenen Lernpfad planen (aus Thema oder Vorlesung)</h2>
-                  {hasKey() && (
-                    <button type="button" className="btn ghost sm" onClick={() => setSkillPage((x) => x + 1)} title="Andere Themen vorschlagen">
-                      <IconShuffle size={14} /> Andere Ideen
-                    </button>
-                  )}
-                </div>
-                <span className="skills-pip-bubble">{pipSay}</span>
-              </div>
+            <div className="mini-head">
+              <h2>Eigenen Lernpfad planen (aus Thema oder Vorlesung)</h2>
+              {hasKey() && (
+                <button type="button" className="btn ghost sm" onClick={() => setSkillPage((x) => x + 1)} title="Andere Themen vorschlagen">
+                  <IconShuffle size={14} /> Andere Ideen
+                </button>
+              )}
             </div>
 
             {!hasKey() && <NoKeyNotice compact />}
 
             <div className="input-row">
               <input
+                ref={topicInputRef}
                 className="input"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
@@ -776,7 +784,9 @@ function SkillTile({ skill, onRename }: { skill: Skill; onRename: () => void }) 
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              updateSkill(skill.id, { pinned: skill.pinned ? undefined : true });
+              const nextPin = skill.pinned ? undefined : true;
+              updateSkill(skill.id, { pinned: nextPin });
+              notify(nextPin ? 'Skill angeheftet' : 'Skill gelöst');
             }}
           >
             {skill.pinned ? <IconStar size={14} /> : <IconStarLine size={14} />}

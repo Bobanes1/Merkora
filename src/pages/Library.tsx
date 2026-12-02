@@ -118,6 +118,15 @@ export default function Library() {
   const crs = workspace && course ? data.courses.find((c) => c.workspaceId === workspace.id && c.slug === course) : undefined;
   const shownWs = workspace ? [workspace] : data.workspaces;
   const phone = usePhone();
+  const [libParams, setLibParams] = useSearchParams();
+  useEffect(() => {
+    if (libParams.get('newCourse') !== '1' || crs) return;
+    const targetWs = workspace ?? data.workspaces[0];
+    setDialog(targetWs ? { kind: 'course', ws: targetWs } : { kind: 'ws' });
+    const next = new URLSearchParams(libParams);
+    next.delete('newCourse');
+    setLibParams(next, { replace: true });
+  }, [libParams, crs, workspace, data.workspaces, setLibParams]);
   const view = phone ? 'list' : (data.settings.libraryView ?? 'tiles');
 
   const archivedCourseCount = data.courses.filter((c) => c.archived).length;

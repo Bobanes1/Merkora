@@ -606,19 +606,19 @@ export function stepCpu(s: CpuState): CpuState {
 /** Matches a skill/lesson topic to the most relevant Logisim preset or CPU mode for automatic embedding in Skills. */
 export function matchLogicPresetForTopic(topic: string): { mode: 'circuit' | 'cpu'; preset?: string } | null {
   const t = topic.toLowerCase();
-  if (/(cpu|prozessor|von.?neumann|fetch|steuerwerk|rechnerarchitektur|maschinensprache|assembler|mikroprozessor)/.test(t)) {
+  if (/\b(cpu|prozessor|mikroprozessor|von[- ]?neumann|fetch[- ]?decode|steuerwerk|rechnerarchitektur|maschinensprache|assembler)\b/.test(t)) {
     return { mode: 'cpu' };
   }
-  if (/(flip.?flop|latch|speicher|register|ram|takt|clock|sequentiell)/.test(t)) {
+  if (/\b(flip[- ]?flop|sr[- ]?latch|d[- ]?latch|latch|schieberegister|schaltwerk|taktsignal|taktgeber)\b|sequentielle[rnms]?\s+(schalt|logik)/.test(t)) {
     return { mode: 'circuit', preset: 'memory' };
   }
-  if (/(volladdierer|halbaddierer|addierer|binär.?addition|alu|rechenwerk)/.test(t)) {
+  if (/\b(volladdierer|halbaddierer|addierer|binär[- ]?addition|alu|rechenwerk)\b/.test(t)) {
     return { mode: 'circuit', preset: 'full-adder' };
   }
-  if (/(multiplexer|mux|datenweiche)/.test(t)) {
+  if (/\b(multiplexer|mux|demultiplexer|datenweiche)\b/.test(t)) {
     return { mode: 'circuit', preset: 'mux' };
   }
-  if (/(logikgatter|schaltnetz|digitaltechnik|boolesche|wahrheitstabelle|and.?gatter|xor.?gatter|nand|nor)/.test(t)) {
+  if (/\b(logikgatter|schaltnetz|schaltalgebra|digitaltechnik|wahrheitstabelle|and[- ]?gatter|or[- ]?gatter|xor[- ]?gatter|nand[- ]?gatter|nor[- ]?gatter|nand)\b|boolesche[rnms]?\s+algebra/.test(t)) {
     return { mode: 'circuit', preset: 'gates' };
   }
   return null;
