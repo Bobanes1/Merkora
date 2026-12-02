@@ -60,24 +60,17 @@ export const JOB_VERB: Record<JobKind, { is: string; could: string }> = {
 };
 export const JOB_TAB: Record<JobKind, string> = { summary: 'summary', quiz: 'quiz', cards: 'cards', practice: 'practice', podcast: 'podcast' };
 
-// ---------- toasts ----------
-export type Toast = { id: string; text: string; jobId?: string; ok: boolean; /** Link target (e.g. the calendar). */ to?: string; toLabel?: string; /** Stays until closed. */ sticky?: boolean };
-let toasts: Toast[] = [];
-const toastListeners = new Set<() => void>();
-export const getToasts = () => toasts;
-export function subscribeToasts(l: () => void) {
-  toastListeners.add(l);
-  return () => toastListeners.delete(l);
-}
+import { dismissAppToast, getAppToasts, pushAppToast, subscribeAppToasts, type AppToast } from './undo';
+
+// ---------- toasts (delegated to unified toast store in undo.ts) ----------
+export type Toast = AppToast;
+export const getToasts = getAppToasts;
+export const subscribeToasts = subscribeAppToasts;
 export function pushToast(t: Omit<Toast, 'id'>) {
-  const toast = { ...t, id: Math.random().toString(36).slice(2) };
-  toasts = [...toasts, toast];
-  toastListeners.forEach((l) => l());
-  if (!t.sticky) setTimeout(() => dismissToast(toast.id), 9000);
+  pushAppToast(t);
 }
 export function dismissToast(id: string) {
-  toasts = toasts.filter((t) => t.id !== id);
-  toastListeners.forEach((l) => l());
+  dismissAppToast(id);
 }
 
 function notifyBrowser(title: string, body: string) {

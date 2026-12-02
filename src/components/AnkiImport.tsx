@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fromAnkiTags } from '../lib/marks';
+import { createSnapshot } from '../lib/snapshots';
 import { useNavigate } from 'react-router-dom';
 import type { AnkiResult } from '../lib/anki';
 import { addCards, addCourse, addDeck, addWorkspace, deckUrl, getState, updateDeck, useData } from '../lib/store';
@@ -21,6 +22,7 @@ export function storeImport(
   res: AnkiResult,
   opts: { fileName: string; targetDeckId?: string; courseId?: string; deckName?: string; /** keep Anki's learning progress */ keepProgress?: boolean },
 ) {
+  void createSnapshot('Vor Anki-Import');
   const now = Date.now();
   const toNew = (c: AnkiResult['decks'][number]['cards'][number]) => ({
     front: c.front,

@@ -3,8 +3,23 @@ import { IconClose, IconKey } from './Icons';
 import { setSettings } from '../lib/store';
 
 export function NoKeyNotice({ compact }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <div className="nokey-banner" role="note">
+        <span className="nokey-icon">
+          <IconKey size={18} />
+        </span>
+        <span className="grow">
+          <b>API-Key erforderlich:</b> Hinterlege einmal deinen Schlüssel von OpenAI, Claude, Gemini oder OpenRouter für eigene KI-Lernpfade.
+        </span>
+        <Link to="/settings#ki" className="btn outline sm">
+          API-Key eintragen
+        </Link>
+      </div>
+    );
+  }
   return (
-    <div className={`nokey ${compact ? 'compact' : ''}`}>
+    <div className="nokey">
       <span className="nokey-icon">
         <IconKey size={20} />
       </span>
@@ -14,7 +29,7 @@ export function NoKeyNotice({ compact }: { compact?: boolean }) {
           Hinterlege einmal deinen eigenen Schlüssel von OpenAI, Anthropic (Claude), Google Gemini oder OpenRouter – dann
           funktionieren Karten-Erstellung, Zusammenfassungen, Quiz und Tutor.
         </p>
-        <Link to="/settings#ki" className="btn primary sm">
+        <Link to="/settings#ki" className="btn outline sm">
           API-Key eintragen
         </Link>
       </div>

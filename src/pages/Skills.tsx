@@ -27,6 +27,7 @@ import { MATERIAL_ACCEPT, readFileText } from '../lib/files';
 import { levelLabel } from '../lib/mockExamCore';
 import { pokeMove, type PokeMove } from '../lib/pipLines';
 import { DOMAIN_LABEL } from '../lib/practice';
+import { materializeSkillBundle } from '../lib/shareBundles';
 import { startMiniSkill, startSkill } from '../lib/skillRun';
 import { nextLesson, nextStep, pageTopics, skillProgress, skillStreak, skillToday, type Skill } from '../lib/skills';
 import { installStarterSkill, STARTER_SKILLS, type StarterSkillMeta } from '../lib/starterSkills';
@@ -284,6 +285,29 @@ export default function Skills() {
             >
               <IconSparkle size={14} /> Entdecken &amp; Neu
             </button>
+            <label className="btn ghost sm" style={{ cursor: 'pointer' }} title="Geteiltes Skill-Paket (.merkora-skill) importieren">
+              <IconUpload size={14} /> Importieren
+              <input
+                type="file"
+                accept=".merkora-skill,.json"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  void f.text().then((txt) => {
+                    try {
+                      const sk = materializeSkillBundle(JSON.parse(txt));
+                      addSkill(sk);
+                      notify(`Skill „${sk.title}“ importiert`);
+                      navigate(`/skills/${sk.id}`);
+                    } catch (err) {
+                      notify(`Import fehlgeschlagen: ${(err as Error).message}`);
+                    }
+                  });
+                }}
+              />
+            </label>
           </div>
         </div>
       </header>
@@ -497,61 +521,12 @@ export default function Skills() {
                 placeholder="Was willst du können? (z. B. Lineare Algebra, BGB AT, Python …)"
                 aria-label="Thema"
               />
-              <button type="button" className="btn primary" onClick={start} disabled={!topic.trim() || !hasKey()}>
+              <button type="button" className="btn outline" onClick={start} disabled={!topic.trim() || !hasKey()}>
                 <IconSparkle size={16} /> Lernpfad planen
               </button>
             </div>
 
-            {/* Directly visible Uni / School context controls */}
-            <div className="sk-uni-grid">
-              <label className="sk-uni-field">
-                <span className="small muted">Fach / Modul verknüpfen</span>
-                <div className="sk-inline-row">
-                  <select
-                    className="input"
-                    value={linkedCourseId}
-                    onChange={(e) => setLinkedCourseId(e.target.value)}
-                    aria-label="Fach oder Modul wählen"
-                  >
-                    <option value="">Keinem Modul zugeordnet</option>
-                    {data.courses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  {selectedCourseMats.length > 0 && (
-                    <button type="button" className="btn outline sm" onClick={pullCourseMaterials} title="Alle Skripte & PDFs des Moduls direkt übernehmen">
-                      <IconFolder size={14} /> Material ({selectedCourseMats.length})
-                    </button>
-                  )}
-                </div>
-              </label>
-
-              <label className="sk-uni-field">
-                <span className="small muted">Ziel- / Prüfungsdatum (optional)</span>
-                <input
-                  type="date"
-                  className="input"
-                  value={targetDate}
-                  onChange={(e) => setTargetDate(e.target.value)}
-                  aria-label="Ziel- oder Prüfungsdatum"
-                />
-              </label>
-
-              <label className="sk-uni-field">
-                <span className="small muted">Bildungsniveau</span>
-                <input
-                  className="input"
-                  value={level}
-                  onChange={(e) => setLevel(e.target.value)}
-                  placeholder="z. B. Studium 2. Sem., Gymnasium …"
-                  aria-label="Bildungsniveau"
-                />
-              </label>
-            </div>
-
-            {/* Visible Dropzone for Lecture Slides / PDFs / Word */}
+            {/* Compact Dropzone for Lecture Slides / PDFs / Word */}
             <div
               className={`sk-dropzone${dropOver ? ' over' : ''}`}
               onDragOver={(e) => (e.preventDefault(), setDropOver(true))}
@@ -598,14 +573,65 @@ export default function Skills() {
             )}
 
             <details className="skill-more">
-              <summary>Optional: Eigenen Text / Notizen direkt einfügen</summary>
+              <summary>
+                Optionen: Modul, Prüfungsdatum, Niveau &amp; eigene Notizen
+                {(linkedCourseId || targetDate || level.trim() || material.trim()) && <span className="badge" style={{ marginLeft: 8 }}>Aktiv</span>}
+              </summary>
+              <div className="sk-uni-grid" style={{ marginTop: 10 }}>
+                <label className="sk-uni-field">
+                  <span className="small muted">Fach / Modul verknüpfen</span>
+                  <div className="sk-inline-row">
+                    <select
+                      className="input"
+                      value={linkedCourseId}
+                      onChange={(e) => setLinkedCourseId(e.target.value)}
+                      aria-label="Fach oder Modul wählen"
+                    >
+                      <option value="">Keinem Modul zugeordnet</option>
+                      {data.courses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedCourseMats.length > 0 && (
+                      <button type="button" className="btn outline sm" onClick={pullCourseMaterials} title="Alle Skripte & PDFs des Moduls direkt übernehmen">
+                        <IconFolder size={14} /> Material ({selectedCourseMats.length})
+                      </button>
+                    )}
+                  </div>
+                </label>
+
+                <label className="sk-uni-field">
+                  <span className="small muted">Ziel- / Prüfungsdatum (optional)</span>
+                  <input
+                    type="date"
+                    className="input"
+                    value={targetDate}
+                    onChange={(e) => setTargetDate(e.target.value)}
+                    aria-label="Ziel- oder Prüfungsdatum"
+                  />
+                </label>
+
+                <label className="sk-uni-field">
+                  <span className="small muted">Bildungsniveau</span>
+                  <input
+                    className="input"
+                    value={level}
+                    onChange={(e) => setLevel(e.target.value)}
+                    placeholder="z. B. Studium 2. Sem., Gymnasium …"
+                    aria-label="Bildungsniveau"
+                  />
+                </label>
+              </div>
               <textarea
                 id="skill-material"
                 className="input"
+                style={{ marginTop: 10 }}
                 rows={3}
                 value={material}
                 onChange={(e) => setMaterial(e.target.value)}
-                placeholder="Skript-Ausschnitt, Themenliste oder Prüfungsfragen einfügen …"
+                placeholder="Optional: Skript-Ausschnitt, Themenliste oder Prüfungsfragen direkt einfügen …"
               />
             </details>
 

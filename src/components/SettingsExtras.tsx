@@ -25,6 +25,7 @@ import {
   type TtsVoiceInfo,
 } from '../lib/desktop';
 import { flush, replaceAll, setDailyGoal, setSettings, useStore } from '../lib/store';
+import { createSnapshot, listSnapshots, restoreSnapshot, type SnapshotMeta } from '../lib/snapshots';
 import { IconCheck, IconDownload, IconSpeaker, IconTrash } from './Icons';
 import { ConfirmModal } from './Modal';
 
@@ -665,5 +666,101 @@ export function GoalSettings() {
       {row('Karten pro Tag', 'heute gelernte Karten', s.cardGoal ?? 50, [20, 50, 100, 150], '', (n) => setSettings({ cardGoal: n }))}
       {row('Lernminuten pro Tag', 'Lernzeit inkl. Fokus-Timer', s.minuteGoal ?? 60, [15, 30, 60, 90], 'Min.', (n) => setSettings({ minuteGoal: n }))}
     </section>
+  );
+}
+
+/** Automatic streak freeze protection panel. */
+export function StreakProtectionPanel() {
+  const game = useStore((x) => x.data.game);
+  const freezes = game?.streakFreezes ?? 1;
+
+  return (
+    <section className="panel streak-protection-panel">
+      <h2>Streak-Schutz</h2>
+      <p className="muted">
+        Alle 7 Lerntage in Folge sammelst du automatisch einen Streak-Schutz (maximal 2). Verpasst du einmal einen Tag, springt der Schutz
+        automatisch ein und bewahrt deine Serie.
+      </p>
+      <div className="row-gap" style={{ alignItems: 'center', marginTop: 8 }}>
+        <span className="streak-shield-pill">🛡️ Verfügbarer Streak-Schutz: {freezes}/2</span>
+      </div>
+    </section>
+  );
+}
+
+/** IndexedDB 5-snapshot rotation (works offline everywhere: Web, Android, and Desktop). */
+export function SnapshotsPanel() {
+  const [list, setList] = useState<SnapshotMeta[]>([]);
+  const [restore, setRestore] = useState<SnapshotMeta | null>(null);
+  const [msg, setMsg] = useState('');
+  const refresh = () => {
+    void listSnapshots().then(setList);
+  };
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  const fmtSz = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+
+  return (
+    <div className="backups">
+      <h3>Lokale Sicherheits-Snapshots (max. 5)</h3>
+      <p className="muted small">
+        Merkora legt vor jedem Sync, Import und wöchentlich automatisch einen lokalen Rückfallpunkt im App-Speicher ab – funktioniert auf
+        Desktop, Android &amp; Web.
+      </p>
+      <div className="row-gap">
+        <button
+          type="button"
+          className="btn outline sm"
+          onClick={() =>
+            void createSnapshot('Manueller Snapshot').then((m) => {
+              if (m) setMsg(`Snapshot erstellt (${m.decks} Decks, ${m.cards} Karten).`);
+              refresh();
+            })
+          }
+        >
+          Jetzt Snapshot erstellen
+        </button>
+      </div>
+      {list.length > 0 ? (
+        <ul className="backup-list">
+          {list.map((s) => (
+            <li key={s.id}>
+              <span>
+                {new Date(s.at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}
+                <small className="muted">
+                  {' '}
+                  · {s.reason} · {s.decks} Decks, {s.cards} Karten · {fmtSz(s.sizeBytes)}
+                </small>
+              </span>
+              <button type="button" className="btn ghost sm" onClick={() => setRestore(s)}>
+                Wiederherstellen
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small" style={{ marginTop: 8 }}>
+          Noch keine lokalen Snapshots vorhanden.
+        </p>
+      )}
+      {msg && <div className="form-ok">{msg}</div>}
+      {restore && (
+        <ConfirmModal
+          title="Snapshot wiederherstellen?"
+          text={`Dein Stand wird auf den Snapshot vom ${new Date(restore.at).toLocaleString('de-DE')} („${restore.reason}“) zurückgesetzt. Der aktuelle Stand wird vorher automatisch gesichert.`}
+          confirm="Wiederherstellen"
+          onClose={() => setRestore(null)}
+          onConfirm={() =>
+            void restoreSnapshot(restore.id).then((ok) => {
+              setRestore(null);
+              setMsg(ok ? 'Snapshot wiederhergestellt.' : 'Snapshot konnte nicht geladen werden.');
+              refresh();
+            })
+          }
+        />
+      )}
+    </div>
   );
 }

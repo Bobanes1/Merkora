@@ -375,7 +375,20 @@ function buildPythonSkill(now: number): Skill {
       approach: 'In 4 interaktiven Lektionen lernst du direkt im Browser echten Python-Code schreiben, verzweigen und Listen auswerten – mit Sofort-Tests ohne API-Key.',
       duration: 'ca. 35 Minuten',
     },
-    stages: [s1, s2],
+    stages: [
+      s1,
+      {
+        ...s2,
+        challenge: {
+          id: 'ch-coding-primes',
+          tool: 'code',
+          title: 'Praxis-Mission: Python Filter & Auswertung',
+          goal: 'Schreibe direkt hier eine Python-Funktion filter_quadrat(nums), die alle geraden Zahlen über 10 quadriert zurückgibt.',
+          instructions: 'Wird automatisch mit 3 Testfällen geprüft (z. B. `[4, 12, 15, 20]` → `[144, 400]`).',
+          linkTab: 'code',
+        },
+      },
+    ],
     createdAt: now,
     updatedAt: now,
   };
@@ -635,7 +648,20 @@ function buildLogicSkill(now: number): Skill {
       approach: 'Du rechnest binär, verdrahtest AND/OR/XOR-Gatter bis zum Halbaddierer direkt im eingebauten Logik-Labor und siehst danach in der Mini-CPU, wie ein Prozessor taktet.',
       duration: 'ca. 35 Minuten',
     },
-    stages: [s1, s2],
+    stages: [
+      s1,
+      {
+        ...s2,
+        challenge: {
+          id: 'ch-logic-halfadder',
+          tool: 'logic',
+          title: 'Praxis-Mission: Halbaddierer-Schaltung prüfen',
+          goal: 'Wähle für den Halbaddierer die passenden Gatter für SUM und CARRY und teste den Übertrag bei 1 + 1.',
+          instructions: 'Prüfe direkt hier die komplette 4-zeilige Wahrheitstabelle automatisch.',
+          linkTab: 'logic',
+        },
+      },
+    ],
     createdAt: now,
     updatedAt: now,
   };
@@ -891,7 +917,20 @@ function buildStatsSkill(now: number): Skill {
       approach: 'Mit eingebauten Würfel-, Baumdiagramm-, Bayes-, Binomial- und Normalverteilungs-Laboren begreifst du Wahrscheinlichkeit visuell statt über trockene Formeln.',
       duration: 'ca. 35 Minuten',
     },
-    stages: [s1, s2],
+    stages: [
+      s1,
+      {
+        ...s2,
+        challenge: {
+          id: 'ch-math-binom',
+          tool: 'math',
+          title: 'Praxis-Mission: Binomialverteilung berechnen',
+          goal: 'Bestimme für n = 20, p = 0,4 den Erwartungswert μ = n·p, Standardabweichung σ und 2σ-Obergrenze.',
+          instructions: 'Deine Eingaben werden direkt mathematisch gegen n=20, p=0,4 geprüft.',
+          linkTab: 'calc',
+        },
+      },
+    ],
     createdAt: now,
     updatedAt: now,
   };
@@ -1146,7 +1185,20 @@ function buildFinanceSkill(now: number): Skill {
       approach: 'Perfekte Begleitung zum Merkora Börsen-Simulator: Du lernst Aktien, ETFs, Spread, Limit/Stop-Loss und Börsenpsychologie an klaren Rechen- und Praxisbeispielen.',
       duration: 'ca. 30 Minuten',
     },
-    stages: [s1, s2],
+    stages: [
+      s1,
+      {
+        ...s2,
+        challenge: {
+          id: 'ch-finance-diversify',
+          tool: 'trading',
+          title: 'Praxis-Mission: Crash-Resilienz (-25 % Stresstest)',
+          goal: 'Stelle ein Depot aus mind. 3 Werten (inkl. ETF) zusammen und sichere einen Titel per Stop-Loss gegen einen −25 %-Crash.',
+          instructions: 'Die Handels-Engine prüft Diversifikation und Stop-Loss-Auslösung automatisch im Crash-Test.',
+          linkTab: 'trading',
+        },
+      },
+    ],
     createdAt: now,
     updatedAt: now,
   };
@@ -1175,6 +1227,14 @@ function buildSqlMini(now: number): Skill {
         id: 'msql-st1',
         name: 'SQL-Praxis in 3 Schritten',
         goal: 'Tabellen gezielt abfragen, filtern und auswerten.',
+        challenge: {
+          id: 'ch-sql-query',
+          tool: 'code',
+          title: 'Praxis-Mission: SQL-Auswertung mit GROUP BY',
+          goal: 'Berechne mit SQL auf der Tabelle `abgaben(fach, punkte)` die Gesamtpunkte je Fach.',
+          instructions: 'Nutze `SELECT fach, SUM(punkte) AS gesamt FROM abgaben GROUP BY fach` – wird gegen echte SQLite-DB geprüft.',
+          linkTab: 'code',
+        },
         sheet: `# SQL Mini-Spickzettel
 
 - **Lesen & Filtern:** \`SELECT spalte1, spalte2 FROM tabelle WHERE bedingung;\`
@@ -1955,6 +2015,11 @@ export function hydrateStarterSkillContent(skill: Skill): Skill | null {
       sheet = tplStage.sheet;
       stageChanged = true;
     }
+    let challenge = st.challenge;
+    if (!challenge && tplStage.challenge) {
+      challenge = tplStage.challenge;
+      stageChanged = true;
+    }
 
     const lessons = st.lessons.map((l, li) => {
       const tplLesson = tplStage.lessons.find((x) => x.id === l.id) ?? tplStage.lessons[li];
@@ -1981,7 +2046,7 @@ export function hydrateStarterSkillContent(skill: Skill): Skill | null {
 
     if (!stageChanged) return st;
     changed = true;
-    return { ...st, ...(sheet ? { sheet } : {}), lessons };
+    return { ...st, ...(sheet ? { sheet } : {}), ...(challenge ? { challenge } : {}), lessons };
   });
 
   if (!changed) return null;

@@ -5,7 +5,7 @@ import { dayKey } from '../lib/util';
 import { IconCards, IconCheck, IconChecklist, IconNote } from './Icons';
 import { Modal } from './Modal';
 
-type CaptureKind = 'todo' | 'card' | 'note';
+export type CaptureKind = 'todo' | 'card' | 'note';
 
 const SCRATCH_KEY = 'merkora.scratchpad.v1';
 
@@ -13,11 +13,17 @@ const SCRATCH_KEY = 'merkora.scratchpad.v1';
  * Raycast-style global Quick-Capture modal (Ctrl+Shift+N):
  * capture a To-do, Flashcard, or Scratchpad Note in 3 seconds without leaving your current page.
  */
-export function QuickCaptureModal({ onClose }: { onClose: () => void }) {
+export function QuickCaptureModal({
+  onClose,
+  initialKind = 'todo',
+}: {
+  onClose: () => void;
+  initialKind?: CaptureKind;
+}) {
   const data = useStore((s) => s.data);
   const decks = data.decks.filter((d) => !d.archived);
 
-  const [kind, setKind] = useState<CaptureKind>('todo');
+  const [kind, setKind] = useState<CaptureKind>(initialKind);
   const [todoText, setTodoText] = useState('');
   const [deckId, setDeckId] = useState(() => decks[0]?.id ?? '');
   const [front, setFront] = useState('');

@@ -5,20 +5,26 @@ export type ToolId =
   | 'plan'
   | 'exams'
   | 'grades'
+  | 'timetable'
   | 'pomodoro'
   | 'focus'
   | 'sounds'
   | 'notes'
   | 'breath'
+  | 'pdftools'
   | 'visuals'
   | 'models3d'
   | 'whiteboard'
+  | 'timeline'
+  | 'diagrams'
   | 'code'
   | 'logic'
   | 'algo'
   | 'network'
   | 'calc'
   | 'labs'
+  | 'physics'
+  | 'chemistry'
   | 'periodic'
   | 'trading'
   | 'piano';
@@ -74,6 +80,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: 'noten schnitt ects pluspunkte gymnasium matura teilnoten durchschnitt prüfung zielnote',
   },
   {
+    id: 'timetable',
+    group: 'plan',
+    label: 'Stundenplan',
+    desc: 'Wochenraster für Vorlesungen & Kurse mit Live-Countdown & .ics-Export.',
+    keywords: 'stundenplan semester wochenplan vorlesung raum zeitplan ics',
+  },
+  {
     id: 'pomodoro',
     group: 'focus',
     label: 'Pomodoro-Timer',
@@ -110,6 +123,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     label: 'Atem-Reset',
     desc: '4-7-8 & Box-Breathing für ruhigen Fokus zwischen Lernblöcken.',
     keywords: 'entspannen pause atmen breathing',
+  },
+  {
+    id: 'pdftools',
+    group: 'focus',
+    label: 'PDF-Werkzeugkasten',
+    desc: 'PDFs lokal zusammenfügen, Seiten extrahieren, drehen & umsortieren.',
+    keywords: 'pdf merge split zusammenfügen teilen drehen seiten extrahieren lokal',
   },
   {
     id: 'code',
@@ -155,6 +175,20 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: 'simulation graphen statistik funktionen mathe',
   },
   {
+    id: 'physics',
+    group: 'stem',
+    label: 'Physik-Labor',
+    desc: 'Schiefer Wurf, Pendel, Wellen, Linsenoptik, Formel-Umsteller & SI-Einheiten.',
+    keywords: 'physik simulation wurf pendel wellen optik linse formeln einheiten si',
+  },
+  {
+    id: 'chemistry',
+    group: 'stem',
+    label: 'Chemie-Labor',
+    desc: 'Gleichungen ausgleichen, molare Masse, Stöchiometrie & pH-Titrationskurve.',
+    keywords: 'chemie reaktion gleichung ausgleichen stöchiometrie molare masse ph titration',
+  },
+  {
     id: 'periodic',
     group: 'stem',
     label: 'Periodensystem',
@@ -195,6 +229,20 @@ export const TOOL_CATALOG: ToolMeta[] = [
     label: 'Klavier',
     desc: 'Studio-Klaviatur mit Akkorden, Tonleitern & Takt.',
     keywords: 'musik klaviatur akkorde tonleiter piano',
+  },
+  {
+    id: 'timeline',
+    group: 'creative',
+    label: 'Zeitleisten-Studio',
+    desc: 'Zoombare Epochen-Zeitleisten bauen & Chronologie interaktiv trainieren.',
+    keywords: 'zeitleiste chronologie geschichte epochen literatur biologie zeitstrahl quiz',
+  },
+  {
+    id: 'diagrams',
+    group: 'creative',
+    label: 'Diagramm-Studio',
+    desc: 'Flowcharts, UML-Klassen, Sequenz- & ER-Diagramme direkt als Karte sichern.',
+    keywords: 'diagramm flowchart uml klassendiagramm sequenz er mermaid svg',
   },
 ];
 

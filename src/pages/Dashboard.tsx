@@ -8,9 +8,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ExamDialog } from '../components/ExamDialog';
 import {
   IconCalendar,
+  IconCards,
   IconChevron,
   IconChecklist,
+  IconDoc,
   IconFlame,
+  IconHeadphones,
   IconPlay,
   IconPlus,
   IconPractice,
@@ -27,7 +30,8 @@ import { NoKeyHint } from '../components/NoKey';
 import { countdownText, dailyPlan, examAt, examCards, examForecast, forecastText, readiness, upcomingExams } from '../lib/exams';
 import { pathProgress, playerLevel, totalXp, xpStreak, xpToday } from '../lib/path';
 import { masteryPercent, streak } from '../lib/stats';
-import { deckUrl, dueCards, newCardsLeft, setSettings, useStore, type Deck } from '../lib/store';
+import { applyStreakProtection, deckUrl, dueCards, newCardsLeft, setSettings, useStore, type Deck } from '../lib/store';
+import { notify } from '../lib/undo';
 import { dueAcross } from '../lib/sessions';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
 import { StudySession, type SessionItem } from '../components/StudySession';
@@ -36,6 +40,8 @@ import { shortName } from '../lib/deckNames';
 import { WeekReview } from '../components/WeekReview';
 import { HomeTodos } from '../components/HomeTodos';
 import { buildAutopilotPlan } from '../lib/autopilot';
+import { buildDailyPlan, type DailyPlanBudget } from '../lib/dailyPlan';
+import { useHomeworkDocs } from '../lib/useHomework';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
 
 /** Streak, today's XP and level as one quiet line under the greeting (goals are set in the settings). */
@@ -44,10 +50,14 @@ function HeroStats({ serie }: { serie: number }) {
   const today = xpToday(data);
   const goal = data.game.dailyGoal;
   const lvl = playerLevel(totalXp(data));
+  const freezes = data.game.streakFreezes ?? 1;
   return (
     <p className="hero-stats">
       <span className={today > 0 ? 'lit' : ''} title="Tage in Folge gelernt">
         <IconFlame size={14} /> {serie} {serie === 1 ? 'Tag' : 'Tage'} Serie
+      </span>
+      <span className="streak-shield-pill" title={`${freezes} Streak-Schutz verfügbar (schützt automatisch bei 1 Pausentag)`}>
+        🛡 {freezes} Schutz
       </span>
       <span title="XP heute – Ziel ändern unter Einstellungen › Lernen">
         <IconTarget size={14} /> {Math.min(today, goal)} / {goal} XP heute
@@ -96,9 +106,13 @@ export default function Dashboard() {
   // phone: only the essentials (due decks, to-dos, next exam)
   const phone = usePhone();
   const [exam, setExam] = useState(false);
-  const [session, setSession] = useState<{ title: string; items: SessionItem[] } | null>(null);
+  const [session, setSession] = useState<{ title: string; items: SessionItem[]; audio?: boolean } | null>(null);
+  const [planBudget, setPlanBudget] = useState<DailyPlanBudget>(30);
+  const { docs: hwDocs } = useHomeworkDocs();
   useEffect(() => {
     document.title = 'Start – Merkora';
+    const froze = applyStreakProtection();
+    if (froze) notify(`Streak-Schutz hat deine Serie für gestern (${froze}) gerettet!`);
   }, []);
   // Pip on the banner reacts to taps with a short move, then he is calm again
   const [poke, setPoke] = useState<{ n: number; move: PokeMove; active: boolean } | null>(null);
@@ -116,7 +130,8 @@ export default function Dashboard() {
   const tod = timeOfDay(hour);
   const hello = GREETING[tod];
   const goalReached = xpToday(data) >= data.game.dailyGoal;
-  const serie = Math.max(xpStreak(data), streak(data.reviews));
+  const pipName = data.game.pipName?.trim() || 'Pip';
+  const serie = Math.max(xpStreak(data), streak(data.reviews, now, { frozenDays: data.game.frozenDays }));
   const exams = upcomingExams(data);
   const dueDecks = activeDecks.filter((d) => dueCards(d).length > 0).sort((a, b) => dueCards(b).length - dueCards(a).length);
   // the skill used last (active ones only)
@@ -141,7 +156,9 @@ export default function Dashboard() {
     .sort((a, b) => Math.max(0, ...Object.values(b.deck.path ?? {}).map((r) => r.at)) - Math.max(0, ...Object.values(a.deck.path ?? {}).map((r) => r.at)))
     .find((x) => x.p.done < x.p.total);
 
-  const startAllDue = () => {
+  const dailyPlaylist = useMemo(() => buildDailyPlan(data, hwDocs, planBudget, now), [data, hwDocs, planBudget, today]);
+
+  const startAllDue = (audio = false) => {
     const items = dueAcross(activeDecks, (d) => newCardsLeft(d));
     if (!items.length) return;
     const rank = new Map<string, number>();
@@ -151,7 +168,7 @@ export default function Dashboard() {
       const rb = rank.get(`${b.deckId}|${b.cardId}`) ?? 9999;
       return ra - rb;
     });
-    setSession({ title: 'Alle fälligen Karten heute', items: sorted });
+    setSession({ title: audio ? 'Unterwegs anhören' : 'Alle fälligen Karten heute', items: sorted, audio });
   };
 
   const startQuickMix = () => {
@@ -167,7 +184,7 @@ export default function Dashboard() {
   if (session) {
     return (
       <div className="page">
-        <StudySession title={session.title} items={session.items} onExit={() => setSession(null)} />
+        <StudySession title={session.title} items={session.items} initialAudioMode={session.audio} onExit={() => setSession(null)} />
       </div>
     );
   }
@@ -177,7 +194,7 @@ export default function Dashboard() {
       <div className="home-main">
         <section className={`hero-banner tod-${tod}`}>
           <HeroScene tod={tod} />
-          <button type="button" className={`hero-pip ${poke?.active && poke.move === 'flip' ? 'poke-flip' : ''}`} aria-label="Pip" title="Pip anstupsen" onClick={pokePip}>
+          <button type="button" className={`hero-pip ${poke?.active && poke.move === 'flip' ? 'poke-flip' : ''}`} aria-label={pipName} title={`${pipName} anstupsen`} onClick={pokePip}>
             <Mascot
               who="pip"
               mood={poke?.active ? (poke.move === 'flip' ? 'happy' : poke.move) : restMood}
@@ -193,7 +210,7 @@ export default function Dashboard() {
             </h1>
             <p>
               {goalReached
-                ? 'Tagesziel geschafft – Pip ist stolz auf dich!'
+                ? `Tagesziel geschafft – ${pipName} ist stolz auf dich!`
                 : due > 0
                   ? `Heute ${due === 1 ? 'ist 1 Karte' : `sind ${due} Karten`} fällig${estDueMin ? ` (${formatEstMinutes(estDueMin)})` : ''}. Bereit, wenn du es bist.`
                   : 'Alles wiederholt. Bereit, wenn du es bist.'}
@@ -201,8 +218,16 @@ export default function Dashboard() {
             <HeroStats serie={serie} />
             {due > 0 && (
               <div className="hero-cta-row">
-                <button type="button" className="btn hero-btn sm" onClick={startAllDue}>
+                <button type="button" className="btn hero-btn sm" onClick={() => startAllDue(false)}>
                   <IconPlay size={13} /> Alle fälligen lernen ({due})
+                </button>
+                <button
+                  type="button"
+                  className="btn hero-btn-ghost sm"
+                  onClick={() => startAllDue(true)}
+                  title="Pendler-Audio-Modus: Frage und Antwort automatisch laut vorlesen lassen"
+                >
+                  <IconHeadphones size={13} /> Unterwegs anhören
                 </button>
                 {due > 25 && !phone && (
                   <button
@@ -217,7 +242,7 @@ export default function Dashboard() {
               </div>
             )}
           </div>
-          <button type="button" className="hero-ring" title={dueDecks[0] ? 'Jetzt lernen' : 'Statistik ansehen'} onClick={() => (due > 0 ? startAllDue() : navigate('/stats'))}>
+          <button type="button" className="hero-ring" title={dueDecks[0] ? 'Jetzt lernen' : 'Statistik ansehen'} onClick={() => (due > 0 ? startAllDue(false) : navigate('/stats'))}>
             <GoalRing cards={cardsToday} cardGoal={cardGoal} minutes={minutesToday} minuteGoal={minuteGoal} hero />
           </button>
         </section>
@@ -227,6 +252,45 @@ export default function Dashboard() {
         {!phone && <WeekReview />}
 
         <div className="home-panel">
+            {dailyPlaylist.steps.length > 0 && (
+              <section className="daily-plan-card" aria-label="Lernplan für heute">
+                <div className="daily-plan-head">
+                  <div>
+                    <b>Lernplan für heute</b>
+                    <small className="muted"> · ca. {dailyPlaylist.totalMinutes} Min. (Karten, Skills &amp; Aufgaben)</small>
+                  </div>
+                  <div className="seg compact" role="radiogroup" aria-label="Zeitbudget">
+                    {([15, 30, 45] as const).map((m) => (
+                      <button key={m} type="button" role="radio" aria-checked={planBudget === m} className={planBudget === m ? 'on' : ''} onClick={() => setPlanBudget(m)}>
+                        {m} Min.
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="daily-plan-steps">
+                  {dailyPlaylist.steps.map((step) => (
+                    <div key={step.id} className={`daily-plan-step kind-${step.kind}`}>
+                      <span className="daily-plan-ico" aria-hidden="true">
+                        {step.kind === 'cards' ? <IconCards size={15} /> : step.kind === 'skill' ? <IconPractice size={15} /> : <IconDoc size={15} />}
+                      </span>
+                      <div className="grow min0">
+                        <b>{step.title}</b>
+                        <small className="muted">{step.subtitle} · ~{step.estMinutes} Min.</small>
+                      </div>
+                      {step.kind === 'cards' ? (
+                        <button type="button" className="btn outline sm" onClick={() => setSession({ title: `Lernplan (${planBudget} Min.)`, items: step.cards })}>
+                          <IconPlay size={12} /> Starten
+                        </button>
+                      ) : (
+                        <Link to={step.to} className="btn outline sm">
+                          <IconPlay size={12} /> Öffnen
+                        </Link>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
             <div className="home-tiles">
               {pathDeck && (
                 <Link to={deckUrl(data, pathDeck.deck, 'path') + '&play=1'} className="home-tile t-path" title={`Lernpfad: ${pathDeck.deck.name}`}>

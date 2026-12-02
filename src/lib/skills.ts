@@ -38,7 +38,27 @@ export type StageProject = {
   grade?: CaseGrade;
   done?: boolean;
 };
-export type Stage = { id: string; name: string; goal: string; lessons: Lesson[]; test?: PracticeSet; passed?: boolean; project?: StageProject; sheet?: string; /** the mini project was skipped – „Weiter“ no longer suggests it */ projectSkipped?: boolean };
+export type StageChallenge = {
+  id: string;
+  tool: 'code' | 'logic' | 'trading' | 'math';
+  title: string;
+  goal: string;
+  instructions: string;
+  linkTab: string;
+};
+export type Stage = {
+  id: string;
+  name: string;
+  goal: string;
+  lessons: Lesson[];
+  test?: PracticeSet;
+  passed?: boolean;
+  project?: StageProject;
+  sheet?: string;
+  challenge?: StageChallenge;
+  /** the mini project was skipped – „Weiter“ no longer suggests it */
+  projectSkipped?: boolean;
+};
 export type Jurisdiction = 'ch' | 'de' | 'at';
 export const JURISDICTION_RULE: Record<Jurisdiction, string> = {
   ch: 'RECHTSORDNUNG: Schweiz – nur Schweizer Recht (ZGB, OR, StGB, SchKG, BV …), Normen als "Art. … ZGB/OR", Schweizer Begriffe (z. B. Besitz, Eigentum, Grundbuch nach ZGB). "law": "Schweizer Recht".',
@@ -96,6 +116,8 @@ export type Skill = {
   review?: PracticeSet;
   /** When the review is a training of weak topics: their titles. */
   reviewFocus?: string[];
+  /** Completed deep lab challenges (StageChallenge.id). */
+  completedChallenges?: string[];
   createdAt: number;
   updatedAt: number;
 };

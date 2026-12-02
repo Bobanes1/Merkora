@@ -15,6 +15,8 @@ import { moveCardsIn } from './moveCards';
 import type { HomeworkDoc } from './homework';
 import { normalizeStoredGrades, type StoredGrades } from './grades';
 import { normalizeTradingState, type TradingState } from './tradingEngine';
+import type { TimetableEntry } from './timetable';
+import type { TimelineDoc } from './timelines';
 
 export type Provider = 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom';
 
@@ -200,6 +202,16 @@ export type CourseMaterial = {
 };
 /** A folder inside a course that groups decks. */
 export type Folder = { id: string; name: string };
+export type CourseArchiveSummary = {
+  archivedAt: number;
+  cardsTotal: number;
+  cardsLearned: number;
+  mastery: number;
+  studyMinutes: number;
+  mocksPassed: number;
+  grade?: number | null;
+  note?: string;
+};
 export type Course = {
   id: string;
   workspaceId: string;
@@ -209,6 +221,7 @@ export type Course = {
   materials?: CourseMaterial[];
   pinned?: boolean;
   archived?: boolean;
+  archiveSummary?: CourseArchiveSummary;
 };
 export type Workspace = { id: string; name: string; slug: string };
 export type Review = { deckId: string; cardId: string; at: number; rating: Rating };
@@ -226,6 +239,9 @@ export type Exam = {
   courseIds?: string[];
   folderIds?: string[];
   note?: string;
+  /** Optional achieved grade & weight synced with the Grade Calculator. */
+  grade?: number | null;
+  gradeWeight?: number;
   createdAt: number;
   updatedAt?: number;
 };
@@ -255,6 +271,8 @@ export type Job = {
   hits?: number[];
 };
 
+export type PipAccessory = 'none' | 'gradcap' | 'goggles' | 'coffee' | 'headphones' | 'crown';
+
 export type Game = {
   xpByDay: Record<string, number>;
   dailyGoal: number;
@@ -266,14 +284,26 @@ export type Game = {
   aquarium?: Record<string, number>;
   /** Week (its Sunday) whose review was closed. */
   weekSeen?: string;
+  /** Streak protection: up to 2 freezes (earned every 7 streak days) and dates frozen YYYY-MM-DD. */
+  streakFreezes?: number;
+  frozenDays?: string[];
+  /** Custom companion name (default Pip) and equipped aquarium milestone accessory. */
+  pipName?: string;
+  pipAccessory?: PipAccessory;
 };
 
+export type UserProfile = 'uni' | 'school' | 'work' | 'self';
 export type Palette = 'bunt' | 'ozean' | 'sonne' | 'beere' | 'klassisch';
 export type Settings = {
   provider: Provider;
   model: string;
   baseUrl: string;
   setupDone: boolean;
+  /** Learner role picked during onboarding (uni, school, work, self). */
+  profile?: UserProfile;
+  /** Desktop: global quick-capture shortcut enabled and accelerator string (default Alt+Shift+M). */
+  globalShortcutOn?: boolean;
+  globalShortcut?: string;
   /** Anthropic: use the Message Batches API so work continues after the window is closed. */
   claudeBatch: boolean;
   /** Characters and animations. */
@@ -399,6 +429,10 @@ export type Data = {
   grades?: StoredGrades;
   /** Trading simulator portfolio, trades and academy progress (lib/tradingEngine.ts). */
   trading?: TradingState;
+  /** Weekly timetable & semester schedule entries (lib/timetable.ts). */
+  timetable?: TimetableEntry[];
+  /** Custom user timelines (lib/timelines.ts). */
+  timelines?: TimelineDoc[];
   /** Deleted ids with time – so a sync doesn't bring them back. */
   deleted?: Record<string, number>;
   /** When this copy was last saved (to pick the newest copy on start). */
@@ -900,8 +934,28 @@ export function updateDeck(id: string, patch: Partial<Deck> | ((d: Deck) => Part
 export function togglePinCourse(id: string) {
   update((d) => ({ ...d, courses: d.courses.map((c) => (c.id === id ? { ...c, pinned: c.pinned ? undefined : true } : c)) }));
 }
-export function toggleArchiveCourse(id: string) {
-  update((d) => ({ ...d, courses: d.courses.map((c) => (c.id === id ? { ...c, archived: c.archived ? undefined : true } : c)) }));
+export function toggleArchiveCourse(id: string, summary?: CourseArchiveSummary) {
+  update((d) => ({
+    ...d,
+    courses: d.courses.map((c) => {
+      if (c.id !== id) return c;
+      const nextArchived = c.archived ? undefined : true;
+      return {
+        ...c,
+        archived: nextArchived,
+        ...(nextArchived && summary ? { archiveSummary: summary } : {}),
+      };
+    }),
+  }));
+}
+
+export function importBundledCourse(bundle: { course: Course; decks: Deck[]; exams: Exam[] }) {
+  update((d) => ({
+    ...d,
+    courses: [...d.courses, bundle.course],
+    decks: [...d.decks, ...bundle.decks],
+    exams: [...d.exams, ...bundle.exams],
+  }));
 }
 export function togglePinDeck(id: string) {
   updateDeck(id, (x) => ({ pinned: x.pinned ? undefined : true }));
@@ -1182,6 +1236,32 @@ export function setTradingState(next: TradingState | ((prev: TradingState | unde
     return { ...d, trading: { ...val, updatedAt: Date.now() } };
   });
 }
+export function setTimetable(next: TimetableEntry[] | ((prev: TimetableEntry[]) => TimetableEntry[])) {
+  update((d) => {
+    const prev = d.timetable ?? [];
+    const val = typeof next === 'function' ? next(prev) : next;
+    const nextIds = new Set(val.map((x) => x.id));
+    const removed = prev.filter((x) => !nextIds.has(x.id)).map((x) => x.id);
+    return {
+      ...d,
+      timetable: val,
+      ...(removed.length ? { deleted: tomb(d, removed) } : {}),
+    };
+  });
+}
+export function setTimelines(next: TimelineDoc[] | ((prev: TimelineDoc[]) => TimelineDoc[])) {
+  update((d) => {
+    const prev = d.timelines ?? [];
+    const val = typeof next === 'function' ? next(prev) : next;
+    const nextIds = new Set(val.map((x) => x.id));
+    const removed = prev.filter((x) => !nextIds.has(x.id)).map((x) => x.id);
+    return {
+      ...d,
+      timelines: val,
+      ...(removed.length ? { deleted: tomb(d, removed) } : {}),
+    };
+  });
+}
 
 // ---------- gamification ----------
 export function addXp(n: number) {
@@ -1196,6 +1276,34 @@ export function addStudyMinutes(n: number) {
 }
 export function setDailyGoal(n: number) {
   update((d) => ({ ...d, game: { ...d.game, dailyGoal: n } }));
+}
+export function setPipCustomization(patch: { pipName?: string; pipAccessory?: PipAccessory }) {
+  update((d) => ({ ...d, game: { ...d.game, ...patch } }));
+}
+/**
+ * Protects yesterday's missed day automatically if `streakFreezes > 0` and the day before yesterday was active.
+ * Returns the frozen date string (`YYYY-MM-DD`) if a freeze was spent today, else `null`.
+ */
+export function applyStreakProtection(now = Date.now()): string | null {
+  const today = dayKey(now);
+  const yesterday = dayKey(now - 86_400_000);
+  const twoDaysAgo = dayKey(now - 2 * 86_400_000);
+  const g = data.game;
+  const freezes = g.streakFreezes ?? 1;
+  const frozen = g.frozenDays ?? [];
+  const hasDay = (k: string) => (g.xpByDay[k] ?? 0) > 0 || frozen.includes(k) || data.reviews.some((r) => dayKey(r.at) === k);
+  if (freezes > 0 && !hasDay(today) && !hasDay(yesterday) && hasDay(twoDaysAgo)) {
+    update((d) => ({
+      ...d,
+      game: {
+        ...d.game,
+        streakFreezes: Math.max(0, (d.game.streakFreezes ?? 1) - 1),
+        frozenDays: [...(d.game.frozenDays ?? []), yesterday].slice(-30),
+      },
+    }));
+    return yesterday;
+  }
+  return null;
 }
 export function savePathResult(deckId: string, level: string, stars: number, score: number) {
   updateDeck(deckId, (x) => {

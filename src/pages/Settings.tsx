@@ -4,7 +4,9 @@ import { Link, useLocation } from 'react-router-dom';
 import { ManagePrivacy, PrivacyText } from '../components/Consent';
 import { IconCards, IconDownload, IconEye, IconEyeOff, IconHelp, IconMoon, IconRefresh, IconSparkle, IconUpload } from '../components/Icons';
 import { ConfirmModal } from '../components/Modal';
-import { PROVIDERS, listModels, testConnection } from '../lib/ai';
+import { PROVIDERS, detectOllama, listModels, testConnection } from '../lib/ai';
+import { clearAiUsage, monthlyAiUsage } from '../lib/aiUsage';
+import { inTauri, setGlobalShortcut } from '../lib/desktop';
 import { desktop, getState, isAndroid, isDesktop, replaceAll, resetAll, setApiKey, setChatKey, setPrivacy, setSettings, useStore, type Data, type Provider } from '../lib/store';
 import { download } from '../lib/util';
 import { notify } from '../lib/undo';
@@ -12,7 +14,7 @@ import { APP_VERSION, SECOND_MODEL, SLIDE_FIGURES } from '../config';
 import { SyncPanel } from '../components/SyncPanel';
 import { ApkUpdatePanel } from '../components/ApkUpdate';
 import { JavaSetup } from '../components/JavaSetup';
-import { BackupsPanel, BoldSettings, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SlideFigureSettings } from '../components/SettingsExtras';
+import { BackupsPanel, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SnapshotsPanel, StreakProtectionPanel, SlideFigureSettings } from '../components/SettingsExtras';
 
 const AREAS = [
   { id: 'ki', label: 'KI', icon: IconSparkle, color: 'nav-c3' },
@@ -114,6 +116,9 @@ export default function Settings() {
   const [manage, setManage] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const info = PROVIDERS[settings.provider];
+  const [usageTick, setUsageTick] = useState(0);
+  const usage = monthlyAiUsage(Date.now());
+  void usageTick;
 
   useEffect(() => {
     document.title = 'Einstellungen – Merkora';
@@ -259,7 +264,7 @@ export default function Settings() {
               {show ? <IconEyeOff size={18} /> : <IconEye size={18} />}
             </button>
           </div>
-          <button type="button" className="btn primary" onClick={saveKey}>
+          <button type="button" className="btn outline" onClick={saveKey}>
             Speichern
           </button>
         </div>
@@ -290,9 +295,37 @@ export default function Settings() {
           <input type="checkbox" checked={privacy.keepKey} onChange={(e) => setPrivacy({ keepKey: e.target.checked, consent: privacy.consent === 'unset' ? 'custom' : privacy.consent })} />
           <span>Key auf diesem Gerät merken (sonst nur bis zum Schließen des Tabs)</span>
         </label>
-        <div className="row-gap">
+        <div className="row-gap" style={{ flexWrap: 'wrap' }}>
           <button type="button" className="btn outline" onClick={test} disabled={!!busy}>
             {busy === 'test' ? 'Wird geprüft …' : 'Verbindung testen'}
+          </button>
+          <button
+            type="button"
+            className="btn outline"
+            disabled={!!busy}
+            title="Sucht lokal auf Port 11434 nach Ollama und richtet es direkt ein"
+            onClick={() => {
+              setBusy('ollama');
+              setStatus(null);
+              void detectOllama()
+                .then((res) => {
+                  if (!res.ok) {
+                    setStatus({ ok: false, text: 'Kein laufendes Ollama auf localhost:11434 gefunden.' });
+                    return;
+                  }
+                  setSettings({ provider: 'custom', baseUrl: res.url, ...(res.models[0] ? { model: res.models[0] } : {}) });
+                  setModels(res.models);
+                  setStatus({
+                    ok: true,
+                    text: res.models.length
+                      ? `Ollama erkannt! ${res.models.length} Modelle geladen (aktiv: ${res.models[0]}).`
+                      : 'Ollama erkannt! Lade ein Modell mit „ollama pull llama3.1“.',
+                  });
+                })
+                .finally(() => setBusy(''));
+            }}
+          >
+            {busy === 'ollama' ? 'Suche Ollama …' : 'Lokale KI (Ollama) erkennen'}
           </button>
           {apiKey && (
             <button
@@ -309,7 +342,28 @@ export default function Settings() {
           )}
         </div>
         {status && <div className={status.ok ? 'form-ok' : 'form-error'}>{status.text}</div>}
-        <BoldSettings />
+        <div className="ai-usage-box">
+          <div className="row-gap between">
+            <b>KI-Nutzung diesen Monat</b>
+            {usage.requests > 0 && (
+              <button
+                type="button"
+                className="link-btn small"
+                onClick={() => {
+                  clearAiUsage();
+                  setUsageTick((t) => t + 1);
+                }}
+              >
+                Zähler zurücksetzen
+              </button>
+            )}
+          </div>
+          <small className="muted">
+            {usage.requests} {usage.requests === 1 ? 'Anfrage' : 'Anfragen'} ·{' '}
+            {(usage.inTokens + usage.outTokens).toLocaleString('de-DE')} Tokens · ca.{' '}
+            {(usage.estCostUsd * 0.92).toFixed(2).replace('.', ',')} € (~${usage.estCostUsd.toFixed(2)})
+          </small>
+        </div>
         <CostSettings />
         {SLIDE_FIGURES && <SlideFigureSettings />}
       </section>
@@ -321,6 +375,7 @@ export default function Settings() {
       <h2 className="settings-area-title">Lernen</h2>
       <LearningPanel />
       <GoalSettings />
+      <StreakProtectionPanel />
       <RemindersPanel />
       {isDesktop && !isAndroid && (
         <section className="panel" id="java-runtime">
@@ -424,6 +479,9 @@ export default function Settings() {
           </button>
         </div>
       </section>
+      <section className="panel">
+        <SnapshotsPanel />
+      </section>
       {isDesktop && (
         <section className="panel">
           <BackupsPanel />
@@ -457,6 +515,7 @@ export default function Settings() {
               <kbd>Strg + K</kbd> <span>Suchen &amp; Befehle</span>
               <kbd>/</kbd> <span>Schnellsuche öffnen</span>
               <kbd>Strg + Shift + N</kbd> <span>Schnell erfassen</span>
+              <kbd>Alt + Shift + M</kbd> <span>Global Quick-Capture</span>
               <kbd>Strg + B</kbd> <span>Seitenleiste ein-/ausklappen</span>
               <kbd>?</kbd> <span>Tastenkürzel öffnen</span>
               <kbd>Esc</kbd> <span>Dialog schließen</span>
@@ -483,6 +542,40 @@ export default function Settings() {
             </div>
           </div>
         </div>
+        {inTauri && !isAndroid && (
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+            <b>Desktop Global Quick-Capture (funktioniert auch aus anderen Apps)</b>
+            <p className="muted small" style={{ margin: '4px 0 8px' }}>
+              Öffnet Merkora sofort mit dem Schnell-Erfassen-Fenster – selbst wenn das Fenster minimiert ist.
+            </p>
+            <div className="seg compact" role="radiogroup" aria-label="Globaler Quick-Capture Shortcut">
+              {[
+                { label: 'Alt + Shift + M', val: 'Alt+Shift+M' },
+                { label: 'Strg + Shift + Leertaste', val: 'Ctrl+Shift+Space' },
+                { label: 'Aus', val: '' },
+              ].map((opt) => {
+                const cur = settings.globalShortcut ?? 'Alt+Shift+M';
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={cur === opt.val}
+                    className={cur === opt.val ? 'on' : ''}
+                    onClick={() => {
+                      setSettings({ globalShortcut: opt.val });
+                      void setGlobalShortcut(opt.val || null)
+                        .then(() => notify(opt.val ? `Globaler Shortcut: ${opt.label}` : 'Globaler Shortcut deaktiviert'))
+                        .catch((e: unknown) => notify(String((e as Error)?.message ?? e)));
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
       <p className="muted small version-line">Merkora Version {APP_VERSION}</p>
       </div>
@@ -627,7 +720,7 @@ function ChatModelPanel() {
             </div>
             <button
               type="button"
-              className="btn primary"
+              className="btn outline"
               onClick={() => {
                 setChatKey(key);
                 setStatus({ ok: true, text: key.trim() ? 'Chat-Key gespeichert.' : 'Chat-Key entfernt.' });

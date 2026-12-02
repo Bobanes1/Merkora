@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { escapeHtml } from '../lib/content';
 import { addCards, type CardSourceRef, type Deck } from '../lib/store';
@@ -68,6 +68,28 @@ export function OcclusionEditor({
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+        setRects((all) => (all.length ? all.slice(0, -1) : all));
+      }
+    };
+    const onWindowPaste = (e: ClipboardEvent) => {
+      if (img) return;
+      const f = Array.from(e.clipboardData?.files ?? []).find((x) => x.type.startsWith('image/'));
+      if (f) {
+        e.preventDefault();
+        void pick(f);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('paste', onWindowPaste);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('paste', onWindowPaste);
+    };
+  }, [img]);
 
   const pos = (e: React.PointerEvent) => {
     const b = areaRef.current!.getBoundingClientRect();
@@ -144,7 +166,16 @@ export function OcclusionEditor({
         </div>
       ) : (
         <>
-          <p className="muted small">Ziehe mit der Maus Kästen über die Stellen, die verdeckt werden sollen. Jeder Kasten wird eine eigene Karte.</p>
+          <div className="row-gap between" style={{ marginBottom: 6 }}>
+            <p className="muted small" style={{ margin: 0 }}>
+              Ziehe mit der Maus Kästen über die Stellen, die verdeckt werden sollen ({rects.length} {rects.length === 1 ? 'Karte' : 'Karten'}).
+            </p>
+            {rects.length > 0 && (
+              <button type="button" className="btn ghost sm" onClick={() => setRects((all) => all.slice(0, -1))}>
+                ↶ Letzten Kasten entfernen
+              </button>
+            )}
+          </div>
           <div className="occl-area" ref={areaRef} onPointerDown={down} onPointerMove={move} onPointerUp={up}>
             <img src={img.url} alt="" draggable={false} />
             {[...rects, ...(draft ? [draft] : [])].map((r, i) => (

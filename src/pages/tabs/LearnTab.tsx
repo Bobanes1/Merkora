@@ -11,6 +11,7 @@ import { FocusButton } from '../../components/Pomodoro';
 import { StoryExplainView } from '../../components/StoryExplainView';
 import { useLiveSpeechHighlight } from '../../components/useLiveSpeechHighlight';
 import { VoiceStudyMode } from '../../components/VoiceStudyMode';
+import { WeaknessRecap } from '../../components/WeaknessRecap';
 import { countAnswerTime } from '../../lib/pomodoro';
 import { compareCards, explainCard, gradeAnswer, hasKey, quickAnalogy, transferQuestionsBatch } from '../../lib/ai';
 import { cardFrontText, htmlToText } from '../../lib/content';
@@ -523,19 +524,11 @@ export default function LearnTab({
         )}
 
         {mode !== null && missedCards.length > 0 && (
-          <div className="learn-missed-box">
-            <div className="learn-missed-head">
-              <b>Noch unsicher in dieser Runde ({missedCards.length})</b>
-              <button type="button" className="btn outline sm" onClick={() => startIds(missedCards.map((c) => c.id), 'all', 'Unsichere Karten')}>
-                <IconPlay size={12} /> Nochmal üben
-              </button>
-            </div>
-            <ul>
-              {missedCards.slice(0, 6).map((c) => (
-                <li key={c.id}>{cardFrontText(c).slice(0, 90)}</li>
-              ))}
-            </ul>
-          </div>
+          <WeaknessRecap
+            items={missedCards.map((c) => ({ deck, card: c }))}
+            retryLabel={`Diese ${missedCards.length} nochmal üben`}
+            onRetryAll={() => startIds(missedCards.map((c) => c.id), 'all', 'Unsichere Karten')}
+          />
         )}
 
         <div className="learn-settings">

@@ -9,6 +9,7 @@ import type { ChatMsg } from './store';
 
 export type HomeworkKind = 'task' | 'pdf' | 'image' | 'docx' | 'text';
 export type HomeworkStatus = 'open' | 'progress' | 'done';
+export type HomeworkRepeat = 'none' | 'weekly' | 'biweekly';
 export type HomeworkDueBucket = 'overdue' | 'today' | 'week' | 'later' | 'nodate' | 'done';
 export type SheetAnnotation = ExportAnnotation;
 
@@ -30,6 +31,10 @@ export type HomeworkDoc = {
   courseId?: string;
   /** Optional due date in `YYYY-MM-DD` format. */
   dueDate?: string;
+  /** Optional recurrence schedule for weekly / biweekly exercise sheets. */
+  repeat?: HomeworkRepeat;
+  seriesId?: string;
+  seriesNumber?: number;
   /** Short task description / notes (e.g. "S. 42 Nr. 1–4"). */
   notes?: string;
   pageCount: number;
@@ -123,8 +128,10 @@ export function createTaskHomework(input: {
   courseId?: string;
   dueDate?: string;
   notes?: string;
+  repeat?: HomeworkRepeat;
 }): HomeworkDoc {
   const now = Date.now();
+  const rep = input.repeat && input.repeat !== 'none' ? input.repeat : undefined;
   return {
     id: uidHomework(),
     title: input.title.trim() || 'Neue Hausaufgabe',
@@ -134,9 +141,52 @@ export function createTaskHomework(input: {
     ...(input.courseId ? { courseId: input.courseId } : {}),
     ...(input.dueDate ? { dueDate: input.dueDate } : {}),
     ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+    ...(rep ? { repeat: rep, seriesId: `series_${now.toString(36)}`, seriesNumber: 1 } : {}),
     pageCount: 1,
     pageTexts: {},
     annotations: {},
+    chat: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function addDaysYmd(ymd: string, days: number): string {
+  const dt = new Date(`${ymd}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Generates the follow-up exercise sheet when a recurring homework item is completed.
+ * Increments `#N` (or `N`) in the title and advances `dueDate` by 7 or 14 days.
+ */
+export function nextRecurringHomework(doc: HomeworkDoc, now = Date.now()): HomeworkDoc | null {
+  if (!doc.repeat || doc.repeat === 'none') return null;
+  const days = doc.repeat === 'biweekly' ? 14 : 7;
+  const curNum = doc.seriesNumber ?? (/(\d+)\s*$/.exec(doc.title)?.[1] ? Number(/(\d+)\s*$/.exec(doc.title)![1]) : 1);
+  const nextNum = curNum + 1;
+  const nextTitle = /(?:^|\s)#?\d+\s*$/.test(doc.title)
+    ? doc.title.replace(/(#?)(\d+)(\s*)$/, (_m, hash: string, _d: string, sp: string) => `${hash || ''}${nextNum}${sp}`)
+    : `${doc.title.trim()} #${nextNum}`;
+  const baseDate = doc.dueDate || new Date(now).toISOString().slice(0, 10);
+  const seriesId = doc.seriesId || `series_${doc.id}`;
+  return {
+    id: uidHomework(),
+    title: nextTitle,
+    fileName: '',
+    kind: doc.kind === 'docx' ? 'docx' : 'task',
+    status: 'open',
+    ...(doc.courseId ? { courseId: doc.courseId } : {}),
+    dueDate: addDaysYmd(baseDate, days),
+    repeat: doc.repeat,
+    seriesId,
+    seriesNumber: nextNum,
+    ...(doc.notes ? { notes: doc.notes } : {}),
+    pageCount: 1,
+    pageTexts: {},
+    annotations: {},
+    ...(doc.kind === 'docx' ? { docHtml: `<h2>${nextTitle}</h2><p><span class="hw-ans">Antwort: </span></p>` } : {}),
     chat: [],
     createdAt: now,
     updatedAt: now,

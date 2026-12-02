@@ -18,6 +18,7 @@ import {
   parseWeightExpr,
   resolveGradeMeta,
   ROUNDING_OPTIONS,
+  upsertExamGrade,
   type CustomGradeScale,
   type GradeItem,
   type GradeMode,
@@ -127,6 +128,7 @@ type SortMode = 'order' | 'best' | 'worst' | 'open';
  */
 export function GradeCalcTool() {
   const courses = useStore((s) => s.data.courses);
+  const exams = useStore((s) => s.data.exams);
   const storedGrades = useStore((s) => s.data.grades);
   const state = storedGrades ?? DEFAULT_STORED_GRADES;
   const setState = (updater: StoredGrades | ((cur: StoredGrades) => StoredGrades)) => {
@@ -268,6 +270,28 @@ export function GradeCalcTool() {
     const existingNames = new Set(state.items.map((i) => i.name.trim().toLowerCase()));
     return courses.filter((c) => !existingNames.has(c.name.trim().toLowerCase()));
   }, [courses, state.items]);
+
+  const unimportedExams = useMemo(() => {
+    const linkedIds = new Set(state.items.map((i) => i.examId).filter(Boolean));
+    const names = new Set(state.items.map((i) => i.name.trim().toLowerCase()));
+    return exams.filter((e) => !linkedIds.has(e.id) && !names.has(e.title.trim().toLowerCase()));
+  }, [exams, state.items]);
+
+  const importExams = () => {
+    if (!unimportedExams.length) return;
+    setState((cur) => {
+      let next = cur;
+      for (const ex of unimportedExams) {
+        next = upsertExamGrade(
+          next,
+          { id: ex.id, title: ex.title, courseId: ex.courseIds?.[0] },
+          ex.grade ?? null,
+          ex.gradeWeight,
+        );
+      }
+      return next;
+    });
+  };
 
   const { average, totalWeight, gradedCount } = calcWeightedAverage(visibleItems, state.rounding);
   const overallAvg = state.useSemesters && state.activeSemester !== '__all__' ? calcWeightedAverage(state.items, state.rounding) : null;
@@ -957,6 +981,16 @@ export function GradeCalcTool() {
                 title="Noch fehlende Fächer aus deiner Bibliothek übernehmen"
               >
                 <IconLibrary size={14} /> Aus Bibliothek ({unimportedCourses.length})
+              </button>
+            )}
+            {unimportedExams.length > 0 && (
+              <button
+                type="button"
+                className="btn outline sm"
+                onClick={importExams}
+                title="Prüfungstermine aus dem Kalender übernehmen"
+              >
+                <IconTarget size={14} /> Aus Prüfungen ({unimportedExams.length})
               </button>
             )}
             <button type="button" className="btn primary sm" onClick={openQuickAdd}>

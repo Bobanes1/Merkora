@@ -48,6 +48,7 @@ initStore()
     startAutoSync();
     void import('./lib/examReminders').then((m) => m.startExamReminders());
     void import('./lib/reminders').then((m) => m.startReminders());
+    setTimeout(() => void import('./lib/snapshots').then((m) => m.maybeWeeklySnapshot()), 4000);
     if (isDesktop) void import('./lib/smoke').then((m) => m.runSmokeTest());
     if (isDesktop && !isAndroid) void import('./lib/update').then((m) => m.startUpdateChecks());
     if (isAndroid) void import('./lib/androidUpdate').then((m) => m.startApkUpdateChecks());

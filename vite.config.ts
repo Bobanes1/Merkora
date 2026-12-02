@@ -14,5 +14,16 @@ export default defineConfig({
       },
     },
   },
-  build: { outDir: 'dist', chunkSizeWarningLimit: 2000 },
+  build: {
+    outDir: 'dist',
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-ui': ['dompurify', 'fflate', 'fzstd'],
+        },
+      },
+    },
+  },
 });

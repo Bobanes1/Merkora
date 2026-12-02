@@ -4,6 +4,8 @@
  * service wandbox.org does, after asking once.
  * buildHarness / parseResults / mapErrors are pure – tested in scripts/test-srs.mts.
  */
+import { invoke } from '@tauri-apps/api/core';
+import { inTauri, isAndroid, netFetch } from './desktop';
 import type { JavaTest } from './practice';
 
 /** Name of the class that holds main (the file is started with it). */
@@ -105,15 +107,12 @@ export const WANDBOX_JAVA = 'openjdk-jdk-22+36';
 
 /** Installed Java on this PC ("21.0.4"), or null (phone, browser, or not installed). */
 export async function localJava(): Promise<string | null> {
-  const { inTauri, isAndroid } = await import('./desktop');
   if (!inTauri || isAndroid) return null;
-  const { invoke } = await import('@tauri-apps/api/core');
   return (await invoke<string | null>('java_available').catch(() => null)) ?? null;
 }
 
 /** Runs a Java file with the installed Java (PC). "no-java" when Java is missing. */
 export async function runJavaLocal(code: string, stdin = ''): Promise<RunResult | 'no-java'> {
-  const { invoke } = await import('@tauri-apps/api/core');
   try {
     const r = await invoke<{ stdout: string; stderr: string; timedOut: boolean; compileError: boolean }>('run_java', { code, stdin });
     return { stdout: r.stdout, stderr: r.stderr, compileError: r.compileError, timedOut: r.timedOut, via: 'local' };
@@ -125,7 +124,6 @@ export async function runJavaLocal(code: string, stdin = ''): Promise<RunResult 
 
 /** Runs a Java file at wandbox.org (only the code is sent). Endless loops end there after about a minute. */
 export async function runJavaOnline(code: string, stdin = ''): Promise<RunResult> {
-  const { netFetch } = await import('./desktop');
   const res = await netFetch(WANDBOX_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(wandboxBody(code, stdin)) });
   if (!res.ok) throw new Error(`Der Online-Dienst antwortet nicht (${res.status}). Bitte später nochmal versuchen.`);
   const j = (await res.json()) as { status?: string; compiler_error?: string; program_output?: string; program_error?: string };
@@ -142,22 +140,18 @@ export async function runJavaOnline(code: string, stdin = ''): Promise<RunResult
 // ---------- built-in Java (PC): one click, no admin rights, stays inside Merkora's data folder ----------
 /** Can this device get the built-in Java? (desktop app only) */
 export async function canInstallJava(): Promise<boolean> {
-  const { inTauri, isAndroid } = await import('./desktop');
   return inTauri && !isAndroid;
 }
 /** Version and download size of the Java Merkora would install. */
 export async function javaOffer(): Promise<{ version: string; size: number }> {
-  const { invoke } = await import('@tauri-apps/api/core');
   return invoke('java_offer');
 }
 /** Is Merkora's own Java installed? */
 export async function javaBuiltin(): Promise<boolean> {
-  const { invoke } = await import('@tauri-apps/api/core');
   return invoke<boolean>('java_builtin').catch(() => false);
 }
 /** Downloads and installs Java; `onProgress` gets 0–1. Returns the installed version. */
 export async function installJava(onProgress: (p: number) => void): Promise<string> {
-  const { invoke } = await import('@tauri-apps/api/core');
   const { listen } = await import('@tauri-apps/api/event');
   const off = await listen<number>('java-progress', (e) => onProgress(e.payload));
   try {
@@ -167,7 +161,6 @@ export async function installJava(onProgress: (p: number) => void): Promise<stri
   }
 }
 export async function uninstallJava(): Promise<void> {
-  const { invoke } = await import('@tauri-apps/api/core');
   await invoke('java_uninstall');
 }
 /** „205 MB“ */

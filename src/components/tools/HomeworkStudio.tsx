@@ -11,10 +11,12 @@ import {
   dueBucket,
   formatDueLabel,
   homeworkTutorMessages,
+  nextRecurringHomework,
   sortHomeworkDocs,
   uidHomework,
   type HomeworkDoc,
   type HomeworkDueBucket,
+  type HomeworkRepeat,
   type HomeworkStatus,
   type SheetAnnotation,
   type TutorAction,
@@ -24,7 +26,7 @@ import { useHomeworkDocs } from '../../lib/useHomework';
 import { pickAndLinkLocalFolder, supportsLiveFolders } from '../../lib/localFolders';
 import { buildMultiPagePdf, renderAnnotatedImageToJpeg } from '../../lib/pdfExport';
 import { deleteHomeworkDoc, useStore } from '../../lib/store';
-import { undoable } from '../../lib/undo';
+import { notify, undoable } from '../../lib/undo';
 import { accentFor, dayKey } from '../../lib/util';
 import { LocalFoldersPanel } from '../LocalFoldersPanel';
 import {
@@ -166,6 +168,7 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
   const [quickTitle, setQuickTitle] = useState('');
   const [quickCourse, setQuickCourse] = useState<string>(() => courseId ?? searchParams.get('course') ?? '');
   const [quickDue, setQuickDue] = useState('');
+  const [quickRepeat, setQuickRepeat] = useState<HomeworkRepeat>('none');
   const [busyImport, setBusyImport] = useState(false);
   const [importErr, setImportErr] = useState('');
   const [dragOver, setDragOver] = useState(false);
@@ -415,10 +418,12 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
       title: clean,
       courseId: defaultCourseForNew(),
       dueDate: quickDue || undefined,
+      repeat: quickRepeat,
     });
     persistDocs((prev) => [item, ...prev]);
     setQuickTitle('');
     setQuickDue('');
+    setQuickRepeat('none');
   };
 
   const createBlankHomework = () => {
@@ -448,9 +453,23 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
     openDoc(id);
   };
 
+  const spawnNextIfRecurring = (doc: HomeworkDoc, prevDocs: HomeworkDoc[]): HomeworkDoc[] => {
+    const fol = nextRecurringHomework(doc);
+    if (!fol) return prevDocs;
+    const alreadyExists = prevDocs.some(
+      (x) => x.seriesId && fol.seriesId && x.seriesId === fol.seriesId && x.seriesNumber === fol.seriesNumber,
+    );
+    if (alreadyExists) return prevDocs;
+    notify(`Nächste Folge angelegt: ${fol.title} (${fol.dueDate})`);
+    return [fol, ...prevDocs];
+  };
+
   const toggleDocStatus = (doc: HomeworkDoc) => {
     const next = cycleHomeworkStatus(doc.status);
-    persistDocs((prev) => prev.map((d) => (d.id === doc.id ? { ...d, status: next, updatedAt: Date.now() } : d)));
+    persistDocs((prev) => {
+      const updated = prev.map((d) => (d.id === doc.id ? { ...d, status: next, updatedAt: Date.now() } : d));
+      return next === 'done' ? spawnNextIfRecurring(doc, updated) : updated;
+    });
   };
 
   const deleteHomework = (doc: HomeworkDoc) => {
@@ -979,6 +998,17 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
               value={quickDue}
               onChange={(e) => setQuickDue(e.target.value)}
             />
+            <select
+              className="input sm"
+              aria-label="Wiederholung"
+              title="Wöchentliches Übungsblatt automatisch fortführen"
+              value={quickRepeat}
+              onChange={(e) => setQuickRepeat(e.target.value as HomeworkRepeat)}
+            >
+              <option value="none">Einmalig</option>
+              <option value="weekly">Wöchentlich</option>
+              <option value="biweekly">Alle 2 Wochen</option>
+            </select>
             <button type="button" className="btn primary sm" disabled={!quickTitle.trim()} onClick={addQuickTask}>
               <IconPlus size={14} /> Aufgabe
             </button>
@@ -1245,11 +1275,29 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
           className="input sm hw-status-select"
           value={activeDoc.status}
           aria-label="Status"
-          onChange={(e) => updateActiveDoc((d) => ({ ...d, status: e.target.value as HomeworkStatus }))}
+          onChange={(e) => {
+            const next = e.target.value as HomeworkStatus;
+            persistDocs((prev) => {
+              const updated = prev.map((d) => (d.id === activeDoc.id ? { ...d, status: next, updatedAt: Date.now() } : d));
+              return next === 'done' && activeDoc.status !== 'done' ? spawnNextIfRecurring(activeDoc, updated) : updated;
+            });
+          }}
         >
           <option value="open">Offen</option>
           <option value="progress">In Arbeit</option>
           <option value="done">Erledigt</option>
+        </select>
+
+        <select
+          className="input sm"
+          value={activeDoc.repeat ?? 'none'}
+          aria-label="Wiederholung"
+          title="Nach Erledigung automatisch nächstes Übungsblatt anlegen"
+          onChange={(e) => updateActiveDoc((d) => ({ ...d, repeat: e.target.value as HomeworkRepeat, seriesId: d.seriesId ?? `series_${d.id}` }))}
+        >
+          <option value="none">Einmalig</option>
+          <option value="weekly">Wöchentlich</option>
+          <option value="biweekly">Alle 2 Wochen</option>
         </select>
 
         <div className="row-gap" style={{ marginLeft: 'auto', flexWrap: 'wrap' }}>

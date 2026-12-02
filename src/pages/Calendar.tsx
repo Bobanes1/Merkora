@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Mascot } from '../components/Mascot';
-import { undoable } from '../lib/undo';
 import { Link } from 'react-router-dom';
 import { ExamDialog } from '../components/ExamDialog';
 import { IconChevron, IconClose, IconDownload, IconEdit, IconPlay, IconPlus, IconTarget, IconTrash } from '../components/Icons';
@@ -10,7 +9,9 @@ import { countdownText, dailyPlan, examAt, examCards, examDecks, pastExams, read
 import { dueCountsByDay } from '../lib/appExtras';
 import { useHomeworkDocs } from '../lib/useHomework';
 import { levelOf } from '../lib/srs';
-import { deckUrl, deleteExam, useData, type Exam } from '../lib/store';
+import { DEFAULT_STORED_GRADES, upsertExamGrade } from '../lib/grades';
+import { deckUrl, deleteExam, setGrades, updateExam, useData, type Exam } from '../lib/store';
+import { notify, undoable } from '../lib/undo';
 import { dayKey, download } from '../lib/util';
 import type { HomeworkDoc } from '../lib/homework';
 
@@ -19,6 +20,9 @@ const WEEK = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: () => void; onDelete: () => void; onPractice: () => void }) {
   const data = useData();
   const [open, setOpen] = useState(false);
+  const [gradeOpen, setGradeOpen] = useState(false);
+  const [gradeVal, setGradeVal] = useState(exam.grade != null ? String(exam.grade) : '');
+  const [weightVal, setWeightVal] = useState(exam.gradeWeight ? String(exam.gradeWeight) : '');
   const r = readiness(data, exam);
   const plan = dailyPlan(data, exam);
   const forecast = examForecast(examCards(data, exam), data.reviews, examAt(exam));
@@ -84,6 +88,9 @@ function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: 
                   <IconTarget size={14} /> Probeprüfung
                 </Link>
               )}
+              <button type="button" className="btn outline sm" onClick={() => setGradeOpen((v) => !v)}>
+                {exam.grade != null ? `Note: ${exam.grade}` : 'Note eintragen'}
+              </button>
               <button type="button" className="btn ghost sm" onClick={onEdit}>
                 <IconEdit size={14} /> Bearbeiten
               </button>
@@ -91,6 +98,44 @@ function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: 
                 <IconTrash size={14} /> Löschen
               </button>
             </div>
+            {gradeOpen && (
+              <div className="row-gap" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                <input
+                  type="number"
+                  step="0.05"
+                  className="input sm"
+                  style={{ width: 95 }}
+                  placeholder="Note (z. B. 5.5)"
+                  value={gradeVal}
+                  onChange={(e) => setGradeVal(e.target.value)}
+                />
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  className="input sm"
+                  style={{ width: 105 }}
+                  placeholder="ECTS / Gew."
+                  value={weightVal}
+                  onChange={(e) => setWeightVal(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn primary sm"
+                  onClick={() => {
+                    const g = Number(gradeVal.replace(',', '.'));
+                    const w = weightVal ? Number(weightVal.replace(',', '.')) : undefined;
+                    if (!Number.isFinite(g)) return;
+                    updateExam(exam.id, { grade: g, ...(w && w > 0 ? { gradeWeight: w } : {}) });
+                    setGrades((prev) => upsertExamGrade(prev ?? DEFAULT_STORED_GRADES, { id: exam.id, title: exam.title, courseId: exam.courseIds?.[0] }, g, w));
+                    setGradeOpen(false);
+                    notify(`Note ${g} in Notenrechner übernommen`);
+                  }}
+                >
+                  Speichern &amp; in Notenrechner
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -204,7 +249,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
               <IconDownload size={16} /> In Kalender exportieren
             </button>
           )}
-          <button type="button" className="btn primary" onClick={() => setEdit({})}>
+          <button type="button" className="btn outline" onClick={() => setEdit({})}>
             <IconPlus size={16} /> Prüfung eintragen
           </button>
         </div>
@@ -330,7 +375,14 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
                     return (
                       <div key={h.id} className="cal-day-item cal-day-hw">
                         <span className="grow">
-                          <b>{h.title}</b>
+                          <b>
+                            {h.title}
+                            {h.repeat && h.repeat !== 'none' && (
+                              <span className="badge sm" style={{ marginLeft: 6 }} title={h.repeat === 'biweekly' ? 'Alle 2 Wochen' : 'Wöchentlich'}>
+                                ↻ {h.repeat === 'biweekly' ? '14 T.' : '7 T.'}
+                              </span>
+                            )}
+                          </b>
                           {cName && <small className="muted"> · {cName}</small>}
                         </span>
                         <Link to={`/homework?doc=${encodeURIComponent(h.id)}`} className="btn ghost sm">

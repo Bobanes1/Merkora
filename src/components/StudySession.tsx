@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSwipe } from './useSwipe';
 import { ASK_SIDES, asksBack, sidesFor, type AskSide } from '../lib/askSide';
-import { stopSpeaking } from '../lib/speech';
+import { speak, stopSpeaking } from '../lib/speech';
 import { htmlSpeech } from '../lib/speechText';
 import { SpeakButton } from './SpeakButton';
 import { usePhone } from '../lib/phone';
@@ -10,31 +10,66 @@ import { PhoneFullscreen } from '../pages/tabs/LearnTab';
 import { CardEditor } from '../pages/tabs/CardsTab';
 import { MarkButton } from './MarkButton';
 import { DrawPad } from './DrawPad';
-import { Mascot } from './Mascot';
+import { Confetti, Mascot, praise, type Mood } from './Mascot';
+import { Markdown } from './Markdown';
 import { Modal } from './Modal';
+import { StoryExplainView } from './StoryExplainView';
+import { WeaknessRecap } from './WeaknessRecap';
+import { explainCard, gradeAnswer, hasKey, quickAnalogy } from '../lib/ai';
+import { becomesLeech, isLeech } from '../lib/cardLinks';
 import { capForExam, nextExamAt } from '../lib/exams';
 import { hasCloze, renderClozeAnswer, renderClozeQuestion } from '../lib/deckTools';
 import { RATINGS, formatDelay, schedule, type Rating } from '../lib/srs';
 import { skillProgress } from '../lib/skills';
-import { addXp, deckUrl, dueCards, logReview, reviewCard, toggleSuspendCard, undoReview, useStore, type Card } from '../lib/store';
+import { addXp, deckUrl, dueCards, getState, logReview, reviewCard, toggleSuspendCard, undoReview, useStore, type Card } from '../lib/store';
 import { undoable } from '../lib/undo';
+import { pipGreeting, pipReaction } from '../lib/pipLines';
 import { CardContent, lookOf } from './CardContent';
-import { IconBulb, IconClose, IconDoc, IconEdit, IconHelp, IconPause, IconPlay, IconPractice, IconRefresh } from './Icons';
+import { IconBulb, IconClose, IconDoc, IconEdit, IconHeadphones, IconHelp, IconPause, IconPlay, IconPractice, IconSparkle } from './Icons';
 import { FocusButton } from './Pomodoro';
 import { PdfSourceDrawer } from './PdfStudio';
 import { pdfFiles } from '../lib/deckFiles';
 import { resolveCardPage } from '../lib/interference';
 import { countAnswerTime } from '../lib/pomodoro';
-import { cardFrontText } from '../lib/content';
+import { cardFrontText, htmlToText } from '../lib/content';
+import { playUi } from '../lib/uiSound';
 
 export type SessionItem = { deckId: string; cardId: string };
 
+/** Offline comparison fallback for typed answers when no AI key is configured. */
+function compareTypedOffline(expected: string, actual: string): { score: Rating; verdict: string; feedback: string } {
+  const clean = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 2);
+  const exp = new Set(clean(expected));
+  const act = clean(actual);
+  if (!act.length) return { score: 1, verdict: 'Keine Antwort', feedback: 'Schau dir die Musterlösung an und probier es gleich nochmal.' };
+  const hits = act.filter((w) => exp.has(w)).length;
+  const ratio = exp.size ? hits / exp.size : 0;
+  if (ratio >= 0.7) return { score: 3, verdict: 'Sitzt gut!', feedback: 'Deine Schlüsselbegriffe stimmen mit der Antwort überein.' };
+  if (ratio >= 0.35) return { score: 2, verdict: 'Teilweise richtig', feedback: 'Ein paar wichtige Details haben noch gefehlt.' };
+  return { score: 1, verdict: 'Noch unsicher', feedback: 'Vergleiche deine Eingabe in Ruhe mit der Lösung unten.' };
+}
+
 /**
- * A study round over cards from several decks (exam practice, custom sessions, "Alle fälligen").
- * Supports cloze deletions, revealable hints (H), inline editing (E), suspend, scratchpad,
- * keyboard shortcuts (?), undo (Z), and a missed-cards recap at the end.
+ * Unified cross-deck study round (Startseite „Alle fälligen“, Prüfung üben, eigene Sitzungen):
+ * includes Commute Audio Mode, Type-in answer mode, Pip reactions, leech notices, AI explain/analogy,
+ * swipe haptics, cloze deletions, revealable hints (H), inline editing (E), suspend, undo (Z), and WeaknessRecap.
  */
-export function StudySession({ title, items, onExit }: { title: string; items: SessionItem[]; onExit: () => void }) {
+export function StudySession({
+  title,
+  items,
+  onExit,
+  initialAudioMode = false,
+}: {
+  title: string;
+  items: SessionItem[];
+  onExit: () => void;
+  initialAudioMode?: boolean;
+}) {
   const data = useStore((s) => s.data);
   const [queue, setQueue] = useState(items);
   const [flipped, setFlipped] = useState(false);
@@ -45,45 +80,103 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
   const [scratch, setScratch] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
+  const [audioMode, setAudioMode] = useState(initialAudioMode);
+  const [typeMode, setTypeMode] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [grade, setGrade] = useState<{ score: Rating; verdict: string; feedback: string } | null>(null);
+  const [explain, setExplain] = useState('');
+  const [analogy, setAnalogy] = useState('');
+  const [busy, setBusy] = useState<'' | 'grade' | 'explain' | 'analogy'>('');
+  const [error, setError] = useState('');
+  const [leechBanner, setLeechBanner] = useState(false);
+  const [mood, setMood] = useState<Mood>('wave');
+  const [moodSay, setMoodSay] = useState<string>(() => pipGreeting(new Date().getHours(), items.length));
+  const runStats = useRef({ streak: 0, misses: 0, firstTry: 0 });
   const phone = usePhone();
-  // "Rückgängig" for the last rating (one step)
   const [undo, setUndo] = useState<{ deckId: string; cardId: string; prevSrs: Card['srs']; at: number; xp: number; queue: SessionItem[]; done: number } | null>(null);
-  // which side is asked in this round (term, definition or mixed)
   const [side, setSide] = useState<AskSide>('front');
   const [seed] = useState(() => Date.now());
   useEffect(() => () => stopSpeaking(), []);
+
   const item = queue[0];
   const deck = item ? data.decks.find((d) => d.id === item.deckId) : undefined;
   const card = deck?.cards.find((c) => c.id === item.cardId);
 
+  const resetCardExtras = () => {
+    setFlipped(false);
+    setShowHint(false);
+    setTyped('');
+    setGrade(null);
+    setExplain('');
+    setAnalogy('');
+    setError('');
+    setLeechBanner(false);
+  };
+
+  // Commute Audio Mode: automatically read front when card changes, and back when flipped
+  useEffect(() => {
+    if (!audioMode || !card || !deck) return;
+    const qa = sidesFor(card, asksBack(side, card.id, seed));
+    const sayText = (t: string) => (card.html ? htmlSpeech(t) : t);
+    const qStr = hasCloze(qa.question) ? renderClozeQuestion(qa.question, false) : sayText(qa.question);
+    const aStr = hasCloze(qa.answer) ? renderClozeAnswer(qa.answer, false) : sayText(qa.answer);
+    stopSpeaking();
+    speak(flipped ? aStr : qStr);
+  }, [audioMode, card?.id, flipped, deck?.id, side, seed]);
+
   const rate = useCallback(
     (r: Rating) => {
       if (!card || !deck) return;
+      stopSpeaking();
       const due = card.srs.due <= Date.now();
       const at = due ? reviewCard(deck.id, card.id, r) : logReview(deck.id, card.id, r);
       const xp = r === 1 ? 2 : r === 2 ? 5 : r === 3 ? 8 : 10;
       addXp(xp);
       setUndo({ deckId: deck.id, cardId: card.id, prevSrs: card.srs, at, xp, queue, done });
       countAnswerTime();
+      playUi(r === 1 ? 'wrong' : 'right');
       const back = r === 1;
+      const hadMissed = missed.some((x) => x.deckId === deck.id && x.cardId === card.id);
       if (back) {
-        setMissed((m) => (m.some((x) => x.deckId === deck.id && x.cardId === card.id) ? m : [...m, { deckId: deck.id, cardId: card.id }]));
+        if (!hadMissed) setMissed((m) => [...m, { deckId: deck.id, cardId: card.id }]);
+        runStats.current.streak = 0;
+        runStats.current.misses += 1;
+        const afterCard = getState().data.decks.find((d) => d.id === deck.id)?.cards.find((c) => c.id === card.id);
+        if (afterCard && becomesLeech(card, afterCard)) setLeechBanner(true);
+      } else {
+        if (!hadMissed) runStats.current.firstTry += 1;
+        runStats.current.streak += 1;
+        runStats.current.misses = 0;
       }
+      const nextDone = back ? done : done + 1;
+      const remaining = back ? queue.length : Math.max(0, queue.length - 1);
+      const say = pipReaction({
+        rating: r,
+        streak: runStats.current.streak,
+        misses: runStats.current.misses,
+        lapses: card.srs.lapses ?? 0,
+        done: nextDone,
+        remaining,
+        total: done + queue.length,
+      });
+      setMood(r === 1 ? 'sad' : r >= 3 ? (runStats.current.streak >= 5 ? 'cheer' : 'happy') : 'idle');
+      if (say) setMoodSay(say);
+      else if (r >= 3) setMoodSay(praise(nextDone));
+      else setMoodSay('');
       setQueue((q) => (back ? [...q.slice(1), q[0]] : q.slice(1)));
-      if (!back) setDone((n) => n + 1);
-      setFlipped(false);
-      setShowHint(false);
+      if (!back) setDone(nextDone);
+      resetCardExtras();
     },
-    [card, deck, queue, done],
+    [card, deck, queue, done, missed],
   );
-  const swipeProps = useSwipe(phone && flipped && !editing && !scratch, rate);
+  const swipeProps = useSwipe(phone && flipped && !editing && !scratch && !typeMode, rate);
+
   const takeBack = useCallback(() => {
     if (!undo) return;
     undoReview(undo.deckId, undo.cardId, undo.prevSrs, undo.at, undo.xp);
     setQueue(undo.queue);
     setDone(undo.done);
-    setFlipped(false);
-    setShowHint(false);
+    resetCardExtras();
     setUndo(null);
   }, [undo]);
 
@@ -91,8 +184,7 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
     if (!card || !deck) return;
     undoable('Karte pausiert', () => toggleSuspendCard(deck.id, card.id));
     setQueue((q) => q.slice(1));
-    setFlipped(false);
-    setShowHint(false);
+    resetCardExtras();
   }, [card, deck]);
 
   const undoBtn = undo && (
@@ -105,7 +197,7 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
     const k = (e: KeyboardEvent) => {
       if (editing || scratch || showHelp) return;
       const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+      if (tag === 'TEXTAREA' || tag === 'INPUT' || (e.target as HTMLElement).isContentEditable) return;
       if (e.key === ' ' && card) {
         e.preventDefault();
         setFlipped(true);
@@ -123,9 +215,7 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
       }
     };
     window.addEventListener('keydown', k);
-    return () => {
-      window.removeEventListener('keydown', k);
-    };
+    return () => window.removeEventListener('keydown', k);
   }, [card, flipped, rate, takeBack, editing, scratch, showHelp]);
 
   const head = (
@@ -136,6 +226,17 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
       </span>
       <span className="grow" />
       {undoBtn}
+      <button
+        type="button"
+        className={`btn ${audioMode ? 'soft' : 'ghost'} sm`}
+        title="Pendler-Audio-Modus: liest Frage und Antwort automatisch laut vor"
+        onClick={() => {
+          if (audioMode) stopSpeaking();
+          setAudioMode((v) => !v);
+        }}
+      >
+        <IconHeadphones size={14} /> <span className="act-label">{audioMode ? 'Audio an' : 'Audio'}</span>
+      </button>
       {card && deck && (
         <>
           <button type="button" className="icon-btn" title="Schmierblatt / Notiz" aria-label="Schmierblatt öffnen" onClick={() => setScratch(true)}>
@@ -186,35 +287,21 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
       <div className="panel session">
         {head}
         <div className="empty">
+          {done > 0 && <Confetti count={40} />}
           <Mascot who="pip" mood={done ? 'cheer' : 'wave'} size={76} />
           <b>{done ? `Geschafft! ${done} ${done === 1 ? 'Karte' : 'Karten'} wiederholt.` : 'Keine Karten in dieser Runde.'}</b>
           {missedCards.length > 0 && (
-            <div className="learn-missed-box">
-              <div className="learn-missed-head">
-                <b>Noch unsicher ({missedCards.length})</b>
-                <button
-                  type="button"
-                  className="btn outline sm"
-                  onClick={() => {
-                    setQueue(missedCards.map((x) => x.item));
-                    setDone(0);
-                    setMissed([]);
-                    setFlipped(false);
-                    setShowHint(false);
-                    setUndo(null);
-                  }}
-                >
-                  <IconRefresh size={14} /> Diese {missedCards.length} nochmal üben
-                </button>
-              </div>
-              <ul>
-                {missedCards.slice(0, 8).map(({ card: mc, deck: md }) => (
-                  <li key={mc.id}>
-                    <b>{cardFrontText(mc)}</b> <small className="muted">({md.name})</small>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <WeaknessRecap
+              items={missedCards.map((x) => ({ deck: x.deck, card: x.card }))}
+              retryLabel={`Diese ${missedCards.length} nochmal üben`}
+              onRetryAll={() => {
+                setQueue(missedCards.map((x) => x.item));
+                setDone(0);
+                setMissed([]);
+                resetCardExtras();
+                setUndo(null);
+              }}
+            />
           )}
           <div className="session-next-row">
             <button type="button" className="btn primary" onClick={onExit}>
@@ -247,11 +334,61 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
       ? `${renderClozeAnswer(qa.question, card.html)}${qa.answer.trim() ? (card.html ? '<br><br>' : '\n\n') + qa.answer : ''}`
       : qa.answer;
   const say = (t: string) => (card.html ? htmlSpeech(t) : t);
+  const plain = (t: string) => (card.html ? htmlToText(t) : t);
   const preview = (r: Rating) => {
     if (card.srs.due > Date.now()) return `Taste ${r}`;
     const now = Date.now();
     return formatDelay(capForExam(schedule(card.srs, r, now), nextExamAt(data, deck.id, now), now).due - now);
   };
+
+  const checkTyped = async () => {
+    if (!typed.trim()) {
+      setFlipped(true);
+      return;
+    }
+    if (!hasKey('chat')) {
+      setGrade(compareTypedOffline(plain(qa.answer), typed));
+      setFlipped(true);
+      return;
+    }
+    setBusy('grade');
+    setError('');
+    try {
+      const res = await gradeAnswer(plain(qa.question), plain(qa.answer), typed);
+      const score = Math.max(1, Math.min(4, Math.round(res.score))) as Rating;
+      setGrade({ ...res, score });
+      setFlipped(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const doAnalogy = async () => {
+    setBusy('analogy');
+    setError('');
+    try {
+      setAnalogy(await quickAnalogy(plain(qa.question), plain(qa.answer)));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const doExplain = async () => {
+    setBusy('explain');
+    setError('');
+    try {
+      setExplain(await explainCard(plain(qa.question), plain(qa.answer)));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+
   return (
     <div className="panel session">
       <PhoneFullscreen on={phone} />
@@ -265,7 +402,16 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
           <IconEdit size={13} /> Bearbeiten
         </button>
       </div>
-      <div className={`flashcard ${flipped ? 'flipped' : ''}`} onClick={() => setFlipped(true)} {...swipeProps}>
+      {(leechBanner || isLeech(card)) && (
+        <div className="leech-hint" role="status">
+          <span>Problemkarte ({card.srs.lapses}× vergessen) – eine Eselsbrücke oder Vereinfachung hilft hier oft sofort.</span>
+          <button type="button" className="btn outline sm" onClick={() => setEditing(true)}>
+            Karte bearbeiten
+          </button>
+        </div>
+      )}
+      <Mascot className="learn-mascot" who="pip" mood={mood} pulse={done + queue.length} size={56} say={moodSay || undefined} />
+      <div className={`flashcard ${flipped ? 'flipped' : ''}`} onClick={() => !typeMode && setFlipped(true)} {...swipeProps}>
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
           Frage <SpeakButton text={say(displayQ)} label="Frage vorlesen" className="icon-btn fc-speak" />
@@ -305,24 +451,118 @@ export function StudySession({ title, items, onExit }: { title: string; items: S
             )}
           </>
         )}
-        {!flipped && <span className="fc-hint">{phone ? 'Tippen zum Umdrehen – danach wischen: ← Nochmal, Gut →' : 'Klicken oder Leertaste zum Umdrehen'}</span>}
+        {!flipped && (
+          <span className="fc-hint">
+            {audioMode
+              ? 'Pendler-Audio aktiv · Tippen für die Antwort'
+              : phone
+                ? 'Tippen zum Umdrehen – danach wischen: ← Nochmal, Gut →'
+                : 'Klicken oder Leertaste zum Umdrehen'}
+          </span>
+        )}
       </div>
-      {flipped ? (
-        <div className="rate-row">
-          {RATINGS.map((r) => (
-            <button type="button" key={r.value} className={`rate ${r.cls}`} onClick={() => rate(r.value)}>
-              <b>{r.label}</b>
-              <small>{preview(r.value)}</small>
+
+      {typeMode && !flipped && (
+        <div className="type-answer">
+          <textarea
+            className="input"
+            rows={2}
+            placeholder="Schreib deine Antwort …"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void checkTyped();
+              }
+            }}
+          />
+          <div className="row-gap">
+            <button type="button" className="btn primary" onClick={() => void checkTyped()} disabled={busy === 'grade'}>
+              {hasKey('chat') ? <IconSparkle size={15} /> : null} {busy === 'grade' ? 'Wird bewertet …' : 'Antwort prüfen'}
             </button>
-          ))}
-        </div>
-      ) : (
-        <div className="row-gap center">
-          <button type="button" className="btn primary" onClick={() => setFlipped(true)}>
-            Antwort zeigen
-          </button>
+            <button type="button" className="btn ghost" onClick={() => setFlipped(true)}>
+              Nur zeigen
+            </button>
+          </div>
         </div>
       )}
+
+      {grade && (
+        <div className={`grade g${grade.score}`}>
+          <b>{grade.verdict}</b>
+          <p>{grade.feedback}</p>
+        </div>
+      )}
+      {analogy && (
+        <div className="explain analogy-box">
+          <b className="small">Pip-Alltagsanalogie</b>
+          <Markdown text={analogy} />
+        </div>
+      )}
+      {explain && (
+        <div className="explain explain-story">
+          <StoryExplainView markdown={explain} title="Erklärung" compact />
+        </div>
+      )}
+      {error && (
+        <div className="form-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {flipped ? (
+        <>
+          {audioMode ? (
+            <div className="rate-row audio-rate-row">
+              <button type="button" className="rate again" onClick={() => rate(1)}>
+                <b>Nochmal</b>
+                <small>{preview(1)}</small>
+              </button>
+              <button type="button" className="rate good" onClick={() => rate(3)}>
+                <b>Gewusst · Weiter</b>
+                <small>{preview(3)}</small>
+              </button>
+            </div>
+          ) : (
+            <div className="rate-row">
+              {RATINGS.map((r) => (
+                <button type="button" key={r.value} className={`rate ${r.cls} ${grade && grade.score === r.value ? 'suggested' : ''}`} onClick={() => rate(r.value)}>
+                  <b>{r.label}</b>
+                  <small>{preview(r.value)}</small>
+                </button>
+              ))}
+            </div>
+          )}
+          {hasKey('chat') && (
+            <div className="row-gap center">
+              {!analogy && (
+                <button type="button" className="btn ghost sm" onClick={() => void doAnalogy()} disabled={busy === 'analogy'}>
+                  <IconBulb size={14} /> {busy === 'analogy' ? 'Analogie …' : 'Alltagsanalogie'}
+                </button>
+              )}
+              {!explain && (
+                <button type="button" className="btn ghost sm" onClick={() => void doExplain()} disabled={busy === 'explain'}>
+                  <IconSparkle size={14} /> {busy === 'explain' ? 'Erklärung …' : 'Einfacher erklären'}
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="row-gap center">
+          {!typeMode && (
+            <button type="button" className="btn primary" onClick={() => setFlipped(true)}>
+              Antwort zeigen
+            </button>
+          )}
+          <label className="switch">
+            <input type="checkbox" checked={typeMode} onChange={(e) => setTypeMode(e.target.checked)} />
+            <span>Antwort eintippen</span>
+          </label>
+        </div>
+      )}
+
       {editing && <CardEditor deck={deck} card={card} onClose={() => setEditing(false)} />}
       {scratch && <DrawPad onClose={() => setScratch(false)} onSave={() => setScratch(false)} />}
       {sourceOpen && resolveCardPage(card, deck.source) && (

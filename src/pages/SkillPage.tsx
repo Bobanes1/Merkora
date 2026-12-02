@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { SkillCelebration, SkillGoal, SkillSchedule } from '../components/SkillSchedule';
+import { SkillChallengeRunner } from '../components/SkillChallengeRunner';
 import { CompetenceStrip, SkillCompetence } from '../components/SkillCompetence';
 import { playUi } from '../lib/uiSound';
 import { ProjectView, SheetView } from '../components/SkillStageExtras';
 import { SkillMaterial } from '../components/SkillMaterial';
-import { undoable } from '../lib/undo';
+import { buildSkillBundle } from '../lib/shareBundles';
+import { printSkillHandbook } from '../lib/skillPrint';
+import { notify, undoable } from '../lib/undo';
+import { download } from '../lib/util';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CardContent } from '../components/CardContent';
 import { ConfirmModal } from '../components/Modal';
 import { CostHint } from '../components/CostHint';
-import { IconArrowDown, IconArrowUp, IconCheck, IconChevronDown, IconGrid, IconList, IconLock, IconPlay, IconPlus, IconSkip, IconSparkle, IconStar, IconTools, IconTrash, IconTrophy } from '../components/Icons';
+import { IconArrowDown, IconArrowUp, IconCheck, IconChevronDown, IconDownload, IconGrid, IconList, IconLock, IconPlay, IconPlus, IconSkip, IconSparkle, IconStar, IconTools, IconTrash, IconTrophy } from '../components/Icons';
 import { FloorDecor, NodeDecor, PATH_OFFSETS, PathLink, SandFloor, SwimmingFish, themeFor, Waves } from '../components/PathDecor';
 import { Mascot } from '../components/Mascot';
 import { AiProgress } from '../components/AiProgress';
@@ -477,6 +481,7 @@ function ChapterList({
     }
     return init;
   });
+  const [openChallengeId, setOpenChallengeId] = useState<string | null>(null);
 
   const toggleStage = (sid: string) =>
     setClosedStages((cur) => {
@@ -565,6 +570,47 @@ function ChapterList({
                     );
                   })}
                 </ul>
+
+                {st.challenge && (() => {
+                  const ch = st.challenge;
+                  const doneCh = (skill.completedChallenges ?? []).includes(ch.id);
+                  const expanded = openChallengeId === ch.id;
+                  return (
+                    <div className={`sk-challenge-card${doneCh ? ' done' : ''}`}>
+                      <div className="sk-challenge-top">
+                        <div className="sk-challenge-copy">
+                          <span className="sk-challenge-badge">Labor-Challenge · Automatisch geprüft</span>
+                          <b>{ch.title}</b>
+                          <p className="muted small" style={{ margin: '2px 0 0' }}>{ch.goal}</p>
+                          <small className="muted">{ch.instructions}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className={`btn sm ${doneCh ? 'soft' : 'outline'}`}
+                          aria-expanded={expanded}
+                          onClick={() => setOpenChallengeId(expanded ? null : ch.id)}
+                        >
+                          <IconTools size={13} />{' '}
+                          {expanded ? 'Labor einklappen' : doneCh ? 'Gelöst ✓ · Nochmal öffnen' : 'Direkt hier lösen (+25 XP)'}
+                        </button>
+                      </div>
+                      {expanded && (
+                        <SkillChallengeRunner
+                          challenge={ch}
+                          alreadyDone={doneCh}
+                          onComplete={() => {
+                            const cur = skill.completedChallenges ?? [];
+                            if (!cur.includes(ch.id)) {
+                              updateSkill(skill.id, { completedChallenges: [...cur, ch.id] });
+                              addXp(25);
+                              notify('Labor-Challenge verifiziert & abgeschlossen (+25 XP)');
+                            }
+                          }}
+                        />
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {!skill.mini && (
                   <div className="sk-stage-actions">
@@ -758,6 +804,27 @@ function Path({ skill }: { skill: Skill }) {
               Gemischte Wiederholung
             </button>
           )}
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => printSkillHandbook(skill)}
+            title="Alle Spickzettel & Theorie dieses Skills als Handbuch drucken oder als PDF speichern"
+          >
+            Handbuch / PDF
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => {
+              const bundle = buildSkillBundle(skill, false);
+              const slug = skill.title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 48) || 'skill';
+              download(`${slug}.merkora-skill`, JSON.stringify(bundle, null, 2));
+              notify(`Skill-Paket „${skill.title}.merkora-skill“ erstellt`);
+            }}
+            title="Diesen Skill als Vorlage (.merkora-skill) teilen"
+          >
+            <IconDownload size={14} /> Teilen
+          </button>
           {aiOk && (
             <button type="button" className="btn ghost sm" onClick={() => updateSkill(skill.id, { status: 'planning' })}>
               Lernpfad ändern

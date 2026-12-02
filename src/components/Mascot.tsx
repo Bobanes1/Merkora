@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { useStore, type PipAccessory } from '../lib/store';
 
 export type Mood = 'idle' | 'happy' | 'sad' | 'think' | 'cheer' | 'wave';
 export type Who = 'pip' | 'flo';
@@ -44,6 +45,7 @@ const PIP = { body: '#45b4e3', dark: '#2489bf', belly: '#e3f6fd', snout: '#9fdcf
 
 function Dolphin({ mood }: { mood: Mood }) {
   const { body, dark } = PIP;
+  const accessory: PipAccessory = useStore((s) => s.data.game.pipAccessory ?? 'none');
   return (
     <svg viewBox="0 0 120 120" width="100%" height="100%">
       <ellipse className="m-shadow" cx="60" cy="113" rx="26" ry="4" fill="rgba(4, 44, 70,.16)" />
@@ -85,7 +87,39 @@ function Dolphin({ mood }: { mood: Mood }) {
           {mood === 'sad' && <path d="M37 44l15 5M83 44l-15 5" stroke="#0b2540" strokeWidth="2.6" strokeLinecap="round" />}
           <circle cx="36" cy="70" r="4.2" fill="#f6a5c0" opacity={happyEyes(mood) ? 0.85 : 0.45} />
           <circle cx="84" cy="70" r="4.2" fill="#f6a5c0" opacity={happyEyes(mood) ? 0.85 : 0.45} />
+          {accessory === 'goggles' && (
+            <g>
+              <rect x="35" y="47" width="22" height="19" rx="7" fill="rgba(165, 243, 252, 0.28)" stroke="#0f766e" strokeWidth="2.4" />
+              <rect x="63" y="47" width="22" height="19" rx="7" fill="rgba(165, 243, 252, 0.28)" stroke="#0f766e" strokeWidth="2.4" />
+              <line x1="57" y1="56" x2="63" y2="56" stroke="#0f766e" strokeWidth="2.4" />
+            </g>
+          )}
+          {accessory === 'headphones' && (
+            <g>
+              <path d="M27 56c0-22 66-22 66 0" stroke="#1e293b" strokeWidth="4.5" fill="none" strokeLinecap="round" />
+              <rect x="23" y="50" width="9" height="18" rx="4.5" fill="#0f766e" />
+              <rect x="88" y="50" width="9" height="18" rx="4.5" fill="#0f766e" />
+            </g>
+          )}
+          {accessory === 'gradcap' && (
+            <g>
+              <polygon points="60,13 88,24 60,34 32,24" fill="#1e293b" />
+              <rect x="44" y="27" width="32" height="9" rx="2" fill="#0f172a" />
+              <line x1="84" y1="25" x2="84" y2="39" stroke="#f59e0b" strokeWidth="2" />
+              <circle cx="84" cy="40" r="2.5" fill="#f59e0b" />
+            </g>
+          )}
+          {accessory === 'crown' && (
+            <path d="M40 31 L43 16 L53 24 L60 12 L67 24 L77 16 L80 31 Z" fill="#f59e0b" stroke="#b45309" strokeWidth="1.6" strokeLinejoin="round" />
+          )}
         </g>
+        {accessory === 'coffee' && (
+          <g>
+            <rect x="88" y="72" width="16" height="15" rx="3" fill="#fff" stroke="#475569" strokeWidth="1.8" />
+            <path d="M104 75c5 0 5 8 0 8" fill="none" stroke="#475569" strokeWidth="1.8" />
+            <path d="M93 67q2-4 0-7M99 67q2-4 0-7" fill="none" stroke="#cbd5e1" strokeWidth="1.5" strokeLinecap="round" />
+          </g>
+        )}
       </g>
       {mood === 'think' && (
         <g className="m-dots" fill="#7fd0f2">

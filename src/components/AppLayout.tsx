@@ -2,14 +2,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { PipTip } from './PipTip';
 import { MiniPlayer } from './MiniPlayer';
 import { Tour } from './Tour';
-import { UndoToast } from './UndoToast';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { aiReady, PROVIDERS } from '../lib/ai';
 import { isAndroid, isDesktop, useStore } from '../lib/store';
+import { inTauri, onGlobalQuickCapture, setGlobalShortcut } from '../lib/desktop';
 import { SECOND_MODEL } from '../config';
 import { CreateWithAI } from './CreateWithAI';
 import { NewDeckModal } from './NewDeck';
-import { QuickCaptureModal } from './QuickCaptureModal';
+import { QuickCaptureModal, type CaptureKind } from './QuickCaptureModal';
 import {
   IconCards,
   IconCheck,
@@ -102,8 +102,30 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [aiCourse, setAiCourse] = useState<string | null>(null);
   // Strg+K / ⌘K or "/" (outside text fields): search everything
   const [search, setSearch] = useState(false);
-  // Strg+Shift+N / ⌘Shift+N: global Quick Capture (To-do, Card, Note)
-  const [capture, setCapture] = useState(false);
+  // Strg+Shift+N / ⌘Shift+N or Alt+Shift+M: global Quick Capture (To-do, Card, Note)
+  const [capture, setCapture] = useState<CaptureKind | null>(null);
+  const globalShortcut = useStore((s) => s.data.settings.globalShortcut ?? 'Alt+Shift+M');
+
+  useEffect(() => {
+    if (!inTauri || isAndroid) return;
+    let alive = true;
+    let unlisten: (() => void) | undefined;
+    void onGlobalQuickCapture(() => {
+      if (alive) setCapture('todo');
+    }).then((u) => {
+      if (alive) unlisten = u;
+      else u();
+    });
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!inTauri || isAndroid) return;
+    void setGlobalShortcut(globalShortcut || null).catch(() => undefined);
+  }, [globalShortcut]);
   // the sidebar can be folded to a narrow strip of icons (remembered on this device)
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -127,7 +149,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement).isContentEditable;
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'n' || e.key === 'N')) {
         e.preventDefault();
-        setCapture(true);
+        setCapture('todo');
+      } else if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'm' || e.key === 'M')) {
+        e.preventDefault();
+        setCapture('todo');
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'b' || e.key === 'B') && !typing) {
         e.preventDefault();
         toggleCollapsed();
@@ -240,7 +265,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <IconSparkle size={15} /> Neuer Skill
               </button>
               <div className="cards-menu-sep" />
-              <button type="button" role="menuitem" className="nav-c1" onClick={() => (setNewMenu(false), close(), setCapture(true))}>
+              <button type="button" role="menuitem" className="nav-c1" onClick={() => (setNewMenu(false), close(), setCapture('todo'))}>
                 <IconPlus size={15} /> Schnell erfassen <kbd>Strg⇧N</kbd>
               </button>
             </div>
@@ -297,16 +322,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <SearchPalette
           onClose={() => setSearch(false)}
           onNewDeck={() => setNewDeck(true)}
-          onQuickCapture={() => setCapture(true)}
+          onQuickCapture={() => setCapture('todo')}
           onToggleSidebar={toggleCollapsed}
         />
       )}
-      {capture && <QuickCaptureModal onClose={() => setCapture(false)} />}
-      <UndoToast />
+      {capture && <QuickCaptureModal initialKind={capture} onClose={() => setCapture(null)} />}
       <PipTip area={areaOf(pathname)} />
       <Tour />
       {phone && <MiniPlayer phone />}
-      {phone && <PhoneNav onSearch={() => setSearch(true)} onNewDeck={() => setNewDeck(true)} />}
+      {phone && <PhoneNav onSearch={() => setSearch(true)} onNewDeck={() => setNewDeck(true)} onQuickCapture={(k) => setCapture(k)} />}
       <ToolWindows />
       <main className="app-main" data-area={areaOf(pathname)}>
         <FocusBar />

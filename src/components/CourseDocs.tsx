@@ -300,7 +300,7 @@ export function CourseDocs({ course }: { course: Course }) {
         </p>
       )}
 
-      {openFile && <FileViewer file={openFile.file} deck={openDeck} onClose={() => setOpenFile(null)} />}
+      {openFile && <FileViewer file={openFile.file} deck={openDeck} courseId={course.id} onClose={() => setOpenFile(null)} />}
 
       {aiDeckItems && (
         <CreateWithAI

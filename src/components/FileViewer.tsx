@@ -1,14 +1,20 @@
+import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { hasKey } from '../lib/ai';
+import { cardFrontText } from '../lib/content';
 import { deckFileBlob } from '../lib/deckFiles';
 import { inTauri, isAndroid, openLocalPath } from '../lib/desktop';
 import { FILE_KIND_LABEL, fileKind } from '../lib/fileKind';
 import { openPdf } from '../lib/files';
 import type { Slide } from '../lib/officeHtml';
-import type { Deck, DeckFile } from '../lib/store';
+import { addCards, addDeck, useData, type Deck, type DeckFile } from '../lib/store';
+import { notify } from '../lib/undo';
 import { download } from '../lib/util';
-import { IconClose, IconDownload } from './Icons';
+import { CreateWithAI } from './CreateWithAI';
+import { IconCards, IconClose, IconDownload, IconPlay, IconPlus, IconSparkle } from './Icons';
 import { Markdown } from './Markdown';
+import { RsvpOverlay } from './RsvpOverlay';
 import { SlideViewer } from './SlideViewer';
 
 type Content =
@@ -47,7 +53,7 @@ async function load(file: DeckFile, directBlob?: Blob): Promise<Content> {
 }
 
 /** A PDF as a document: every page below each other, drawn only when it comes into view; zoom. */
-function PdfDocument({ blob }: { blob: Blob }) {
+function PdfDocument({ blob, onPageChange }: { blob: Blob; onPageChange?: (n: number) => void }) {
   const [doc, setDoc] = useState<Awaited<ReturnType<typeof openPdf>> | null>(null);
   const [error, setError] = useState('');
   const [zoom, setZoom] = useState(100);
@@ -55,6 +61,10 @@ function PdfDocument({ blob }: { blob: Blob }) {
   const [urls, setUrls] = useState<Record<number, string>>({});
   const box = useRef<HTMLDivElement>(null);
   const pending = useRef(new Set<string>());
+
+  useEffect(() => {
+    onPageChange?.(page);
+  }, [page, onPageChange]);
 
   useEffect(() => {
     let alive = true;
@@ -137,19 +147,32 @@ function PdfDocument({ blob }: { blob: Blob }) {
 export function FileViewer({
   file,
   deck,
+  courseId,
   blob: directBlob,
   localPath,
   onClose,
 }: {
   file: DeckFile;
   deck?: Deck;
+  courseId?: string;
   blob?: Blob;
   localPath?: string;
   onClose: () => void;
 }) {
+  const data = useData();
   const [content, setContent] = useState<Content>({ kind: 'loading' });
   const [mode, setMode] = useState<'doc' | 'slides'>('doc');
   const [msg, setMsg] = useState('');
+  const [split, setSplit] = useState(false);
+  const [curPage, setCurPage] = useState(1);
+  const resolvedCourseId = courseId ?? deck?.courseId;
+  const courseDecks = resolvedCourseId ? data.decks.filter((d) => d.courseId === resolvedCourseId && !d.archived) : deck ? [deck] : [];
+  const [targetDeckId, setTargetDeckId] = useState(() => deck?.id ?? courseDecks[0]?.id ?? '');
+  const [splitFront, setSplitFront] = useState('');
+  const [splitBack, setSplitBack] = useState('');
+  const [aiFromSplit, setAiFromSplit] = useState<string | null>(null);
+  const [rsvpText, setRsvpText] = useState<string | null>(null);
+  const [rsvpBusy, setRsvpBusy] = useState(false);
   const kind = fileKind(file.name, file.type ?? 'application/pdf');
 
   useEffect(() => {
@@ -180,11 +203,40 @@ export function FileViewer({
       }
       return;
     }
-    const { invoke } = await import('@tauri-apps/api/core');
     try {
       await invoke('open_media_file', { id: file.id, name: file.name });
     } catch (e) {
       setMsg(String(e));
+    }
+  };
+
+  const openRsvp = async () => {
+    setMsg('');
+    if (content.kind === 'html') {
+      const txt = new DOMParser().parseFromString(content.html, 'text/html').body.textContent ?? '';
+      setRsvpText(txt.trim());
+      return;
+    }
+    if (content.kind === 'pdf') {
+      setRsvpBusy(true);
+      try {
+        const doc = await openPdf(content.blob);
+        try {
+          const chunks: string[] = [];
+          const start = Math.max(1, Math.min(doc.pages, curPage));
+          for (let p = start; p <= doc.pages; p++) {
+            const spans = await doc.getPageTextItems(p);
+            chunks.push(spans.map((s) => s.str).join(' '));
+          }
+          setRsvpText(chunks.join('\n').trim());
+        } finally {
+          doc.close();
+        }
+      } catch (e) {
+        setMsg(`Text konnte für RSVP nicht gelesen werden: ${(e as Error).message}`);
+      } finally {
+        setRsvpBusy(false);
+      }
     }
   };
 
@@ -205,6 +257,27 @@ export function FileViewer({
             </button>
           </div>
         )}
+        {(kind === 'pdf' || kind === 'word') && (content.kind === 'pdf' || content.kind === 'html') && (
+          <button
+            type="button"
+            className="btn outline sm"
+            disabled={rsvpBusy}
+            onClick={() => void openRsvp()}
+            title="Schnell-Lesemodus (150–700 WPM) direkt für dieses Dokument"
+          >
+            <IconPlay size={13} /> {rsvpBusy ? 'Lese Text …' : 'RSVP-Lesemodus'}
+          </button>
+        )}
+        {kind === 'pdf' && (resolvedCourseId || deck) && typeof window !== 'undefined' && window.innerWidth >= 900 && (
+          <button
+            type="button"
+            className={`btn ${split ? 'soft' : 'ghost'} sm`}
+            onClick={() => setSplit((v) => !v)}
+            title="Links Skript lesen, rechts direkt Karten ins Deck speichern"
+          >
+            <IconCards size={14} /> Split-Screen: Skript &amp; Karten
+          </button>
+        )}
         {inTauri && !isAndroid && (
           <button type="button" className="btn ghost sm" onClick={() => void openOutside()} title="Mit dem Standard-Programm des Computers öffnen">
             Extern öffnen
@@ -218,57 +291,160 @@ export function FileViewer({
         </button>
       </header>
       {msg && <p className="form-error fv-note">{msg}</p>}
-      <div className="fv-body">
-        {content.kind === 'loading' && <p className="fv-msg">Wird geöffnet …</p>}
-        {content.kind === 'missing' && <p className="fv-msg">Diese Datei ist auf diesem Gerät nicht gespeichert (vielleicht noch nicht synchronisiert).</p>}
-        {content.kind === 'error' && <p className="fv-msg">{content.text}</p>}
-        {content.kind === 'pdf' && (mode === 'slides' && deck ? <div className="fv-slides-wrap"><SlideViewer deck={deck} fileId={file.id} /></div> : <PdfDocument blob={content.blob} />)}
-        {content.kind === 'image' && <ImageDocument blob={content.blob} alt={file.name} />}
-        {content.kind === 'html' && <article className="fv-doc" dangerouslySetInnerHTML={{ __html: content.html }} />}
-        {content.kind === 'slides' && (
-          <div className="fv-deck">
-            <p className="muted small">Vereinfachte Ansicht – das genaue Layout zeigt PowerPoint{inTauri && !isAndroid ? ' („Extern öffnen“)' : ''}.</p>
-            {content.slides.map((s) => (
-              <section key={s.n} className="fv-slide">
-                <small className="muted">Folie {s.n}</small>
-                {s.title && <h3>{s.title}</h3>}
-                {s.points.length > 0 && (
-                  <ul>
-                    {s.points.map((p, i) => (
-                      <li key={i} style={{ marginLeft: p.level * 18 }}>
-                        {p.text}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {s.images.map((src, i) => (
-                  <img key={i} src={src} alt="" />
+      <div className={`fv-body${split ? ' fv-split' : ''}`}>
+        <div className="fv-split-main">
+          {content.kind === 'loading' && <p className="fv-msg">Wird geöffnet …</p>}
+          {content.kind === 'missing' && <p className="fv-msg">Diese Datei ist auf diesem Gerät nicht gespeichert (vielleicht noch nicht synchronisiert).</p>}
+          {content.kind === 'error' && <p className="fv-msg">{content.text}</p>}
+          {content.kind === 'pdf' && (mode === 'slides' && deck ? <div className="fv-slides-wrap"><SlideViewer deck={deck} fileId={file.id} /></div> : <PdfDocument blob={content.blob} onPageChange={setCurPage} />)}
+          {content.kind === 'image' && <ImageDocument blob={content.blob} alt={file.name} />}
+          {content.kind === 'html' && <article className="fv-doc" dangerouslySetInnerHTML={{ __html: content.html }} />}
+          {content.kind === 'slides' && (
+            <div className="fv-deck">
+              <p className="muted small">Vereinfachte Ansicht – das genaue Layout zeigt PowerPoint{inTauri && !isAndroid ? ' („Extern öffnen“)' : ''}.</p>
+              {content.slides.map((s) => (
+                <section key={s.n} className="fv-slide">
+                  <small className="muted">Folie {s.n}</small>
+                  {s.title && <h3>{s.title}</h3>}
+                  {s.points.length > 0 && (
+                    <ul>
+                      {s.points.map((p, i) => (
+                        <li key={i} style={{ marginLeft: p.level * 18 }}>
+                          {p.text}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {s.images.map((src, i) => (
+                    <img key={i} src={src} alt="" />
+                  ))}
+                  {!s.title && !s.points.length && !s.images.length && <p className="muted small">(leere Folie)</p>}
+                </section>
+              ))}
+            </div>
+          )}
+          {content.kind === 'markdown' && (
+            <article className="fv-doc">
+              <Markdown text={content.text} />
+            </article>
+          )}
+          {content.kind === 'table' && (
+            <div className="fv-doc fv-table">
+              <table>
+                <tbody>
+                  {content.rows.map((r, i) => (
+                    <tr key={i}>
+                      {r.map((c, j) => (i === 0 ? <th key={j}>{c}</th> : <td key={j}>{c}</td>))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {content.kind === 'text' && <pre className="fv-doc fv-text">{content.text}</pre>}
+        </div>
+        {split && (() => {
+          const activeDeck = courseDecks.find((d) => d.id === targetDeckId) ?? courseDecks[0];
+          const saveSplitCard = () => {
+            let did = activeDeck?.id;
+            if (!did && resolvedCourseId) {
+              const created = addDeck(resolvedCourseId, file.name.replace(/\.[^.]+$/, ''));
+              did = created.id;
+              setTargetDeckId(did);
+            }
+            if (!did || !splitFront.trim() || !splitBack.trim()) return;
+            addCards(did, [
+              {
+                front: splitFront.trim(),
+                back: splitBack.trim(),
+                sourceRef: { fileId: file.id, fileName: file.name, page: curPage, excerpt: splitBack.trim().slice(0, 140) },
+              },
+            ]);
+            setSplitFront('');
+            setSplitBack('');
+            notify(`Karte auf S. ${curPage} gespeichert`);
+          };
+          return (
+            <aside className="fv-split-pane" aria-label="Karten zum Skript">
+              <div className="fv-split-head">
+                <b>Karten · Seite {curPage}</b>
+                <select className="input sm" value={activeDeck?.id ?? ''} onChange={(e) => setTargetDeckId(e.target.value)} aria-label="Ziel-Deck">
+                  {courseDecks.length === 0 ? (
+                    <option value="">Neues Deck wird erstellt</option>
+                  ) : (
+                    courseDecks.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({d.cards.length})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <div className="fv-split-form">
+                <input
+                  className="input sm"
+                  placeholder="Frage / Begriff …"
+                  value={splitFront}
+                  onChange={(e) => setSplitFront(e.target.value)}
+                />
+                <textarea
+                  className="input sm"
+                  rows={3}
+                  placeholder="Antwort / Notiz aus dieser Folie …"
+                  value={splitBack}
+                  onChange={(e) => setSplitBack(e.target.value)}
+                />
+                <div className="row-gap">
+                  <button type="button" className="btn primary sm grow" disabled={!splitFront.trim() || !splitBack.trim()} onClick={saveSplitCard}>
+                    <IconPlus size={13} /> Als Karte speichern (S. {curPage})
+                  </button>
+                  {hasKey('gen') && (
+                    <button
+                      type="button"
+                      className="btn outline sm"
+                      disabled={!splitBack.trim() && !splitFront.trim()}
+                      title="Aus diesem Ausschnitt Karten mit KI generieren"
+                      onClick={() => setAiFromSplit([splitFront.trim(), splitBack.trim()].filter(Boolean).join('\n\n'))}
+                    >
+                      <IconSparkle size={13} /> KI
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="fv-split-list">
+                <small className="muted">
+                  {activeDeck ? `${activeDeck.cards.length} Karten in „${activeDeck.name}“` : 'Noch keine Karten im Deck'}
+                </small>
+                {(activeDeck?.cards ?? []).slice(-12).reverse().map((c) => (
+                  <div key={c.id} className="fv-split-card">
+                    <b>{cardFrontText(c).slice(0, 90)}</b>
+                    {c.sourceRef?.page && <small className="muted">S. {c.sourceRef.page}</small>}
+                  </div>
                 ))}
-                {!s.title && !s.points.length && !s.images.length && <p className="muted small">(leere Folie)</p>}
-              </section>
-            ))}
-          </div>
-        )}
-        {content.kind === 'markdown' && (
-          <article className="fv-doc">
-            <Markdown text={content.text} />
-          </article>
-        )}
-        {content.kind === 'table' && (
-          <div className="fv-doc fv-table">
-            <table>
-              <tbody>
-                {content.rows.map((r, i) => (
-                  <tr key={i}>
-                    {r.map((c, j) => (i === 0 ? <th key={j}>{c}</th> : <td key={j}>{c}</td>))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {content.kind === 'text' && <pre className="fv-doc fv-text">{content.text}</pre>}
+              </div>
+              {aiFromSplit !== null && (
+                <CreateWithAI
+                  deckId={activeDeck?.id}
+                  courseId={resolvedCourseId}
+                  initialNotes={aiFromSplit}
+                  onClose={() => setAiFromSplit(null)}
+                />
+              )}
+            </aside>
+          );
+        })()}
       </div>
+      {rsvpText !== null && (
+        <RsvpOverlay
+          fileId={file.id}
+          fileName={file.name}
+          text={rsvpText}
+          pageHint={kind === 'pdf' ? curPage : undefined}
+          courseId={resolvedCourseId}
+          deck={deck}
+          onClose={() => setRsvpText(null)}
+        />
+      )}
     </div>,
     document.body,
   );

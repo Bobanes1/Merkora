@@ -1,33 +1,107 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AuthLayout } from '../components/AuthLayout';
-import { IconEye, IconEyeOff, IconSparkle } from '../components/Icons';
-import { PROVIDERS, testConnection } from '../lib/ai';
-import { getState, setApiKey, setPrivacy, setSettings, useStore, type Provider } from '../lib/store';
+import { IconCheck, IconEye, IconEyeOff, IconSparkle } from '../components/Icons';
+import { Mascot } from '../components/Mascot';
+import { detectOllama, PROVIDERS, testConnection } from '../lib/ai';
+import { installStarterSkill } from '../lib/starterSkills';
+import { addCards, addCourse, addDeck, addSkill, getState, setApiKey, setPrivacy, setSettings, useStore, type Provider, type UserProfile } from '../lib/store';
+
+const PROFILES: { id: UserProfile; label: string; sub: string }[] = [
+  { id: 'uni', label: 'Studium', sub: 'Skripte, Fächer, Probeprüfungen & Noten' },
+  { id: 'school', label: 'Gymnasium / Schule', sub: 'Vokabeln, Hausaufgaben & Fächer' },
+  { id: 'work', label: 'Beruf & Weiterbildung', sub: 'Zertifikate, Fachwissen & Skills' },
+  { id: 'self', label: 'Selbstlernen', sub: 'Sprachen, Coding, Logik & Projekte' },
+];
+
+/** Creates one small starter demo deck (5 cards including a cloze) + mini skill when the library is still empty. */
+function seedStarterPack() {
+  const s = getState().data;
+  if (s.decks.length === 0) {
+    const ws = s.workspaces[0];
+    if (ws) {
+      const crs = s.courses[0] ?? addCourse(ws.id, 'Erste Schritte');
+      const deck = addDeck(crs.id, 'So funktioniert Merkora');
+      addCards(deck.id, [
+        {
+          front: 'Wie funktioniert {{c1::Active Recall}} beim Lernen?',
+          back: 'Statt passiv zu lesen, rufst du das Wissen aktiv aus dem Gedächtnis ab – genau das trainiert den Abruf für die Prüfung.',
+          hint: 'Wortwörtlich: „aktives Zurückrufen“',
+          tags: ['Lernstrategie'],
+        },
+        {
+          front: 'Was macht der Merkora-Algorithmus (FSRS)?',
+          back: 'Er plant jede Karte kurz bevor du sie vergisst wieder ein – so lernst du mit möglichst wenig Zeit maximal viel.',
+          tags: ['Lernstrategie'],
+        },
+        {
+          front: 'Tastenkürzel für die globale Schnellsuche & Befehle in Merkora?',
+          back: '**Strg+K** (Mac: ⌘K) oder einfach `/` – und `?` öffnet jederzeit die Tastenkürzel-Übersicht.',
+          tags: ['Tipp'],
+        },
+        {
+          front: 'Wie kannst du beim Kartenschreiben blitzschnell einen {{c1::Lückentext}} markieren?',
+          back: 'Text markieren und **Strg+Shift+C** drücken (oder auf `{{Lücke}}` klicken).',
+          tags: ['Tipp'],
+        },
+        {
+          front: 'Braucht Merkora dauerhaft Internet oder eine Cloud?',
+          back: 'Nein! Karten, FSRS-Planung, To-dos, Pomodoro, Rechner, Labore und viele Starter-Skills laufen komplett lokal & offline.',
+          tags: ['Offline'],
+        },
+      ]);
+    }
+  }
+  if ((s.skills ?? []).length === 0) {
+    const res = installStarterSkill('mini-learning', s.skills ?? []);
+    if (res.skill) addSkill(res.skill);
+  }
+}
 
 export default function Setup() {
   const navigate = useNavigate();
   const settings = useStore((s) => s.data.settings);
   const storedKey = useStore((s) => s.apiKey);
   const privacy = useStore((s) => s.privacy);
+  const [step, setStep] = useState<1 | 2>(() => (new URLSearchParams(location.search).get('stay') !== null ? 2 : 1));
+  const [profile, setProfile] = useState<UserProfile>(settings.profile ?? 'uni');
+  const [withStarter, setWithStarter] = useState(() => getState().data.decks.length === 0);
   const [provider, setProvider] = useState<Provider>(settings.provider);
+  const [model, setModel] = useState(settings.model);
+  const [baseUrl, setBaseUrl] = useState(settings.baseUrl);
   const [key, setKey] = useState(storedKey);
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(privacy.keepKey);
   const [busy, setBusy] = useState(false);
+  const [ollamaNote, setOllamaNote] = useState('');
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    document.title = 'KI einrichten – Merkora';
-    // Returning visitors who already set things up go straight to their overview.
+    document.title = step === 1 ? 'Willkommen bei Merkora' : 'KI einrichten – Merkora';
     if (getState().data.settings.setupDone && new URLSearchParams(location.search).get('stay') === null) {
       navigate('/dashboard', { replace: true });
     }
-  }, [navigate]);
+  }, [navigate, step]);
 
-  const save = () => {
-    setSettings({ provider, setupDone: true, model: provider === settings.provider ? settings.model : '' });
-    if (remember !== privacy.keepKey) setPrivacy({ keepKey: remember, keepData: remember || privacy.keepData, consent: privacy.consent === 'unset' ? 'custom' : privacy.consent });
+  const finishOffline = () => {
+    setSettings({ setupDone: true, profile });
+    if (withStarter) seedStarterPack();
+    navigate('/dashboard');
+  };
+
+  const saveAi = () => {
+    setSettings({
+      provider,
+      profile,
+      setupDone: true,
+      model: model.trim() || (provider === settings.provider ? settings.model : ''),
+      baseUrl: baseUrl.trim(),
+    });
+    if (withStarter) seedStarterPack();
+    if (remember !== privacy.keepKey) {
+      setPrivacy({ keepKey: remember, keepData: remember || privacy.keepData, consent: privacy.consent === 'unset' ? 'custom' : privacy.consent });
+    }
     setApiKey(key);
   };
 
@@ -35,10 +109,10 @@ export default function Setup() {
     e.preventDefault();
     setError('');
     if (!key.trim() && provider !== 'custom') {
-      setError('Bitte füge deinen API-Key ein. Ohne Key kannst du Merkora auch erst einmal ohne KI ausprobieren.');
+      setError('Bitte füge deinen API-Key ein – oder starte einfach ohne KI.');
       return;
     }
-    save();
+    saveAi();
     setBusy(true);
     try {
       await testConnection();
@@ -50,30 +124,103 @@ export default function Setup() {
     }
   };
 
+  const scanOllama = async () => {
+    setError('');
+    setOllamaNote('Suche nach lokalem Ollama auf Port 11434 …');
+    const res = await detectOllama();
+    if (!res.ok) {
+      setOllamaNote('Kein laufendes Ollama gefunden. Stelle sicher, dass Ollama gestartet ist.');
+      return;
+    }
+    setProvider('custom');
+    setBaseUrl(res.url);
+    setOllamaModels(res.models);
+    if (res.models.length > 0) {
+      setModel(res.models[0]);
+      setOllamaNote(`Ollama erkannt! ${res.models.length} ${res.models.length === 1 ? 'Modell' : 'Modelle'} gefunden (${res.models[0]}).`);
+    } else {
+      setModel('llama3.1');
+      setOllamaNote('Ollama läuft! Lade noch ein Modell mit „ollama pull llama3.1“ herunter.');
+    }
+  };
+
   const pick = (p: Provider) => {
     setProvider(p);
+    setModel(p === settings.provider ? settings.model : '');
+    setBaseUrl(p === 'custom' ? PROVIDERS.custom.baseUrl : '');
     setError('');
     document.getElementById('apikey')?.focus();
   };
 
+  if (step === 1) {
+    return (
+      <AuthLayout variant="setup">
+        <section className="auth-card setup-welcome-card">
+          <div className="setup-welcome-head">
+            <Mascot who="pip" mood="wave" size={68} />
+            <div>
+              <h2 className="auth-title" style={{ marginBottom: 4 }}>Willkommen bei Merkora</h2>
+              <p className="muted small" style={{ margin: 0 }}>
+                Dein ruhiger Lernplatz – 100 % offline nutzbar, ganz ohne Account.
+              </p>
+            </div>
+          </div>
+
+          <span className="field-label" style={{ marginTop: 14 }}>Wofür nutzt du Merkora hauptsächlich?</span>
+          <div className="setup-profile-grid" role="radiogroup" aria-label="Lernziel">
+            {PROFILES.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={profile === p.id}
+                className={`setup-profile-card${profile === p.id ? ' on' : ''}`}
+                onClick={() => setProfile(p.id)}
+              >
+                <span className="setup-profile-top">
+                  <b>{p.label}</b>
+                  {profile === p.id && <IconCheck size={14} />}
+                </span>
+                <small>{p.sub}</small>
+              </button>
+            ))}
+          </div>
+
+          <label className="check-row" style={{ marginTop: 12 }}>
+            <input type="checkbox" checked={withStarter} onChange={(e) => setWithStarter(e.target.checked)} />
+            <span>Mit einem kleinen Starter-Paket loslegen (5 Demo-Karten &amp; Lernstrategie-Skill)</span>
+          </label>
+
+          <div className="setup-actions">
+            <button type="button" className="btn primary block" onClick={finishOffline}>
+              Direkt offline loslegen
+            </button>
+            <button type="button" className="social-btn free" onClick={() => setStep(2)}>
+              <IconSparkle size={18} />
+              <span>KI-Tutor einrichten (optional · eigener Key oder Ollama)</span>
+            </button>
+          </div>
+        </section>
+      </AuthLayout>
+    );
+  }
+
   return (
     <AuthLayout variant="setup">
       <section className="auth-card">
-        <h2 className="auth-title">KI einrichten</h2>
-        <button
-          type="button"
-          className="social-btn free"
-          onClick={() => {
-            setSettings({ setupDone: true });
-            navigate('/dashboard');
-          }}
-        >
-          <IconSparkle size={22} />
-          <span className="lg-only">Erst einmal ohne KI-Funktionen benutzen</span>
-          <span className="sm-only">Ohne KI-Funktionen benutzen</span>
+        <div className="row-gap between" style={{ marginBottom: 8 }}>
+          <h2 className="auth-title" style={{ margin: 0 }}>KI-Tutor einrichten</h2>
+          <button type="button" className="btn ghost sm" onClick={() => setStep(1)}>
+            ‹ Zurück
+          </button>
+        </div>
+        <button type="button" className="social-btn free" onClick={() => void scanOllama()}>
+          <IconSparkle size={18} />
+          <span>Kostenlos lokal mit Ollama erkennen</span>
         </button>
+        {ollamaNote && <p className="small muted" style={{ margin: '8px 0 0' }}>{ollamaNote}</p>}
         <div className="divider" role="separator">
-          <span className="lg-only">Oder eigenen Key eintragen</span>
+          <span className="lg-only">Oder Cloud-Anbieter / Key eintragen</span>
           <span className="sm-only">oder</span>
         </div>
         <form className="auth-form" onSubmit={submit}>
@@ -87,9 +234,23 @@ export default function Setup() {
               </option>
             ))}
           </select>
+          {ollamaModels.length > 0 && provider === 'custom' && (
+            <>
+              <label className="field-label" htmlFor="setup-model">
+                Lokales Modell
+              </label>
+              <select id="setup-model" className="input" value={model} onChange={(e) => setModel(e.target.value)}>
+                {ollamaModels.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <div className="label-row">
             <label className="field-label" htmlFor="apikey">
-              API-Key
+              API-Key {provider === 'custom' ? '(bei Ollama beliebig)' : ''}
             </label>
             <Link to="/forgot-password" className="small-link">
               API-Key vergessen?
@@ -118,14 +279,19 @@ export default function Setup() {
           {error && (
             <div className="form-error" role="alert">
               {error}{' '}
-              <button type="button" className="link-btn" onClick={() => navigate('/dashboard')}>
-                Trotzdem weiter
+              <button type="button" className="link-btn" onClick={finishOffline}>
+                Trotzdem ohne KI weiter
               </button>
             </div>
           )}
-          <button type="submit" className="btn primary block" disabled={busy}>
-            {busy ? 'Verbindung wird geprüft …' : 'Loslegen'}
-          </button>
+          <div className="row-gap">
+            <button type="button" className="btn ghost" onClick={finishOffline}>
+              Später einrichten
+            </button>
+            <button type="submit" className="btn primary grow" disabled={busy}>
+              {busy ? 'Verbindung wird geprüft …' : 'Verbinden & Loslegen'}
+            </button>
+          </div>
         </form>
       </section>
     </AuthLayout>

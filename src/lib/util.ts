@@ -57,12 +57,12 @@ export function download(filename: string, text: string | Blob, type = 'applicat
   // Desktop app: straight into the Downloads folder (the window has no download bar).
   if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
     void import('./desktop').then(async ({ saveDownload }) => {
-      const { pushToast } = await import('./jobs');
+      const { pushAppToast } = await import('./undo');
       try {
         const path = await saveDownload(filename, blob);
-        pushToast({ text: `Gespeichert: ${path}`, ok: true });
+        pushAppToast({ text: `Gespeichert: ${path}`, ok: true });
       } catch (e) {
-        pushToast({ text: `Speichern fehlgeschlagen: ${(e as Error)?.message ?? e}`, ok: false });
+        pushAppToast({ text: `Speichern fehlgeschlagen: ${(e as Error)?.message ?? e}`, ok: false });
       }
     });
     return;

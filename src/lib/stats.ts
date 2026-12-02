@@ -14,14 +14,24 @@ export function masteryPercent(cards: Card[]) {
   return Math.round((sum / cards.length) * 100);
 }
 
-export function streak(reviews: Review[], now = Date.now()) {
+export function streak(
+  reviews: Review[],
+  now = Date.now(),
+  opts?: { frozenDays?: string[] },
+) {
   const days = new Set(reviews.map((r) => startOfDay(r.at)));
+  const frozen = new Set(opts?.frozenDays ?? []);
+  const active = (t: number) => days.has(t) || frozen.has(dayKey(t));
   let day = startOfDay(now);
-  if (!days.has(day)) day -= DAY;
+  if (!active(day)) {
+    day -= DAY;
+  }
   let n = 0;
-  while (days.has(day)) {
+  let guard = 0;
+  while (active(day) && guard < 3650) {
     n++;
     day -= DAY;
+    guard++;
   }
   return n;
 }

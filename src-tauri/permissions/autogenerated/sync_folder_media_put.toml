@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-folder-media-put"
+description = "Enables the sync_folder_media_put command without any pre-configured scope."
+commands.allow = ["sync_folder_media_put"]
+
+[[permission]]
+identifier = "deny-sync-folder-media-put"
+description = "Denies the sync_folder_media_put command without any pre-configured scope."
+commands.deny = ["sync_folder_media_put"]

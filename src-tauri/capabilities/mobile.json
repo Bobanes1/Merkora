@@ -48,6 +48,11 @@
     "allow-download-apk",
     "allow-open-media-file",
     "allow-run-java",
-    "allow-java-available"
+    "allow-java-available",
+    "allow-lan-sync-start",
+    "allow-lan-sync-update-snapshot",
+    "allow-lan-sync-take-incoming",
+    "allow-lan-sync-stop",
+    "allow-lan-sync-status"
   ]
 }

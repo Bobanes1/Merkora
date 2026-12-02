@@ -155,15 +155,18 @@ export function playerLevel(xp: number) {
   return { level, into: rest, need };
 }
 
-/** Days in a row with at least some XP (today counts once you've earned XP today). */
+/** Days in a row with at least some XP (respects frozen days from Streak-Schutz). */
 export function xpStreak(d: Data, now = Date.now()) {
-  const has = (t: number) => (d.game.xpByDay[dayKey(t)] ?? 0) > 0;
+  const frozen = new Set(d.game.frozenDays ?? []);
+  const active = (t: number) => (d.game.xpByDay[dayKey(t)] ?? 0) > 0 || frozen.has(dayKey(t));
   let day = startOfDay(now);
-  if (!has(day)) day -= DAY;
+  if (!active(day)) day -= DAY;
   let n = 0;
-  while (has(day)) {
+  let guard = 0;
+  while (active(day) && guard < 3650) {
     n++;
     day -= DAY;
+    guard++;
   }
   return n;
 }

@@ -10,8 +10,20 @@ import { mediaGet, mediaKeys, mediaPutMany } from './db';
 import { applySynced, getState, subscribe, type Card, type Data, type Deck } from './store';
 import { mergeTodos } from './todos';
 import { dropboxCodeBody, dropboxCodeUrl } from './dropboxAuth';
+import { createSnapshot } from './snapshots';
+import {
+  inTauri,
+  lanSyncTakeIncoming,
+  lanSyncUpdateSnapshot,
+  onLanSyncIncoming,
+  syncFolderMediaGet,
+  syncFolderMediaList,
+  syncFolderMediaPut,
+  syncFolderRead,
+  syncFolderWrite,
+} from './desktop';
 
-export type SyncProvider = 'dropbox' | 'gdrive';
+export type SyncProvider = 'dropbox' | 'gdrive' | 'folder';
 export type SyncConf = {
   provider: SyncProvider | null;
   auto: boolean;
@@ -22,6 +34,8 @@ export type SyncConf = {
   googleClientId: string;
   googleToken?: string;
   googleExp?: number;
+  folderPath?: string;
+  lanLastUrl?: string;
   lastSync?: number;
   device: string;
 };
@@ -518,6 +532,8 @@ export function mergeData(local: Data, remote: Data): Data {
     homework: unionById(local.homework ?? [], remote.homework ?? [], isDel, (x, y) => ((y.updatedAt ?? y.createdAt) > (x.updatedAt ?? x.createdAt) ? y : x)),
     ...(grades ? { grades } : {}),
     ...(trading ? { trading } : {}),
+    timetable: unionById(local.timetable ?? [], remote.timetable ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
+    timelines: unionById(local.timelines ?? [], remote.timelines ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
     reviews: reviews.sort((x, y) => x.at - y.at),
     exams: unionById(local.exams ?? [], remote.exams ?? [], isDel, (x, y) => ((y.updatedAt ?? y.createdAt) > (x.updatedAt ?? x.createdAt) ? y : x)),
     todos: mergeTodos(local.todos ?? [], remote.todos ?? [], isDel),
@@ -542,8 +558,158 @@ function referencedMedia(d: Data) {
   return ids;
 }
 
+// ---------- Cloud-folder sync (OneDrive / iCloud / Google Drive / Nextcloud local folder) ----------
+function bytesToB64(bytes: Uint8Array): string {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(b64);
+  const out = new Uint8Array(new ArrayBuffer(bin.length));
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+const folderRemote: Remote = {
+  async readMain() {
+    if (!conf.folderPath) throw new Error('Kein Cloud-Ordner gewählt.');
+    const raw = await syncFolderRead(conf.folderPath);
+    if (!raw) return null;
+    return JSON.parse(raw) as SyncDoc;
+  },
+  async writeMain(doc) {
+    if (!conf.folderPath) throw new Error('Kein Cloud-Ordner gewählt.');
+    await syncFolderWrite(conf.folderPath, JSON.stringify(doc));
+  },
+  async listMedia() {
+    if (!conf.folderPath) return new Map();
+    const names = await syncFolderMediaList(conf.folderPath);
+    return new Map(names.map((n) => [n, n]));
+  },
+  async putMedia(id, blob) {
+    if (!conf.folderPath) throw new Error('Kein Cloud-Ordner gewählt.');
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    await syncFolderMediaPut(conf.folderPath, id, bytesToB64(buf));
+  },
+  async getMedia(id) {
+    if (!conf.folderPath) return null;
+    const b64 = await syncFolderMediaGet(conf.folderPath, id);
+    if (!b64) return null;
+    return new Blob([b64ToBytes(b64)]);
+  },
+};
+
+export function buildSyncDoc(d?: Data): SyncDoc {
+  return {
+    app: 'merkora',
+    format: 1,
+    savedAt: Date.now(),
+    device: conf.device,
+    data: { ...(d ?? getState().data), jobs: [] },
+  };
+}
+
+/** Parses `merkora-sync://IP:PORT?pin=123456`, `http://IP:PORT#123456` or JSON `{ url, pin }`. */
+export function parseLanQrPayload(raw: string): { url: string; pin: string } | null {
+  const text = raw.trim();
+  if (!text) return null;
+  if (text.startsWith('{')) {
+    try {
+      const o = JSON.parse(text) as { url?: string; pin?: string };
+      if (o.url && o.pin && /^\d{4,8}$/.test(String(o.pin).trim())) {
+        return { url: String(o.url).replace(/\/+$/, ''), pin: String(o.pin).trim() };
+      }
+    } catch {
+      return null;
+    }
+  }
+  const normalized = text.startsWith('merkora-sync://') ? 'http://' + text.slice('merkora-sync://'.length) : text;
+  try {
+    const u = new URL(normalized);
+    const pin = u.searchParams.get('pin') || u.hash.replace(/^#/, '');
+    if (!u.hostname || !/^\d{4,8}$/.test(pin)) return null;
+    const origin = `http://${u.hostname}${u.port ? ':' + u.port : ''}`;
+    return { url: origin, pin };
+  } catch {
+    return null;
+  }
+}
+
+/** Direct peer-to-peer LAN sync over local Wi-Fi HTTP + 6-digit PIN. */
+export async function syncWithLanPeer(rawUrl: string, pin: string): Promise<{ up: number; down: number }> {
+  const base = rawUrl.trim().replace(/^merkora-sync:\/\//, 'http://').split(/[?#]/)[0].replace(/\/+$/, '');
+  const cleanPin = pin.trim();
+  if (!base || !cleanPin) throw new Error('Bitte Adresse und 6-stelligen PIN eingeben.');
+  const headers = { 'X-Merkora-Pin': cleanPin };
+
+  const getRes = await fetch(`${base}/sync/state`, { headers });
+  if (getRes.status === 401) throw new Error('Falscher Sync-PIN.');
+  if (!getRes.ok) throw new Error(`Verbindung fehlgeschlagen (HTTP ${getRes.status}).`);
+  const remoteDoc = (await getRes.json()) as SyncDoc;
+
+  const local = getState().data;
+  const merged = remoteDoc?.data ? mergeData(local, remoteDoc.data) : local;
+  if (shareable(merged) !== shareable(local)) {
+    await createSnapshot('Vor WLAN-Sync', local);
+    applySynced(merged);
+  }
+
+  // Bi-directional media exchange
+  const want = referencedMedia(merged);
+  let peerMedia = new Set<string>();
+  try {
+    const listRes = await fetch(`${base}/sync/media-list`, { headers });
+    if (listRes.ok) peerMedia = new Set((await listRes.json()) as string[]);
+  } catch {
+    /* keep going with data sync */
+  }
+  const localMedia = new Set((await mediaKeys()).map(String));
+  let up = 0;
+  let down = 0;
+  for (const id of want) {
+    try {
+      if (localMedia.has(id) && !peerMedia.has(id)) {
+        const rec = await mediaGet(id);
+        if (rec) {
+          const putRes = await fetch(`${base}/sync/media/${encodeURIComponent(id)}`, {
+            method: 'POST',
+            headers: { ...headers, 'Content-Type': rec.blob.type || 'application/octet-stream' },
+            body: rec.blob,
+          });
+          if (putRes.ok) up++;
+        }
+      } else if (!localMedia.has(id) && peerMedia.has(id)) {
+        const mediaRes = await fetch(`${base}/sync/media/${encodeURIComponent(id)}`, { headers });
+        if (mediaRes.ok) {
+          const blob = await mediaRes.blob();
+          await mediaPutMany([{ id, rec: { blob, name: id, type: blob.type || 'application/octet-stream' } }]);
+          down++;
+        }
+      }
+    } catch {
+      /* individual media failure does not abort sync */
+    }
+  }
+
+  const outDoc = buildSyncDoc(merged);
+  const postRes = await fetch(`${base}/sync/state`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(outDoc),
+  });
+  if (!postRes.ok) throw new Error(`Gegenstelle konnte Stand nicht speichern (HTTP ${postRes.status}).`);
+  setConf({ lanLastUrl: base, lastSync: Date.now() });
+  return { up, down };
+}
+
 // ---------- running a sync ----------
-const remote = (): Remote | null => (conf.provider === 'dropbox' ? dropbox : conf.provider === 'gdrive' ? gdrive : null);
+const remote = (): Remote | null =>
+  conf.provider === 'dropbox' ? dropbox : conf.provider === 'gdrive' ? gdrive : conf.provider === 'folder' ? folderRemote : null;
 let running: Promise<void> | null = null;
 
 export function syncNow(): Promise<void> {
@@ -557,7 +723,7 @@ export function syncNow(): Promise<void> {
 async function doSync() {
   const r = remote();
   if (!r) return;
-  if (!navigator.onLine) {
+  if (conf.provider !== 'folder' && !navigator.onLine) {
     setStatus({ state: 'error', text: 'Offline – wird synchronisiert, sobald du wieder online bist.', at: conf.lastSync });
     return;
   }
@@ -566,7 +732,10 @@ async function doSync() {
     const doc = await r.readMain();
     const local = getState().data;
     const merged = doc?.data ? mergeData(local, doc.data) : local;
-    if (shareable(merged) !== shareable(local)) applySynced(merged);
+    if (shareable(merged) !== shareable(local)) {
+      await createSnapshot('Vor Sync', local);
+      applySynced(merged);
+    }
 
     // pictures and sounds
     const want = referencedMedia(merged);
@@ -644,4 +813,24 @@ export function startAutoSync() {
   });
   window.addEventListener('online', () => soon(1000));
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && soon(0));
+  if (inTauri) {
+    void onLanSyncIncoming(async () => {
+      try {
+        const raw = await lanSyncTakeIncoming();
+        if (!raw) return;
+        const doc = JSON.parse(raw) as SyncDoc;
+        if (!doc?.data) return;
+        const local = getState().data;
+        const merged = mergeData(local, doc.data);
+        if (shareable(merged) !== shareable(local)) {
+          await createSnapshot('Vor WLAN-Sync', local);
+          applySynced(merged);
+        }
+        await lanSyncUpdateSnapshot(JSON.stringify(buildSyncDoc(merged)));
+        setConf({ lastSync: Date.now() });
+      } catch {
+        /* ignore malformed incoming sync */
+      }
+    });
+  }
 }

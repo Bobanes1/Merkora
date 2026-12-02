@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { askNotifications, cancelRun, canSurviveClose, dismissToast, getToasts, JOB_LABEL, JOB_TAB, JOB_VERB, runProgress, subscribeToasts, retryJob } from '../lib/jobs';
+import { askNotifications, cancelRun, canSurviveClose, JOB_LABEL, JOB_TAB, JOB_VERB, runProgress, retryJob } from '../lib/jobs';
+import { UndoToast } from './UndoToast';
 import { deckUrl, getState, removeJob, useStore, type Job, type JobKind } from '../lib/store';
 import { IconBell, IconCheck, IconClose, IconSparkle, IconStop } from './Icons';
 import { Mascot } from './Mascot';
@@ -242,34 +243,7 @@ export function JobsIndicator() {
   );
 }
 
-/** Small pop-up messages ("Zusammenfassung ist fertig"). */
+/** Unified pop-up messages (Undo, Status, and finished AI jobs). */
 export function Toaster() {
-  const toasts = useSyncExternalStore(subscribeToasts, getToasts);
-  if (!toasts.length) return null;
-  return (
-    <div className="toaster" aria-live="polite">
-      {toasts.map((t) => {
-        const job = t.jobId ? getState().data.jobs.find((j) => j.id === t.jobId) : undefined;
-        const deck = job ? getState().data.decks.find((d) => d.id === job.deckId) : undefined;
-        return (
-          <div key={t.id} className={`toast ${t.ok ? 'ok' : 'bad'}`}>
-            <span>{t.text}</span>
-            {t.to && (
-              <Link to={t.to} onClick={() => dismissToast(t.id)}>
-                {t.toLabel ?? 'Ansehen'}
-              </Link>
-            )}
-            {deck && job && t.ok && (
-              <Link to={deckUrl(getState().data, deck, JOB_TAB[job.kind])} onClick={() => dismissToast(t.id)}>
-                Ansehen
-              </Link>
-            )}
-            <button type="button" className="icon-btn" aria-label="Schließen" onClick={() => dismissToast(t.id)}>
-              <IconClose size={14} />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
+  return <UndoToast />;
 }

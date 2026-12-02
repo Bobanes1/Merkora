@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { CostHint } from './CostHint';
 import { estimate } from '../lib/costs';
-import { hasKey, materialFrom, tutorReply } from '../lib/ai';
-import { addCards, getState, updateDeck, type Deck } from '../lib/store';
-import { IconCheck, IconClose, IconCopy, IconPlus, IconRefresh, IconSend } from './Icons';
+import { hasKey, materialFrom, streamTutorReply } from '../lib/ai';
+import { addCards, getState, updateDeck, useStore, type Deck } from '../lib/store';
+import { IconCheck, IconClose, IconCopy, IconPlus, IconRefresh, IconSend, IconStop } from './Icons';
 import { Mascot, PipFace } from './Mascot';
 import { Markdown } from './Markdown';
 import { NoKeyNotice } from './NoKey';
@@ -29,6 +29,9 @@ export const TutorFace = ({ size = 64 }: { size?: number }) => <PipFace size={si
 export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [streamText, setStreamText] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+  const pipName = useStore((s) => s.data.game.pipName?.trim() || 'Pip');
   const [error, setError] = useState('');
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [savedIdx, setSavedIdx] = useState<Record<number, boolean>>({});
@@ -42,23 +45,42 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
-  }, [msgs.length, busy]);
+  }, [msgs.length, busy, streamText]);
 
   const send = async (text: string) => {
     const t = text.trim();
     if (!t || busy) return;
     setInput('');
     setError('');
+    setStreamText('');
     const history = [...deck.chat, { role: 'user' as const, content: t }];
     updateDeck(deck.id, { chat: history });
     setBusy(true);
+    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    abortRef.current = ac;
     try {
       const fresh = getState().data.decks.find((d) => d.id === deck.id) ?? deck;
-      const reply = await tutorReply(fresh.name, materialFrom(fresh.source, fresh.cards, 16000), history);
+      const reply = await streamTutorReply(
+        fresh.name,
+        materialFrom(fresh.source, fresh.cards, 16000),
+        history,
+        (partial) => setStreamText(partial),
+        ac?.signal,
+      );
+      setStreamText('');
       updateDeck(deck.id, (d) => ({ chat: [...d.chat, { role: 'assistant', content: reply.trim() || '…' }] }));
     } catch (e) {
-      setError((e as Error).message);
+      if ((e as Error).name === 'AbortError') {
+        if (streamText.trim()) {
+          const partial = streamText.trim();
+          updateDeck(deck.id, (d) => ({ chat: [...d.chat, { role: 'assistant', content: partial }] }));
+        }
+        setStreamText('');
+      } else {
+        setError((e as Error).message);
+      }
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
   };
@@ -89,7 +111,7 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
   return (
     <aside className="chat-panel" aria-label="KI-Tutor">
       <div className="chat-head">
-        <b>Tutor Pip</b>
+        <b>Tutor {pipName}</b>
         <span className="grow" />
         {msgs.length > 0 && (
           <button type="button" className="btn ghost sm" onClick={() => updateDeck(deck.id, { chat: [] })}>
@@ -150,13 +172,19 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
           )
         )}
         {busy && (
-          <div className="msg-row" role="status" aria-label="Pip denkt nach">
+          <div className="msg-row" role="status" aria-label={`${pipName} antwortet`}>
             <PipFace size={26} />
-            <div className="msg assistant typing-dots" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </div>
+            {streamText ? (
+              <div className="msg assistant msg-in">
+                <Markdown text={streamText} />
+              </div>
+            ) : (
+              <div className="msg assistant typing-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
           </div>
         )}
         {error && (
@@ -209,9 +237,15 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
             }
           }}
         />
-        <button type="submit" className="send" aria-label="Senden" disabled={!input.trim() || busy || !ready}>
-          <IconSend size={16} />
-        </button>
+        {busy ? (
+          <button type="button" className="send stop" aria-label="Antwort stoppen" title="Antwort abbrechen" onClick={() => abortRef.current?.abort()}>
+            <IconStop size={16} />
+          </button>
+        ) : (
+          <button type="submit" className="send" aria-label="Senden" disabled={!input.trim() || !ready}>
+            <IconSend size={16} />
+          </button>
+        )}
       </form>
       <CostHint
         className="chat-cost"

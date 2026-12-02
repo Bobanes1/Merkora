@@ -45,6 +45,17 @@ const COMMANDS: &[&str] = &[
     "scan_local_folder",
     "read_local_file",
     "open_local_path",
+    "set_global_shortcut",
+    "lan_sync_start",
+    "lan_sync_update_snapshot",
+    "lan_sync_take_incoming",
+    "lan_sync_stop",
+    "lan_sync_status",
+    "sync_folder_read",
+    "sync_folder_write",
+    "sync_folder_media_list",
+    "sync_folder_media_put",
+    "sync_folder_media_get",
 ];
 
 fn main() {

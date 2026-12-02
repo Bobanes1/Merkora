@@ -111,32 +111,58 @@ export function parseTextImport(
   return out;
 }
 
-// ---------- 2. Cloze syntax ({{Lücke}} / {{Lücke::Hinweis}}) ----------
+// ---------- 2. Cloze syntax ({{Lücke}}, {{Lücke::Hinweis}}, {{c1::Lücke}}, {{c1::Lücke::Hinweis}}) ----------
 
-const CLOZE_RE = /\{\{([^{}]+?)(?:::([^{}]+?))?\}\}/g;
+const CLOZE_RE = /\{\{(?:c(\d+)::)?([^{}]+?)(?:::([^{}]+?))?\}\}/g;
 
 /** True when text contains at least one Merkora cloze deletion `{{...}}`. */
-export const hasCloze = (text: string) => /\{\{[^{}]+?\}\}/.test(text);
+export const hasCloze = (text: string) => /\{\{(?:c\d+::)?[^{}]+?\}\}/.test(text);
 
-/** Renders cloze placeholders for the question side (replaces `{{ans}}` with `[ … ]` or `[ hint ]`). */
+/** Finds the next free `cN` cloze index (`1` if none exist yet). */
+export function nextClozeIndex(text: string): number {
+  let max = 0;
+  for (const m of text.matchAll(/\{\{c(\d+)::/g)) {
+    const n = Number(m[1]);
+    if (n > max) max = n;
+  }
+  return max + 1;
+}
+
+/** Wraps `[start, end]` inside `text` as `{{cN::selected}}` (or inserts `{{cN::Lücke}}` when empty). */
+export function wrapSelectionAsCloze(text: string, start: number, end: number): { text: string; index: number; caret: number } {
+  const index = nextClozeIndex(text);
+  const lo = Math.max(0, Math.min(start, end));
+  const hi = Math.min(text.length, Math.max(start, end));
+  const selected = text.slice(lo, hi);
+  const inner = selected.trim() ? selected : 'Lücke';
+  const snippet = `{{c${index}::${inner}}}`;
+  const out = text.slice(0, lo) + snippet + text.slice(hi);
+  return { text: out, index, caret: lo + snippet.length };
+}
+
+/** Renders cloze placeholders for the question side (replaces `{{ans}}` / `{{c1::ans}}` with `[ … ]` or `[ hint ]`). */
 export function renderClozeQuestion(text: string, html?: boolean): string {
   if (!hasCloze(text)) return text;
   if (html) {
-    return text.replace(CLOZE_RE, (_m, _ans: string, hint?: string) => {
-      const label = hint?.trim() ? `[ ${escapeHtml(hint.trim())} ]` : '[ … ]';
+    return text.replace(CLOZE_RE, (_m, idx: string | undefined, _ans: string, hint?: string) => {
+      const tag = idx ? `${idx}: ` : '';
+      const label = hint?.trim() ? `[ ${tag}${escapeHtml(hint.trim())} ]` : idx ? `[ …${idx} ]` : '[ … ]';
       return `<span class="cloze-blank">${label}</span>`;
     });
   }
-  return text.replace(CLOZE_RE, (_m, _ans: string, hint?: string) => (hint?.trim() ? `[ ${hint.trim()} ]` : '[ … ]'));
+  return text.replace(CLOZE_RE, (_m, idx: string | undefined, _ans: string, hint?: string) => {
+    const tag = idx ? `${idx}: ` : '';
+    return hint?.trim() ? `[ ${tag}${hint.trim()} ]` : idx ? `[ …${idx} ]` : '[ … ]';
+  });
 }
 
 /** Renders cloze deletions revealed for the answer side (highlights the filled-in words). */
 export function renderClozeAnswer(text: string, html?: boolean): string {
   if (!hasCloze(text)) return text;
   if (html) {
-    return text.replace(CLOZE_RE, (_m, ans: string) => `<span class="cloze-filled">${ans.trim()}</span>`);
+    return text.replace(CLOZE_RE, (_m, _idx: string | undefined, ans: string) => `<span class="cloze-filled">${ans.trim()}</span>`);
   }
-  return text.replace(CLOZE_RE, (_m, ans: string) => `**${ans.trim()}**`);
+  return text.replace(CLOZE_RE, (_m, _idx: string | undefined, ans: string) => `**${ans.trim()}**`);
 }
 
 // ---------- 3. Duplicate detection ----------

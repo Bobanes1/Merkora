@@ -2,8 +2,10 @@
  * In-app updates for the Android app: look for a newer release on GitHub, download its APK (Rust core)
  * and hand it to the phone's installer (MerkoraAndroid bridge in MainActivity). The person confirms "Installieren".
  */
+import { invoke } from '@tauri-apps/api/core';
 import { useSyncExternalStore } from 'react';
 import { APP_VERSION } from '../config';
+import { openExternal } from './desktop';
 
 const LATEST = 'https://github.com/Bobanes1/Merkora/releases/latest/download/latest.json';
 export const apkUrl = (v: string) => `https://github.com/Bobanes1/Merkora/releases/download/v${v}/Merkora_${v}_android.apk`;
@@ -132,8 +134,6 @@ export async function installApkUpdate(): Promise<void> {
   const v = state.version;
   const url = apkUrl(v);
   const b = bridge();
-  const { invoke } = await import('@tauri-apps/api/core');
-  const { openExternal } = await import('./desktop');
   if (!b) {
     // older app without the bridge: download in the browser
     openExternal(url);

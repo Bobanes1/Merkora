@@ -66,7 +66,18 @@
     "allow-tts-cancel",
     "allow-scan-local-folder",
     "allow-read-local-file",
-    "allow-open-local-path"
+    "allow-open-local-path",
+    "allow-set-global-shortcut",
+    "allow-lan-sync-start",
+    "allow-lan-sync-update-snapshot",
+    "allow-lan-sync-take-incoming",
+    "allow-lan-sync-stop",
+    "allow-lan-sync-status",
+    "allow-sync-folder-read",
+    "allow-sync-folder-write",
+    "allow-sync-folder-media-list",
+    "allow-sync-folder-media-put",
+    "allow-sync-folder-media-get"
   ],
   "platforms": [
     "windows",

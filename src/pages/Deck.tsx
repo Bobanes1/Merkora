@@ -1,17 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { CoverDialog, DeckCoverTile } from '../components/DeckCover';
 import { DeckSettingsModal } from '../components/DeckSettingsModal';
 import { Plant } from '../components/Plant';
 import { coverOf } from '../lib/look';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { BossRushModal } from '../components/BossRushModal';
-import { ChatPanel } from '../components/ChatPanel';
 import { ExamDialog } from '../components/ExamDialog';
 import { countdownText, nextExamForDeck } from '../lib/exams';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
-import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconDoc, IconFlame, IconHeadphones, IconMatch, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget } from '../components/Icons';
-import MatchTab from './tabs/MatchTab';
-import PathTab from './tabs/PathTab';
+import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconChevronDown, IconDoc, IconFlame, IconHeadphones, IconMatch, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget } from '../components/Icons';
+import { hasKey } from '../lib/ai';
 import { dueCards, findPath, setSettings, useData } from '../lib/store';
 import { shortName } from '../lib/deckNames';
 import { masteryPercent } from '../lib/stats';
@@ -20,16 +17,21 @@ import { Sheet } from '../components/Sheet';
 import { Mascot } from '../components/Mascot';
 import CardsTab from './tabs/CardsTab';
 import LearnTab from './tabs/LearnTab';
-import MasteryTab from './tabs/MasteryTab';
-import QuizTab from './tabs/QuizTab';
-import PracticeTab from './tabs/PracticeTab';
-import ExamTab from './tabs/ExamTab';
-import SourceTab from './tabs/SourceTab';
-import SummaryTab from './tabs/SummaryTab';
-import MindmapTab from './tabs/MindmapTab';
-import OverviewTab from './tabs/OverviewTab';
-import FeynmanTab from './tabs/FeynmanTab';
-import PodcastTab from './tabs/PodcastTab';
+
+const BossRushModal = lazy(() => import('../components/BossRushModal').then((m) => ({ default: m.BossRushModal })));
+const ChatPanel = lazy(() => import('../components/ChatPanel').then((m) => ({ default: m.ChatPanel })));
+const MatchTab = lazy(() => import('./tabs/MatchTab'));
+const PathTab = lazy(() => import('./tabs/PathTab'));
+const MasteryTab = lazy(() => import('./tabs/MasteryTab'));
+const QuizTab = lazy(() => import('./tabs/QuizTab'));
+const PracticeTab = lazy(() => import('./tabs/PracticeTab'));
+const ExamTab = lazy(() => import('./tabs/ExamTab'));
+const SourceTab = lazy(() => import('./tabs/SourceTab'));
+const SummaryTab = lazy(() => import('./tabs/SummaryTab'));
+const MindmapTab = lazy(() => import('./tabs/MindmapTab'));
+const OverviewTab = lazy(() => import('./tabs/OverviewTab'));
+const FeynmanTab = lazy(() => import('./tabs/FeynmanTab'));
+const PodcastTab = lazy(() => import('./tabs/PodcastTab'));
 
 const TABS = [
   { id: 'cards', label: 'Karten', icon: IconCards, group: 'Lernen' },
@@ -45,7 +47,8 @@ const TABS = [
   { id: 'mindmap', label: 'Mindmap', icon: IconMindmap, group: 'Verstehen' },
   { id: 'source', label: 'Material', icon: IconNote, group: 'Verstehen' },
 ] as const;
-const GROUPS = ['Lernen', 'Üben', 'Verstehen'] as const;
+const PRACTICE_TABS = ['path', 'match', 'quiz', 'practice', 'feynman', 'exam'] as const;
+const UNDERSTAND_TABS = ['summary', 'podcast', 'mindmap'] as const;
 /** Phone: "Übersicht" plus these two tabs stay visible, everything else is under "Mehr". */
 const PHONE_TABS = ['cards', 'learn'] as const;
 /** Progress lives inside "Lernen" (switch on top) – and is reachable from the header ring. */
@@ -60,36 +63,45 @@ export default function DeckPage() {
   const { ws, course, deck: deckSlug } = useParams();
   const data = useData();
   const [params, setParams] = useSearchParams();
-  const [chat, setChat] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1280 && !document.documentElement.classList.contains('phone'));
+  const [chat, setChat] = useState(
+    () => hasKey('chat') && typeof window !== 'undefined' && window.innerWidth >= 1280 && !document.documentElement.classList.contains('phone'),
+  );
   const { workspace, course: crs, deck } = findPath(data, ws, course, deckSlug);
   const tabParam = params.get('tab') as TabId | null;
   // phone: a deck opens on its overview with all modes; on the PC on the card list
   const phone = usePhone();
   const tab: TabId = tabParam && VALID.includes(tabParam) && !(tabParam === 'overview' && !phone) ? tabParam : phone ? 'overview' : 'cards';
   const barTab = tab === 'mastery' ? 'learn' : tab;
-  const setTab = (t: TabId) => setParams({ tab: t });
+  const setTab = (t: TabId) => {
+    setOpenGroup(null);
+    setParams({ tab: t });
+  };
   const [examDialog, setExamDialog] = useState(false);
   const [moreTabs, setMoreTabs] = useState(false);
+  const [openGroup, setOpenGroup] = useState<'practice' | 'understand' | null>(null);
   const [menu, setMenu] = useState(false);
   const [coverDialog, setCoverDialog] = useState(false);
   const [deckSettings, setDeckSettings] = useState(false);
   const [bossOpen, setBossOpen] = useState(false);
   const [customRound, setCustomRound] = useState<{ ids: string[]; label: string } | null>(null);
-  // the tab bar scrolls sideways when it does not fit: a soft fade on the right shows there is more
   const tabsRef = useRef<HTMLDivElement>(null);
-  const [tabsOverflow, setTabsOverflow] = useState(false);
-  const checkTabs = useCallback(() => {
-    const t = tabsRef.current;
-    setTabsOverflow(!!t && t.scrollWidth - t.clientWidth - t.scrollLeft > 4);
-  }, []);
+  const checkTabs = useCallback(() => undefined, []);
+
   useEffect(() => {
-    const t = tabsRef.current;
-    if (!t || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(checkTabs);
-    ro.observe(t);
-    checkTabs();
-    return () => ro.disconnect();
-  }, [checkTabs, deck?.id, phone]);
+    if (!openGroup) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest('.tab-dropdown')) setOpenGroup(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenGroup(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [openGroup]);
 
   useEffect(() => {
     if (deck) document.title = `${deck.name} – Merkora`;
@@ -200,27 +212,93 @@ export default function DeckPage() {
             })()}
           </div>
         ) : (
-        <div className={`tabs tab-groups${tabsOverflow ? ' overflowing' : ''}`} role="tablist" ref={tabsRef} onScroll={checkTabs}>
-          {GROUPS.map((g) => (
-            <div key={g} className="tab-group" role="presentation" aria-label={g}>
-              {TABS.filter((t) => t.group === g).map((t) => (
+        <div className="tabs tab-compact" role="tablist" ref={tabsRef} onScroll={checkTabs}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={barTab === 'learn'}
+            className={`tab mode-learn ${barTab === 'learn' ? 'on' : ''}`}
+            onClick={() => setTab('learn')}
+          >
+            <IconPlay size={14} />
+            <span>Lernen{due > 0 ? ` (${due})` : ''}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={barTab === 'cards'}
+            className={`tab mode-cards ${barTab === 'cards' ? 'on' : ''}`}
+            onClick={() => setTab('cards')}
+          >
+            <IconCards size={14} />
+            <span>Karten ({deck.cards.length})</span>
+          </button>
+          {(
+            [
+              { key: 'practice' as const, label: 'Üben', icon: IconPractice, ids: PRACTICE_TABS as readonly string[] },
+              { key: 'understand' as const, label: 'Verstehen', icon: IconDoc, ids: UNDERSTAND_TABS as readonly string[] },
+            ] as const
+          ).map((grp) => {
+            const items = TABS.filter((t) => grp.ids.includes(t.id));
+            const activeSub = items.find((t) => t.id === barTab);
+            const hasContent = (id: string) =>
+              (id === 'summary' && !!deck.summary) ||
+              (id === 'podcast' && (deck.podcast?.length ?? 0) > 0) ||
+              (id === 'mindmap' && !!deck.mindmap) ||
+              (id === 'quiz' && (deck.quiz?.length ?? 0) > 0) ||
+              (id === 'practice' && (deck.practice?.length ?? 0) > 0) ||
+              (id === 'exam' && !!deck.mockExam) ||
+              (id === 'path' && Object.keys(deck.path ?? {}).length > 0);
+            const groupReadyCount = items.filter((t) => hasContent(t.id)).length;
+            const isOpen = openGroup === grp.key;
+            return (
+              <div key={grp.key} className="tab-dropdown">
                 <button
-                  key={t.id}
                   type="button"
                   role="tab"
-                  aria-selected={barTab === t.id}
-                  className={`tab mode-${t.id} ${barTab === t.id ? 'on' : ''}`}
-                  onClick={() => setTab(t.id)}
+                  aria-expanded={isOpen}
+                  aria-haspopup="menu"
+                  aria-selected={!!activeSub}
+                  className={`tab ${activeSub ? `mode-${activeSub.id} on` : ''}`}
+                  onClick={() => setOpenGroup(isOpen ? null : grp.key)}
                 >
-                  <t.icon size={14} />
-                  <span>
-                    {t.label}
-                    {t.id === 'source' && (deck.files?.length ?? 0) > 0 ? ` (${deck.files!.length})` : ''}
-                  </span>
+                  {activeSub ? <activeSub.icon size={14} /> : <grp.icon size={14} />}
+                  <span>{activeSub ? `${grp.label}: ${activeSub.label}` : grp.label}</span>
+                  {groupReadyCount > 0 && !activeSub && <i className="tab-presence-dot" title={`${groupReadyCount} vorbereitet`} />}
+                  <IconChevronDown size={13} />
                 </button>
-              ))}
-            </div>
-          ))}
+                {isOpen && (
+                  <div className="tab-dropdown-menu" role="menu">
+                    {items.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="menuitem"
+                        className={`mode-${t.id}${barTab === t.id ? ' on' : ''}`}
+                        onClick={() => setTab(t.id)}
+                      >
+                        <t.icon size={15} />
+                        <span className="grow">{t.label}</span>
+                        {hasContent(t.id) && <i className="tab-presence-dot" title="Inhalt vorhanden" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={barTab === 'source'}
+            className={`tab mode-source ${barTab === 'source' ? 'on' : ''}`}
+            onClick={() => setTab('source')}
+          >
+            <IconNote size={14} />
+            <span>
+              Material{(deck.files?.length ?? 0) > 0 ? ` (${deck.files!.length})` : ''}
+            </span>
+          </button>
         </div>
         )}
         {barTab === 'learn' && !phone && (
@@ -246,28 +324,30 @@ export default function DeckPage() {
           </div>
         )}
         <div className="tab-body">
-          {tab === 'overview' && <OverviewTab deck={deck} onOpen={(t) => setTab(t as TabId)} />}
-          {tab === 'cards' && <CardsTab deck={deck} onLearn={() => (setCustomRound(null), setTab('learn'))} onPracticeIds={launchCustom} />}
-          {tab === 'learn' && <LearnTab deck={deck} onDone={() => setTab('mastery')} customRound={customRound} onClearCustom={() => setCustomRound(null)} />}
-          {tab === 'path' && <PathTab key={deck.id} deck={deck} />}
-          {tab === 'match' && <MatchTab key={deck.id} deck={deck} />}
-          {tab === 'mastery' && (
-            <MasteryTab
-              deck={deck}
-              reviews={deckReviews}
-              onLearn={() => (setCustomRound(null), setTab('learn'))}
-              onProblems={() => setParams({ tab: 'cards', filter: 'leech' })}
-              onPracticeIds={launchCustom}
-            />
-          )}
-          {tab === 'summary' && <SummaryTab deck={deck} />}
-          {tab === 'podcast' && <PodcastTab key={deck.id} deck={deck} />}
-          {tab === 'mindmap' && <MindmapTab deck={deck} onCards={(term) => setParams({ tab: 'cards', q: term })} />}
-          {tab === 'quiz' && <QuizTab deck={deck} />}
-          {tab === 'feynman' && <FeynmanTab key={deck.id} deck={deck} />}
-          {tab === 'exam' && <ExamTab deck={deck} />}
-          {tab === 'practice' && <PracticeTab deck={deck} />}
-          {tab === 'source' && <SourceTab deck={deck} onStudyCards={launchCustom} />}
+          <Suspense fallback={<div className="tool-skeleton" aria-busy="true" />}>
+            {tab === 'overview' && <OverviewTab deck={deck} onOpen={(t) => setTab(t as TabId)} />}
+            {tab === 'cards' && <CardsTab deck={deck} onLearn={() => (setCustomRound(null), setTab('learn'))} onPracticeIds={launchCustom} />}
+            {tab === 'learn' && <LearnTab deck={deck} onDone={() => setTab('mastery')} customRound={customRound} onClearCustom={() => setCustomRound(null)} />}
+            {tab === 'path' && <PathTab key={deck.id} deck={deck} />}
+            {tab === 'match' && <MatchTab key={deck.id} deck={deck} />}
+            {tab === 'mastery' && (
+              <MasteryTab
+                deck={deck}
+                reviews={deckReviews}
+                onLearn={() => (setCustomRound(null), setTab('learn'))}
+                onProblems={() => setParams({ tab: 'cards', filter: 'leech' })}
+                onPracticeIds={launchCustom}
+              />
+            )}
+            {tab === 'summary' && <SummaryTab deck={deck} />}
+            {tab === 'podcast' && <PodcastTab key={deck.id} deck={deck} />}
+            {tab === 'mindmap' && <MindmapTab deck={deck} onCards={(term) => setParams({ tab: 'cards', q: term })} />}
+            {tab === 'quiz' && <QuizTab deck={deck} />}
+            {tab === 'feynman' && <FeynmanTab key={deck.id} deck={deck} />}
+            {tab === 'exam' && <ExamTab deck={deck} />}
+            {tab === 'practice' && <PracticeTab deck={deck} />}
+            {tab === 'source' && <SourceTab deck={deck} onStudyCards={launchCustom} />}
+          </Suspense>
         </div>
       </div>
       {phone && tab !== 'learn' && tab !== 'overview' && (
@@ -315,16 +395,22 @@ export default function DeckPage() {
           </div>
         </Sheet>
       )}
-      {chat && <ChatPanel deck={deck} onClose={() => setChat(false)} />}
+      {chat && (
+        <Suspense fallback={null}>
+          <ChatPanel deck={deck} onClose={() => setChat(false)} />
+        </Suspense>
+      )}
       {examDialog && <ExamDialog presetDeckId={deck.id} onClose={() => setExamDialog(false)} />}
       {coverDialog && <CoverDialog deck={deck} onClose={() => setCoverDialog(false)} />}
       {deckSettings && <DeckSettingsModal deck={deck} onClose={() => setDeckSettings(false)} />}
       {bossOpen && (
-        <BossRushModal
-          deck={deck}
-          onClose={() => setBossOpen(false)}
-          onReviewMissed={(ids) => launchCustom(ids, 'Bosskampf-Lücken')}
-        />
+        <Suspense fallback={null}>
+          <BossRushModal
+            deck={deck}
+            onClose={() => setBossOpen(false)}
+            onReviewMissed={(ids) => launchCustom(ids, 'Bosskampf-Lücken')}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -1,7 +1,8 @@
-import type { ReactElement } from 'react';
-import { AQUA_ITEMS, aquaStats, progressOf, unlockedBy, type AquaItem } from '../lib/aquarium';
+import { useState, type ReactElement } from 'react';
+import { AQUA_FACTS, AQUA_ITEMS, PIP_ACCESSORIES, aquaStats, progressOf, unlockedAccessories, unlockedBy, type AquaItem } from '../lib/aquarium';
 import { pushToast } from '../lib/jobs';
-import { getState, subscribe, update, useStore } from '../lib/store';
+import { getState, setPipCustomization, subscribe, update, useStore } from '../lib/store';
+import { Mascot } from './Mascot';
 import { playUi } from '../lib/uiSound';
 
 /** Friendly little drawings (60×40 box) for the inhabitants. */
@@ -198,6 +199,11 @@ export function Aquarium({ compact = false }: { compact?: boolean }) {
   const stats = aquaStats(data);
   const inside = AQUA_ITEMS.filter((i) => have[i.id]);
   const waiting = AQUA_ITEMS.filter((i) => !have[i.id]);
+  const [selectedFact, setSelectedFact] = useState<{ id: string; name: string; text: string } | null>(null);
+  const [nameDraft, setNameDraft] = useState(data.game.pipName ?? 'Pip');
+  const unlockedAccs = unlockedAccessories(stats);
+  const activeAcc = data.game.pipAccessory ?? 'none';
+
   return (
     <div className={`aquarium ${compact ? 'compact' : ''}`}>
       <div className="aq-tank" role="img" aria-label={`Dein Aquarium mit ${inside.length} von ${AQUA_ITEMS.length} Bewohnern`}>
@@ -209,13 +215,31 @@ export function Aquarium({ compact = false }: { compact?: boolean }) {
           <i />
         </span>
         {inside.map((i, k) => (
-          <span key={i.id} className={`aq-item ${i.kind}`} style={{ left: `${i.x}%`, top: `${i.y}%`, animationDelay: `${-k * 1.7}s` }} title={i.name}>
+          <button
+            type="button"
+            key={i.id}
+            className={`aq-item aq-btn ${i.kind}${selectedFact?.id === i.id ? ' active' : ''}`}
+            style={{ left: `${i.x}%`, top: `${i.y}%`, animationDelay: `${-k * 1.7}s` }}
+            title={`${i.name} – klicken für Fun-Fact`}
+            aria-label={`${i.name}: Wissenstipp anzeigen`}
+            onClick={() => setSelectedFact({ id: i.id, name: i.name, text: AQUA_FACTS[i.id] ?? i.how })}
+          >
             <Creature item={i} />
-          </span>
+          </button>
         ))}
         <span className="aq-sand" aria-hidden="true" />
         {!inside.length && <p className="aq-empty">Noch leer – lerne deine erste Karte, dann zieht die erste Muschel ein.</p>}
       </div>
+      {selectedFact && (
+        <div className="aq-fact-bubble" role="status">
+          <span>
+            <b>{selectedFact.name}:</b> {selectedFact.text}
+          </span>
+          <button type="button" className="icon-btn sm" aria-label="Hinweis schließen" onClick={() => setSelectedFact(null)}>
+            ×
+          </button>
+        </div>
+      )}
       {compact && (
         <span className="aq-count">
           {inside.length} von {AQUA_ITEMS.length} Bewohnern
@@ -224,8 +248,49 @@ export function Aquarium({ compact = false }: { compact?: boolean }) {
       {!compact && (
         <>
           <p className="muted small">
-            {inside.length} von {AQUA_ITEMS.length} Bewohnern
+            {inside.length} von {AQUA_ITEMS.length} Bewohnern · Tipp auf ein Tier für einen Lerntipp!
           </p>
+          <div className="pip-customize-panel">
+            <Mascot who="pip" mood="happy" size={64} />
+            <div className="grow min0">
+              <div className="row-gap" style={{ flexWrap: 'wrap', marginBottom: 6 }}>
+                <label className="small muted" htmlFor="pip-name-in">
+                  Begleiter-Name:
+                </label>
+                <input
+                  id="pip-name-in"
+                  className="input sm"
+                  style={{ maxWidth: 160 }}
+                  maxLength={24}
+                  value={nameDraft}
+                  placeholder="Pip"
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onBlur={() => setPipCustomization({ pipName: nameDraft.trim() || undefined })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') setPipCustomization({ pipName: nameDraft.trim() || undefined });
+                  }}
+                />
+              </div>
+              <div className="chips">
+                {PIP_ACCESSORIES.map((acc) => {
+                  const ok = unlockedAccs.includes(acc.id);
+                  return (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      disabled={!ok}
+                      className={`chip sm${activeAcc === acc.id ? ' on' : ''}`}
+                      title={ok ? acc.how : `Gesperrt: ${acc.how}`}
+                      onClick={() => setPipCustomization({ pipAccessory: acc.id })}
+                    >
+                      {acc.label}
+                      {!ok && ' 🔒'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
           <ul className="aq-list">
             {waiting.map((i) => {
               const p = progressOf(i, stats);

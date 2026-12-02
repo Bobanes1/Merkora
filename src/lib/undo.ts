@@ -64,11 +64,83 @@ export function restoreChange(before: Data, after: Data, current: Data): Data {
   return out;
 }
 
+export type AppToast = {
+  id: string;
+  text: string;
+  ok?: boolean;
+  undo?: () => void;
+  to?: string;
+  toLabel?: string;
+  jobId?: string;
+  sticky?: boolean;
+};
+
 type Offer = { id: number; text: string; undo?: () => void };
+
+let toasts: AppToast[] = [];
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let offer: Offer | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
+
+export const getAppToasts = () => toasts;
+
+export function subscribeAppToasts(l: () => void) {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
+export function dismissAppToast(id: string) {
+  const t = timers.get(id);
+  if (t) {
+    clearTimeout(t);
+    timers.delete(id);
+  }
+  const prevLen = toasts.length;
+  toasts = toasts.filter((x) => x.id !== id);
+  if (offer && String(offer.id) === id) offer = null;
+  if (toasts.length !== prevLen) emit();
+}
+
+export function pushAppToast(input: Omit<AppToast, 'id'> & { ms?: number }): string {
+  const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const { ms, ...rest } = input;
+  const toast: AppToast = { ok: true, ...rest, id };
+  // Keep stack tidy (max 4 non-sticky toasts visible)
+  toasts = [...toasts.slice(-3), toast];
+  emit();
+  if (!toast.sticky) {
+    const wait = ms ?? (toast.undo ? 8000 : toast.jobId ? 9000 : 4000);
+    timers.set(
+      id,
+      setTimeout(() => dismissAppToast(id), wait),
+    );
+  }
+  return id;
+}
+
+/** Shows a toast with a custom undo callback for a few seconds. */
+export function undoableAction(text: string, onUndo: () => void, ms = 7500) {
+  // Replace any previous ephemeral undo/notify toast so rapid edits stay calm
+  for (const prev of toasts) {
+    if (prev.undo && !prev.sticky) dismissAppToast(prev.id);
+  }
+  let done = false;
+  const id = pushAppToast({
+    text,
+    ok: true,
+    ms,
+    undo: () => {
+      if (done) return;
+      done = true;
+      onUndo();
+      dismissAppToast(id);
+    },
+  });
+}
 
 /** Runs a (deleting) action now and offers „Rückgängig“ for 8 seconds. */
 export function undoable(text: string, run: () => void) {
@@ -77,44 +149,38 @@ export function undoable(text: string, run: () => void) {
   const after = getState().data;
   if (before === after) return;
   clearTimeout(timer);
-  const id = Date.now();
-  offer = {
-    id,
-    text,
-    undo: () => {
-      update((d) => restoreChange(before, after, d));
-      dismissUndo();
-    },
+  const numId = Date.now();
+  const undoFn = () => {
+    update((d) => restoreChange(before, after, d));
+    dismissUndo();
   };
-  emit();
-  timer = setTimeout(() => offer?.id === id && dismissUndo(), 8000);
+  offer = { id: numId, text, undo: undoFn };
+  undoableAction(text, undoFn, 8000);
 }
 
 /** Shows a quiet status confirmation toast for a few seconds. */
 export function notify(text: string, ms = 3500) {
   clearTimeout(timer);
-  const id = Date.now();
-  offer = { id, text };
-  emit();
-  timer = setTimeout(() => offer?.id === id && dismissUndo(), ms);
+  const numId = Date.now();
+  offer = { id: numId, text };
+  pushAppToast({ text, ok: true, ms });
 }
 
 export function dismissUndo() {
   clearTimeout(timer);
   offer = null;
+  for (const prev of toasts) {
+    if (prev.undo && !prev.sticky) dismissAppToast(prev.id);
+  }
   emit();
 }
 
 export const currentOffer = () => offer;
 
+export function useAppToasts(): AppToast[] {
+  return useSyncExternalStore(subscribeAppToasts, getAppToasts);
+}
+
 export function useUndoOffer() {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => {
-        listeners.delete(l);
-      };
-    },
-    () => offer,
-  );
+  return useSyncExternalStore(subscribeAppToasts, () => offer);
 }

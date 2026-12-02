@@ -43,6 +43,12 @@ const TradingSimTool = lazy(() => import('../components/tools/TradingSimTool').t
 const PianoTool = lazy(() => import('../components/tools/PianoTool').then((m) => ({ default: m.PianoTool })));
 const VisualLibraryTool = lazy(() => import('../components/tools/VisualLibraryTool').then((m) => ({ default: m.VisualLibraryTool })));
 const WhiteboardTool = lazy(() => import('../components/tools/WhiteboardTool').then((m) => ({ default: m.WhiteboardTool })));
+const TimetableTool = lazy(() => import('../components/tools/TimetableTool').then((m) => ({ default: m.TimetableTool })));
+const PdfToolsTool = lazy(() => import('../components/tools/PdfToolsTool').then((m) => ({ default: m.PdfToolsTool })));
+const PhysicsLabTool = lazy(() => import('../components/tools/PhysicsLabTool').then((m) => ({ default: m.PhysicsLabTool })));
+const ChemistryLabTool = lazy(() => import('../components/tools/ChemistryLabTool').then((m) => ({ default: m.ChemistryLabTool })));
+const TimelineStudioTool = lazy(() => import('../components/tools/TimelineStudioTool').then((m) => ({ default: m.TimelineStudioTool })));
+const DiagramStudioTool = lazy(() => import('../components/tools/DiagramStudioTool').then((m) => ({ default: m.DiagramStudioTool })));
 
 const RECENT_KEY = 'merkora.recentTools';
 
@@ -304,6 +310,18 @@ export default function Tools() {
       {tab === 'trading' && <TradingSimTool />}
 
       {tab === 'piano' && <PianoTool />}
+
+      {tab === 'timetable' && <TimetableTool />}
+
+      {tab === 'pdftools' && <PdfToolsTool />}
+
+      {tab === 'physics' && <PhysicsLabTool />}
+
+      {tab === 'chemistry' && <ChemistryLabTool />}
+
+      {tab === 'timeline' && <TimelineStudioTool />}
+
+      {tab === 'diagrams' && <DiagramStudioTool />}
       </Suspense>
     </div>
   );

@@ -1,6 +1,6 @@
 [package]
 name = "merkora"
-version = "0.16.1"
+version = "0.16.2"
 description = "Merkora – Lernen mit Karteikarten, Lernpfad und KI"
 authors = ["Merkora"]
 edition = "2021"
@@ -50,6 +50,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
 sha2 = "0.10"
 flate2 = "1"
 tar = "0.4"

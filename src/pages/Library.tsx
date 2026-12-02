@@ -1,10 +1,10 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { DeckCoverOf } from '../components/DeckCover';
 import { DeckSettingsModal } from '../components/DeckSettingsModal';
 import { Mascot } from '../components/Mascot';
 import { isLeech } from '../lib/cardLinks';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
-import { undoable } from '../lib/undo';
+import { notify, undoable } from '../lib/undo';
 import { accentFor } from '../lib/util';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CreateWithAI } from '../components/CreateWithAI';
@@ -16,6 +16,7 @@ import {
   IconChevron,
   IconChevronDown,
   IconDoc,
+  IconDownload,
   IconEdit,
   IconFolder,
   IconGrid,
@@ -31,9 +32,12 @@ import {
   IconStar,
   IconStarLine,
   IconTrash,
+  IconUpload,
 } from '../components/Icons';
 import { ConfirmModal, Modal, PromptModal } from '../components/Modal';
 import { NewDeckModal } from '../components/NewDeck';
+import { LectureRecorderModal } from '../components/LectureRecorderModal';
+import { SemesterRecapModal } from '../components/SemesterRecapModal';
 import { SessionBuilder } from '../components/SessionBuilder';
 import { StartSkillModal } from '../components/StartSkillModal';
 import { StudySession, type SessionItem } from '../components/StudySession';
@@ -48,7 +52,9 @@ import { CourseSkills } from '../components/CourseSkills';
 
 const HomeworkStudio = lazy(() => import('../components/tools/HomeworkStudio').then((m) => ({ default: m.HomeworkStudio })));
 const KnowledgeGraphView = lazy(() => import('../components/KnowledgeGraphView').then((m) => ({ default: m.KnowledgeGraphView })));
+const CardsTab = lazy(() => import('./tabs/CardsTab'));
 import { useHomeworkDocs } from '../lib/useHomework';
+import { exportCourseBundle, importCourseBundleMedia, materializeCourseBundle } from '../lib/shareBundles';
 import { usePhone } from '../lib/phone';
 import {
   addCourse,
@@ -60,6 +66,7 @@ import {
   deleteFolder,
   deleteWorkspace,
   dueCards,
+  importBundledCourse,
   moveDeck,
   newCardsLeft,
   renameCourse,
@@ -78,9 +85,8 @@ import {
   type Folder,
   type Workspace,
 } from '../lib/store';
-import { uniqueSlug } from '../lib/util';
+import { download, uniqueSlug } from '../lib/util';
 import { shortNames } from '../lib/deckNames';
-import CardsTab from './tabs/CardsTab';
 
 type Dialog =
   | { kind: 'ws' }
@@ -97,6 +103,7 @@ type Dialog =
   | { kind: 'del-course'; course: Course }
   | { kind: 'del-deck'; id: string; name: string }
   | { kind: 'del-folder'; course: Course; folder: Folder }
+  | { kind: 'recap'; course: Course; viewOnly?: boolean }
   | { kind: 'exam' }
   | null;
 
@@ -109,10 +116,29 @@ export default function Library() {
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [create, setCreate] = useState<{ courseId?: string; back?: Course } | null>(null);
+  const [lectureRec, setLectureRec] = useState<string | null>(null);
   const [builder, setBuilder] = useState(false);
   const [session, setSession] = useState<{ title: string; items: SessionItem[] } | null>(null);
   const [libQuery, setLibQuery] = useState('');
   const [libFilter, setLibFilter] = useState<LibFilter>('all');
+  const importCourseRef = useRef<HTMLInputElement>(null);
+
+  const importCourseFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const parsed = JSON.parse(await f.text()) as unknown;
+      const targetWs = workspace ?? data.workspaces[0] ?? addWorkspace('Studium');
+      const mat = materializeCourseBundle(parsed, targetWs.id, data.courses);
+      await importCourseBundleMedia(mat.media);
+      importBundledCourse(mat);
+      notify(`Fach „${mat.course.name}“ (${mat.decks.length} Decks) importiert`);
+      navigate(`/library/${targetWs.slug}/${mat.course.slug}`);
+    } catch (err) {
+      notify(`Import fehlgeschlagen: ${(err as Error).message}`);
+    }
+  };
 
   const workspace = ws ? data.workspaces.find((w) => w.slug === ws) : undefined;
   const crs = workspace && course ? data.courses.find((c) => c.workspaceId === workspace.id && c.slug === course) : undefined;
@@ -231,12 +257,19 @@ export default function Library() {
               <button type="button" className="btn outline" onClick={() => setCreate({})}>
                 <IconSparkle size={16} /> Mit KI erstellen
               </button>
+              <button type="button" className="btn outline" onClick={() => setLectureRec('')} title="Vorlesung live aufnehmen oder Audiodatei in Karten verwandeln">
+                🎙 Audio / Vorlesung
+              </button>
+              <button type="button" className="btn outline" onClick={() => importCourseRef.current?.click()} title="Geteiltes Fach (.merkora-course) importieren">
+                <IconUpload size={16} /> Fach importieren
+              </button>
+              <input ref={importCourseRef} type="file" accept=".merkora-course,.json" hidden onChange={(e) => void importCourseFile(e)} />
               {workspace ? (
-                <button type="button" className="btn primary" onClick={() => setDialog({ kind: 'course', ws: workspace })}>
+                <button type="button" className="btn outline" onClick={() => setDialog({ kind: 'course', ws: workspace })}>
                   <IconPlus size={16} /> Neues Fach
                 </button>
               ) : (
-                <button type="button" className="btn primary" onClick={() => setDialog({ kind: 'ws' })}>
+                <button type="button" className="btn outline" onClick={() => setDialog({ kind: 'ws' })}>
                   <IconPlus size={16} /> Neuer Workspace
                 </button>
               )}
@@ -417,6 +450,19 @@ export default function Library() {
         <ConfirmModal title="Deck löschen?" text={`„${dialog.name}“ mit allen Karten wird gelöscht.`} onClose={() => setDialog(null)} onConfirm={() => deleteDeck(dialog.id)} />
       )}
       {dialog?.kind === 'exam' && <ExamDialog onClose={() => setDialog(null)} />}
+      {lectureRec !== null && <LectureRecorderModal courseId={lectureRec || undefined} onClose={() => setLectureRec(null)} />}
+      {dialog?.kind === 'recap' && (
+        <SemesterRecapModal
+          data={data}
+          course={dialog.course}
+          viewOnly={dialog.viewOnly}
+          onConfirm={(summary) => {
+            toggleArchiveCourse(dialog.course.id, summary);
+            notify(`„${dialog.course.name}“ ins Semester-Archiv gelegt`);
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {create && (
         <CreateWithAI
           courseId={create.courseId}
@@ -518,7 +564,18 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
         <button type="button" className={'icon-btn' + (course.pinned ? ' on' : '')} aria-label={course.pinned ? 'Lösen' : 'Anheften'} title={course.pinned ? 'Nicht mehr anheften' : 'Oben anheften'} onClick={() => togglePinCourse(course.id)}>
           {course.pinned ? <IconStar size={14} /> : <IconStarLine size={14} />}
         </button>
-        <button type="button" className="icon-btn" aria-label={course.archived ? 'Aus Archiv holen' : 'Archivieren'} title={course.archived ? 'Aus Archiv holen' : 'Fach archivieren'} onClick={() => toggleArchiveCourse(course.id)}>
+        {course.archived && (
+          <button type="button" className="btn ghost sm" onClick={() => setDialog({ kind: 'recap', course, viewOnly: true })} title="Semester-Rückblick ansehen">
+            Rückblick
+          </button>
+        )}
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={course.archived ? 'Aus Archiv holen' : 'Archivieren'}
+          title={course.archived ? 'Aus Archiv holen' : 'Semester abschließen & archivieren'}
+          onClick={() => (course.archived ? toggleArchiveCourse(course.id) : setDialog({ kind: 'recap', course }))}
+        >
           <IconFolder size={14} />
         </button>
         <button type="button" className="icon-btn" aria-label="Fach umbenennen" onClick={() => setDialog({ kind: 'rename-course', course })}>
@@ -985,6 +1042,26 @@ function CourseView({
                   <button type="button" role="menuitem" className="nav-c5" onClick={() => (setNewMenu(false), openTab('docs'))}>
                     <IconFolder size={15} /> Material hochladen
                   </button>
+                  <div className="cards-menu-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="nav-c1"
+                    onClick={() => {
+                      setNewMenu(false);
+                      void exportCourseBundle(data, course.id, false).then((bundle) => {
+                        download(`${course.slug || 'fach'}.merkora-course`, JSON.stringify(bundle, null, 2));
+                        notify(`Fach-Paket „${course.name}.merkora-course“ erstellt`);
+                      });
+                    }}
+                  >
+                    <IconDownload size={15} /> Fach teilen (.merkora-course)
+                  </button>
+                  {!course.archived && (
+                    <button type="button" role="menuitem" className="nav-c6" onClick={() => (setNewMenu(false), setDialog({ kind: 'recap', course }))}>
+                      <IconFolder size={15} /> Semester-Archiv &amp; Rückblick
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1194,7 +1271,7 @@ function CourseView({
                   <>
                     <p className="muted">Lege direkt ein Deck an, erstelle Karten mit KI oder lade zuerst Unterlagen hoch.</p>
                     <div className="row-gap" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
-                      <button type="button" className="btn primary" onClick={() => setDialog({ kind: 'deck', course })}>
+                      <button type="button" className="btn outline" onClick={() => setDialog({ kind: 'deck', course })}>
                         <IconPlus size={16} /> Neues Deck
                       </button>
                       <button type="button" className="btn outline" onClick={() => openTab('docs')}>
@@ -1225,7 +1302,9 @@ function CourseView({
                       </button>
                     </div>
                   </div>
-                  <CardsTab key={deck.id} deck={deck} embedded onLearn={() => navigate(deckUrl(data, deck, 'learn'))} />
+                  <Suspense fallback={<div className="tool-skeleton" aria-busy="true" />}>
+                    <CardsTab key={deck.id} deck={deck} embedded onLearn={() => navigate(deckUrl(data, deck, 'learn'))} />
+                  </Suspense>
                 </>
               ) : (
                 <div className="empty">

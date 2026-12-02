@@ -5,7 +5,7 @@
 import { pathProgress, totalXp, xpStreak } from './path';
 import { lessonDone, skillComplete } from './skills';
 import { masteryPercent, streak } from './stats';
-import type { Data } from './store';
+import type { Data, PipAccessory } from './store';
 
 export type AquaStats = {
   cards: number;
@@ -60,6 +60,43 @@ export const AQUA_ITEMS: AquaItem[] = [
   { id: 'goldfish', name: 'Goldfisch', kind: 'swim', how: 'Schaffe einen ganzen Skill bis zum Ziel', stat: 'skillsCompleted', need: 1, x: 28, y: 36 },
   { id: 'dolphin', name: 'Pips Freund Flo', kind: 'swim', how: 'Lerne 30 Tage in Folge', stat: 'streak', need: 30, x: 80, y: 12 },
 ];
+
+/** Short fun facts / study tips shown when clicking an unlocked aquarium inhabitant. */
+export const AQUA_FACTS: Record<string, string> = {
+  shell: 'Muscheln wachsen Schicht für Schicht – genau wie dein Langzeitgedächtnis bei jeder Wiederholung!',
+  weed: 'Seegras bindet CO₂ und gibt Struktur – wie gute Stichpunkte vor dem Lernen.',
+  starfish: 'Seesterne haben fünf Arme – denk beim Abrufen an 5 Kernbegriffe.',
+  clownfish: 'Clownfische fühlen sich in ihrer Anemone sicher – vertraute Lernroutinen geben Sicherheit.',
+  crab: 'Krabben packen Aufgaben beidhändig an – genau wie deine abgehakten To-dos!',
+  coral: 'Korallenriffe entstehen durch Ausdauer – wie ein gemeistertes Kartendeck.',
+  jelly: 'Quallen treiben im Rhythmus der Wellen – 25 Min. Fokus, 5 Min. Pause.',
+  bluefish: 'Doktorfische bleiben in Bewegung – aktive Abfrage schlägt passives Lesen jedes Mal.',
+  seahorse: 'Seepferdchen heißen im Gehirn „Hippocampus“ – deine Schaltzentrale für neue Erinnerungen!',
+  octopus: 'Kraken sind Meister im Problemlösen – genau wie Praxis-Skills.',
+  puffer: 'Wenn es mal zu viel Stoff wird: kurz durchatmen und Wissen in kleine Häppchen teilen.',
+  chest: 'Eine bestandene Probeprüfung ist der beste Test vor dem Ernstfall!',
+  turtle: 'Meeresschildkröten reisen tausende Kilometer – Schritt für Schritt ans Semesterziel.',
+  anemone: 'Zusammen stark: Verknüpfe Karten, Skripte und Aufgaben in deinen Fächern.',
+  snail: 'Steter Tropfen höhlt den Stein – kleine tägliche Häppchen schlagen jeden Lernmarathon.',
+  ray: 'Mantarochen gleiten mühelos – irgendwann sitzen auch schwere Konzepte ganz selbstverständlich.',
+  whale: 'Blauwale merken sich Lieder über Ozeane hinweg – 1.000 Karten sind ein echtes Wissensfundament!',
+  goldfish: 'Fokus schlägt Mythos: Dein Gedächtnis wächst mit jeder Skill-Stufe weiter.',
+  dolphin: 'Delfine lernen spielerisch im Team – Flo & dein Begleiter feuern dich an!',
+};
+
+export type AccessoryMeta = { id: PipAccessory; label: string; how: string; stat: keyof AquaStats; need: number };
+export const PIP_ACCESSORIES: AccessoryMeta[] = [
+  { id: 'none', label: 'Standard', how: 'Immer verfügbar', stat: 'cards', need: 0 },
+  { id: 'headphones', label: 'Kopfhörer', how: 'Lerne 25 Karten', stat: 'cards', need: 25 },
+  { id: 'goggles', label: 'Taucherbrille', how: 'Lerne 3 Tage in Folge', stat: 'streak', need: 3 },
+  { id: 'coffee', label: 'Kaffeetasse', how: 'Lerne 5 Stunden insgesamt', stat: 'minutes', need: 300 },
+  { id: 'gradcap', label: 'Doktorhut', how: 'Bestehe eine Probeprüfung', stat: 'mockPassed', need: 1 },
+  { id: 'crown', label: 'Krone', how: 'Schließe einen ganzen Skill ab', stat: 'skillsCompleted', need: 1 },
+];
+
+export function unlockedAccessories(s: AquaStats): PipAccessory[] {
+  return PIP_ACCESSORIES.filter((a) => s[a.stat] >= a.need).map((a) => a.id);
+}
 
 /** Which items the numbers unlock (pure). */
 export function unlockedBy(s: AquaStats): string[] {

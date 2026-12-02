@@ -3624,13 +3624,20 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const uniqueIds = new Set(TC.TOOL_CATALOG.map((t) => t.id));
   const validGroups = new Set(TC.TOOL_GROUPS.map((g) => g.id));
   ok(
-    TC.TOOL_CATALOG.length === 21 &&
-      uniqueIds.size === 21 &&
-      !uniqueIds.has('homework') &&
+    TC.TOOL_CATALOG.length === 27 &&
+      uniqueIds.size === 27 &&
+      !uniqueIds.has('homework' as never) &&
+      !uniqueIds.has('rsvp' as never) &&
       uniqueIds.has('focus') &&
       uniqueIds.has('trading') &&
+      uniqueIds.has('timetable') &&
+      uniqueIds.has('pdftools') &&
+      uniqueIds.has('physics') &&
+      uniqueIds.has('chemistry') &&
+      uniqueIds.has('timeline') &&
+      uniqueIds.has('diagrams') &&
       TC.TOOL_CATALOG.every((t) => validGroups.has(t.group) && t.label.trim().length > 0 && t.desc.trim().length > 0),
-    'Tools-Katalog: alle 21 Werkzeuge (inkl. Deep-Focus & Börsen-Simulator, ohne redundantes Hausaufgaben-Studio) eindeutig mit gültiger Kategorie, Titel & Beschreibung',
+    'Tools-Katalog: alle 27 Werkzeuge (inkl. 6 neue Tools, ohne RSVP & Hausaufgaben) eindeutig mit gültiger Kategorie, Titel & Beschreibung',
   );
   ok(
     TC.resolveToolTab(null) === 'hub' &&
@@ -3645,7 +3652,7 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const logiHits = TC.filterTools('logisim', 'all');
   const stemHits = TC.filterTools('', 'stem');
   ok(
-    logiHits.length === 1 && logiHits[0].id === 'logic' && stemHits.length === 8 && stemHits.every((t) => t.group === 'stem'),
+    logiHits.length === 1 && logiHits[0].id === 'logic' && stemHits.length === 10 && stemHits.every((t) => t.group === 'stem'),
     'Tools-Filter: Suche nach Keywords (logisim) und Kategorie-Filter (stem) arbeiten exakt',
   );
   const rec = TC.pushRecentTool(['code', 'todos', 'pomodoro', 'notes'], 'todos', 4);
@@ -4273,6 +4280,401 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       UN.currentOffer() === null,
     'Undo/Notify: notify() zeigt ruhigen Bestätigungs-Toast ohne Undo-Button und lässt sich sauber schließen',
   );
+
+  // Phase 2-5 Unit Tests
+  {
+    const DP = await import('../src/lib/dailyPlan');
+    const ST = await import('../src/lib/stats');
+    const PT = await import('../src/lib/path');
+    const STORE = await import('../src/lib/store');
+    const MD = await import('../src/lib/markdownImport');
+    const SB = await import('../src/lib/shareBundles');
+    const DT = await import('../src/lib/deckTools');
+    const HW = await import('../src/lib/homework');
+    const GR = await import('../src/lib/grades');
+    const QR = await import('../src/lib/qr');
+    const SY = await import('../src/lib/sync');
+    const AU = await import('../src/lib/aiUsage');
+    const OCC = await import('../src/components/OcclusionEditor');
+
+    // 1. Daily Plan (15 / 30 / 45 Min Budget)
+    const dpNow = Date.UTC(2026, 11, 2, 12, 0);
+    const dpData = {
+      ...STORE.getState().data,
+      decks: [
+        {
+          id: 'dp-d1',
+          courseId: 'dp-c1',
+          name: 'Biologie',
+          createdAt: dpNow - 10 * DAY,
+          cards: Array.from({ length: 12 }, (_, idx) => ({
+            id: `c${idx}`,
+            front: `Frage ${idx}`,
+            back: `Antwort ${idx}`,
+            srs: { ease: 2.5, interval: 1, reps: 1, lapses: 0, due: dpNow - 1000, last: dpNow - DAY },
+          })),
+        },
+      ],
+      skills: [SS.STARTER_SKILLS[0].build(dpNow - 5 * DAY)],
+    };
+    const dpHw = [
+      {
+        id: 'hw-due',
+        title: 'Blatt 4',
+        fileName: '',
+        kind: 'task' as const,
+        status: 'open' as const,
+        dueDate: '2026-12-01',
+        pageCount: 1,
+        pageTexts: {},
+        annotations: {},
+        chat: [],
+        createdAt: dpNow - 2 * DAY,
+        updatedAt: dpNow - DAY,
+      },
+    ];
+    const plan15 = DP.buildDailyPlan(dpData, dpHw, 15, dpNow);
+    const plan45 = DP.buildDailyPlan(dpData, dpHw, 45, dpNow);
+    ok(
+      plan15.totalMinutes <= 20 && plan15.steps.length >= 2 && plan45.totalMinutes >= plan15.totalMinutes,
+      'DailyPlan: kombiniert überfällige Aufgaben, Karten & Skills im Zeitbudget',
+    );
+
+    // 2. Streak-Schutz & Pause-Modus
+    const stBase = Date.UTC(2026, 11, 10, 12, 0);
+    const d0 = stBase;
+    const d2 = stBase - 2 * DAY;
+    const d3 = stBase - 3 * DAY;
+    const d4 = stBase - 4 * DAY;
+    const dYesterdayKey = new Date(stBase - DAY).toISOString().slice(0, 10);
+    const reviewsGap = [
+      { deckId: 'd1', cardId: 'c1', rating: 3 as const, at: d0 },
+      { deckId: 'd1', cardId: 'c1', rating: 3 as const, at: d2 },
+      { deckId: 'd1', cardId: 'c1', rating: 3 as const, at: d3 },
+    ];
+    ok(
+      ST.streak(reviewsGap, stBase) === 1 &&
+        ST.streak(reviewsGap, stBase, { frozenDays: [dYesterdayKey] }) === 4,
+      'Streak-Schutz: frozenDays zählt Schutz-Tag mit und bewahrt Serie',
+    );
+    const xpData = {
+      ...dpData,
+      game: {
+        ...dpData.game,
+        xpByDay: {
+          [new Date(d0).toISOString().slice(0, 10)]: 30,
+          [new Date(d2).toISOString().slice(0, 10)]: 40,
+          [new Date(d3).toISOString().slice(0, 10)]: 20,
+        },
+        frozenDays: [dYesterdayKey],
+      },
+    };
+    ok(PT.xpStreak(xpData, stBase) === 4, 'xpStreak respektiert frozenDays exakt');
+
+    STORE.resetAll();
+    STORE.addWorkspace('Test WS');
+    const dTwoAgoKey = new Date(d4).toISOString().slice(0, 10);
+    STORE.replaceAll({
+      ...STORE.getState().data,
+      reviews: [{ deckId: 'x', cardId: 'y', rating: 3 as const, at: stBase - 2 * DAY }],
+      game: {
+        ...STORE.getState().data.game,
+        streakFreezes: 2,
+        frozenDays: [],
+        xpByDay: { [dTwoAgoKey]: 10 },
+      },
+    });
+    const protectedDay = STORE.applyStreakProtection(stBase);
+    ok(
+      protectedDay === dYesterdayKey && STORE.getState().data.game.streakFreezes === 1,
+      'applyStreakProtection verbraucht genau 1 Schutz für den verpassten Vortag',
+    );
+
+    // 3. Markdown / Obsidian / Notion Import
+    const mdCards = MD.parseMarkdownCards(
+      [
+        'Was ist $\\sum_{i=1}^n i$? :: $\\frac{n(n+1)}{2}$ #mathe',
+        '',
+        'Erkläre HTTP Idempotenz :::',
+        'Mehrfache Ausführung ändert den Zustand nur einmal.',
+        'Beispiele: GET, PUT, DELETE #web',
+        '',
+        '## Was macht ein Index in SQL?',
+        'Er beschleunigt Suchabfragen über einen B-Baum.',
+        '---',
+        '- Vorteile von Quicksort',
+        '  - In-Place Sortierung',
+        '  - Durchschnittlich $O(n \\log n)$ #algo',
+      ].join('\n'),
+    );
+    ok(
+      mdCards.length === 4 &&
+        mdCards[0].tags?.includes('mathe') &&
+        mdCards[0].back.includes('\\frac{n(n+1)}{2}') &&
+        mdCards[1].back.includes('GET, PUT, DELETE') &&
+        mdCards[2].front === 'Was macht ein Index in SQL?' &&
+        mdCards[3].tags?.includes('algo'),
+      'MarkdownImport: erkennt Obsidian :: / :::, Überschriften, verschachtelte Listen, #Tags & LaTeX',
+    );
+
+    // 4. Share Bundles (.merkora-course & .merkora-skill)
+    const bundleCourseData = {
+      courses: [{ id: 'c_src', workspaceId: 'w1', name: 'Analysis I', color: 1, folders: [{ id: 'f_src', name: 'Folgen' }] }],
+      decks: [
+        {
+          id: 'd_src',
+          courseId: 'c_src',
+          folderId: 'f_src',
+          name: 'Grenzwerte',
+          source: 'manual' as const,
+          createdAt: dpNow,
+          cards: [{ id: 'card_src', front: 'lim 1/n', back: '0', srs: { ease: 2.8, interval: 30, reps: 7, lapses: 1, due: dpNow + 30 * DAY, last: dpNow } }],
+        },
+      ],
+      exams: [{ id: 'ex_src', title: 'Analysis Klausur', date: '2027-01-15', deckIds: ['d_src'], courseIds: ['c_src'], createdAt: dpNow }],
+    };
+    const cb = SB.buildCourseBundle(bundleCourseData, 'c_src', false, [], dpNow);
+    const matCourse = SB.materializeCourseBundle(cb, 'ws_target', [], dpNow + 1000);
+    ok(
+      cb.format === 'merkora-course' &&
+        cb.decks[0].cards[0].srs.reps === 0 &&
+        matCourse.course.id !== 'c_src' &&
+        matCourse.decks[0].courseId === matCourse.course.id &&
+        matCourse.exams[0]?.deckIds[0] === matCourse.decks[0].id,
+      'ShareBundles: buildCourseBundle strippen Fortschritt & materializeCourseBundle mappt alle IDs neu',
+    );
+    const skSrc = SS.STARTER_SKILLS[0].build(dpNow);
+    const skBundle = SB.buildSkillBundle(skSrc, false, dpNow);
+    const matSkill = SB.materializeSkillBundle(skBundle, dpNow + 1000);
+    ok(
+      skBundle.format === 'merkora-skill' && matSkill.id !== skSrc.id && matSkill.stages.length === skSrc.stages.length,
+      'ShareBundles: Skill-Export & Re-Import remappen IDs ohne Lernstand zu leaken',
+    );
+
+    // 5. Multi-Cloze & Image Occlusion
+    const cloze1 = DT.wrapSelectionAsCloze('Die Hauptstadt ist Bern.', 19, 23);
+    const cloze2 = DT.wrapSelectionAsCloze(cloze1.text, 4, 14);
+    ok(
+      DT.nextClozeIndex(cloze1.text) === 2 &&
+        cloze2.text.includes('{{c1::Bern}}') &&
+        cloze2.text.includes('{{c2::Hauptstadt}}'),
+      'Multi-Cloze: vergibt automatisch c1, c2, … der Reihe nach',
+    );
+    const occQ = OCC.occlusionHtml('m1', [{ x: 0.1, y: 0.2, w: 0.3, h: 0.2 }, { x: 0.5, y: 0.5, w: 0.2, h: 0.1 }], 0, false, true, 'Zelle', 'Hinweis');
+    ok(
+      occQ.includes('data-media="m1"') && occQ.includes('io-active') && occQ.includes('io-inactive') && occQ.includes('io-header'),
+      'OcclusionEditor: occlusionHtml erzeugt aktive & inaktive SVG-Overlays',
+    );
+
+    // 6. Wiederkehrende Hausaufgaben
+    const nextHw = HW.nextRecurringHomework({
+      ...dpHw[0],
+      title: 'Übungsblatt #3',
+      dueDate: '2026-12-02',
+      repeat: 'weekly',
+      seriesNumber: 3,
+    });
+    ok(
+      nextHw !== null && nextHw.title === 'Übungsblatt #4' && nextHw.dueDate === '2026-12-09' && nextHw.seriesNumber === 4,
+      'Homework: nextRecurringHomework erhöht #3 → #4 und verschiebt Datum um 7 Tage',
+    );
+
+    // 7. Notenrechner <-> Prüfungen
+    const exRef = { id: 'ex-math', title: 'Lineare Algebra', courseId: 'c-math' };
+    const g1 = GR.upsertExamGrade(GR.DEFAULT_STORED_GRADES, exRef, 5.5, 6);
+    const g2 = GR.upsertExamGrade(g1, exRef, 5.75, 6);
+    ok(
+      g1.items.length === 1 && g2.items.length === 1 && g2.items[0].examId === 'ex-math' && g2.items[0].grade === 5.75,
+      'Grades: upsertExamGrade legt Note einmalig pro examId an und aktualisiert ohne Duplikate',
+    );
+
+    // 8. QR-Code Generator & LAN QR Parser
+    const qrMat = QR.generateQrMatrix('merkora-sync://192.168.178.42:49152?pin=654321');
+    const qn = qrMat.length;
+    const finderOk =
+      qrMat[0][0] && qrMat[0][6] && qrMat[6][0] && qrMat[3][3] &&
+      qrMat[0][qn - 7] && qrMat[0][qn - 1] && qrMat[6][qn - 1] &&
+      qrMat[qn - 7][0] && qrMat[qn - 1][0] && qrMat[qn - 4][3];
+    const qrSvg = QR.qrToSvg('merkora-sync://192.168.178.42:49152?pin=654321', 160);
+    const parsedLan = SY.parseLanQrPayload('merkora-sync://192.168.178.42:49152?pin=654321');
+    ok(
+      qn >= 21 && finderOk && qrSvg.startsWith('<svg') && parsedLan?.url === 'http://192.168.178.42:49152' && parsedLan.pin === '654321',
+      'QR/LAN-Sync: generiert gültige QR-Matrix inkl. Finder-Patterns & parst merkora-sync Payload',
+    );
+
+    // 9. AI Usage Logger
+    const mem = new Map<string, string>();
+    const mockStorage = {
+      get length() { return mem.size; },
+      clear() { mem.clear(); },
+      key(i: number) { return [...mem.keys()][i] ?? null; },
+      getItem(k: string) { return mem.get(k) ?? null; },
+      setItem(k: string, v: string) { mem.set(k, v); },
+      removeItem(k: string) { mem.delete(k); },
+    } as Storage;
+    AU.recordAiUsage({ provider: 'openai', model: 'gpt-4o-mini', purpose: 'chat', inTokens: 1000, outTokens: 500, at: dpNow }, mockStorage);
+    AU.recordAiUsage({ provider: 'openai', model: 'gpt-4o-mini', purpose: 'gen', inTokens: 2000, outTokens: 1000, at: dpNow }, mockStorage);
+    const usageMonth = AU.monthlyAiUsage(dpNow, mockStorage);
+    ok(
+      usageMonth.requests === 2 && usageMonth.inTokens === 3000 && usageMonth.outTokens === 1500 && usageMonth.estCostUsd > 0,
+      'AI-Usage: recordAiUsage & monthlyAiUsage aggregieren Aufrufe, Tokens & Kosten exakt',
+    );
+  }
+
+  // New Merkora Tools & Document RSVP Tests
+  {
+    const TT = await import('../src/lib/timetable');
+    const PDFT = await import('../src/lib/pdfTools');
+    const RSVP = await import('../src/lib/rsvp');
+    const PHY = await import('../src/lib/physicsSim');
+    const CHEM = await import('../src/lib/chemistryLab');
+    const TL = await import('../src/lib/timelines');
+    const DG = await import('../src/lib/diagramStudio');
+    const { PDFDocument } = await import('pdf-lib');
+
+    // 1. Timetable
+    const ttEntries = [
+      { id: 't1', day: 0 as const, startMin: 8 * 60 + 15, endMin: 9 * 60 + 45, title: 'Mathe I', kind: 'lecture' as const, room: 'HG E 3', updatedAt: 1 },
+      { id: 't2', day: 0 as const, startMin: 9 * 60 + 30, endMin: 11 * 60, title: 'Physik', kind: 'exercise' as const, updatedAt: 1 },
+      { id: 't3', day: 2 as const, startMin: 14 * 60, endMin: 15 * 60 + 30, title: 'Informatik', kind: 'lab' as const, updatedAt: 1 },
+    ];
+    const mon9am = new Date(2026, 11, 7, 9, 0).getTime(); // Mon Dec 7 2026 09:00
+    const liveSlot = TT.currentAndNextSlot(ttEntries, mon9am);
+    const overlaps = TT.detectOverlaps(ttEntries);
+    const ics = TT.timetableToIcs(ttEntries, '2026-12-07', 10);
+    ok(
+      liveSlot.current?.entry.id === 't1' &&
+        liveSlot.next?.entry.id === 't2' &&
+        overlaps.ids.has('t1') &&
+        overlaps.ids.has('t2') &&
+        !overlaps.ids.has('t3') &&
+        ics.includes('RRULE:FREQ=WEEKLY;COUNT=10') &&
+        ics.includes('LOCATION:HG E 3'),
+      'Timetable: erkennt laufende Veranstaltung, Konflikte & erzeugt gültiges .ics',
+    );
+
+    // 2. PDF Toolkit (parsePageRange + real pdf-lib merge/rotate)
+    const parsedPages = PDFT.parsePageRange('1-3, 5, 3, 99', 6);
+    const pdfA = await PDFDocument.create();
+    pdfA.addPage([200, 300]);
+    pdfA.addPage([200, 300]);
+    const pdfB = await PDFDocument.create();
+    pdfB.addPage([400, 500]);
+    const mergedBytes = await PDFT.buildPdfFromSpecs(
+      new Map([
+        ['a', await pdfA.save()],
+        ['b', await pdfB.save()],
+      ]),
+      [
+        { docId: 'a', pageIndex: 1, rotation: 90 },
+        { docId: 'b', pageIndex: 0, rotation: 0 },
+      ],
+    );
+    const mergedDoc = await PDFDocument.load(mergedBytes);
+    ok(
+      JSON.stringify(parsedPages) === '[0,1,2,4]' &&
+        mergedDoc.getPageCount() === 2 &&
+        mergedDoc.getPage(0).getRotation().angle === 90,
+      'PDF-Toolkit: parsePageRange & verlustfreier pdf-lib Merge + 90°-Rotation arbeiten exakt',
+    );
+
+    // 3. Document RSVP
+    const tokens = RSVP.tokenizeForRsvp('Dies ist ein Test-\nwort für schnelle Leser. Danach kommt ein neuer Satz!');
+    const split = RSVP.splitOrp('Algorithmus');
+    const dFast = RSVP.wordDelayMs('kurz', 600);
+    const dPunct = RSVP.wordDelayMs('Ende.', 300);
+    const ctx = RSVP.extractContextSentence(tokens, 5);
+    ok(
+      tokens.includes('Testwort') &&
+        split.before + split.pivot + split.after === 'Algorithmus' &&
+        split.pivot.length === 1 &&
+        dFast === 100 &&
+        dPunct > 300 &&
+        ctx.includes('Testwort'),
+      'RSVP: trennt Silbenumbrüche sauber, setzt Fokus-Buchstaben, berechnet WPM/Pausen & Satzkontext',
+    );
+
+    // 4. Physics Sim & Formulas
+    const proj = PHY.simulateProjectile({ v0: 20, angleDeg: 45, h0: 0, g: 9.81, drag: 0 });
+    const pend = PHY.simulatePendulum({ mode: 'spring', k: 25, mass: 1, initialDisp: 0.5, damping: 0, duration: 4 });
+    const e0 = pend.points[0].eTot;
+    const eEnd = pend.points[pend.points.length - 1].eTot;
+    const lens = PHY.thinLensSolve({ f: 20, g: 60, objH: 10 });
+    const solvedF = PHY.PHYSICS_FORMULAS[0].solve({ m: 4, a: 3 });
+    ok(
+      Math.abs(proj.range - 40.77) < 0.3 &&
+        Math.abs(e0 - eEnd) < 0.01 &&
+        lens.b !== null &&
+        Math.abs(lens.b - 30) < 0.01 &&
+        solvedF?.target === 'F' &&
+        solvedF.value === 12,
+      'Physik-Labor: Schiefer Wurf (40,77 m), Federpendel-Energieerhaltung, Linsengleichung & Formel-Löser exakt',
+    );
+
+    // 5. Chemistry Lab (Formula parser, Molar mass, Rational Balancer, Titration)
+    const caoh2 = CHEM.parseFormula('Ca(OH)2');
+    const h2oMass = CHEM.molarMass('H2O').mass;
+    const bal1 = CHEM.balanceEquation('Fe + O2 -> Fe2O3');
+    const bal2 = CHEM.balanceEquation('C6H12O6 + O2 -> CO2 + H2O');
+    const sto = CHEM.solveStoichiometry(bal1, 0, 55.845 * 4);
+    const titr = CHEM.titrationCurve({ strongAcid: true, cAcid: 0.1, vAcidMl: 25, cBase: 0.1 });
+    ok(
+      caoh2.Ca === 1 && caoh2.O === 2 && caoh2.H === 2 &&
+        Math.abs(h2oMass - 18.015) < 0.05 &&
+        bal1.reactants.map((r) => r.coef).join(',') === '4,3' &&
+        bal1.products.map((p) => p.coef).join(',') === '2' &&
+        bal2.reactants.map((r) => r.coef).join(',') === '1,6' &&
+        bal2.products.map((p) => p.coef).join(',') === '6,6' &&
+        Math.abs(sto.species[2].mol - 2) < 0.01 &&
+        titr.eqVolumeMl === 25 &&
+        Math.abs(titr.eqPh - 7) < 0.15,
+      'Chemie-Labor: Formelparser, Molmasse, Reaktions-Ausgleicher (BigInt-Gauß), Stöchiometrie & pH-Titration exakt',
+    );
+
+    // 6. Timeline Studio & Chronology Trainer
+    const starterTl = TL.STARTER_TIMELINES[0];
+    const quiz = TL.buildChronologyQuiz(starterTl.events, 5);
+    const sortedQuizIds = [...quiz].sort((a, b) => a.year - b.year).map((e) => e.id);
+    const gradePerfect = TL.gradeChronologyOrder(sortedQuizIds, starterTl.events);
+    ok(
+      TL.STARTER_TIMELINES.length === 4 &&
+        TL.formatYear(-44) === '44 v. Chr.' &&
+        quiz.length === 5 &&
+        gradePerfect.exactMatches === 5 &&
+        gradePerfect.pairScorePct === 100,
+      'Zeitleisten-Studio: 4 Starter-Zeitleisten, v.-Chr.-Format & Chronologie-Bewertung exakt',
+    );
+
+    // 7. Diagram Studio
+    const dFlow = DG.renderDiagramSvg(DG.DIAGRAM_TEMPLATES.flowchart.code, 'light');
+    const dClass = DG.renderDiagramSvg(DG.DIAGRAM_TEMPLATES.class.code, 'dark');
+    const dSeq = DG.renderDiagramSvg(DG.DIAGRAM_TEMPLATES.sequence.code, 'light');
+    const dEr = DG.renderDiagramSvg(DG.DIAGRAM_TEMPLATES.er.code, 'light');
+    ok(
+      dFlow.svg.startsWith('<svg') && dFlow.nodeCount >= 5 && dFlow.edgeCount >= 5 &&
+        dClass.kind === 'class' && dClass.svg.includes('Benutzer') &&
+        dSeq.kind === 'sequence' && dSeq.edgeCount === 4 &&
+        dEr.kind === 'er' && dEr.nodeCount === 3,
+      'Diagramm-Studio: parst & rendert Flowchart, UML-Klasse, Sequenz & ER als valides SVG',
+    );
+
+    // 8. Inline Skill Challenges Auto-Verifier
+    const SC = await import('../src/lib/skillChallengeCheck');
+    const haGood = SC.checkHalfAdderGates('XOR', 'AND');
+    const haBad = SC.checkHalfAdderGates('OR', 'AND');
+    const binGood = SC.checkBinomialChallenge(20, 0.4, 8, 2.19, 12.38);
+    const binBad = SC.checkBinomialChallenge(20, 0.4, 9, 2.19, 12.38);
+    const finGood = SC.checkFinanceCrashChallenge({ ACWI: 30, NVDA: 15, ROCHE: 20 }, 'NVDA', 102);
+    const finNoEtf = SC.checkFinanceCrashChallenge({ NVDA: 15, ROCHE: 20 }, 'NVDA', 102);
+    ok(
+      haGood.passed && !haBad.passed &&
+        binGood.passed && !binBad.passed &&
+        finGood.passed && !finNoEtf.passed &&
+        SC.CODING_CHALLENGE_SPEC.calls.length === 3 &&
+        SC.SQL_CHALLENGE_SPEC.expectedTable.rows.length === 3,
+      'Skill-Challenges: Halbaddierer, Binomialverteilung & Crash-Stresstest werden objektiv & automatisch geprüft',
+    );
+  }
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

@@ -23,6 +23,7 @@ import {
   type TodoPriority,
   type TodoRepeat,
 } from '../lib/todos';
+import { undoableAction } from '../lib/undo';
 import { toolWindows } from '../lib/toolWindows';
 import { DAY, dayKey, uid } from '../lib/util';
 
@@ -98,9 +99,6 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [focus, setFocus] = useState(0);
-  const [undo, setUndo] = useState<{ id: number; text: string; run: () => void } | null>(null);
-  const undoTimer = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => () => clearTimeout(undoTimer.current), []);
   const quickInputRef = useRef<HTMLInputElement>(null);
   const [quickDraft, setQuickDraft] = useState('');
   const [party, setParty] = useState(0);
@@ -110,9 +108,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   const [overId, setOverId] = useState<string | null>(null);
 
   const offerUndo = (text: string, run: () => void) => {
-    clearTimeout(undoTimer.current);
-    setUndo({ id: Date.now(), text, run });
-    undoTimer.current = setTimeout(() => setUndo(null), 7000);
+    undoableAction(text, run, 7500);
   };
 
   // the list for the current view and filters
@@ -475,37 +471,6 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
                 onClose={() => setOpen(null)}
               />
             </aside>
-          </div>,
-          document.body,
-        )}
-
-      {undo &&
-        createPortal(
-          <div className="todo-undo" role="status" key={undo.id}>
-            <span className="todo-undo-text">{undo.text}</span>
-            <button
-              type="button"
-              className="btn primary sm todo-undo-act"
-              onClick={() => {
-                clearTimeout(undoTimer.current);
-                undo.run();
-                setUndo(null);
-              }}
-            >
-              Rückgängig
-            </button>
-            <button
-              type="button"
-              className="icon-btn sm todo-undo-x"
-              aria-label="Hinweis schließen"
-              onClick={() => {
-                clearTimeout(undoTimer.current);
-                setUndo(null);
-              }}
-            >
-              <IconClose size={13} />
-            </button>
-            <span className="todo-undo-bar" aria-hidden="true" />
           </div>,
           document.body,
         )}

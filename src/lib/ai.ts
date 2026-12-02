@@ -1,4 +1,5 @@
 import { netFetch } from './desktop';
+import { recordAiUsage } from './aiUsage';
 import { SLIDE_IMAGE_RULE } from './slideImages';
 import { cardBackText, sideText } from './content';
 import { sampleCards, spreadClip } from './sample';
@@ -34,8 +35,8 @@ export const PROVIDERS: Record<
   anthropic: {
     label: 'Anthropic (Claude)',
     short: 'Claude',
-    defaultModel: 'claude-sonnet-5-5',
-    models: ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5'],
+    defaultModel: 'claude-sonnet-4-5',
+    models: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1'],
     keyUrl: 'https://console.anthropic.com/settings/keys',
     keyHint: 'beginnt mit sk-ant-',
     baseUrl: 'https://api.anthropic.com/v1',
@@ -64,7 +65,7 @@ export const PROVIDERS: Record<
     label: 'OpenRouter (viele Modelle)',
     short: 'OpenRouter',
     defaultModel: 'openai/gpt-4o-mini',
-    models: ['nvidia/nemotron-3.5-super-vl:free', 'openai/gpt-4o-mini', 'anthropic/claude-sonnet-5-5', 'google/gemini-2.5-flash', 'meta-llama/llama-3.3-70b-instruct'],
+    models: ['nvidia/nemotron-3.5-super-vl:free', 'openai/gpt-4o-mini', 'anthropic/claude-sonnet-4-5', 'google/gemini-2.5-flash', 'meta-llama/llama-3.3-70b-instruct'],
     keyUrl: 'https://openrouter.ai/keys',
     keyHint: 'beginnt mit sk-or-',
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -153,10 +154,25 @@ export async function complete(messages: ChatMsg[], opts: Opts = {}): Promise<st
 /** Like complete, and tells whether the answer stopped at the length limit (`cut`). */
 export async function completeInfo(messages: ChatMsg[], opts: Opts = {}): Promise<{ text: string; cut: boolean }> {
   let room = opts.maxTokens;
+  const purpose = opts.purpose ?? 'gen';
+  const cfg = aiConfig(purpose);
+  const st = getState().data.settings;
   for (let attempt = 0; attempt < 3; attempt++) {
     const r = await completeOnce(messages, { ...opts, ...(room ? { maxTokens: room } : {}) });
     const text = cleanReply(r.text);
-    if (text && !looksBroken(text, messages, opts.system)) return { text, cut: r.cut };
+    if (text && !looksBroken(text, messages, opts.system)) {
+      const inChars = (opts.system?.length ?? 0) + messages.reduce((a, m) => a + m.content.length, 0);
+      recordAiUsage({
+        purpose,
+        provider: cfg.provider,
+        model: cfg.model,
+        inTokens: Math.ceil(inChars / 3.8),
+        outTokens: Math.ceil(text.length / 3.8),
+        priceIn: st.priceIn,
+        priceOut: st.priceOut,
+      });
+      return { text, cut: r.cut };
+    }
     if (opts.signal?.aborted) break;
     // nothing written but stopped at the limit: thinking models used the room for thinking – give them more
     if (!text && r.cut && room) room = Math.min(64000, room * 2);
@@ -933,13 +949,148 @@ export function chatWindow(history: ChatMsg[], max = 12): ChatMsg[] {
   return first < 0 ? w : w.slice(first);
 }
 
-export async function tutorReply(deckName: string, material: string, history: ChatMsg[]) {
-  // the system text (rules + material) stays the same for the whole chat: cached by the provider
+export async function tutorReply(deckName: string, material: string, history: ChatMsg[], signal?: AbortSignal) {
   return complete(chatWindow(history), {
     system: `Du bist „Pip“, ein freundlicher KI-Lerntutor. Der Lernende arbeitet am Deck „${deckName}“. Nutze das folgende Material als Grundlage, sag ehrlich, wenn etwas nicht darin steht. Antworte kurz und hilfreich, Markdown erlaubt. ${LANG_RULE}\n\n${material}`,
     maxTokens: 2000,
     purpose: 'chat',
+    signal,
   });
+}
+
+/**
+ * Streams Tutor Pip's reply word-by-word via SSE (`fetch`), automatically falling back to `tutorReply`
+ * when the provider / Tauri sandbox does not stream directly.
+ */
+export async function streamTutorReply(
+  deckName: string,
+  material: string,
+  history: ChatMsg[],
+  onDelta: (partial: string) => void,
+  signal?: AbortSignal,
+): Promise<string> {
+  const cfg = aiConfig('chat');
+  const system = `Du bist „Pip“, ein freundlicher KI-Lerntutor. Der Lernende arbeitet am Deck „${deckName}“. Nutze das folgende Material als Grundlage, sag ehrlich, wenn etwas nicht darin steht. Antworte kurz und hilfreich, Markdown erlaubt. ${LANG_RULE}\n\n${material}`;
+  const msgs = chatWindow(history);
+  const canTryStream =
+    typeof fetch !== 'undefined' &&
+    typeof ReadableStream !== 'undefined' &&
+    cfg.provider !== 'anthropic'; // Anthropic direct CORS works via netFetch fallback smoothly
+
+  if (canTryStream) {
+    try {
+      let res: Response;
+      if (cfg.provider === 'gemini') {
+        res = await fetch(`${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`, {
+          method: 'POST',
+          signal,
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents: providerMessages('gemini', msgs),
+            generationConfig: tokenSettings('gemini', cfg.model, 2000),
+          }),
+        });
+      } else {
+        const headers: Record<string, string> = { 'content-type': 'application/json' };
+        if (cfg.key) headers.authorization = `Bearer ${cfg.key}`;
+        if (cfg.provider === 'openrouter') headers['X-Title'] = 'Merkora';
+        res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+          method: 'POST',
+          signal,
+          headers,
+          body: JSON.stringify({
+            model: cfg.model,
+            stream: true,
+            messages: [
+              { role: 'system', content: systemFor(cfg.provider === 'openrouter' ? 'openrouter' : 'openai', cfg.model, system) },
+              ...providerMessages('openai', msgs),
+            ],
+            ...tokenSettings(cfg.provider, cfg.model, 2000),
+          }),
+        });
+      }
+
+      if (res.ok && res.body) {
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        let acc = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split('\n');
+          buf = lines.pop() ?? '';
+          for (const line of lines) {
+            const t = line.trim();
+            if (!t.startsWith('data:')) continue;
+            const payload = t.slice(5).trim();
+            if (payload === '[DONE]' || !payload) continue;
+            try {
+              const j = JSON.parse(payload) as Record<string, unknown>;
+              let delta = '';
+              if (cfg.provider === 'gemini') {
+                const cands = (j.candidates as { content?: { parts?: { text?: string }[] } }[] | undefined) ?? [];
+                delta = (cands[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
+              } else {
+                const choices = (j.choices as { delta?: { content?: string } }[] | undefined) ?? [];
+                delta = choices[0]?.delta?.content ?? '';
+              }
+              if (delta) {
+                acc += delta;
+                onDelta(cleanReply(acc));
+              }
+            } catch {
+              /* ignore partial frame */
+            }
+          }
+        }
+        const cleaned = cleanReply(acc);
+        if (cleaned) {
+          const st = getState().data.settings;
+          const inChars = system.length + msgs.reduce((a, m) => a + m.content.length, 0);
+          recordAiUsage({
+            purpose: 'chat',
+            provider: cfg.provider,
+            model: cfg.model,
+            inTokens: Math.ceil(inChars / 3.8),
+            outTokens: Math.ceil(cleaned.length / 3.8),
+            priceIn: st.priceIn,
+            priceOut: st.priceOut,
+          });
+          return cleaned;
+        }
+      }
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e;
+      /* fallback cleanly to buffered netFetch below */
+    }
+  }
+  const full = await tutorReply(deckName, material, history, signal);
+  onDelta(full);
+  return full;
+}
+
+/** Transcribes a lecture audio file using the OpenAI Whisper `/audio/transcriptions` endpoint. */
+export async function transcribeAudio(file: Blob, fileName: string): Promise<string> {
+  const cfg = aiConfig('gen');
+  if (!cfg.key && cfg.provider !== 'custom') {
+    throw new AiError('Für Audio-Transkription wird ein OpenAI- oder eigener Whisper-kompatibler API-Key benötigt.');
+  }
+  if (cfg.provider === 'gemini' || cfg.provider === 'anthropic' || cfg.provider === 'openrouter') {
+    throw new AiError('Direkte Whisper-Transkription wird über OpenAI oder einen lokalen Whisper-Server („Eigener Server“) unterstützt. Nutze sonst das kostenlose Live-Diktat.');
+  }
+  const form = new FormData();
+  form.append('file', file, fileName || 'vorlesung.webm');
+  form.append('model', 'whisper-1');
+  form.append('language', 'de');
+  const headers: Record<string, string> = {};
+  if (cfg.key) headers.authorization = `Bearer ${cfg.key}`;
+  const res = await fetch(`${cfg.baseUrl}/audio/transcriptions`, { method: 'POST', headers, body: form });
+  if (!res.ok) await fail(res);
+  const j = (await res.json()) as { text?: string };
+  return (j.text ?? '').trim();
 }
 
 export async function listModels(purpose: Purpose = 'gen'): Promise<string[]> {
@@ -959,6 +1110,10 @@ export async function listModels(purpose: Purpose = 'gen'): Promise<string[]> {
         .filter((m: { supportedGenerationMethods?: string[] }) => m.supportedGenerationMethods?.includes('generateContent'))
         .map((m: { name: string }) => m.name.replace(/^models\//, ''));
     }
+    if (cfg.provider === 'custom') {
+      const ol = await detectOllama(cfg.baseUrl);
+      if (ol.ok && ol.models.length > 0) return ol.models;
+    }
     const res = await netFetch(`${cfg.baseUrl}/models`, { headers: cfg.key ? { authorization: `Bearer ${cfg.key}` } : {} });
     if (!res.ok) await fail(res);
     const list = ((await res.json()).data || []) as { id: string }[];
@@ -974,6 +1129,25 @@ export async function listModels(purpose: Purpose = 'gen'): Promise<string[]> {
 export async function testConnection(purpose: Purpose = 'gen'): Promise<string> {
   const reply = await complete([{ role: 'user', content: 'Antworte nur mit dem Wort: OK' }], { maxTokens: 300, purpose });
   return reply.trim() || 'OK';
+}
+
+/** Detects a local Ollama server (`http://localhost:11434`) and lists installed models. */
+export async function detectOllama(baseHost = 'http://localhost:11434'): Promise<{ ok: boolean; models: string[]; url: string }> {
+  const host = baseHost.replace(/\/+$/, '').replace(/\/v1$/i, '');
+  const apiUrl = `${host}/v1`;
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  const tid = ac ? setTimeout(() => ac.abort(), 3500) : undefined;
+  try {
+    const res = await netFetch(`${host}/api/tags`, { signal: ac?.signal });
+    if (!res.ok) return { ok: false, models: [], url: apiUrl };
+    const data = (await res.json()) as { models?: { name?: string; model?: string }[] };
+    const models = (data.models ?? []).map((m) => m.name || m.model || '').filter(Boolean);
+    return { ok: true, models, url: apiUrl };
+  } catch {
+    return { ok: false, models: [], url: apiUrl };
+  } finally {
+    if (tid) clearTimeout(tid);
+  }
 }
 
 /**
@@ -1037,7 +1211,7 @@ Format: {"center":"…","branches":[{"label":"…","children":["…","…"]}],"i
 }
 
 /** Bold key words on AI cards (setting, on by default). */
-export const boldOn = () => getState().data.settings.boldKeywords !== false;
+export const boldOn = () => true;
 
 /** A new version of one card about the same topic (optionally with a wish like "kürzer"), from the matching material. */
 export async function regenerateCard(

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lan-sync-update-snapshot"
+description = "Enables the lan_sync_update_snapshot command without any pre-configured scope."
+commands.allow = ["lan_sync_update_snapshot"]
+
+[[permission]]
+identifier = "deny-lan-sync-update-snapshot"
+description = "Denies the lan_sync_update_snapshot command without any pre-configured scope."
+commands.deny = ["lan_sync_update_snapshot"]

@@ -37,6 +37,7 @@ export type GradeItem = {
   weightExpr?: string; // original user expression (e.g. "1/2", "5", "0,5")
   semester?: string; // optional semester grouping label
   courseId?: string; // optional link to library course for consistent accent color
+  examId?: string; // optional link to Calendar Exam for bidirectional grade sync
   parts?: SubGrade[]; // optional sub-grades (projects, midterms, finals)
 };
 
@@ -491,4 +492,50 @@ export function gradeQuality(grade: number | null, meta: GradeMeta): GradeQualit
   if (score >= passRatio + (1 - passRatio) * 0.55) return 'great';
   if (score >= passRatio + (1 - passRatio) * 0.18) return 'good';
   return 'warn';
+}
+
+/**
+ * Inserts or updates an Exam's grade in the Grade Calculator store (`StoredGrades`),
+ * matching by `examId` first, then `courseId`, then normalized title.
+ */
+export function upsertExamGrade(
+  grades: StoredGrades,
+  exam: { id: string; title: string; courseId?: string },
+  grade: number | null,
+  weight?: number,
+): StoredGrades {
+  const norm = exam.title.trim().toLowerCase();
+  const idx = grades.items.findIndex(
+    (it) =>
+      it.examId === exam.id ||
+      (exam.courseId && it.courseId === exam.courseId && it.name.trim().toLowerCase() === norm) ||
+      it.name.trim().toLowerCase() === norm,
+  );
+  const w = weight && Number.isFinite(weight) && weight > 0 ? weight : undefined;
+  if (idx >= 0) {
+    const items = grades.items.map((it, i) =>
+      i === idx
+        ? {
+            ...it,
+            examId: exam.id,
+            ...(exam.courseId && !it.courseId ? { courseId: exam.courseId } : {}),
+            grade,
+            ...(w ? { weight: w, weightExpr: String(w) } : {}),
+          }
+        : it,
+    );
+    return { ...grades, items, updatedAt: Date.now() };
+  }
+  const defW = grades.mode === 'ch-gym' || grades.mode === 'pts-15' ? 1 : 5;
+  const newItem: GradeItem = {
+    id: `ge_${exam.id}`,
+    name: exam.title.trim(),
+    grade,
+    weight: w ?? defW,
+    weightExpr: String(w ?? defW),
+    examId: exam.id,
+    ...(exam.courseId ? { courseId: exam.courseId } : {}),
+    ...(grades.useSemesters && grades.activeSemester !== '__all__' ? { semester: grades.activeSemester } : {}),
+  };
+  return { ...grades, items: [...grades.items, newItem], updatedAt: Date.now() };
 }

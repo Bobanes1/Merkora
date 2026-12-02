@@ -49,7 +49,9 @@ export default function Stats() {
   const counts = levelCounts(cards);
   const last30 = useMemo(() => data.reviews.filter((r) => r.at >= today - 29 * DAY), [data.reviews, today]);
   const correct30 = last30.length ? Math.round((last30.filter((r) => r.rating >= 3).length / last30.length) * 100) : null;
-  const curStreak = streak(data.reviews);
+  const curStreak = streak(data.reviews, Date.now(), {
+    frozenDays: data.game?.frozenDays,
+  });
   const longestStreak = useMemo(() => bestStreak(data.reviews), [data.reviews]);
   const ratings30 = useMemo(() => ratingBreakdown(last30), [last30]);
   const todStats = useMemo(() => timeOfDayStats(data.reviews), [data.reviews]);
@@ -182,6 +184,9 @@ export default function Stats() {
           <span>
             Tage in Folge{longestStreak > curStreak ? ` · Rekord: ${longestStreak}` : longestStreak > 0 ? ' · Rekord!' : ''}
           </span>
+          <div className="stat-tile-meta">
+            <span className="streak-shield-pill">🛡️ Schutz: {data.game?.streakFreezes ?? 1}/2</span>
+          </div>
         </div>
         <div className="stat-tile">
           <small>Wiederholungen</small>

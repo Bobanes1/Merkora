@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { sanitize } from '../lib/content';
 import { mediaPutMany } from '../lib/db';
+import { nextClozeIndex } from '../lib/deckTools';
 import { uid } from '../lib/util';
 import { hydrateMedia } from './CardContent';
 import { DrawPad } from './DrawPad';
@@ -49,6 +50,7 @@ export function RichField({
   onChange,
   autoFocus,
   minHeight = 84,
+  allowCloze,
 }: {
   id: string;
   label: string;
@@ -56,6 +58,7 @@ export function RichField({
   onChange: (html: string, isEmpty: boolean) => void;
   autoFocus?: boolean;
   minHeight?: number;
+  allowCloze?: boolean;
   /** Text to suggest as the topic of an AI graphic (e.g. the card's question). */
   /** Unused since the AI graphic button was removed; kept so callers need no change. */
   contextText?: () => string;
@@ -121,6 +124,18 @@ export function RichField({
     emit();
   };
 
+  const wrapCloze = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    const idx = nextClozeIndex(el.textContent ?? '');
+    const sel = window.getSelection();
+    const selected = sel && sel.rangeCount && el.contains(sel.anchorNode) ? sel.toString() : '';
+    const wrapped = `{{c${idx}::${selected.trim() || 'Lücke'}}}`;
+    document.execCommand('insertText', false, wrapped);
+    emit();
+  };
+
   return (
     <div className="rich-field">
       <div className="rich-head">
@@ -137,6 +152,17 @@ export function RichField({
           <button type="button" className="tool-btn" title="Liste" onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('insertUnorderedList')}>
             •≡
           </button>
+          {allowCloze && (
+            <button
+              type="button"
+              className="tool-btn img"
+              title="Auswahl als Lückentext markieren (Strg+Shift+C)"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={wrapCloze}
+            >
+              [...] Lücke
+            </button>
+          )}
           <button type="button" className="tool-btn img" onMouseDown={(e) => e.preventDefault()} onClick={() => fileRef.current?.click()} disabled={busy}>
             {busy ? 'Lädt …' : '+ Bild'}
           </button>
@@ -170,6 +196,12 @@ export function RichField({
         aria-multiline="true"
         aria-label={label}
         onInput={emit}
+        onKeyDown={(e) => {
+          if (allowCloze && (e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'c' || e.key === 'C')) {
+            e.preventDefault();
+            wrapCloze();
+          }
+        }}
         onPaste={(e) => {
           const files = Array.from(e.clipboardData.files);
           if (files.some((f) => f.type.startsWith('image/'))) {

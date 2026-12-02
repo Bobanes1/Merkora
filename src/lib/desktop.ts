@@ -338,3 +338,44 @@ export const readLocalFile = (folderPath: string, relPath: string) =>
 
 export const openLocalPath = (path: string) => invoke<void>('open_local_path', { path });
 
+// ---------- global quick-capture shortcut (desktop only) ----------
+export async function setGlobalShortcut(shortcut: string | null): Promise<string> {
+  if (!inTauri || isAndroid) return '';
+  return invoke<string>('set_global_shortcut', { shortcut });
+}
+
+export async function onGlobalQuickCapture(cb: () => void): Promise<() => void> {
+  if (!inTauri || isAndroid) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen('global-quick-capture', () => cb());
+}
+
+// ---------- LAN / QR sync ----------
+export type LanSyncInfo = {
+  url: string;
+  ip: string;
+  port: number;
+  pin: string;
+};
+
+export const lanSyncStart = (snapshotJson: string) => invoke<LanSyncInfo>('lan_sync_start', { snapshotJson });
+export const lanSyncUpdateSnapshot = (snapshotJson: string) => invoke<void>('lan_sync_update_snapshot', { snapshotJson });
+export const lanSyncTakeIncoming = () => invoke<string | null>('lan_sync_take_incoming');
+export const lanSyncStop = () => invoke<void>('lan_sync_stop');
+export const lanSyncStatus = () => invoke<LanSyncInfo | null>('lan_sync_status');
+
+export async function onLanSyncIncoming(cb: () => void): Promise<() => void> {
+  if (!inTauri) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen('lan-sync-incoming', () => cb());
+}
+
+// ---------- Cloud-folder sync (desktop only) ----------
+export const syncFolderRead = (dir: string) => invoke<string | null>('sync_folder_read', { dir });
+export const syncFolderWrite = (dir: string, json: string) => invoke<void>('sync_folder_write', { dir, json });
+export const syncFolderMediaList = (dir: string) => invoke<string[]>('sync_folder_media_list', { dir });
+export const syncFolderMediaPut = (dir: string, id: string, dataB64: string) =>
+  invoke<void>('sync_folder_media_put', { dir, id, dataB64 });
+export const syncFolderMediaGet = (dir: string, id: string) =>
+  invoke<string | null>('sync_folder_media_get', { dir, id });
+

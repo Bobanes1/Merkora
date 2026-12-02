@@ -1871,3 +1871,58 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
 .plan-next { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 14px; border-radius: var(--r-md); background: var(--primary-soft); border: 1px solid var(--primary); }
 .plan-next .grow { min-width: 0; }
 .plan-next small { display: block; color: var(--muted); }
+
+/* ---------- Phase 5: PhoneNav central Quick-Capture FAB & compact grids ---------- */
+.pn-fab {
+  position: relative;
+}
+.pn-fab-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 35%, transparent);
+  transition: transform 0.15s ease;
+}
+.pn-fab.on .pn-fab-circle,
+.pn-fab:active .pn-fab-circle {
+  transform: scale(0.94);
+}
+.phone-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.phone-more-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.phone-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.phone-tile b {
+  font-size: 13.5px;
+}
+.phone-tile small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.phone-tile.on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}

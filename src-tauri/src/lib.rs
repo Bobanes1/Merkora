@@ -3,6 +3,7 @@
 mod anki;
 mod export;
 mod java_setup;
+mod lan_sync;
 mod server;
 mod storage;
 mod tts_setup;
@@ -912,6 +913,186 @@ fn media_response(path: &str) -> tauri::http::Response<Vec<u8>> {
     }
 }
 
+// ---------- global quick-capture shortcut (desktop only) ----------
+#[cfg(desktop)]
+fn apply_global_shortcut(app: &AppHandle, shortcut: Option<String>) -> Result<String, String> {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let trimmed = shortcut.unwrap_or_default().trim().to_string();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    gs.on_shortcut(trimmed.as_str(), move |app, _shortcut, event| {
+        if event.state() == ShortcutState::Pressed {
+            show_main(app);
+            let _ = app.emit("global-quick-capture", ());
+        }
+    })
+    .map_err(|e| format!("Tastenkürzel „{trimmed}“ konnte nicht registriert werden: {e}"))?;
+    Ok(trimmed)
+}
+
+#[tauri::command]
+fn set_global_shortcut(app: AppHandle, shortcut: Option<String>) -> Result<String, String> {
+    #[cfg(mobile)]
+    {
+        let _ = (app, shortcut);
+        Ok(String::new())
+    }
+    #[cfg(desktop)]
+    {
+        apply_global_shortcut(&app, shortcut)
+    }
+}
+
+// ---------- LAN / QR-code sync ----------
+#[tauri::command]
+fn lan_sync_start(app: AppHandle, snapshot_json: String) -> Result<lan_sync::LanSyncInfo, String> {
+    lan_sync::start(
+        snapshot_json,
+        std::sync::Arc::new(move || {
+            let _ = app.emit("lan-sync-incoming", ());
+        }),
+    )
+}
+
+#[tauri::command]
+fn lan_sync_update_snapshot(snapshot_json: String) -> Result<(), String> {
+    lan_sync::update_snapshot(snapshot_json);
+    Ok(())
+}
+
+#[tauri::command]
+fn lan_sync_take_incoming() -> Option<String> {
+    lan_sync::take_incoming()
+}
+
+#[tauri::command]
+fn lan_sync_stop() -> Result<(), String> {
+    lan_sync::stop();
+    Ok(())
+}
+
+#[tauri::command]
+fn lan_sync_status() -> Option<lan_sync::LanSyncInfo> {
+    lan_sync::status()
+}
+
+// ---------- Cloud-folder sync (desktop only) ----------
+#[cfg(desktop)]
+fn sync_folder_safe_id(raw: &str) -> Result<&str, String> {
+    if raw.is_empty() || raw.contains("..") || raw.contains('/') || raw.contains('\\') {
+        Err("Ungültige Medien-ID.".into())
+    } else {
+        Ok(raw)
+    }
+}
+
+#[tauri::command]
+fn sync_folder_read(dir: String) -> Result<Option<String>, String> {
+    #[cfg(mobile)]
+    {
+        let _ = dir;
+        Err("Ordner-Sync ist nur am Computer verfügbar.".into())
+    }
+    #[cfg(desktop)]
+    {
+        let path = std::path::Path::new(&dir).join("merkora-sync.json");
+        if !path.exists() {
+            return Ok(None);
+        }
+        std::fs::read_to_string(&path).map(Some).map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+fn sync_folder_write(dir: String, json: String) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        let _ = (dir, json);
+        Err("Ordner-Sync ist nur am Computer verfügbar.".into())
+    }
+    #[cfg(desktop)]
+    {
+        let base = std::path::Path::new(&dir);
+        std::fs::create_dir_all(base).map_err(|e| e.to_string())?;
+        let target = base.join("merkora-sync.json");
+        let tmp = base.join("merkora-sync.json.tmp");
+        std::fs::write(&tmp, json.as_bytes()).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &target).map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+fn sync_folder_media_list(dir: String) -> Result<Vec<String>, String> {
+    #[cfg(mobile)]
+    {
+        let _ = dir;
+        Ok(Vec::new())
+    }
+    #[cfg(desktop)]
+    {
+        let media = std::path::Path::new(&dir).join("media");
+        if !media.exists() {
+            return Ok(Vec::new());
+        }
+        let rd = std::fs::read_dir(&media).map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for entry in rd.flatten() {
+            if entry.path().is_file() {
+                if let Some(name) = entry.file_name().to_str() {
+                    if !name.ends_with(".tmp") {
+                        out.push(name.to_string());
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[tauri::command]
+fn sync_folder_media_put(dir: String, id: String, data_b64: String) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        let _ = (dir, id, data_b64);
+        Err("Ordner-Sync ist nur am Computer verfügbar.".into())
+    }
+    #[cfg(desktop)]
+    {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let safe = sync_folder_safe_id(&id)?;
+        let bytes = STANDARD.decode(data_b64.as_bytes()).map_err(|e| e.to_string())?;
+        let media = std::path::Path::new(&dir).join("media");
+        std::fs::create_dir_all(&media).map_err(|e| e.to_string())?;
+        let target = media.join(safe);
+        let tmp = media.join(format!("{safe}.tmp"));
+        std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &target).map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+fn sync_folder_media_get(dir: String, id: String) -> Result<Option<String>, String> {
+    #[cfg(mobile)]
+    {
+        let _ = (dir, id);
+        Ok(None)
+    }
+    #[cfg(desktop)]
+    {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let safe = sync_folder_safe_id(&id)?;
+        let target = std::path::Path::new(&dir).join("media").join(safe);
+        if !target.exists() {
+            return Ok(None);
+        }
+        let bytes = std::fs::read(&target).map_err(|e| e.to_string())?;
+        Ok(Some(STANDARD.encode(&bytes)))
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[allow(unused_mut)]
@@ -933,7 +1114,8 @@ pub fn run() {
         builder = builder
             .plugin(tauri_plugin_window_state::Builder::default().build())
             .plugin(tauri_plugin_updater::Builder::new().build())
-            .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])));
+            .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build());
     }
     let app = builder
         .plugin(tauri_plugin_process::init())
@@ -999,6 +1181,17 @@ pub fn run() {
             scan_local_folder,
             read_local_file,
             open_local_path,
+            set_global_shortcut,
+            lan_sync_start,
+            lan_sync_update_snapshot,
+            lan_sync_take_incoming,
+            lan_sync_stop,
+            lan_sync_status,
+            sync_folder_read,
+            sync_folder_write,
+            sync_folder_media_list,
+            sync_folder_media_put,
+            sync_folder_media_get,
         ])
         .setup(|app| {
             // Android: learning data and pictures live in the app's own private folder
@@ -1068,6 +1261,7 @@ pub fn run() {
                 }
             })
             .build(app)?;
+            let _ = apply_global_shortcut(app.handle(), Some("Alt+Shift+M".into()));
             Ok(())
             }
         })

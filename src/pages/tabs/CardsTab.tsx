@@ -182,9 +182,10 @@ export function CardEditor({
       <div key={round}>
         <RichField
           id="card-front"
-          label="Vorderseite (Frage – unterstützt {{Lücke}})"
+          label="Vorderseite (Frage – unterstützt {{Lücke}} & Strg+Shift+C)"
           initialHtml={front}
           autoFocus
+          allowCloze
           onChange={(h, e) => {
             setFront(h);
             setEmpty((s) => ({ ...s, front: e }));
@@ -307,6 +308,7 @@ export default function CardsTab({
   const [ai, setAi] = useState(false);
   const term = q.trim().toLowerCase();
   const [anki, setAnki] = useState(false);
+  const [occlusion, setOcclusion] = useState(false);
   const [textImport, setTextImport] = useState(false);
   const [showDups, setShowDups] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -546,6 +548,9 @@ export default function CardsTab({
             <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
               <IconSparkle size={14} /> Mit KI
             </button>
+            <button type="button" className="btn outline sm" onClick={() => setOcclusion(true)} title="Foto oder Diagramm hochladen & Bereiche abdecken">
+              <IconImage size={14} /> Bild abdecken
+            </button>
             <button type="button" className="btn primary sm" onClick={() => setEdit('new')}>
               <IconPlus size={14} /> Karte
             </button>
@@ -572,6 +577,9 @@ export default function CardsTab({
           )}
           <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
             <IconSparkle size={14} /> Mit KI
+          </button>
+          <button type="button" className="btn outline sm" onClick={() => setOcclusion(true)} title="Foto oder Diagramm hochladen & Bereiche abdecken">
+            <IconImage size={14} /> Bild abdecken
           </button>
           <button type="button" className="btn primary sm" onClick={() => setEdit('new')}>
             <IconPlus size={14} /> Karte
@@ -910,6 +918,7 @@ export default function CardsTab({
       )}
       {del && <ConfirmModal title="Karte löschen?" text={cardFrontText(del)} onClose={() => setDel(null)} onConfirm={() => deleteCard(deck.id, del.id)} />}
       {ai && <CreateWithAI deckId={deck.id} onClose={() => setAi(false)} />}
+      {occlusion && <OcclusionEditor deck={deck} onClose={() => setOcclusion(false)} />}
       {anki && <AnkiImport onClose={() => setAnki(false)} targetDeckId={deck.id} />}
       {textImport && <TextImportModal deck={deck} onClose={() => setTextImport(false)} />}
       {showDups && <DuplicatesModal deck={deck} onClose={() => setShowDups(false)} />}
