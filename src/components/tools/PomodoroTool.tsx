@@ -4,6 +4,9 @@ import { MIN, remaining } from '../../lib/pomodoroRule';
 import { toggleTodo, useStore } from '../../lib/store';
 import { IconCheck, IconHeadphones, IconMore, IconPause, IconPlay, IconRefresh, IconSkip, IconSpeaker, IconSpeakerOff } from '../Icons';
 import { BreathingTool } from './BreathingTool';
+import type { Todo } from '../../lib/todos';
+
+const NO_TODOS: Todo[] = [];
 
 const PRESETS = [
   { label: '15 / 3', work: 15, brk: 3 },
@@ -25,7 +28,8 @@ const BREAK_TIPS = [
 export function PomodoroTool({ compact = false, skip = true }: { compact?: boolean; skip?: boolean }) {
   const p = usePomodoro();
   const meta = usePomodoroMeta();
-  const todos = useStore((s) => s.data.todos ?? []);
+  // select the array itself – a fresh `[]` from the selector would re-render endlessly (React error 185)
+  const todos = useStore((s) => s.data.todos) ?? NO_TODOS;
   const openTodos = todos.filter((t) => !t.doneAt);
   const activeTodo = meta.activeTodoId ? todos.find((t) => t.id === meta.activeTodoId) : undefined;
 

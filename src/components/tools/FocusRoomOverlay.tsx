@@ -16,6 +16,7 @@ import {
 import { fmtClock, pomodoro, usePomodoro, usePomodoroMeta } from '../../lib/pomodoro';
 import { remaining } from '../../lib/pomodoroRule';
 import { addTodo, toggleTodo, useStore } from '../../lib/store';
+import type { Todo } from '../../lib/todos';
 import {
   IconCheck,
   IconChecklist,
@@ -27,6 +28,8 @@ import {
   IconRefresh,
   IconStop,
 } from '../Icons';
+
+const NO_TODOS: Todo[] = [];
 
 type SceneId = 'library' | 'rain' | 'fire' | 'stars';
 
@@ -88,7 +91,8 @@ export function FocusRoomOverlay({ onClose }: { onClose: () => void }) {
   const p = usePomodoro();
   const meta = usePomodoroMeta();
   const amb = useAmbient();
-  const todos = useStore((s) => s.data.todos ?? []);
+  // select the array itself – a fresh `[]` from the selector would re-render endlessly (React error 185)
+  const todos = useStore((s) => s.data.todos) ?? NO_TODOS;
   const openTodos = useMemo(() => todos.filter((t) => !t.doneAt), [todos]);
   const activeTodo = meta.activeTodoId
     ? openTodos.find((t) => t.id === meta.activeTodoId) ?? openTodos[0]
