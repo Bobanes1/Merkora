@@ -37,8 +37,20 @@ export type ScenarioTask = { type: 'scenario'; prompt: string; start: string; no
 export type RoleplayTask = { type: 'roleplay'; prompt: string; scenario: string; persona: string; goal: string; opening: string; turns: number; rubric: { criterion: string; points: number }[]; solution: string; hints: string[] };
 /** „Erklär es mir“ (Feynman): explain a concept in your own words; the AI checks the key points. */
 export type ExplainTask = { type: 'explain'; prompt: string; concept: string; audience?: string; keyPoints: { criterion: string; points: number }[]; solution: string; hints: string[] };
-export type ActiveTask = OrderTask | ClassifyTask | ClozeTask | MultiTask | CaseTask | MusicTask | EstimateTask | LabelTask | SheetTask | ScenarioTask | RoleplayTask | ExplainTask;
-export const ACTIVE_TYPES = ['order', 'classify', 'cloze', 'multi', 'case', 'music', 'estimate', 'label', 'sheet', 'scenario', 'roleplay', 'explain'];
+/** „Finde den Fehler“ (Error Analysis): pick the faulty step/line and optionally explain or pick the fix. */
+export type SpotErrorTask = {
+  type: 'spotError';
+  prompt: string;
+  context?: string;
+  steps: string[];
+  errorIndex: number;
+  fixes?: string[];
+  correctFix?: number;
+  hints: string[];
+  explain?: string;
+};
+export type ActiveTask = OrderTask | ClassifyTask | ClozeTask | MultiTask | CaseTask | MusicTask | EstimateTask | LabelTask | SheetTask | ScenarioTask | RoleplayTask | ExplainTask | SpotErrorTask;
+export const ACTIVE_TYPES = ['order', 'classify', 'cloze', 'multi', 'case', 'music', 'estimate', 'label', 'sheet', 'scenario', 'roleplay', 'explain', 'spotError'];
 
 const s = (v: unknown, max = 4000) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
 const arr = (v: unknown, max = 12, len = 2000) => (Array.isArray(v) ? v : []).map((x) => s(x, len)).filter(Boolean).slice(0, max);
@@ -204,6 +216,28 @@ export function parseActive(raw: unknown): ActiveTask | null {
       return scenario && persona && goal && opening && rubric.length >= 2
         ? { type: 'roleplay', prompt: prompt || 'Führe das Gespräch.', scenario, persona, goal, opening, turns: Number.isFinite(turns) ? Math.max(3, Math.min(8, turns)) : 5, rubric, solution: s(r.solution, 3000), hints }
         : null;
+    }
+    case 'spoterror':
+    case 'spot_error':
+    case 'finderror':
+    case 'debug': {
+      const steps = arr(r.steps ?? r.lines ?? r.items, 8, 400);
+      const errorIndex = Math.round(Number(r.errorIndex ?? r.error_index ?? r.wrongIndex ?? r.bugLine));
+      if (steps.length < 3 || !Number.isInteger(errorIndex) || errorIndex < 0 || errorIndex >= steps.length) return null;
+      const context = s(r.context ?? r.problem, 1200) || undefined;
+      const fixes = arr(r.fixes ?? r.reasons ?? r.options, 5, 300);
+      const correctFix = Math.round(Number(r.correctFix ?? r.correct_fix ?? r.correct));
+      const hasFixes = fixes.length >= 2 && Number.isInteger(correctFix) && correctFix >= 0 && correctFix < fixes.length;
+      return {
+        type: 'spotError',
+        prompt: prompt || 'Finde den Fehler im Ablauf oder Code.',
+        ...(context ? { context } : {}),
+        steps,
+        errorIndex,
+        ...(hasFixes ? { fixes, correctFix } : {}),
+        hints,
+        explain,
+      };
     }
   }
   return null;

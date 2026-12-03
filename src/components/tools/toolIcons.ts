@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import {
   IconCalendar,
   IconChart,
+  IconChat,
   IconChecklist,
   IconClock,
   IconCode,
@@ -40,7 +41,6 @@ export const TOOL_ICONS: Record<ToolId, ToolIconComponent> = {
   pdftools: IconDoc,
   code: IconCode,
   logic: IconGrid,
-  algo: IconPath,
   network: IconMindmap,
   calc: IconTarget,
   labs: IconChart,
@@ -54,4 +54,5 @@ export const TOOL_ICONS: Record<ToolId, ToolIconComponent> = {
   piano: IconMusic,
   timeline: IconPath,
   diagrams: IconMindmap,
+  languages: IconChat,
 };

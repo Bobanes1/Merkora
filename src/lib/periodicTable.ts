@@ -202,3 +202,178 @@ export function elementOrbitDiagram(el: ChemElement): Diagram {
     highlight: `${SHELL_NAMES[Math.min(4, lastIdx)]}-Schale (${shown[shown.length - 1]} e⁻)`,
   };
 }
+
+// ---------- Periodic Table 2.0: Electron Configurations, Heatmap & Quiz ----------
+
+const SUPERSCRIPT_DIGITS: Record<string, string> = {
+  '0': '⁰',
+  '1': '¹',
+  '2': '²',
+  '3': '³',
+  '4': '⁴',
+  '5': '⁵',
+  '6': '⁶',
+  '7': '⁷',
+  '8': '⁸',
+  '9': '⁹',
+};
+
+function toSup(n: number): string {
+  return String(n)
+    .split('')
+    .map((d) => SUPERSCRIPT_DIGITS[d] ?? d)
+    .join('');
+}
+
+const AUFBAU_SUBSHELLS: Array<[string, number]> = [
+  ['1s', 2],
+  ['2s', 2],
+  ['2p', 6],
+  ['3s', 2],
+  ['3p', 6],
+  ['4s', 2],
+  ['3d', 10],
+  ['4p', 6],
+  ['5s', 2],
+  ['4d', 10],
+  ['5p', 6],
+  ['6s', 2],
+  ['4f', 14],
+  ['5d', 10],
+  ['6p', 6],
+  ['7s', 2],
+  ['5f', 14],
+  ['6d', 10],
+  ['7p', 6],
+];
+
+const NOBLE_CORES: Array<{ z: number; sym: string; subshells: number }> = [
+  { z: 86, sym: 'Rn', subshells: 15 },
+  { z: 54, sym: 'Xe', subshells: 11 },
+  { z: 36, sym: 'Kr', subshells: 8 },
+  { z: 18, sym: 'Ar', subshells: 5 },
+  { z: 10, sym: 'Ne', subshells: 3 },
+  { z: 2, sym: 'He', subshells: 1 },
+];
+
+const CONFIG_EXCEPTIONS: Record<number, Array<[string, number]>> = {
+  24: [['4s', 1], ['3d', 5]],
+  29: [['4s', 1], ['3d', 10]],
+  42: [['5s', 1], ['4d', 5]],
+  46: [['5s', 0], ['4d', 10]],
+  47: [['5s', 1], ['4d', 10]],
+  79: [['6s', 1], ['5d', 10]],
+};
+
+function computeSubshellEntries(z: number): Array<[string, number]> {
+  const clamped = Math.max(1, Math.min(118, Math.round(z)));
+  let rem = clamped;
+  const entries: Array<[string, number]> = [];
+  for (const [label, cap] of AUFBAU_SUBSHELLS) {
+    if (rem <= 0) break;
+    const take = Math.min(cap, rem);
+    entries.push([label, take]);
+    rem -= take;
+  }
+  const ex = CONFIG_EXCEPTIONS[clamped];
+  if (ex) {
+    for (const [sub, cnt] of ex) {
+      const idx = entries.findIndex(([l]) => l === sub);
+      if (idx >= 0) entries[idx] = [sub, cnt];
+    }
+    return entries.filter(([, cnt]) => cnt > 0);
+  }
+  return entries;
+}
+
+/** Returns the full orbital electron configuration with Unicode superscripts (e.g. `1s² 2s² 2p²`). */
+export function electronConfig(z: number): string {
+  return computeSubshellEntries(z)
+    .map(([sub, cnt]) => `${sub}${toSup(cnt)}`)
+    .join(' ');
+}
+
+/** Returns the shortened noble-gas core notation (e.g. `[He] 2s² 2p²`). */
+export function nobleGasConfig(z: number): string {
+  const clamped = Math.max(1, Math.min(118, Math.round(z)));
+  const entries = computeSubshellEntries(clamped);
+  const core = NOBLE_CORES.find((c) => clamped > c.z);
+  if (!core) {
+    return entries.map(([sub, cnt]) => `${sub}${toSup(cnt)}`).join(' ');
+  }
+  const tail = entries
+    .slice(core.subshells)
+    .map(([sub, cnt]) => `${sub}${toSup(cnt)}`)
+    .join(' ');
+  return `[${core.sym}] ${tail}`;
+}
+
+export type HeatmapMetric = 'category' | 'en' | 'mass' | 'shells' | 'valence';
+
+/** Computes a normalized `[0..1]` heat ratio for Periodic Table cells, or `null` when unavailable. */
+export function elementHeatmapRatio(el: ChemElement, metric: HeatmapMetric): number | null {
+  if (metric === 'category') return null;
+  if (metric === 'en') {
+    if (el.en === undefined) return null;
+    return Math.min(1, Math.max(0, (el.en - 0.7) / (3.98 - 0.7)));
+  }
+  if (metric === 'mass') {
+    return Math.min(1, Math.max(0, el.mass / 294));
+  }
+  if (metric === 'shells') {
+    return Math.min(1, Math.max(0, (el.shells.length - 1) / 6));
+  }
+  const val = el.shells[el.shells.length - 1] ?? 1;
+  return Math.min(1, Math.max(0, (val - 1) / 7));
+}
+
+export interface ElementQuizQuestion {
+  targetZ: number;
+  prompt: string;
+  hint: string;
+  options: Array<{ z: number; label: string }>;
+}
+
+/** Builds a deterministic offline quiz question for Periodic Table practice. */
+export function buildElementQuizQuestion(seed: number): ElementQuizQuestion {
+  const pool = ELEMENTS.filter((e) => e.z <= 54);
+  const s = Math.abs(Math.floor(seed));
+  const target = pool[(s * 17 + 5) % pool.length];
+  const mode = s % 3;
+
+  const distractors: ChemElement[] = [];
+  let offset = 1;
+  while (distractors.length < 3 && offset < pool.length) {
+    const cand = pool[(target.z + offset * 7) % pool.length];
+    if (cand.z !== target.z && !distractors.some((d) => d.z === cand.z)) {
+      distractors.push(cand);
+    }
+    offset++;
+  }
+
+  const allOpts = [target, ...distractors].sort((a, b) => ((a.z * 31 + s) % 97) - ((b.z * 31 + s) % 97));
+  const options = allOpts.map((e) => ({ z: e.z, label: `${e.name} (${e.sym})` }));
+
+  if (mode === 0) {
+    return {
+      targetZ: target.z,
+      prompt: `Welches Element trägt das Symbol „${target.sym}“?`,
+      hint: `${ELEMENT_CAT_LABEL[target.cat]} · Atommasse ca. ${Math.round(target.mass)} u`,
+      options,
+    };
+  }
+  if (mode === 1) {
+    return {
+      targetZ: target.z,
+      prompt: `Welches Element hat die Ordnungszahl Z = ${target.z}?`,
+      hint: `Schalen: ${target.shells.join(' · ')} · ${nobleGasConfig(target.z)}`,
+      options,
+    };
+  }
+  return {
+    targetZ: target.z,
+    prompt: `Welches Element gehört zu ${nobleGasConfig(target.z)}?`,
+    hint: `${ELEMENT_CAT_LABEL[target.cat]} (${target.state})`,
+    options,
+  };
+}

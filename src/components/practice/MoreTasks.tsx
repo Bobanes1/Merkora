@@ -25,9 +25,11 @@ import {
   type RoleplayTask,
   type ScenarioTask,
   type SheetTask,
+  type SpotErrorTask,
 } from '../../lib/tasks';
 import { useResolvedTheme } from '../../lib/theme';
-import { IconSend } from '../Icons';
+import { playUi } from '../../lib/uiSound';
+import { IconCheck, IconSend } from '../Icons';
 import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './PracticeSetView';
 
 const seedOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -638,6 +640,125 @@ export function ExplainTaskView({ ctx, task }: { ctx: TaskCtx; task: ExplainTask
       {(passed || prog.solved) && <CheckButton ctx={ctx} right onCheck={() => undefined} />}
       {hintsOf(ctx, task.hints)}
       <TaskFooter ctx={ctx} solution={<CardContent text={task.solution} className="case-solution" />} card={() => [`Erkläre: ${task.concept}`, task.solution]} />
+    </div>
+  );
+}
+
+/** „Finde den Fehler“ (Error Analysis): pick the faulty step/line, then optionally pick the right fix/reason. */
+export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotErrorTask }) {
+  const { prog, host, i } = ctx;
+  const hasFixes = Boolean(task.fixes && task.fixes.length >= 2 && task.correctFix !== undefined);
+  const [wrongSteps, setWrongSteps] = useState<number[]>([]);
+  const [stepFound, setStepFound] = useState(() => Boolean(prog.solved));
+  const [fixPick, setFixPick] = useState<number | null>(() => (prog.solved && hasFixes ? (task.correctFix ?? null) : null));
+  const [wrongFixes, setWrongFixes] = useState<number[]>([]);
+
+  const isCodeLike = task.steps.some((st) => /\b(def|return|if|elif|else|for|while|SELECT|class|function)\b|=>|;\s*$/.test(st));
+
+  const pickStep = (idx: number) => {
+    if (prog.solved || stepFound) return;
+    if (idx === task.errorIndex) {
+      setStepFound(true);
+      if (!hasFixes) {
+        playUi('right');
+        host.progress(i, { tries: prog.tries + 1, solved: true });
+      } else {
+        playUi('tick');
+      }
+    } else {
+      if (!wrongSteps.includes(idx)) setWrongSteps((w) => [...w, idx]);
+      playUi('wrong');
+      host.progress(i, { tries: prog.tries + 1, last: `Schritt ${idx + 1}: ${task.steps[idx]}` });
+    }
+  };
+
+  const pickFix = (idx: number) => {
+    if (prog.solved || !hasFixes || !stepFound) return;
+    setFixPick(idx);
+    if (idx === task.correctFix) {
+      playUi('right');
+      host.progress(i, { tries: prog.tries + 1, solved: true });
+    } else {
+      if (!wrongFixes.includes(idx)) setWrongFixes((w) => [...w, idx]);
+      playUi('wrong');
+      host.progress(i, { tries: prog.tries + 1, last: task.fixes?.[idx] });
+    }
+  };
+
+  return (
+    <div className="practice-task spot-task">
+      <CardContent text={task.prompt} className="practice-problem" />
+      {task.context && <CardContent text={task.context} className="spot-context" />}
+      <div className="spot-steps" role="group" aria-label="Schritte zur Fehlersuche">
+        {task.steps.map((st, idx) => {
+          const isRight = (stepFound || prog.solved) && idx === task.errorIndex;
+          const isWrong = wrongSteps.includes(idx);
+          return (
+            <button
+              key={idx}
+              type="button"
+              className={`spot-step${isCodeLike ? ' code-step' : ''}${isRight ? ' right' : isWrong ? ' wrong' : ''}`}
+              disabled={prog.solved || stepFound}
+              onClick={() => pickStep(idx)}
+            >
+              <span className="spot-step-no">{isRight ? <IconCheck size={12} /> : idx + 1}</span>
+              <span className="spot-step-text">
+                <CardContent text={st} className="inline" />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {hasFixes && stepFound && (
+        <div className="spot-fixes">
+          <p className="muted small" style={{ margin: '2px 0 6px' }}>
+            <b>Schritt {task.errorIndex + 1}</b> erkannt — warum ist er falsch bzw. wie behebst du ihn?
+          </p>
+          {task.fixes!.map((fx, idx) => {
+            const isRight = (prog.solved || fixPick === task.correctFix) && idx === task.correctFix;
+            const isWrong = wrongFixes.includes(idx);
+            return (
+              <button
+                key={idx}
+                type="button"
+                className={`btn outline spot-fix-btn${isRight ? ' right' : isWrong ? ' wrong' : ''}`}
+                disabled={prog.solved || fixPick === task.correctFix}
+                onClick={() => pickFix(idx)}
+              >
+                <CardContent text={fx} className="inline" />
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {prog.solved && <Verdict ok text="Fehler gefunden & verstanden!" />}
+      {prog.solved && <Explain text={task.explain} />}
+      {!prog.solved && wrongSteps.length > 0 && !stepFound && (
+        <Verdict ok={false} text={`Schritt ${wrongSteps[wrongSteps.length - 1] + 1} ist korrekt – schau genau nach dem eigentlichen Fehler.`} />
+      )}
+      {hintsOf(ctx, task.hints)}
+      <TaskFooter
+        ctx={ctx}
+        solution={
+          <div className="practice-steps">
+            <p>
+              <b>Fehler in Schritt {task.errorIndex + 1}:</b> <CardContent text={task.steps[task.errorIndex]} className="inline" />
+            </p>
+            {hasFixes && task.fixes![task.correctFix!] && (
+              <p>
+                <b>Korrektur:</b> <CardContent text={task.fixes![task.correctFix!]} className="inline" />
+              </p>
+            )}
+            <Explain text={task.explain} />
+          </div>
+        }
+        card={() => [
+          `${task.prompt}\n\nFehlerhaft: ${task.steps[task.errorIndex]}`,
+          `${hasFixes && task.fixes![task.correctFix!] ? task.fixes![task.correctFix!] : ''}${task.explain ? `\n\n${task.explain}` : ''}`.trim() || task.steps[task.errorIndex],
+        ]}
+      />
     </div>
   );
 }

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  IconCalendar,
   IconCheck,
   IconClose,
   IconEdit,
@@ -17,10 +16,12 @@ import {
   IconTrash,
   IconUpload,
 } from '../components/Icons';
+import { DatePicker } from '../components/DatePicker';
 import { Mascot } from '../components/Mascot';
 import { PromptModal } from '../components/Modal';
 import { NoKeyNotice } from '../components/NoKey';
 import { hasKey } from '../lib/ai';
+import { useT } from '../lib/i18n';
 import { combineMaterialsText, unifiedCourseMaterials } from '../lib/courseDocs';
 import { attachSkillFiles, materialAsDeckFile } from '../lib/deckFiles';
 import { MATERIAL_ACCEPT, readFileText } from '../lib/files';
@@ -29,7 +30,18 @@ import { pokeMove, type PokeMove } from '../lib/pipLines';
 import { DOMAIN_LABEL } from '../lib/practice';
 import { materializeSkillBundle } from '../lib/shareBundles';
 import { startMiniSkill, startSkill } from '../lib/skillRun';
-import { nextLesson, nextStep, pageTopics, skillProgress, skillStreak, skillToday, type Skill } from '../lib/skills';
+import {
+  effectiveTargetDate,
+  nextLesson,
+  pageTopics,
+  skillComplete,
+  skillCompletionProgress,
+  skillProgress,
+  skillStreak,
+  skillToday,
+  stageReady,
+  type Skill,
+} from '../lib/skills';
 import { installStarterSkill, STARTER_SKILLS, type StarterSkillMeta } from '../lib/starterSkills';
 import { addSkill, deleteSkill, setSettings, updateSkill, useData, type DeckFile } from '../lib/store';
 import { CAT_LABEL, MINI_IDEAS, SKILL_IDEAS, TOPIC_CATS, type TopicCat, type TopicIdea } from '../lib/topicPool';
@@ -61,6 +73,7 @@ function daysUntil(dateIso: string): string {
 /** „Skills“: Active learning by doing with offline Starter Skills + AI Lecture-to-Skill path builder. */
 export default function Skills() {
   const data = useData();
+  const { t } = useT();
   const navigate = useNavigate();
   const skills = data.skills ?? [];
   const st = data.settings;
@@ -118,25 +131,22 @@ export default function Skills() {
   }, [skills, data.courses]);
 
   const continueSkill = useMemo(() => {
+    const aiOk = hasKey();
     const active = [...skills]
-      .filter((s) => {
-        if (s.status !== 'active') return false;
-        const p = skillProgress(s);
-        return p.total === 0 || p.done < p.total;
-      })
+      .filter((s) => s.status === 'active' && !skillComplete(s, aiOk))
       .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
     return active[0] ?? null;
   }, [skills]);
 
   const filterAndSort = (list: Skill[]) => {
     const q = myQuery.trim().toLocaleLowerCase('de');
+    const aiOk = hasKey();
     return list
       .filter((s) => {
         if (courseFilter && s.courseId !== courseFilter) return false;
         if (q && !`${s.title} ${s.topic} ${DOMAIN_LABEL[s.domain]}`.toLocaleLowerCase('de').includes(q)) return false;
         if (myStatus === 'all') return true;
-        const p = skillProgress(s);
-        const isDone = s.status === 'active' && p.total > 0 && p.done >= p.total;
+        const isDone = skillComplete(s, aiOk);
         return myStatus === 'done' ? isDone : !isDone;
       })
       .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
@@ -256,7 +266,7 @@ export default function Skills() {
             />
           </button>
           <div className="sk-head-copy">
-            <h1>Skills</h1>
+            <h1>{t('nav.skills')}</h1>
             <p className="muted small" style={{ margin: 0 }}>
               Aktiv lernen statt nur lesen: mit Aufgaben, Laboren, Code und deinen eigenen Vorlesungsfolien.
             </p>
@@ -330,63 +340,6 @@ export default function Skills() {
             </section>
           ) : (
             <>
-              {/* Hero Continue Card */}
-              {continueSkill && (() => {
-                const p = skillProgress(continueSkill);
-                const nxt = nextLesson(continueSkill);
-                const step = nextStep(continueSkill);
-                const streak = skillStreak(continueSkill);
-                const tGoal = skillToday(continueSkill);
-                const course = continueSkill.courseId ? data.courses.find((c) => c.id === continueSkill.courseId) : undefined;
-                const actionLabel =
-                  step?.kind === 'project' && (hasKey() || step.stage.project)
-                    ? `Mini-Projekt: ${step.stage.name}`
-                    : (step?.kind === 'review' || step?.kind === 'weak') && hasKey()
-                      ? step.kind === 'review'
-                        ? 'Kurze Wiederholung'
-                        : `Festigen: ${step.lesson.title}`
-                      : nxt
-                        ? `Nächste Lektion: ${nxt.lesson.title}`
-                        : 'Weiterlernen';
-
-                return (
-                  <section className="sk-continue" data-domain={continueSkill.domain}>
-                    <div className="sk-continue-main">
-                      <div className="sk-continue-badges">
-                        <span className={'badge ' + continueSkill.domain} data-domain={continueSkill.domain}>
-                          {DOMAIN_LABEL[continueSkill.domain]}
-                        </span>
-                        {course && <span className="badge course-badge">{course.name}</span>}
-                        {continueSkill.targetDate && (
-                          <span className="sk-pill">
-                            <IconCalendar size={11} /> Ziel {daysUntil(continueSkill.targetDate)}
-                          </span>
-                        )}
-                      </div>
-                      <h2>{continueSkill.title}</h2>
-                      <p className="muted small" style={{ margin: 0 }}>
-                        {p.done} von {p.total} Lektionen erledigt · {actionLabel}
-                      </p>
-                      <div className="sk-continue-prog">
-                        <span className="bar">
-                          <i style={{ width: `${Math.round(p.share * 100)}%` }} />
-                        </span>
-                        <span className="small muted">{Math.round(p.share * 100)} %</span>
-                        {streak > 0 && (
-                          <span className="sg-streak on small">
-                            <IconFlame size={12} /> {streak} {streak === 1 ? 'Tag' : 'Tage'}
-                          </span>
-                        )}
-                        <span className="small muted">Heute {tGoal.done}/{tGoal.goal}</span>
-                      </div>
-                    </div>
-                    <Link to={`/skills/${continueSkill.id}`} className="btn primary">
-                      <IconPlay size={14} /> Weiterlernen
-                    </Link>
-                  </section>
-                );
-              })()}
-
               {/* Search, Status & Course Filter Bar */}
               <div className="sk-filter-bar">
                 <div className="lib-search sk-search">
@@ -441,15 +394,10 @@ export default function Skills() {
 
               {allBig.length > 0 && (
                 <section className="panel">
-                  <div className="mini-head">
-                    <h2>
-                      Deine Lernpfade{' '}
-                      {big.length !== allBig.length && <small className="muted">({big.length}/{allBig.length})</small>}
-                    </h2>
-                    <button type="button" className="btn ghost sm" onClick={() => setMainTab('discover')}>
-                      + Neuen Skill starten
-                    </button>
-                  </div>
+                  <h2>
+                    Deine Lernpfade{' '}
+                    {big.length !== allBig.length && <small className="muted">({big.length}/{allBig.length})</small>}
+                  </h2>
                   {big.length > 0 ? (
                     <div className="skill-grid">
                       {big.map((s) => (
@@ -602,16 +550,16 @@ export default function Skills() {
                   </div>
                 </label>
 
-                <label className="sk-uni-field">
+                <div className="sk-uni-field">
                   <span className="small muted">Ziel- / Prüfungsdatum (optional)</span>
-                  <input
-                    type="date"
-                    className="input"
+                  <DatePicker
                     value={targetDate}
-                    onChange={(e) => setTargetDate(e.target.value)}
-                    aria-label="Ziel- oder Prüfungsdatum"
+                    min={dayKey(Date.now())}
+                    placeholder="Zieldatum wählen"
+                    ariaLabel="Ziel- oder Prüfungsdatum"
+                    onChange={setTargetDate}
                   />
-                </label>
+                </div>
 
                 <label className="sk-uni-field">
                   <span className="small muted">Bildungsniveau</span>
@@ -789,9 +737,14 @@ export default function Skills() {
 
 function SkillTile({ skill, onRename }: { skill: Skill; onRename: () => void }) {
   const data = useData();
+  const aiOk = hasKey();
   const p = skillProgress(skill);
+  const cp = skillCompletionProgress(skill, aiOk);
   const next = nextLesson(skill);
+  const nextTest = !skill.mini ? skill.stages.find((st) => stageReady(st) && !st.passed) : undefined;
+  const nextProj = !skill.mini ? skill.stages.find((st) => st.passed && !st.project?.done && !st.projectSkipped && (Boolean(st.project) || aiOk)) : undefined;
   const course = skill.courseId ? data.courses.find((c) => c.id === skill.courseId) : undefined;
+  const dueDate = effectiveTargetDate(skill, data.exams ?? []);
   return (
     <Link to={`/skills/${skill.id}`} className={`skill-tile${skill.pinned ? ' pinned' : ''}`} data-domain={skill.domain}>
       <div className="skill-tile-top">
@@ -799,7 +752,7 @@ function SkillTile({ skill, onRename }: { skill: Skill; onRename: () => void }) 
           <span className={'badge ' + skill.domain} data-domain={skill.domain}>{DOMAIN_LABEL[skill.domain]}</span>
           {skill.mini && <span className="badge mini-badge">Mini</span>}
           {course && <span className="badge course-badge">{course.name}</span>}
-          {skill.targetDate && <span className="badge course-badge">{daysUntil(skill.targetDate)}</span>}
+          {dueDate && <span className="badge course-badge">{daysUntil(dueDate)}</span>}
         </span>
         <span className="skill-tile-tools">
           <button
@@ -854,9 +807,15 @@ function SkillTile({ skill, onRename }: { skill: Skill; onRename: () => void }) 
             {p.done} von {p.total} Lektionen · Ziel: {skill.levels[skill.targetLevel] ?? '–'}
           </small>
           <span className="bar" aria-hidden="true">
-            <i style={{ width: `${Math.round(p.share * 100)}%` }} />
+            <i style={{ width: `${Math.round(cp.share * 100)}%` }} />
           </span>
-          {next && <small>Weiter: {next.lesson.title}</small>}
+          {next ? (
+            <small>Weiter: {next.lesson.title}</small>
+          ) : nextTest ? (
+            <small>Weiter: Stufentest „{nextTest.name}“</small>
+          ) : nextProj ? (
+            <small>Weiter: Mini-Projekt „{nextProj.name}“</small>
+          ) : null}
           <SkillTileGoal skill={skill} />
         </>
       )}

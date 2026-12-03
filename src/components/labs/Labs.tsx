@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import {
   apply,
   bayesTable,
@@ -28,6 +28,10 @@ import { formulaCurve, formulaValue, type FormulaLab as FormulaSpec } from '../.
 import { LogicSimTool } from '../tools/LogicSimTool';
 import { Model3DLab } from './Model3DLab';
 
+const PhysicsLabTool = lazy(() => import('../tools/PhysicsLabTool').then((m) => ({ default: m.PhysicsLabTool })));
+const ChemistryLabTool = lazy(() => import('../tools/ChemistryLabTool').then((m) => ({ default: m.ChemistryLabTool })));
+const TimelineStudioTool = lazy(() => import('../tools/TimelineStudioTool').then((m) => ({ default: m.TimelineStudioTool })));
+
 /**
  * Interactive labs: Merkora's own, tested building blocks (lib/labs.ts). The AI only picks a type and
  * starting values; everything is computed here and drawn as SVG in the app's colours.
@@ -48,6 +52,9 @@ export const LAB_TITLES: Record<LabSpec['type'], string> = {
   formula: 'Formel zum Ausprobieren',
   model3d: 'Interaktives 3D-Modell',
   logic: 'Logik-Labor (Logisim & CPU)',
+  physics: 'Physik-Labor',
+  chemistry: 'Chemie-Labor',
+  timeline: 'Zeitleisten-Labor',
 };
 
 /** Default starting values for every lab (for „Labore“ without an AI set). */
@@ -611,6 +618,29 @@ export function Lab({ spec }: { spec: LabSpec }) {
         return <Model3DLab spec={spec} />;
       case 'logic':
         return <LogicSimTool compact initialMode={spec.mode ?? 'circuit'} initialPreset={spec.preset} />;
+      case 'physics':
+        return (
+          <Suspense fallback={<p className="muted small">Physik-Labor wird geladen …</p>}>
+            <PhysicsLabTool compact initialTab={spec.tab} />
+          </Suspense>
+        );
+      case 'chemistry':
+        return (
+          <Suspense fallback={<p className="muted small">Chemie-Labor wird geladen …</p>}>
+            <ChemistryLabTool compact initialTab={spec.tab} initialEquation={spec.equation} initialFormula={spec.formula} />
+          </Suspense>
+        );
+      case 'timeline':
+        return (
+          <Suspense fallback={<p className="muted small">Zeitleisten-Labor wird geladen …</p>}>
+            <TimelineStudioTool
+              compact
+              initialDocId={spec.presetId}
+              initialMode={spec.mode}
+              inlineDoc={spec.events?.length ? { title: spec.title || 'Zeitleiste', events: spec.events } : undefined}
+            />
+          </Suspense>
+        );
     }
   })();
   const heading =
@@ -618,7 +648,9 @@ export function Lab({ spec }: { spec: LabSpec }) {
       ? spec.title
       : spec.type === 'model3d'
         ? spec.title ?? `3D-Modell: ${MODELS_3D.find((m) => m.id === spec.modelId)?.title ?? LAB_TITLES.model3d}`
-        : LAB_TITLES[spec.type];
+        : spec.type === 'timeline'
+          ? spec.title ?? LAB_TITLES.timeline
+          : LAB_TITLES[spec.type];
   return (
     <section className="panel lab">
       <h3>{heading}</h3>

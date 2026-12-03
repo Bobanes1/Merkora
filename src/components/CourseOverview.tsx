@@ -11,6 +11,7 @@ import { dueCards, newCardsLeft, useData, type Course, type Deck } from '../lib/
 import { masteryPercent } from '../lib/stats';
 import { useHomeworkDocs } from '../lib/useHomework';
 import { dayKey } from '../lib/util';
+import { DatePicker } from './DatePicker';
 import {
   IconCalendar,
   IconCards,
@@ -26,7 +27,7 @@ import {
 import { Mastery } from './Mastery';
 import type { SessionItem } from './StudySession';
 
-export type CourseTab = 'overview' | 'cards' | 'homework' | 'skills' | 'docs' | 'graph';
+export type CourseTab = 'overview' | 'cards' | 'notes' | 'homework' | 'skills' | 'docs' | 'graph';
 
 const KIND_LABEL: Record<HomeworkDoc['kind'], string> = {
   task: 'Aufgabe',
@@ -62,7 +63,6 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
   const pct = masteryPercent(allCards);
   const dueCount = decks.reduce((n, d) => n + dueCards(d).length, 0);
   const dueEst = formatEstMinutes(estimateStudyMinutes(dueCount, data.reviews));
-  const courseStudyItems = dueAcross(decks, (d) => newCardsLeft(d as Deck));
 
   const courseHw = sortHomeworkDocs(
     hwDocs.filter((h) => h.courseId === course.id),
@@ -72,6 +72,7 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
   const doneHwCount = courseHw.length - openHw.length;
 
   const linkedSkills = (data.skills ?? []).filter((s) => s.courseId === course.id);
+  const noteCount = (data.courseNotes ?? []).filter((n) => n.courseId === course.id).length;
   const materials = unifiedCourseMaterials(course, data.decks);
   const exam = upcomingExams(data).find((e) => decks.some((d) => examCovers(e, d)));
 
@@ -120,20 +121,6 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
                 {allCards.length} Karten{dueEst && dueCount > 0 ? ` · ${dueEst}` : ` · ${pct} % Beherrschung`}
               </small>
             </div>
-            {allCards.length > 0 && (
-              <button
-                type="button"
-                className="btn primary sm"
-                onClick={() =>
-                  onStudy(
-                    `Fach: ${course.name}`,
-                    courseStudyItems.length ? courseStudyItems : allAcross(decks),
-                  )
-                }
-              >
-                <IconPlay size={12} /> {courseStudyItems.length ? 'Lernen' : 'Üben'}
-              </button>
-            )}
           </div>
 
           {decks.length > 0 ? (
@@ -209,13 +196,14 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
               placeholder="Neue Hausaufgabe …"
               aria-label="Neue Hausaufgabe schnell erfassen"
             />
-            <input
-              type="date"
-              className="input sm course-hub-date"
+            <DatePicker
               value={hwDue}
-              onChange={(e) => setHwDue(e.target.value)}
-              aria-label="Abgabedatum (optional)"
+              placeholder="Fällig"
+              compact
+              className="course-hub-date"
+              ariaLabel="Abgabedatum (optional)"
               title="Abgabedatum (optional)"
+              onChange={setHwDue}
             />
             <button type="submit" className="btn primary sm" disabled={!hwTitle.trim()} aria-label="Hausaufgabe hinzufügen">
               <IconPlus size={14} />
@@ -340,6 +328,9 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
             </div>
           </div>
           <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+            <button type="button" className="btn outline sm" onClick={() => onOpenTab('notes')}>
+              Notizen ({noteCount})
+            </button>
             <button type="button" className="btn outline sm" onClick={() => onOpenTab('docs')}>
               Material ({materials.length})
             </button>

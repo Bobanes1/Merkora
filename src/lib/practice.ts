@@ -12,6 +12,9 @@ import { parseFormulaLab, parseProgram, parseScore, parseSketch, parseSyntax, pa
 import { FORMULA_RULE } from './ai';
 import { repairMath } from './emphasis';
 import { matchModel3DForTopic, MODEL3D_PROMPT_HINT, MODELS_3D } from './models3d';
+import type { ChemistryLabTab } from './chemistryLab';
+import type { PhysicsLabTab } from './physicsSim';
+import { STARTER_TIMELINES } from './timelines';
 
 export type AnswerSpec = { type: 'number' | 'fraction' | 'expr' | 'choice' | 'text'; value: string; tolerance?: number; options?: string[] };
 export type MathProblem = { problem: string; answer: AnswerSpec; hints: string[]; steps: string[] };
@@ -37,6 +40,9 @@ export type LabSpec =
   | { type: 'vectors'; matrix: [[number, number], [number, number]]; ask?: string }
   | { type: 'model3d'; modelId: string; variantId?: string; focusPart?: string; title?: string; ask?: string }
   | { type: 'logic'; preset?: string; mode?: 'circuit' | 'cpu'; ask?: string }
+  | { type: 'physics'; tab?: PhysicsLabTab; ask?: string }
+  | { type: 'chemistry'; tab?: ChemistryLabTab; equation?: string; formula?: string; ask?: string }
+  | { type: 'timeline'; presetId?: string; mode?: 'view' | 'quiz'; title?: string; events?: { year: number; title: string; summary?: string }[]; ask?: string }
   | FormulaLab;
 
 export type ProblemProgress = {
@@ -50,6 +56,8 @@ export type ProblemProgress = {
   mistake?: string;
   /** „Weiß nicht“ was pressed: the solution was shown and Pip explained the way. */
   dunno?: boolean;
+  /** Marked as guessed („War geraten“) – counts as uncertain and returns in mistake drill & review. */
+  guessed?: boolean;
   /** A follow-up task Pip added after a mistake (it gets no further follow-up of its own). Extra tasks never count against mastery. */
   extra?: boolean;
   /** A bonus task, one level harder (offered when it goes very well). */
@@ -194,6 +202,48 @@ export function parseLab(raw: unknown): LabSpec | null {
       const focusPart = s(r.focusPart ?? r.focus, 40) || undefined;
       const title = s(r.title, 80) || undefined;
       return { type: 'model3d', modelId: def.id, ...(variantId ? { variantId } : {}), ...(focusPart ? { focusPart } : {}), ...(title ? { title } : {}), ask };
+    }
+    case 'physics':
+    case 'physik': {
+      const rawTab = s(r.tab ?? r.mode, 30).toLowerCase();
+      const tab: PhysicsLabTab =
+        rawTab === 'pendulum' || rawTab === 'waves' || rawTab === 'optics' || rawTab === 'formulas' ? rawTab : 'projectile';
+      return { type: 'physics', tab, ask };
+    }
+    case 'chemistry':
+    case 'chemie': {
+      const rawTab = s(r.tab ?? r.mode, 30).toLowerCase();
+      const tab: ChemistryLabTab =
+        rawTab === 'molar' || rawTab === 'stoich' || rawTab === 'titration' ? rawTab : 'balance';
+      const equation = s(r.equation, 160) || undefined;
+      const formula = s(r.formula, 80) || undefined;
+      return { type: 'chemistry', tab, ...(equation ? { equation } : {}), ...(formula ? { formula } : {}), ask };
+    }
+    case 'timeline':
+    case 'zeitleiste': {
+      const pid = s(r.presetId ?? r.preset, 60);
+      const preset = pid ? STARTER_TIMELINES.find((d) => d.id === pid || d.builtinId === pid) : undefined;
+      const events = (Array.isArray(r.events) ? r.events : [])
+        .map((ev) => {
+          const o = (ev ?? {}) as Record<string, unknown>;
+          const year = Number(o.year);
+          const title = s(o.title ?? o.label, 140);
+          const summary = s(o.summary, 300) || undefined;
+          return Number.isFinite(year) && title ? { year: Math.round(year), title, ...(summary ? { summary } : {}) } : null;
+        })
+        .filter((x): x is NonNullable<typeof x> => !!x)
+        .slice(0, 12);
+      if (!preset && events.length < 2) return null;
+      const mode = r.mode === 'quiz' ? 'quiz' : 'view';
+      const title = s(r.title, 90) || undefined;
+      return {
+        type: 'timeline',
+        ...(preset ? { presetId: preset.id } : {}),
+        ...(events.length >= 2 ? { events } : {}),
+        ...(title ? { title } : {}),
+        mode,
+        ask,
+      };
     }
   }
   return null;
@@ -570,17 +620,18 @@ const TASK_TYPES = {
   scenario: `{"type":"scenario","prompt":"…","start":"a","nodes":[{"id":"a","text":"Ausgangslage …","choices":[{"text":"…","next":"b","score":2,"feedback":"warum gut"},{"text":"…","next":"c","score":0,"feedback":"warum ungünstig"}]},{"id":"b","text":"…","choices":[{"text":"…","next":"ende1","score":2,"feedback":"…"}]},{"id":"ende1","text":"Ausgang …","choices":[]}]} – Entscheidungsgeschichte mit Folgen: 2–4 Entscheidungen tief, 2–3 Möglichkeiten je Knoten, score 0–2 pro Wahl, Enden ohne choices, keine Schleifen; realistisch, mit nachvollziehbarem Feedback`,
   roleplay: `{"type":"roleplay","prompt":"…","scenario":"Situation in 2–4 Sätzen","persona":"wer das Gegenüber ist und wie es sich verhält","goal":"was die Person im Gespräch erreichen soll","opening":"erster Satz des Gegenübers","turns":5,"rubric":[{"criterion":"…","points":2},{"criterion":"…","points":2}],"solution":"kurzes Beispiel für ein gutes Gespräch"} – Rollenspiel-Gespräch (Merkora spielt das Gegenüber), am Ende Bewertung nach Schema; für Gesprächsführung, Verhandeln, Beraten, Fremdsprache`,
   explain: `{"type":"explain","prompt":"Erkläre einem Freund ohne Vorwissen, was … ist und warum es wichtig ist.","concept":"Begriff","audience":"ein Freund ohne Vorwissen","keyPoints":[{"criterion":"Kernpunkt 1 (was es ist)","points":2},{"criterion":"Kernpunkt 2 (wozu/warum)","points":2},{"criterion":"ein passendes Beispiel","points":1}],"solution":"Mustererklärung in 3–6 einfachen Sätzen","hints":["…"]} – „Erklär es mir“: die Person erklärt einen zentralen Begriff der Lektion in eigenen Worten (Feynman-Methode); 2–4 Kernpunkte, die eine gute Erklärung enthalten muss; höchstens EINE solche Aufgabe pro Lektion, am besten gegen Ende`,
+  spotError: `{"type":"spotError","prompt":"Finde den Fehler in diesem Lösungsweg / Code","context":"optionaler kurzer Kontext","steps":["Schritt 1 …","Schritt 2 (enthält den Fehler) …","Schritt 3 …"],"errorIndex":1,"fixes":["Korrekte Korrektur/Begründung","Plausible falsche Option 1","Plausible falsche Option 2"],"correctFix":0,"explain":"…"} – Error Analysis: 3–6 Schritte oder Codezeilen; genau EIN Schritt (errorIndex ab 0) enthält einen klaren fachlichen Fehler; optional 2–4 Begründungen ("fixes" + "correctFix")`,
 };
-const LABS_RULE = `"labs" (0–2, nur wenn sie zum Thema passen): {"type":"coin","p":0.5} · {"type":"dice","dice":2} · {"type":"binomial","n":10,"p":0.3} · {"type":"normal","mu":100,"sigma":15,"a":85,"b":115} · {"type":"tree","pA":0.3,"pBA":0.8,"pBnA":0.1,"a":"krank","b":"positiv"} · {"type":"bayes","prevalence":0.01,"sensitivity":0.95,"specificity":0.9} · {"type":"urn","N":10,"K":3,"n":4} · {"type":"function","expr":"a*x^2+b","params":{"a":1,"b":0},"min":-5,"max":5} · {"type":"vectors","matrix":[[1,1],[0,1]]}; jeweils mit "ask": eine Frage zum Ausprobieren.`;
+const LABS_RULE = `"labs" (0–2, nur wenn sie zum Thema passen): {"type":"coin","p":0.5} · {"type":"dice","dice":2} · {"type":"binomial","n":10,"p":0.3} · {"type":"normal","mu":100,"sigma":15,"a":85,"b":115} · {"type":"tree","pA":0.3,"pBA":0.8,"pBnA":0.1,"a":"krank","b":"positiv"} · {"type":"bayes","prevalence":0.01,"sensitivity":0.95,"specificity":0.9} · {"type":"urn","N":10,"K":3,"n":4} · {"type":"function","expr":"a*x^2+b","params":{"a":1,"b":0},"min":-5,"max":5} · {"type":"vectors","matrix":[[1,1],[0,1]]} · {"type":"physics","tab":"projectile|pendulum|waves|optics|formulas"} · {"type":"chemistry","tab":"balance|molar|stoich|titration","equation":"…","formula":"…"} · {"type":"timeline","mode":"view|quiz","title":"…","events":[{"year":1789,"title":"…"}]}; jeweils mit "ask": eine Frage zum Ausprobieren.`;
 
 /** Which task types fit which subject (most active ones first; classify last so it is not the default opener). */
 export const DOMAIN_TASKS: Record<Domain, (keyof typeof TASK_TYPES)[]> = {
-  math: ['calc', 'order', 'sheet', 'label', 'cloze', 'estimate', 'explain', 'multi', 'classify'],
-  java: ['code', 'cloze', 'order', 'calc', 'multi'],
-  law: ['case', 'scenario', 'order', 'cloze', 'explain', 'roleplay', 'multi', 'classify'],
+  math: ['calc', 'spotError', 'order', 'sheet', 'label', 'cloze', 'estimate', 'explain', 'multi', 'classify'],
+  java: ['code', 'spotError', 'cloze', 'order', 'calc', 'multi'],
+  law: ['case', 'spotError', 'scenario', 'order', 'cloze', 'explain', 'roleplay', 'multi', 'classify'],
   music: ['music', 'order', 'label', 'cloze', 'calc', 'multi', 'classify'],
-  language: ['cloze', 'roleplay', 'scenario', 'order', 'calc', 'explain', 'multi', 'classify'],
-  general: ['scenario', 'order', 'cloze', 'label', 'calc', 'case', 'explain', 'roleplay', 'sheet', 'multi', 'estimate', 'classify'],
+  language: ['cloze', 'spotError', 'roleplay', 'scenario', 'order', 'calc', 'explain', 'multi', 'classify'],
+  general: ['scenario', 'spotError', 'order', 'cloze', 'label', 'calc', 'case', 'explain', 'roleplay', 'sheet', 'multi', 'estimate', 'classify'],
 };
 
 /** The task rules for one subject (or all for "auto"). */
@@ -741,8 +792,8 @@ export const isSettled = (p?: ProblemProgress) => !!p && (!!p.solved || !!p.dunn
 /** How many tasks are settled: solved, skipped with „Weiß nicht“, or solution shown (the lesson is through when all are). */
 export const settledCount = (p: PracticeSet) => taskList(p).filter((_, k) => !p.progress[k]?.extra && isSettled(p.progress[k])).length;
 
-/** Solved at the first try, without hints, without looking at the solution. */
-export const cleanSolve = (x?: ProblemProgress) => !!x?.solved && !x.hints && !x.shown && !x.dunno && x.tries <= 1;
+/** Solved at the first try, without hints, without looking at the solution, and not marked as guessed. */
+export const cleanSolve = (x?: ProblemProgress) => !!x?.solved && !x.hints && !x.shown && !x.dunno && !x.guessed && x.tries <= 1;
 /** It goes very well: at least 3 tasks done, all of them clean. */
 export function goingWell(set: PracticeSet): boolean {
   const tried = set.progress.filter((x) => x.solved || x.tries > 0 || x.dunno || x.shown);

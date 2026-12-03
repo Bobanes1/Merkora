@@ -72,7 +72,7 @@ function factorial(n: number): number {
 }
 
 /** Evaluates a scientific math expression safely (returns NaN on invalid input). */
-export function evalCalcExpr(raw: string, angle: AngleMode = 'deg'): number {
+export function evalCalcExpr(raw: string, angle: AngleMode = 'deg', vars?: Record<string, number>): number {
   const toks = tokenize(raw);
   if (!toks || !toks.length) return NaN;
   let pos = 0;
@@ -149,6 +149,7 @@ export function evalCalcExpr(raw: string, angle: AngleMode = 'deg'): number {
       take();
       if (t.val === 'pi') return Math.PI;
       if (t.val === 'e') return Math.E;
+      if (vars && Object.prototype.hasOwnProperty.call(vars, t.val)) return vars[t.val];
       if (FUNCS.has(t.val)) {
         let arg: number;
         if (peek()?.kind === 'op' && peek()!.val === '(') {
@@ -331,4 +332,263 @@ export function convertUnit(value: number, categoryId: string, fromId: string, t
   const to = cat.units.find((u) => u.id === toId);
   if (!from || !to) return NaN;
   return to.fromBase(from.toBase(value));
+}
+
+// ---------- Calculator 2.0: Variables, 2D Function Plotter & Equation Solvers ----------
+
+const RESERVED_IDS = new Set([...FUNCS, 'pi', 'e', 'x']);
+
+/** Parses variable assignments like `a = sqrt(2) * 5`. Rejects reserved constants/functions. */
+export function parseAssignment(raw: string): { name: string; expr: string } | null {
+  const m = /^\s*([a-z]+)\s*=\s*(.+)$/i.exec(raw);
+  if (!m) return null;
+  const name = m[1].toLowerCase();
+  if (RESERVED_IDS.has(name)) return null;
+  const expr = m[2].trim();
+  if (!expr) return null;
+  return { name, expr };
+}
+
+export interface PlotPoint {
+  x: number;
+  y: number | null;
+}
+
+/** Evaluates `expr` across `[xMin, xMax]` with `x` bound; asymptotes become `null` breaks. */
+export function samplePlot(
+  expr: string,
+  xMin: number,
+  xMax: number,
+  samples = 240,
+  angle: AngleMode = 'rad',
+  vars?: Record<string, number>,
+): PlotPoint[] {
+  if (!expr.trim() || !Number.isFinite(xMin) || !Number.isFinite(xMax) || xMax <= xMin) return [];
+  const n = Math.max(24, Math.min(800, Math.round(samples)));
+  const span = xMax - xMin;
+  const out: PlotPoint[] = [];
+  let prevY: number | null = null;
+  const maxJump = Math.max(50, span * 12);
+  for (let i = 0; i <= n; i++) {
+    const x = xMin + (span * i) / n;
+    const y = evalCalcExpr(expr, angle, { ...(vars ?? {}), x });
+    if (!Number.isFinite(y) || Math.abs(y) > 1e6) {
+      out.push({ x, y: null });
+      prevY = null;
+    } else if (prevY !== null && Math.abs(y - prevY) > maxJump) {
+      out.push({ x, y: null });
+      prevY = y;
+    } else {
+      out.push({ x, y });
+      prevY = y;
+    }
+  }
+  return out;
+}
+
+/** Central difference numerical derivative f'(x). */
+export function numericDerivative(
+  expr: string,
+  x: number,
+  angle: AngleMode = 'rad',
+  vars?: Record<string, number>,
+): number {
+  const h = 1e-5;
+  const baseVars = vars ?? {};
+  const y1 = evalCalcExpr(expr, angle, { ...baseVars, x: x + h });
+  const y0 = evalCalcExpr(expr, angle, { ...baseVars, x: x - h });
+  if (!Number.isFinite(y1) || !Number.isFinite(y0)) return NaN;
+  const d = (y1 - y0) / (2 * h);
+  return Math.abs(d) < 1e-10 ? 0 : d;
+}
+
+/** Approximates real roots of f(x) = 0 on `[xMin, xMax]` using sampling + bisection. */
+export function findRoots(
+  expr: string,
+  xMin: number,
+  xMax: number,
+  angle: AngleMode = 'rad',
+  vars?: Record<string, number>,
+): number[] {
+  if (!expr.trim() || xMax <= xMin) return [];
+  const steps = 260;
+  const span = xMax - xMin;
+  const f = (vx: number) => evalCalcExpr(expr, angle, { ...(vars ?? {}), x: vx });
+  const roots: number[] = [];
+
+  const pushRoot = (r: number) => {
+    const clean = Math.abs(r) < 1e-7 ? 0 : Math.round(r * 1e6) / 1e6;
+    if (!roots.some((prev) => Math.abs(prev - clean) < 1e-3)) roots.push(clean);
+  };
+
+  let px = xMin;
+  let py = f(px);
+  for (let i = 1; i <= steps; i++) {
+    const cx = xMin + (span * i) / steps;
+    const cy = f(cx);
+    if (Number.isFinite(py) && Math.abs(py) < 1e-7) pushRoot(px);
+    if (Number.isFinite(py) && Number.isFinite(cy) && py * cy < 0 && Math.abs(py - cy) < span * 20) {
+      let lo = px;
+      let hi = cx;
+      let flo = py;
+      for (let k = 0; k < 32; k++) {
+        const mid = (lo + hi) / 2;
+        const fmid = f(mid);
+        if (!Number.isFinite(fmid)) break;
+        if (Math.abs(fmid) < 1e-10) {
+          lo = hi = mid;
+          break;
+        }
+        if (flo * fmid <= 0) {
+          hi = mid;
+        } else {
+          lo = mid;
+          flo = fmid;
+        }
+      }
+      const rx = (lo + hi) / 2;
+      if (Math.abs(f(rx)) < 1e-2) pushRoot(rx);
+    }
+    px = cx;
+    py = cy;
+    if (roots.length >= 12) break;
+  }
+  if (Number.isFinite(py) && Math.abs(py) < 1e-7) pushRoot(px);
+  return roots;
+}
+
+export interface QuadraticSolution {
+  kind: 'linear' | 'two' | 'one' | 'complex' | 'none';
+  roots: number[];
+  discriminant: number;
+  vertexX?: number;
+  vertexY?: number;
+  note: string;
+}
+
+/** Solves ax^2 + bx + c = 0 cleanly (with linear fallback if a = 0 and vertex info). */
+export function solveQuadratic(a: number, b: number, c: number): QuadraticSolution {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(c)) {
+    return { kind: 'none', roots: [], discriminant: NaN, note: 'Ungültige Koeffizienten.' };
+  }
+  if (Math.abs(a) < 1e-12) {
+    if (Math.abs(b) < 1e-12) {
+      return {
+        kind: 'none',
+        roots: [],
+        discriminant: 0,
+        note: Math.abs(c) < 1e-12 ? '0 = 0 (unendlich viele Lösungen).' : `${fmtCalc(c)} = 0 (keine Lösung).`,
+      };
+    }
+    const r = -c / b;
+    return {
+      kind: 'linear',
+      roots: [Math.abs(r) < 1e-12 ? 0 : r],
+      discriminant: b * b,
+      note: `Lineare Gleichung: x = ${fmtCalc(r)}`,
+    };
+  }
+  const d = b * b - 4 * a * c;
+  const vx = -b / (2 * a);
+  const vy = a * vx * vx + b * vx + c;
+  if (d > 1e-12) {
+    const sq = Math.sqrt(d);
+    const x1 = (-b - sq) / (2 * a);
+    const x2 = (-b + sq) / (2 * a);
+    const sorted = [x1, x2].sort((u, v) => u - v);
+    return {
+      kind: 'two',
+      roots: sorted,
+      discriminant: d,
+      vertexX: vx,
+      vertexY: vy,
+      note: `Zwei reelle Nullstellen (D = ${fmtCalc(d)})`,
+    };
+  }
+  if (Math.abs(d) <= 1e-12) {
+    return {
+      kind: 'one',
+      roots: [Math.abs(vx) < 1e-12 ? 0 : vx],
+      discriminant: 0,
+      vertexX: vx,
+      vertexY: vy,
+      note: `Doppelte Nullstelle bei x = ${fmtCalc(vx)}`,
+    };
+  }
+  const imag = Math.sqrt(-d) / (2 * Math.abs(a));
+  return {
+    kind: 'complex',
+    roots: [],
+    discriminant: d,
+    vertexX: vx,
+    vertexY: vy,
+    note: `Keine reelle Lösung (D < 0): ${fmtCalc(vx)} ± ${fmtCalc(imag)}·i`,
+  };
+}
+
+export interface LinearSystemSolution {
+  status: 'unique' | 'infinite' | 'inconsistent' | 'invalid';
+  solution: number[];
+  det?: number;
+  note: string;
+}
+
+/** Solves an n x n linear system A*x = b using Gaussian elimination with partial pivoting. */
+export function solveLinearSystem(matrix: number[][], rhs: number[]): LinearSystemSolution {
+  const n = matrix.length;
+  if (n === 0 || rhs.length !== n || matrix.some((row) => row.length !== n)) {
+    return { status: 'invalid', solution: [], note: 'Ungültige Matrixgröße.' };
+  }
+  const aug = matrix.map((row, i) => [...row, rhs[i]]);
+  if (aug.some((row) => row.some((v) => !Number.isFinite(v)))) {
+    return { status: 'invalid', solution: [], note: 'Bitte gültige Zahlen eingeben.' };
+  }
+
+  let detSign = 1;
+  let det = 1;
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < n; r++) {
+      if (Math.abs(aug[r][col]) > Math.abs(aug[pivot][col])) pivot = r;
+    }
+    if (pivot !== col) {
+      [aug[col], aug[pivot]] = [aug[pivot], aug[col]];
+      detSign = -detSign;
+    }
+    const diag = aug[col][col];
+    det *= diag;
+    if (Math.abs(diag) < 1e-11) {
+      det = 0;
+      continue;
+    }
+    for (let r = col + 1; r < n; r++) {
+      const factor = aug[r][col] / diag;
+      for (let c = col; c <= n; c++) aug[r][c] -= factor * aug[col][c];
+    }
+  }
+  det *= detSign;
+
+  // Check singular/inconsistent rows
+  let singular = false;
+  for (let r = 0; r < n; r++) {
+    const rowZero = aug[r].slice(0, n).every((v) => Math.abs(v) < 1e-9);
+    if (rowZero) {
+      if (Math.abs(aug[r][n]) > 1e-7) {
+        return { status: 'inconsistent', solution: [], det: 0, note: 'Widerspruch: System hat keine Lösung.' };
+      }
+      singular = true;
+    }
+  }
+  if (singular || Math.abs(det) < 1e-11) {
+    return { status: 'infinite', solution: [], det: 0, note: 'Determinante = 0: Unendlich viele Lösungen (abhängige Gleichungen).' };
+  }
+
+  const sol = new Array<number>(n).fill(0);
+  for (let r = n - 1; r >= 0; r--) {
+    let sum = aug[r][n];
+    for (let c = r + 1; c < n; c++) sum -= aug[r][c] * sol[c];
+    const val = sum / aug[r][r];
+    sol[r] = Math.abs(val) < 1e-12 ? 0 : val;
+  }
+  return { status: 'unique', solution: sol, det, note: `Eindeutige Lösung (det = ${fmtCalc(det)})` };
 }

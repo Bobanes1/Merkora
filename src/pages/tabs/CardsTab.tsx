@@ -540,11 +540,6 @@ export default function CardsTab({
             </>
           )}
           <div className="cards-embedded-acts">
-            {sel && (
-              <button type="button" className="btn soft sm" onClick={() => setSel(null)}>
-                Auswahl beenden
-              </button>
-            )}
             <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
               <IconSparkle size={14} /> Mit KI
             </button>
@@ -570,11 +565,6 @@ export default function CardsTab({
             )}
           </div>
           <span className="grow" />
-          {sel && (
-            <button type="button" className="btn soft sm" onClick={() => setSel(null)}>
-              Auswahl beenden
-            </button>
-          )}
           <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
             <IconSparkle size={14} /> Mit KI
           </button>

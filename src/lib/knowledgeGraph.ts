@@ -5,10 +5,11 @@
  * Pure – tested in scripts/test-srs.mts.
  */
 import { cardRetrievability, cleanCardText } from './interference';
+import { extractWikiLinks } from './courseNotes';
 import { skillProgress } from './skills';
 import type { Card, Data, Deck } from './store';
 
-export type GraphNodeKind = 'deck' | 'topic' | 'skill';
+export type GraphNodeKind = 'deck' | 'topic' | 'skill' | 'note';
 
 export type GraphNode = {
   id: string;
@@ -16,6 +17,7 @@ export type GraphNode = {
   kind: GraphNodeKind;
   deckId?: string;
   skillId?: string;
+  noteId?: string;
   cardRefs: { deckId: string; cardId: string }[];
   /** Projected recall probability 0..100 at target timestamp `at`. */
   retention: number;
@@ -185,6 +187,39 @@ export function buildCourseGraph(data: Data, courseId?: string, targetAt = Date.
       if (nWords.some((w) => skWords.has(w))) addEdge(skId, n.id, 2);
     }
   });
+
+  // Add Course Notes & [[Wiki-Links]] as interactive knowledge nodes
+  const notes = (data.courseNotes ?? []).filter((n) => !courseId || n.courseId === courseId);
+  notes.forEach((nt, ni) => {
+    const angle = hashAngle(nt.id) + ni * 0.55;
+    const ntId = `note:${nt.id}`;
+    nodes.push({
+      id: ntId,
+      label: nt.title || 'Notiz',
+      kind: 'note',
+      noteId: nt.id,
+      cardRefs: [],
+      retention: 100,
+      weight: Math.max(1, (nt.cues ? nt.cues.split(/\r?\n/).filter(Boolean).length : 0) + 1),
+      x: Math.cos(angle) * 0.68,
+      y: Math.sin(angle) * 0.68,
+    });
+  });
+
+  for (const nt of notes) {
+    const ntId = `note:${nt.id}`;
+    const links = extractWikiLinks([nt.cues, nt.body, nt.summary].filter(Boolean).join('\n'));
+    for (const rawLink of links) {
+      const targetNorm = normKey(rawLink.replace(/\s+(?:s\.|seite|p\.|page)\s*\d+\s*$/i, ''));
+      if (!targetNorm) continue;
+      for (const node of nodes) {
+        if (node.id === ntId) continue;
+        if (normKey(node.label) === targetNorm || normKey(node.label).includes(targetNorm)) {
+          addEdge(ntId, node.id, 3);
+        }
+      }
+    }
+  }
 
   // Cross-link nodes across different decks when labels/keywords overlap
   for (let i = 0; i < nodes.length; i++) {

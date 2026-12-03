@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { IconDownload, IconEdit, IconPlus, IconTrash } from '../Icons';
+import { IconDownload, IconEdit, IconPlus, IconTrash, IconUpload } from '../Icons';
+import { Modal } from '../Modal';
+import { readFileText } from '../../lib/files';
 import { setTimetable, useData } from '../../lib/store';
 import {
   DAY_LABELS,
@@ -9,17 +11,18 @@ import {
   currentAndNextSlot,
   detectOverlaps,
   fmtMin,
+  matchCoursesToTimetable,
+  mergeTimetableEntries,
   parseHm,
+  parseTimetableImport,
   timetableToIcs,
   type TimetableEntry,
   type TimetableKind,
 } from '../../lib/timetable';
-import { notify } from '../../lib/undo';
+import { notify, undoableAction } from '../../lib/undo';
 import { download } from '../../lib/util';
 
-const START_HOUR = 8;
-const END_HOUR = 20;
-const RANGE_MIN = (END_HOUR - START_HOUR) * 60;
+const FORMAT_LABEL = { ics: '.ics Kalender', csv: 'CSV / Tabelle', json: 'JSON', text: 'Text' } as const;
 
 export function TimetableTool() {
   const data = useData();
@@ -31,6 +34,17 @@ export function TimetableTool() {
   const [now, setNow] = useState(() => Date.now());
   const [editing, setEditing] = useState<TimetableEntry | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+
+  // Import dialog state
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importFileName, setImportFileName] = useState('');
+  const [importBusy, setImportBusy] = useState('');
+  const [importErr, setImportErr] = useState('');
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [dropActive, setDropActive] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Form fields
   const [title, setTitle] = useState('');
@@ -111,6 +125,64 @@ export function TimetableTool() {
   const live = useMemo(() => currentAndNextSlot(entries, now), [entries, now]);
   const overlaps = useMemo(() => detectOverlaps(entries), [entries]);
   const visibleDays: (0 | 1 | 2 | 3 | 4 | 5)[] = showSat ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4];
+  const { startHour, endHour, hourCount, rangeMin } = useMemo(() => {
+    const s = entries.length ? Math.min(8, Math.max(6, Math.floor(Math.min(...entries.map((e) => e.startMin)) / 60))) : 8;
+    const e = entries.length ? Math.max(20, Math.min(22, Math.ceil(Math.max(...entries.map((x) => x.endMin)) / 60))) : 20;
+    return { startHour: s, endHour: e, hourCount: e - s + 1, rangeMin: Math.max(60, (e - s) * 60) };
+  }, [entries]);
+
+  const parsedImport = useMemo(() => {
+    const res = parseTimetableImport(importText, importFileName);
+    return { ...res, entries: matchCoursesToTimetable(res.entries, courses) };
+  }, [importText, importFileName, courses]);
+
+  useEffect(() => {
+    setSelectedIds(new Set(parsedImport.entries.map((e) => e.id)));
+  }, [parsedImport.entries]);
+
+  const openImport = () => {
+    setImportErr('');
+    setImportBusy('');
+    setImportOpen(true);
+  };
+
+  const handleImportFile = async (file: File) => {
+    setImportErr('');
+    setImportFileName(file.name);
+    const low = file.name.toLowerCase();
+    try {
+      if (/\.(pdf|docx|pptx|odt|odp|png|jpe?g|webp|bmp)$/i.test(low)) {
+        setImportBusy('Datei wird gelesen …');
+        const txt = await readFileText(file, (msg) => setImportBusy(msg));
+        setImportText(txt);
+      } else {
+        setImportText(await file.text());
+      }
+    } catch (e) {
+      setImportErr((e as Error).message || 'Datei konnte nicht gelesen werden.');
+    } finally {
+      setImportBusy('');
+    }
+  };
+
+  const confirmImport = () => {
+    const chosen = parsedImport.entries.filter((e) => selectedIds.has(e.id));
+    if (!chosen.length) return;
+    const prev = entries;
+    const { entries: next, added, skipped } = mergeTimetableEntries(prev, chosen, importMode);
+    if (chosen.some((e) => e.day === 5)) setShowSat(true);
+    setImportOpen(false);
+    setImportText('');
+    setImportFileName('');
+    const msg =
+      importMode === 'replace'
+        ? `${added} ${added === 1 ? 'Veranstaltung' : 'Veranstaltungen'} übernommen`
+        : skipped > 0
+          ? `${added} ${added === 1 ? 'Veranstaltung' : 'Veranstaltungen'} importiert (${skipped} bereits vorhanden)`
+          : `${added} ${added === 1 ? 'Veranstaltung' : 'Veranstaltungen'} importiert`;
+    setTimetable(next);
+    undoableAction(msg, () => setTimetable(prev));
+  };
 
   const formatCountdown = (mins: number) => {
     if (mins < 60) return `in ${mins} Min.`;
@@ -133,6 +205,9 @@ export function TimetableTool() {
         <div className="row-gap">
           <button type="button" className="btn ghost sm" onClick={() => setShowSat((v) => !v)}>
             {showSat ? 'Ohne Samstag' : '+ Samstag'}
+          </button>
+          <button type="button" className="btn outline sm" onClick={openImport}>
+            <IconUpload size={14} /> Importieren
           </button>
           <button
             type="button"
@@ -275,10 +350,17 @@ export function TimetableTool() {
 
       {entries.length === 0 ? (
         <div className="empty-box" style={{ marginTop: 12 }}>
-          <p className="muted">Noch keine Veranstaltungen eingetragen. Lege deinen ersten Termin an – er synchronisiert automatisch zwischen Geräten.</p>
-          <button type="button" className="btn outline sm" onClick={() => openAdd(0)}>
-            <IconPlus size={14} /> Erste Vorlesung anlegen
-          </button>
+          <p className="muted">
+            Noch keine Veranstaltungen eingetragen. Importiere deinen Uni-Kalender (.ics, .csv, .pdf oder Text) oder lege deinen ersten Termin an.
+          </p>
+          <div className="row-gap center">
+            <button type="button" className="btn outline sm" onClick={openImport}>
+              <IconUpload size={14} /> Importieren (.ics / .csv / Text)
+            </button>
+            <button type="button" className="btn outline sm" onClick={() => openAdd(0)}>
+              <IconPlus size={14} /> Erste Vorlesung anlegen
+            </button>
+          </div>
         </div>
       ) : (
         <div className="tt-scroll">
@@ -293,10 +375,10 @@ export function TimetableTool() {
               </div>
             ))}
 
-            <div className="tt-hours">
-              {Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => (
+            <div className="tt-hours" style={{ gridTemplateRows: `repeat(${hourCount}, 44px)` }}>
+              {Array.from({ length: hourCount }, (_, i) => (
                 <div key={i} className="tt-hour-label">
-                  {String(START_HOUR + i).padStart(2, '0')}:00
+                  {String(startHour + i).padStart(2, '0')}:00
                 </div>
               ))}
             </div>
@@ -304,10 +386,10 @@ export function TimetableTool() {
             {visibleDays.map((dIdx) => {
               const dayItems = entries.filter((e) => e.day === dIdx).sort((a, b) => a.startMin - b.startMin);
               return (
-                <div key={dIdx} className="tt-day-col">
+                <div key={dIdx} className="tt-day-col" style={{ height: `${hourCount * 44}px` }}>
                   {dayItems.map((e) => {
-                    const topPct = Math.max(0, Math.min(96, ((e.startMin - START_HOUR * 60) / RANGE_MIN) * 100));
-                    const heightPct = Math.max(6, Math.min(100 - topPct, ((e.endMin - e.startMin) / RANGE_MIN) * 100));
+                    const topPct = Math.max(0, Math.min(96, ((e.startMin - startHour * 60) / rangeMin) * 100));
+                    const heightPct = Math.max(6, Math.min(100 - topPct, ((e.endMin - e.startMin) / rangeMin) * 100));
                     const clash = overlaps.ids.has(e.id);
                     const linkedCourse = e.courseId ? courses.find((c) => c.id === e.courseId) : undefined;
                     return (
@@ -337,6 +419,184 @@ export function TimetableTool() {
             })}
           </div>
         </div>
+      )}
+
+      {importOpen && (
+        <Modal
+          title="Stundenplan importieren"
+          wide
+          onClose={() => setImportOpen(false)}
+          footer={
+            <div className="row-gap between" style={{ width: '100%' }}>
+              <div className="seg compact" role="radiogroup" aria-label="Import-Modus">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={importMode === 'merge'}
+                  className={importMode === 'merge' ? 'on' : ''}
+                  onClick={() => setImportMode('merge')}
+                >
+                  Hinzufügen
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={importMode === 'replace'}
+                  className={importMode === 'replace' ? 'on' : ''}
+                  onClick={() => setImportMode('replace')}
+                >
+                  Plan ersetzen
+                </button>
+              </div>
+              <div className="row-gap">
+                <button type="button" className="btn ghost sm" onClick={() => setImportOpen(false)}>
+                  Abbrechen
+                </button>
+                <button
+                  type="button"
+                  className="btn primary sm"
+                  disabled={selectedIds.size === 0 || !!importBusy}
+                  onClick={confirmImport}
+                >
+                  {selectedIds.size} {selectedIds.size === 1 ? 'Eintrag' : 'Einträge'} importieren
+                </button>
+              </div>
+            </div>
+          }
+        >
+          <div
+            className={`tt-import-drop${dropActive ? ' over' : ''}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDropActive(true);
+            }}
+            onDragLeave={() => setDropActive(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDropActive(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f) void handleImportFile(f);
+            }}
+          >
+            <div>
+              <b>Datei hier ablegen oder auswählen</b>
+              <small className="muted" style={{ display: 'block' }}>
+                Unterstützt .ics (Uni-Kalender/Export), .csv / .tsv, .json, .pdf, .docx oder Text
+                {importFileName ? ` · Geladen: ${importFileName}` : ''}
+              </small>
+            </div>
+            <button type="button" className="btn outline sm" onClick={() => fileInputRef.current?.click()}>
+              <IconUpload size={14} /> Datei wählen
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".ics,.csv,.tsv,.txt,.json,.pdf,.docx,.png,.jpg,.jpeg,.webp"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void handleImportFile(f);
+              }}
+            />
+          </div>
+
+          <label className="field-label" htmlFor="tt-import-raw" style={{ marginTop: 10 }}>
+            Oder direkt einfügen (.ics, CSV-Tabelle oder Zeilen)
+          </label>
+          <textarea
+            id="tt-import-raw"
+            className="input"
+            rows={5}
+            placeholder={'Beispiel:\nMo 08:15-09:45 Lineare Algebra I (HG E 3)\nDi 10:15-11:45 Statistik Übung · Raum KOL-F-101'}
+            value={importText}
+            onChange={(e) => {
+              setImportText(e.target.value);
+              if (!e.target.value.trim()) setImportFileName('');
+            }}
+          />
+
+          {importBusy && <p className="small muted">{importBusy}</p>}
+          {importErr && (
+            <div className="form-error" role="alert">
+              {importErr}
+            </div>
+          )}
+
+          {parsedImport.warnings.map((w, i) => (
+            <p key={i} className="small muted" style={{ marginTop: 6 }}>
+              Hinweis: {w}
+            </p>
+          ))}
+
+          {parsedImport.entries.length > 0 ? (
+            <div className="tt-import-preview">
+              <div className="tt-import-head">
+                <div className="row-gap">
+                  <span className="badge">{FORMAT_LABEL[parsedImport.format]}</span>
+                  <b>{parsedImport.entries.length} erkannt</b>
+                  {parsedImport.collapsedDuplicates > 0 && (
+                    <small className="muted">({parsedImport.collapsedDuplicates} wiederkehrende zusammengefasst)</small>
+                  )}
+                </div>
+                <div className="row-gap">
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => setSelectedIds(new Set(parsedImport.entries.map((e) => e.id)))}
+                  >
+                    Alle
+                  </button>
+                  <button type="button" className="link-btn" onClick={() => setSelectedIds(new Set())}>
+                    Keine
+                  </button>
+                </div>
+              </div>
+              <div className="tt-import-list">
+                {parsedImport.entries.map((e) => {
+                  const checked = selectedIds.has(e.id);
+                  const courseName = e.courseId ? courses.find((c) => c.id === e.courseId)?.name : undefined;
+                  return (
+                    <label key={e.id} className={`tt-import-row${checked ? '' : ' dim'}`}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(ev) => {
+                          setSelectedIds((prev) => {
+                            const next = new Set(prev);
+                            if (ev.target.checked) next.add(e.id);
+                            else next.delete(e.id);
+                            return next;
+                          });
+                        }}
+                      />
+                      <span className={`tt-import-day nav-c${e.color ?? 1}`}>{DAY_SHORT[e.day]}</span>
+                      <span className="tt-import-time">
+                        {fmtMin(e.startMin)}–{fmtMin(e.endMin)}
+                      </span>
+                      <span className="grow min0">
+                        <b>{e.title}</b>
+                        <small className="muted tt-import-meta">
+                          {TIMETABLE_KIND_LABEL[e.kind]}
+                          {e.room ? ` · ${e.room}` : ''}
+                          {e.lecturer ? ` · ${e.lecturer}` : ''}
+                          {courseName ? ` · Fach: ${courseName}` : ''}
+                        </small>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            importText.trim().length > 0 &&
+            !importBusy && (
+              <p className="muted small" style={{ marginTop: 8 }}>
+                Noch keine Termine erkannt. Prüfe das Format (z. B. `Mo 08:15-09:45 Vorlesung` oder eine `.ics`-Datei).
+              </p>
+            )
+          )}
+        </Modal>
       )}
     </section>
   );

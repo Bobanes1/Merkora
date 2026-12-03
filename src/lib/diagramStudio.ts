@@ -7,7 +7,7 @@
  * Zero external dependencies, Node-safe & tested in scripts/test-srs.mts.
  */
 
-export type DiagramKind = 'flowchart' | 'class' | 'sequence' | 'er';
+export type DiagramKind = 'flowchart' | 'class' | 'sequence' | 'er' | 'state' | 'gantt' | 'mindmap';
 
 export const DIAGRAM_TEMPLATES: Record<DiagramKind, { label: string; code: string }> = {
   flowchart: {
@@ -72,6 +72,42 @@ BELEGUNG {
 STUDENT ||--o{ BELEGUNG : schreibt
 KURS ||--o{ BELEGUNG : enthält`,
   },
+  state: {
+    label: 'Zustandsdiagramm',
+    code: `stateDiagram-v2
+[*] --> Entwurf
+Entwurf --> Aktiv : Starten
+Aktiv --> Pausiert : Unterbrechen
+Pausiert --> Aktiv : Fortsetzen
+Aktiv --> Abgeschlossen : Prüfung bestehen
+Abgeschlossen --> [*]`,
+  },
+  gantt: {
+    label: 'Gantt-Zeitplan',
+    code: `gantt
+    title Lernplan bis zur Prüfung
+    dateFormat  YYYY-MM-DD
+    section Grundlagen
+    Zusammenfassung lesen    :a1, 2026-12-01, 3d
+    Karten schreiben         :after a1, 3d
+    section Vertiefung
+    Übungsaufgaben lösen     :2026-12-06, 4d
+    Probeprüfung             :2026-12-10, 2d`,
+  },
+  mindmap: {
+    label: 'Mindmap',
+    code: `mindmap
+  root((Lernen))
+    Active Recall
+      Selbsttests
+      Feynman-Methode
+    Spaced Repetition
+      FSRS-Algorithmus
+      Prüfungsmodus
+    Fokus
+      Pomodoro
+      Keine Ablenkung`,
+  },
 };
 
 const escXml = (s: string) =>
@@ -86,6 +122,9 @@ export function detectDiagramKind(code: string): DiagramKind {
   if (/^classDiagram\b/i.test(first)) return 'class';
   if (/^sequenceDiagram\b/i.test(first)) return 'sequence';
   if (/^erDiagram\b/i.test(first)) return 'er';
+  if (/^stateDiagram\b|^stateDiagram-v2\b/i.test(first)) return 'state';
+  if (/^gantt\b/i.test(first)) return 'gantt';
+  if (/^mindmap\b/i.test(first)) return 'mindmap';
   return 'flowchart';
 }
 

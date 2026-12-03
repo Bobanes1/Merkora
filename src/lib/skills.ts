@@ -5,7 +5,7 @@
  * Pure – tested in scripts/test-srs.mts. Running the AI requests: lib/skillRun.ts.
  */
 import { FORMULA_RULE, LANG_RULE, type Prompt } from './ai';
-import { cleanSolve, FIGURE_RULE, problemCount, setFrame, settledCount, solvedCount, taskList, toDomain, type Domain, type LessonStyle, type PracticeSet, type ProblemProgress } from './practice';
+import { cleanSolve, FIGURE_RULE, problemCount, setFrame, settledCount, solvedCount, taskList, toDomain, type Domain, type LessonStyle, type PracticeSet, type ProblemProgress, type Task } from './practice';
 import { DAY, dayKey, startOfDay } from './util';
 import { spreadClip } from './sample';
 import type { DeckFile } from './store';
@@ -24,6 +24,8 @@ export type Lesson = {
   minutes?: number;
   /** When it was mastered for the first time (for when a review is due). */
   doneAt?: number;
+  /** Personal lesson notes / scratchpad stored with the lesson. */
+  note?: string;
 };
 /** A small hands-on project at the end of a stage: apply everything of the stage once. */
 export type StageProject = {
@@ -85,6 +87,10 @@ export type Skill = {
   courseId?: string;
   /** Optional target date (YYYY-MM-DD) – the lessons can be spread over the days until then. */
   targetDate?: string;
+  /** Optional link to an exam in the app (targetDate follows that exam automatically). */
+  examId?: string;
+  /** Manual learning pace override ('auto' uses adaptive pace). */
+  paceOverride?: 'auto' | 'gentle' | 'normal' | 'fast';
   /** When the completion was celebrated (once). */
   celebrated?: number;
   /** Solved tasks per day (dayKey → count) – for the daily goal and the streak of this skill. */
@@ -96,6 +102,8 @@ export type Skill = {
   jurisdiction?: Jurisdiction;
   /** A mini skill: a few short lessons just for fun – no planning, no stage test. */
   mini?: boolean;
+  /** Curated starter skill content revision (for idempotent in-place upgrades of installed starters). */
+  starterVersion?: number;
   /** Pinned to the top of the Skills overview. */
   pinned?: boolean;
   /** Suggestions for what to learn next (made once, near the end of the skill). */
@@ -334,6 +342,7 @@ function cleanShare(l: Lesson): number | null {
  * otherwise prior knowledge (answer to a question about it, a good placement test, lessons marked „kann ich schon“). Pure – tested.
  */
 export function paceOf(skill: Skill): 'fast' | 'normal' | 'gentle' {
+  if (skill.paceOverride && skill.paceOverride !== 'auto') return skill.paceOverride;
   const recent = skill.stages
     .flatMap((st) => st.lessons)
     .map(cleanShare)
@@ -385,21 +394,21 @@ const BITE_DOMAIN_HINT: Record<Domain, string> = {
 };
 
 const OPENERS: Record<Domain, string[]> = {
-  math: ['calc', 'order', 'label', 'cloze', 'sheet', 'estimate'],
-  java: ['code', 'cloze', 'order', 'calc'],
-  law: ['scenario', 'order', 'cloze', 'case', 'multi'],
+  math: ['calc', 'spotError', 'order', 'label', 'cloze', 'sheet', 'estimate'],
+  java: ['code', 'spotError', 'cloze', 'order', 'calc'],
+  law: ['scenario', 'spotError', 'order', 'cloze', 'case', 'multi'],
   music: ['music', 'order', 'label', 'cloze'],
-  language: ['cloze', 'scenario', 'order', 'roleplay', 'calc'],
-  general: ['order', 'cloze', 'scenario', 'label', 'calc', 'case', 'roleplay', 'sheet'],
+  language: ['cloze', 'spotError', 'scenario', 'order', 'roleplay', 'calc'],
+  general: ['order', 'spotError', 'cloze', 'scenario', 'label', 'calc', 'case', 'roleplay', 'sheet'],
 };
 
 const TOPIC_FIT_HINT: Record<Domain, string> = {
-  math: 'Mathe-Mix: verbinde Rechnen ("calc"), Rechenwege ordnen ("order"), Formeltabellen ("sheet"), Grafik beschriften ("label") und Schätzen ("estimate", nur wenn vorher eingeordnet).',
-  java: 'Programmier-Mix: Schwerpunkt auf eigenem "code", ergänzt durch Code-Lücken ("cloze"), Programmablauf ordnen ("order") und Ausgabe vorhersagen ("calc").',
-  law: 'Rechts-Mix: echte Fallarbeit ("case"), Entscheidungs-Szenarien ("scenario"), Prüfungsschemata ("order"), Tatbestands-Lücken ("cloze") und Beratungs-Rollenspiel ("roleplay") und einmal einen Begriff in eigenen Worten erklären ("explain") statt bloßer 2-Gruppen-Zuordnung.',
+  math: 'Mathe-Mix: verbinde Rechnen ("calc"), Fehlersuche im Rechenweg ("spotError"), Rechenwege ordnen ("order"), Formeltabellen ("sheet"), Grafik beschriften ("label") und Schätzen ("estimate", nur wenn vorher eingeordnet).',
+  java: 'Programmier-Mix: Schwerpunkt auf eigenem "code", ergänzt durch Bug-/Fehlersuche ("spotError"), Code-Lücken ("cloze"), Programmablauf ordnen ("order") und Ausgabe vorhersagen ("calc").',
+  law: 'Rechts-Mix: echte Fallarbeit ("case"), fehlerhafte Gutachten prüfen ("spotError"), Entscheidungs-Szenarien ("scenario"), Prüfungsschemata ("order"), Tatbestands-Lücken ("cloze") und Beratungs-Rollenspiel ("roleplay") sowie einen Begriff in eigenen Worten erklären ("explain").',
   music: 'Musik-Mix: Schwerpunkt auf interaktiven "music"-Aufgaben (Hören, Klavier, Rhythmus, Noten), ergänzt durch "order", "label" und "cloze".',
-  language: 'Sprach-Mix: Lücken ("cloze"), kurze Gespräche ("roleplay"), Alltagsszenarien ("scenario"), Satzbau ordnen ("order") und kurze Übersetzungen ("calc").',
-  general: 'Themen-Mix: wähle die Typen passend zum konkreten Thema – Zahlen/Wirtschaft/Tabellen → "sheet", "calc"; Abläufe/Praxis/Erste Hilfe/Kochen → "order", "scenario", "label"; Kommunikation/Psychologie/Verhandeln → "roleplay", "scenario", "case"; Naturwissenschaft/Technik/Geschichte → "label", "order", "cloze"; Theorie-Begriffe → einmal "explain" (in eigenen Worten erklären).',
+  language: 'Sprach-Mix: Lücken ("cloze"), Fehler im Satz finden ("spotError"), kurze Gespräche ("roleplay"), Alltagsszenarien ("scenario"), Satzbau ordnen ("order") und kurze Übersetzungen ("calc").',
+  general: 'Themen-Mix: wähle die Typen passend zum konkreten Thema – Fehlersuche/Fehlannahmen → "spotError"; Zahlen/Wirtschaft/Tabellen → "sheet", "calc"; Abläufe/Praxis/Erste Hilfe/Kochen → "order", "scenario", "label"; Kommunikation/Psychologie/Verhandeln → "roleplay", "scenario", "case"; Naturwissenschaft/Technik/Geschichte → "label", "order", "cloze"; Theorie-Begriffe → einmal "explain" (in eigenen Worten erklären).',
 };
 
 /**
@@ -606,7 +615,7 @@ export function skillProgress(skill: Skill) {
 }
 /** A level test is open when every lesson of the level is done. */
 export const stageReady = (st: Stage) => st.lessons.every(lessonDone);
-/** Mixed review after at least two finished lessons (that were really practised). */
+/** Mixed review after at least two finished lessons (that were really practised; runs offline or with AI). */
 export const canReview = (skill: Skill) => skill.stages.flatMap((st) => st.lessons).filter((l) => !l.known && lessonDone(l)).length >= 2;
 /** The level reached so far (index in levels; −1 = none yet). */
 export function reachedStage(skill: Skill): number {
@@ -679,10 +688,16 @@ export function minutesPerLesson(skill: Skill): number {
   const m = skill.stages.flatMap((st) => st.lessons).map((l) => l.minutes ?? 0).filter((x) => x >= 3);
   return m.length >= 2 ? Math.round(m.reduce((a, b) => a + b, 0) / m.length) : 20;
 }
-/** „noch ca. 6 Std.“ – how long the open lessons take. */
-export function remainingText(skill: Skill): string {
+/** „noch ca. 6 Std.“ – remaining lessons or pending stage tests / mini-projects when all lessons are done. Pure – tested. */
+export function remainingText(skill: Skill, aiAvailable = false): string {
   const n = openLessons(skill).length;
-  if (!n) return 'alle Lektionen geschafft';
+  if (!n) {
+    if (skill.mini) return 'Mini-Skill geschafft';
+    const cp = skillCompletionProgress(skill, aiAvailable);
+    if (cp.openTests > 0) return cp.openTests === 1 ? 'Stufentest noch offen' : `${cp.openTests} Stufentests noch offen`;
+    if (cp.openProjects > 0) return cp.openProjects === 1 ? 'Mini-Projekt noch offen' : `${cp.openProjects} Mini-Projekte noch offen`;
+    return 'komplett abgeschlossen';
+  }
   const min = n * minutesPerLesson(skill);
   const h = Math.round(min / 30) / 2;
   const t = min < 90 ? `${Math.max(5, Math.round(min / 5) * 5)} Min.` : `${Number.isInteger(h) ? h : `${Math.floor(h)},5`} Std.`;
@@ -708,9 +723,39 @@ export function planLessons(count: number, from: string, until: string, perDay =
   }
   return out;
 }
-/** The whole skill is done: every stage up to the target is passed. */
-export const skillComplete = (skill: Skill) =>
-  skill.status === 'active' && skill.stages.length > 0 && (skill.mini ? skill.stages.every((st) => st.lessons.every(lessonDone)) : skill.stages.every((st) => st.passed));
+/** Whether a stage's mini project still needs to be completed (not done and not skipped). Pure – tested. */
+export function stageProjectPending(st: Stage, aiAvailable = false): boolean {
+  if (st.projectSkipped || st.project?.done) return false;
+  return Boolean(st.project) || aiAvailable;
+}
+
+/** Overall completion across lessons, stage tests, and unskipped mini projects. Pure – tested. */
+export function skillCompletionProgress(
+  skill: Skill,
+  aiAvailable = false,
+): { done: number; total: number; share: number; openTests: number; openProjects: number } {
+  const lp = skillProgress(skill);
+  if (skill.mini || !skill.stages.length) {
+    return { done: lp.done, total: lp.total, share: lp.share, openTests: 0, openProjects: 0 };
+  }
+  const openTests = skill.stages.filter((st) => !st.passed).length;
+  const openProjects = skill.stages.filter((st) => stageProjectPending(st, aiAvailable)).length;
+  const testTotal = skill.stages.length;
+  const testDone = testTotal - openTests;
+  const projTotal = skill.stages.filter((st) => !st.projectSkipped && (Boolean(st.project) || aiAvailable)).length;
+  const projDone = projTotal - openProjects;
+  const done = lp.done + testDone + projDone;
+  const total = lp.total + testTotal + projTotal;
+  return { done, total, share: total ? done / total : lp.share, openTests, openProjects };
+}
+
+/** The whole skill is done: every stage test is passed and every active mini project is done or skipped. */
+export const skillComplete = (skill: Skill, aiAvailable = false) =>
+  skill.status === 'active' &&
+  skill.stages.length > 0 &&
+  (skill.mini
+    ? skill.stages.every((st) => st.lessons.every(lessonDone))
+    : skill.stages.every((st) => !!st.passed && !stageProjectPending(st, aiAvailable)));
 
 // ---------- daily goal and streak ----------
 export const GOALS = [
@@ -758,10 +803,11 @@ export function skillDays(skills: Skill[], n: number, now = Date.now()) {
 }
 
 // ---------- competence map ----------
-/** How well one task went: first try without help 1, with retries/hints less, solution shown 0.2, unsolved 0. */
+/** How well one task went: first try without help 1, guessed 0.55, with retries/hints less, solution shown 0.2, unsolved 0. */
 export function taskScore(p: ProblemProgress): number {
   if (p.solved) {
     if (p.shown) return 0.2;
+    if (p.guessed) return 0.55;
     if (p.tries <= 1 && !p.hints) return 1;
     if (p.hints) return 0.5;
     return 0.7;
@@ -901,11 +947,13 @@ export type NextStep =
   | { kind: 'lesson'; stage: Stage; lesson: Lesson }
   | { kind: 'review'; reason: string }
   | { kind: 'weak'; lesson: Lesson; reason: string }
+  | { kind: 'test'; stage: Stage; reason: string }
   | { kind: 'project'; stage: Stage; reason: string };
 
 /**
  * The smart „Weiter“: what is best now. A short mixed review after every two new lessons (at most once a day),
- * a weak spot (below 50 %) that was not trained for two days, otherwise the next new lesson. Pure – tested.
+ * a weak spot (below 50 %) that was not trained for two days, a pending mini project or ready stage test,
+ * otherwise the next new lesson. Pure – tested.
  */
 export function nextStep(skill: Skill, now = Date.now()): NextStep | null {
   const DAY = 86_400_000;
@@ -921,9 +969,174 @@ export function nextStep(skill: Skill, now = Date.now()): NextStep | null {
   // a passed stage: apply it once in the mini project (suggested once, can be skipped)
   const proj = skill.mini ? undefined : skill.stages.find((st) => st.passed && !st.project?.done && !st.projectSkipped);
   if (proj) return { kind: 'project', stage: proj, reason: 'wende die Stufe einmal praktisch an' };
+  // a stage whose lessons are all done: prompt the stage test
+  const readyTest = skill.mini ? undefined : skill.stages.find((st) => stageReady(st) && !st.passed);
+  if (readyTest) return { kind: 'test', stage: readyTest, reason: 'schließe diese Stufe mit der Prüfung ab' };
   const next = nextLesson(skill);
   return next ? { kind: 'lesson', ...next } : null;
 }
 
 /** Show „Wie geht's weiter?“ once the skill is done or most of it (80 % of the lessons). */
 export const wantsNextIdeas = (skill: Skill) => skill.status === 'active' && (skillComplete(skill) || skillProgress(skill).share >= 0.8);
+
+// ---------- Skills 2.0: offline drills, Integrations & linked exams ----------
+
+/** Effective target date: linked exam date takes precedence over manual `skill.targetDate`. Pure – tested. */
+export function effectiveTargetDate(skill: Pick<Skill, 'targetDate' | 'examId'>, exams: { id: string; date: string }[] = []): string | undefined {
+  if (skill.examId) {
+    const ex = exams.find((e) => e.id === skill.examId);
+    if (ex?.date) return ex.date;
+  }
+  return skill.targetDate;
+}
+
+/** Resets only faulty, helped, skipped or guessed core tasks in a set so cleanly solved ones stay done. Pure – tested. */
+export function resetMistakeTasks(set: PracticeSet): { set: PracticeSet; resetCount: number } {
+  let resetCount = 0;
+  const progress = set.progress.map((p) => {
+    if (p.extra || cleanSolve(p)) return p;
+    resetCount++;
+    return { tries: 0, hints: 0 };
+  });
+  return { set: { ...set, progress }, resetCount };
+}
+
+/**
+ * Builds an offline review / mistake-drill set from existing lesson tasks – prioritizing guessed, unsolved/helped,
+ * and older solved tasks while spreading across different lessons. Zero AI calls required. Pure – tested.
+ */
+export function buildOfflineReviewSet(
+  skill: Skill,
+  opts?: { focusIds?: string[]; count?: number; now?: number },
+): { set: PracticeSet; focusTitles: string[] } | null {
+  const now = opts?.now ?? Date.now();
+  const limit = Math.max(1, opts?.count ?? 6);
+  const focusSet = opts?.focusIds?.length ? new Set(opts.focusIds) : null;
+
+  type Candidate = { lessonId: string; lessonTitle: string; task: Task; score: number };
+  const pool: Candidate[] = [];
+  const focusTitles: string[] = [];
+
+  for (const st of skill.stages) {
+    for (const l of st.lessons) {
+      if (l.known || !l.set) continue;
+      if (focusSet && !focusSet.has(l.id)) continue;
+      if (focusSet) focusTitles.push(l.title);
+      const tasks = taskList(l.set);
+      const ageDays = l.doneAt ? Math.max(0, Math.floor((now - l.doneAt) / DAY)) : 0;
+      const ageBonus = Math.min(30, ageDays * 2);
+      for (let k = 0; k < tasks.length; k++) {
+        const p = l.set.progress[k];
+        if (p?.extra) continue;
+        // Outside focused drills, include worked/done lessons; inside focus, include all core tasks
+        if (!focusSet && !lessonDone(l) && !(p && (p.solved || p.tries > 0 || p.shown || p.dunno))) continue;
+        let score = 10 + ageBonus;
+        if (!p || !p.solved || p.shown || p.dunno) score += 100;
+        else if (p.guessed) score += 85;
+        else if (p.hints > 0 || p.tries > 1) score += 65;
+        pool.push({ lessonId: l.id, lessonTitle: l.title, task: tasks[k], score });
+      }
+    }
+  }
+
+  if (!pool.length) return null;
+
+  // Sort by priority descending, then interleave across lessons so not every task comes from one chapter
+  pool.sort((a, b) => b.score - a.score);
+  const picked: Candidate[] = [];
+  const used = new Set<number>();
+  const perLessonCount = new Map<string, number>();
+
+  while (picked.length < limit && used.size < pool.length) {
+    let bestIdx = -1;
+    let bestEffective = -Infinity;
+    for (let idx = 0; idx < pool.length; idx++) {
+      if (used.has(idx)) continue;
+      const c = pool[idx];
+      const penalty = (perLessonCount.get(c.lessonId) ?? 0) * 18;
+      const eff = c.score - penalty;
+      if (eff > bestEffective) {
+        bestEffective = eff;
+        bestIdx = idx;
+      }
+    }
+    if (bestIdx < 0) break;
+    used.add(bestIdx);
+    const chosen = pool[bestIdx];
+    picked.push(chosen);
+    perLessonCount.set(chosen.lessonId, (perLessonCount.get(chosen.lessonId) ?? 0) + 1);
+  }
+
+  const tasks = picked.map((p) => p.task);
+  const set: PracticeSet = {
+    id: newId(),
+    createdAt: now,
+    kind: skill.domain,
+    topic: focusSet && focusTitles.length ? `Festigen: ${focusTitles.slice(0, 2).join(', ')}` : `Wiederholung · ${skill.title}`,
+    intro: '',
+    tasks,
+    labs: [],
+    checked: { at: now, fixed: 0, dropped: 0 },
+    progress: tasks.map(() => ({ tries: 0, hints: 0 })),
+  };
+  return { set, focusTitles };
+}
+
+/** Extracts takeaways, pitfalls and quick checks from all lessons into deduplicated flashcards. Pure – tested. */
+export function extractSkillFlashcards(skill: Skill): { front: string; back: string }[] {
+  const seenFront = new Set<string>();
+  const seenBack = new Set<string>();
+  const cards: { front: string; back: string }[] = [];
+  const push = (front: string, back: string, coreKey?: string) => {
+    const f = front.trim();
+    const b = back.trim();
+    if (!f || !b) return;
+    const fk = f.toLowerCase();
+    const bk = (coreKey ?? b).trim().toLowerCase();
+    if (seenFront.has(fk) || seenBack.has(bk)) return;
+    seenFront.add(fk);
+    seenBack.add(bk);
+    cards.push({ front: f, back: b });
+  };
+
+  for (const st of skill.stages) {
+    for (const l of st.lessons) {
+      for (const b of l.set?.bites ?? []) {
+        if (b.takeaway) {
+          push(`Merksatz (${l.title}): ${b.title || l.title}`, b.takeaway + (b.pitfall ? `\n\nFalle: ${b.pitfall}` : ''), b.takeaway);
+        } else if (b.pitfall) {
+          push(`Typische Falle: ${b.title || l.title}`, b.pitfall);
+        }
+        const chk = b.check;
+        if (chk) {
+          if (chk.type === 'reveal') push(chk.q, chk.answer + (chk.why ? `\n\n${chk.why}` : ''));
+          else if (chk.type === 'tf') push(`Stimmt oder Irrtum? ${chk.statement}`, (chk.answer ? 'Stimmt.' : 'Irrtum.') + (chk.why ? ` ${chk.why}` : ''));
+          else if (chk.type === 'gap') push(`Lücke: ${chk.prompt}`, chk.answer[0] + (chk.why ? `\n\n${chk.why}` : ''));
+          else if (chk.type === 'choice' && chk.options[chk.correct]) push(chk.q, chk.options[chk.correct] + (chk.why ? `\n\n${chk.why}` : ''));
+        }
+      }
+    }
+  }
+  return cards;
+}
+
+/** Builds clean structured Markdown from stage cheat sheets, lesson takeaways and personal notes. Pure – tested. */
+export function buildSkillNotesMarkdown(skill: Skill): string {
+  const parts: string[] = [`# ${skill.title}`, ''];
+  if (skill.plan.approach) parts.push(skill.plan.approach, '');
+  for (const st of skill.stages) {
+    parts.push(`## ${st.name}`);
+    if (st.goal) parts.push(`*${st.goal}*`);
+    if (st.sheet?.trim()) parts.push('', st.sheet.trim());
+    for (const l of st.lessons) {
+      const takeaways = (l.set?.bites ?? []).map((b) => b.takeaway).filter(Boolean) as string[];
+      const note = l.note?.trim();
+      if (!takeaways.length && !note) continue;
+      parts.push('', `### ${l.title}`);
+      for (const tk of takeaways) parts.push(`- ${tk}`);
+      if (note) parts.push('', `**Eigene Notiz:**`, note);
+    }
+    parts.push('');
+  }
+  return parts.join('\n').trim();
+}

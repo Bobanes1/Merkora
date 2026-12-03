@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { hasKey } from '../lib/ai';
 import { GOALS, minutesPerLesson, openLessons, planLessons, remainingText, skillComplete, skillStreak, skillToday, type Skill } from '../lib/skills';
 import { addTodo, getState, updateSkill } from '../lib/store';
 import { playUi } from '../lib/uiSound';
 import { dayKey } from '../lib/util';
-import { IconCalendar, IconCheck, IconFlame, IconTrophy } from './Icons';
+import { DatePicker } from './DatePicker';
+import { IconCheck, IconFlame, IconTrophy } from './Icons';
 import { Confetti, Mascot } from './Mascot';
 
 /** Remaining time and an optional target date; „In To-dos planen“ spreads the open lessons over the days until then. */
@@ -29,16 +31,14 @@ export function SkillSchedule({ skill }: { skill: Skill }) {
       <span className="skill-remaining">{remainingText(skill)}</span>
       {open.length > 0 && (
         <span className="skill-target">
-          <label>
-            <IconCalendar size={14} /> Ziel bis
-            <input
-              type="date"
-              className="input sm"
-              value={skill.targetDate ?? ''}
-              min={dayKey(Date.now())}
-              onChange={(e) => (updateSkill(skill.id, { targetDate: e.target.value || undefined }), setNote(''))}
-            />
-          </label>
+          <DatePicker
+            value={skill.targetDate ?? ''}
+            min={dayKey(Date.now())}
+            placeholder="Zieldatum wählen"
+            compact
+            ariaLabel="Zieldatum"
+            onChange={(v) => (updateSkill(skill.id, { targetDate: v || undefined }), setNote(''))}
+          />
           {skill.targetDate && (
             <button type="button" className="btn outline sm" onClick={plan}>
               In To-dos planen
@@ -53,7 +53,7 @@ export function SkillSchedule({ skill }: { skill: Skill }) {
 
 /** The big celebration once the whole skill is done (shown once). */
 export function SkillCelebration({ skill }: { skill: Skill }) {
-  const show = skillComplete(skill) && !skill.celebrated;
+  const show = skillComplete(skill, hasKey()) && !skill.celebrated;
   useEffect(() => {
     if (show) playUi('level');
   }, [show]);

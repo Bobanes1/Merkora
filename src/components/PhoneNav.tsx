@@ -12,26 +12,25 @@ import {
   IconNote,
   IconPlus,
   IconPractice,
-  IconSearch,
   IconSettings,
   IconTarget,
   IconTimer,
   IconTools,
 } from './Icons';
+import { useT } from '../lib/i18n';
 import { toolWindows } from '../lib/toolWindows';
 import { Sheet } from './Sheet';
 import type { CaptureKind } from './QuickCaptureModal';
 
 /** Fixed 5-slot thumb bar for phones with central Quick-Capture sheet & compact 2x2 Mehr grid. */
 export function PhoneNav({
-  onSearch,
   onNewDeck,
   onQuickCapture,
 }: {
-  onSearch: () => void;
   onNewDeck: () => void;
   onQuickCapture: (kind: CaptureKind) => void;
 }) {
+  const { t } = useT();
   const [more, setMore] = useState(false);
   const [quick, setQuick] = useState(false);
   const { pathname } = useLocation();
@@ -65,8 +64,8 @@ export function PhoneNav({
   return (
     <>
       <nav className="phone-nav" aria-label="Navigation">
-        {item('/dashboard', <IconHome size={22} />, 'Start', 1, true)}
-        {item('/library', <IconLibrary size={22} />, 'Bibliothek', 2)}
+        {item('/dashboard', <IconHome size={22} />, t('nav.start'), 1, true)}
+        {item('/library', <IconLibrary size={22} />, t('nav.library'), 2)}
         <button
           type="button"
           className={'pn-item pn-fab nav-c1' + (quick ? ' on' : '')}
@@ -121,9 +120,6 @@ export function PhoneNav({
             <button type="button" onClick={() => (setQuick(false), onNewDeck())}>
               <IconLibrary size={20} /> Neues Deck erstellen
             </button>
-            <button type="button" onClick={() => (setQuick(false), onSearch())}>
-              <IconSearch size={20} /> Suchen (Alles durchsuchen)
-            </button>
           </div>
         </Sheet>
       )}
@@ -149,9 +145,6 @@ export function PhoneNav({
             </button>
           </div>
           <div className="sheet-list" style={{ marginTop: 10 }}>
-            <button type="button" onClick={() => (setMore(false), onSearch())}>
-              <IconSearch size={20} /> Suchen
-            </button>
             <button type="button" onClick={() => (setMore(false), toolWindows.open('pomodoro'))}>
               <IconTimer size={20} /> Pomodoro-Timer
             </button>

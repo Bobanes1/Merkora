@@ -20,8 +20,10 @@ import {
   IconEdit,
   IconFolder,
   IconGrid,
+  IconImage,
   IconList,
   IconMindmap,
+  IconNote,
   IconPlay,
   IconPlus,
   IconPractice,
@@ -52,10 +54,14 @@ import { CourseSkills } from '../components/CourseSkills';
 
 const HomeworkStudio = lazy(() => import('../components/tools/HomeworkStudio').then((m) => ({ default: m.HomeworkStudio })));
 const KnowledgeGraphView = lazy(() => import('../components/KnowledgeGraphView').then((m) => ({ default: m.KnowledgeGraphView })));
+const CourseNotesPanel = lazy(() => import('../components/CourseNotesPanel').then((m) => ({ default: m.CourseNotesPanel })));
+const WebImportModal = lazy(() => import('../components/WebImportModal').then((m) => ({ default: m.WebImportModal })));
+const PhotoScannerModal = lazy(() => import('../components/PhotoScannerModal').then((m) => ({ default: m.PhotoScannerModal })));
 const CardsTab = lazy(() => import('./tabs/CardsTab'));
 import { useHomeworkDocs } from '../lib/useHomework';
 import { exportCourseBundle, importCourseBundleMedia, materializeCourseBundle } from '../lib/shareBundles';
 import { usePhone } from '../lib/phone';
+import { useT } from '../lib/i18n';
 import {
   addCourse,
   addFolder,
@@ -112,16 +118,36 @@ type LibFilter = 'all' | 'due' | 'hw' | 'exam' | 'leech' | 'pinned' | 'archived'
 export default function Library() {
   const { ws, course } = useParams();
   const data = useData();
+  const { t } = useT();
   const { docs: hwDocs } = useHomeworkDocs();
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [create, setCreate] = useState<{ courseId?: string; back?: Course } | null>(null);
   const [lectureRec, setLectureRec] = useState<string | null>(null);
+  const [webImportCourse, setWebImportCourse] = useState<string | null>(null);
+  const [scannerCourse, setScannerCourse] = useState<string | null>(null);
   const [builder, setBuilder] = useState(false);
   const [session, setSession] = useState<{ title: string; items: SessionItem[] } | null>(null);
   const [libQuery, setLibQuery] = useState('');
   const [libFilter, setLibFilter] = useState<LibFilter>('all');
+  const [libNewMenu, setLibNewMenu] = useState(false);
   const importCourseRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!libNewMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest('.lib-new-wrap')) setLibNewMenu(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLibNewMenu(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [libNewMenu]);
 
   const importCourseFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -230,49 +256,73 @@ export default function Library() {
         <>
           <header className="page-head">
             <div className="page-title">
-              <h1>{workspace?.name ?? 'Bibliothek'}</h1>
+              <h1>{workspace?.name ?? t('lib.title')}</h1>
               {!workspace && (
                 <p className="page-intro">
-                  Deine Fächer und Module mit Karteikarten, Hausaufgaben, Skills und Lernmaterial – alles an einem Ort.
+                  Deine Fächer und Module mit Karteikarten, Notizen, Hausaufgaben, Skills und Lernmaterial – alles an einem Ort.
                 </p>
               )}
             </div>
             <div className="row-gap">
               {!phone && (
               <div className="seg view-toggle" role="radiogroup" aria-label="Ansicht">
-                <button type="button" role="radio" aria-checked={view === 'tiles'} className={view === 'tiles' ? 'on' : ''} title="Kacheln" onClick={() => setSettings({ libraryView: undefined })}>
-                  <IconGrid size={15} /> <span>Kacheln</span>
+                <button type="button" role="radio" aria-checked={view === 'tiles'} className={view === 'tiles' ? 'on' : ''} title={t('lib.tiles')} onClick={() => setSettings({ libraryView: undefined })}>
+                  <IconGrid size={15} /> <span>{t('lib.tiles')}</span>
                 </button>
-                <button type="button" role="radio" aria-checked={view === 'list'} className={view === 'list' ? 'on' : ''} title="Liste" onClick={() => setSettings({ libraryView: 'list' })}>
-                  <IconList size={15} /> <span>Liste</span>
+                <button type="button" role="radio" aria-checked={view === 'list'} className={view === 'list' ? 'on' : ''} title={t('lib.list')} onClick={() => setSettings({ libraryView: 'list' })}>
+                  <IconList size={15} /> <span>{t('lib.list')}</span>
                 </button>
               </div>
               )}
               <Link to="/homework" className="btn outline">
-                <IconDoc size={16} /> Alle Hausaufgaben{openHwCount > 0 ? ` (${openHwCount})` : ''}
+                <IconDoc size={16} /> {t('lib.homework')}{openHwCount > 0 ? ` (${openHwCount})` : ''}
               </Link>
               <button type="button" className="btn outline" onClick={() => setBuilder(true)} disabled={!data.decks.length}>
-                <IconShuffle size={16} /> Lernrunde
+                <IconShuffle size={16} /> {t('lib.round')}
               </button>
-              <button type="button" className="btn outline" onClick={() => setCreate({})}>
-                <IconSparkle size={16} /> Mit KI erstellen
-              </button>
-              <button type="button" className="btn outline" onClick={() => setLectureRec('')} title="Vorlesung live aufnehmen oder Audiodatei in Karten verwandeln">
-                🎙 Audio / Vorlesung
-              </button>
-              <button type="button" className="btn outline" onClick={() => importCourseRef.current?.click()} title="Geteiltes Fach (.merkora-course) importieren">
-                <IconUpload size={16} /> Fach importieren
-              </button>
+              <div className="add-wrap lib-new-wrap">
+                <button type="button" className="btn outline" aria-expanded={libNewMenu} aria-haspopup="menu" onClick={() => setLibNewMenu((v) => !v)}>
+                  <IconPlus size={16} /> {t('nav.new')} <IconChevronDown size={13} />
+                </button>
+                {libNewMenu && (
+                  <div className="add-menu course-new-menu" role="menu">
+                    {workspace ? (
+                      <button type="button" role="menuitem" className="nav-c5" onClick={() => (setLibNewMenu(false), setDialog({ kind: 'course', ws: workspace }))}>
+                        <IconPlus size={15} /> Neues Fach / Modul
+                      </button>
+                    ) : (
+                      <button type="button" role="menuitem" className="nav-c5" onClick={() => (setLibNewMenu(false), setDialog({ kind: 'ws' }))}>
+                        <IconPlus size={15} /> Neuer Workspace
+                      </button>
+                    )}
+                    <button type="button" role="menuitem" className="nav-c3" onClick={() => (setLibNewMenu(false), setCreate({}))}>
+                      <IconSparkle size={15} /> Mit KI erstellen
+                    </button>
+                    <button type="button" role="menuitem" className="nav-c2" onClick={() => (setLibNewMenu(false), setLectureRec(''))} title="Vorlesung live aufnehmen oder Audiodatei in Karten verwandeln">
+                      🎙 Audio / Vorlesung
+                    </button>
+                    <button type="button" role="menuitem" className="nav-c4" onClick={() => (setLibNewMenu(false), setWebImportCourse(''))}>
+                      🌐 YouTube / Web-Artikel
+                    </button>
+                    <button type="button" role="menuitem" className="nav-c6" onClick={() => (setLibNewMenu(false), setScannerCourse(''))}>
+                      <IconImage size={15} /> Foto- &amp; Tafel-Scanner
+                    </button>
+                    <div className="cards-menu-sep" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="nav-c1"
+                      onClick={() => {
+                        setLibNewMenu(false);
+                        importCourseRef.current?.click();
+                      }}
+                    >
+                      <IconUpload size={15} /> Fach importieren (.merkora-course)
+                    </button>
+                  </div>
+                )}
+              </div>
               <input ref={importCourseRef} type="file" accept=".merkora-course,.json" hidden onChange={(e) => void importCourseFile(e)} />
-              {workspace ? (
-                <button type="button" className="btn outline" onClick={() => setDialog({ kind: 'course', ws: workspace })}>
-                  <IconPlus size={16} /> Neues Fach
-                </button>
-              ) : (
-                <button type="button" className="btn outline" onClick={() => setDialog({ kind: 'ws' })}>
-                  <IconPlus size={16} /> Neuer Workspace
-                </button>
-              )}
             </div>
           </header>
 
@@ -451,6 +501,16 @@ export default function Library() {
       )}
       {dialog?.kind === 'exam' && <ExamDialog onClose={() => setDialog(null)} />}
       {lectureRec !== null && <LectureRecorderModal courseId={lectureRec || undefined} onClose={() => setLectureRec(null)} />}
+      {webImportCourse !== null && (
+        <Suspense fallback={null}>
+          <WebImportModal courseId={webImportCourse || undefined} onClose={() => setWebImportCourse(null)} />
+        </Suspense>
+      )}
+      {scannerCourse !== null && (
+        <Suspense fallback={null}>
+          <PhotoScannerModal courseId={scannerCourse || undefined} onClose={() => setScannerCourse(null)} />
+        </Suspense>
+      )}
       {dialog?.kind === 'recap' && (
         <SemesterRecapModal
           data={data}
@@ -716,7 +776,7 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
   );
 }
 
-const COURSE_TABS: CourseTab[] = ['overview', 'cards', 'homework', 'skills', 'docs', 'graph'];
+const COURSE_TABS: CourseTab[] = ['overview', 'cards', 'notes', 'homework', 'skills', 'docs', 'graph'];
 
 /** Subject/Module hub page: full-width tabs (Übersicht | Karteikarten | Hausaufgaben | Skills | Material | Graph) + central "+ Neu" menu. */
 function CourseView({
@@ -733,6 +793,7 @@ function CourseView({
   onStudy: (title: string, items: SessionItem[]) => void;
 }) {
   const data = useData();
+  const { t } = useT();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [deckQuery, setDeckQuery] = useState('');
@@ -789,6 +850,7 @@ function CourseView({
   const docCount = materials.length;
   const hwCount = hwDocs.filter((h) => h.courseId === course.id && h.status !== 'done').length;
   const skillCount = (data.skills ?? []).filter((s) => s.courseId === course.id).length;
+  const noteCount = (data.courseNotes ?? []).filter((n) => n.courseId === course.id).length;
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [addMenu, setAddMenu] = useState(false);
   const [openDeckMenu, setOpenDeckMenu] = useState<string | null>(null);
@@ -1033,6 +1095,9 @@ function CourseView({
                   <button type="button" role="menuitem" className="nav-c3" onClick={() => (setNewMenu(false), onCreateAi())}>
                     <IconSparkle size={15} /> Karteikarten mit KI
                   </button>
+                  <button type="button" role="menuitem" className="nav-c1" onClick={() => (setNewMenu(false), openTab('notes'))}>
+                    <IconNote size={15} /> Notiz / Cornell
+                  </button>
                   <button type="button" role="menuitem" className="nav-c4" onClick={() => (setNewMenu(false), openTab('homework'))}>
                     <IconDoc size={15} /> Neue Hausaufgabe
                   </button>
@@ -1104,26 +1169,30 @@ function CourseView({
 
         <nav className="course-tabs" role="tablist" aria-label="Fach-Bereiche">
           <button type="button" role="tab" aria-selected={tab === 'overview'} className={`course-tab nav-c1${tab === 'overview' ? ' on' : ''}`} onClick={() => openTab('overview')}>
-            <IconGrid size={15} /> Übersicht
+            <IconGrid size={15} /> {t('course.overview')}
           </button>
           <button type="button" role="tab" aria-selected={tab === 'cards'} className={`course-tab nav-c2${tab === 'cards' ? ' on' : ''}`} onClick={() => openTab('cards')}>
-            <IconCards size={15} /> Karteikarten
+            <IconCards size={15} /> {t('course.cards')}
             {activeCourseDecks.length > 0 && <span className="count-badge">{activeCourseDecks.length}</span>}
           </button>
+          <button type="button" role="tab" aria-selected={tab === 'notes'} className={`course-tab nav-c1${tab === 'notes' ? ' on' : ''}`} onClick={() => openTab('notes')}>
+            <IconNote size={15} /> {t('course.notes')}
+            {noteCount > 0 && <span className="count-badge">{noteCount}</span>}
+          </button>
           <button type="button" role="tab" aria-selected={tab === 'homework'} className={`course-tab nav-c4${tab === 'homework' ? ' on' : ''}`} onClick={() => openTab('homework')}>
-            <IconDoc size={15} /> Hausaufgaben
+            <IconDoc size={15} /> {t('course.homework')}
             {hwCount > 0 && <span className="pill-count">{hwCount}</span>}
           </button>
           <button type="button" role="tab" aria-selected={tab === 'skills'} className={`course-tab nav-c3${tab === 'skills' ? ' on' : ''}`} onClick={() => openTab('skills')}>
-            <IconPractice size={15} /> Skills
+            <IconPractice size={15} /> {t('course.skills')}
             {skillCount > 0 && <span className="count-badge">{skillCount}</span>}
           </button>
           <button type="button" role="tab" aria-selected={tab === 'docs'} className={`course-tab nav-c5${tab === 'docs' ? ' on' : ''}`} onClick={() => openTab('docs')}>
-            <IconFolder size={15} /> Material
+            <IconFolder size={15} /> {t('course.material')}
             {docCount > 0 && <span className="count-badge">{docCount}</span>}
           </button>
           <button type="button" role="tab" aria-selected={tab === 'graph'} className={`course-tab nav-c6${tab === 'graph' ? ' on' : ''}`} onClick={() => openTab('graph')}>
-            <IconMindmap size={15} /> Graph
+            <IconMindmap size={15} /> {t('course.graph')}
           </button>
         </nav>
       </header>
@@ -1139,6 +1208,12 @@ function CourseView({
           onStartSkill={() => setStartSkillOpen(true)}
           onNewExam={() => setDialog({ kind: 'exam' })}
         />
+      ) : tab === 'notes' ? (
+        <section className="panel">
+          <Suspense fallback={<div className="muted small">Notizbuch wird geladen …</div>}>
+            <CourseNotesPanel course={course} onOpenDocs={() => openTab('docs')} />
+          </Suspense>
+        </section>
       ) : tab === 'homework' ? (
         <Suspense fallback={<section className="panel muted small">Hausaufgaben-Studio wird geladen …</section>}>
           <HomeworkStudio courseId={course.id} />

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { hasKey } from '../lib/ai';
 import { cardFrontText } from '../lib/content';
@@ -8,7 +8,17 @@ import { inTauri, isAndroid, openLocalPath } from '../lib/desktop';
 import { FILE_KIND_LABEL, fileKind } from '../lib/fileKind';
 import { openPdf } from '../lib/files';
 import type { Slide } from '../lib/officeHtml';
-import { addCards, addDeck, useData, type Deck, type DeckFile } from '../lib/store';
+import {
+  PDF_HIGHLIGHT_COLORS,
+  PDF_PEN_COLORS,
+  buildAnnotatedPdfBytes,
+  emptyPdfAnnotations,
+  eraseNearPoint,
+  simplifyStrokePoints,
+  type PdfAnnotationDoc,
+  type PdfMarginNote,
+} from '../lib/pdfAnnotations';
+import { addCards, addDeck, setPdfAnnotations, useData, type Deck, type DeckFile } from '../lib/store';
 import { notify } from '../lib/undo';
 import { download } from '../lib/util';
 import { CreateWithAI } from './CreateWithAI';
@@ -52,15 +62,166 @@ async function load(file: DeckFile, directBlob?: Blob): Promise<Content> {
   return { kind: 'text', text: t };
 }
 
-/** A PDF as a document: every page below each other, drawn only when it comes into view; zoom. */
-function PdfDocument({ blob, onPageChange }: { blob: Blob; onPageChange?: (n: number) => void }) {
+type AnnoTool = 'view' | 'highlight' | 'pen' | 'note' | 'eraser';
+
+/** A PDF as a document: every page below each other, drawn only when it comes into view; zoom + vector annotations. */
+function PdfDocument({
+  blob,
+  fileId,
+  fileName,
+  onPageChange,
+  onMakeCard,
+}: {
+  blob: Blob;
+  fileId: string;
+  fileName: string;
+  onPageChange?: (n: number) => void;
+  onMakeCard?: (front: string, back: string, page: number) => void;
+}) {
+  const data = useData();
   const [doc, setDoc] = useState<Awaited<ReturnType<typeof openPdf>> | null>(null);
   const [error, setError] = useState('');
   const [zoom, setZoom] = useState(100);
   const [page, setPage] = useState(1);
   const [urls, setUrls] = useState<Record<number, string>>({});
+  const [tool, setTool] = useState<AnnoTool>('view');
+  const [hlColor, setHlColor] = useState<string>(PDF_HIGHLIGHT_COLORS[0]);
+  const [penColor, setPenColor] = useState<string>(PDF_PEN_COLORS[0]);
+  const [draftStroke, setDraftStroke] = useState<{ page: number; points: [number, number][]; kind: 'pen' | 'highlighter'; color: string } | null>(null);
+  const [erasingPage, setErasingPage] = useState<number | null>(null);
+  const [undoStack, setUndoStack] = useState<PdfAnnotationDoc[]>([]);
+  const [activeNote, setActiveNote] = useState<{ id?: string; page: number; x: number; y: number; text: string } | null>(null);
+  const [exporting, setExporting] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const pending = useRef(new Set<string>());
+
+  const savedAnno = data.pdfAnnotations?.find((x) => x.id === fileId) ?? emptyPdfAnnotations(fileId, fileName);
+  const hasAnnotations = savedAnno.strokes.length > 0 || savedAnno.highlights.length > 0 || savedAnno.notes.length > 0;
+
+  const commitAnno = (next: PdfAnnotationDoc) => {
+    setUndoStack((s) => [...s.slice(-19), savedAnno]);
+    setPdfAnnotations(next);
+  };
+
+  const undoAnno = () => {
+    const prev = undoStack[undoStack.length - 1];
+    if (!prev) return;
+    setUndoStack((s) => s.slice(0, -1));
+    setPdfAnnotations(prev);
+  };
+
+  const exportAnnotatedPdf = async () => {
+    setExporting(true);
+    try {
+      const raw = new Uint8Array(await blob.arrayBuffer());
+      const out = await buildAnnotatedPdfBytes(raw, savedAnno);
+      const stem = fileName.replace(/\.pdf$/i, '') || 'dokument';
+      download(`${stem}-annotiert.pdf`, new Blob([new Uint8Array(out)], { type: 'application/pdf' }), 'application/pdf');
+      notify('Annotiertes PDF exportiert');
+    } catch (e) {
+      notify(`Export fehlgeschlagen: ${(e as Error).message}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const normCoords = (e: ReactPointerEvent<SVGSVGElement>): [number, number] => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+    const y = Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
+    return [x, y];
+  };
+
+  const onSvgDown = (pageNum: number, e: ReactPointerEvent<SVGSVGElement>) => {
+    if (tool === 'view') return;
+    e.preventDefault();
+    const [nx, ny] = normCoords(e);
+    if (tool === 'note') {
+      setActiveNote({ page: pageNum, x: nx, y: ny, text: '' });
+      return;
+    }
+    if (tool === 'eraser') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setErasingPage(pageNum);
+      commitAnno(eraseNearPoint(savedAnno, pageNum, nx, ny));
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDraftStroke({
+      page: pageNum,
+      points: [[nx, ny]],
+      kind: tool === 'highlight' ? 'highlighter' : 'pen',
+      color: tool === 'highlight' ? hlColor : penColor,
+    });
+  };
+
+  const onSvgMove = (pageNum: number, e: ReactPointerEvent<SVGSVGElement>) => {
+    if (erasingPage === pageNum) {
+      const [nx, ny] = normCoords(e);
+      const erased = eraseNearPoint(savedAnno, pageNum, nx, ny);
+      if (erased.strokes.length !== savedAnno.strokes.length || erased.highlights.length !== savedAnno.highlights.length) {
+        setPdfAnnotations(erased);
+      }
+      return;
+    }
+    if (!draftStroke || draftStroke.page !== pageNum) return;
+    const [nx, ny] = normCoords(e);
+    setDraftStroke((d) => (d ? { ...d, points: [...d.points, [nx, ny]] } : null));
+  };
+
+  const onSvgUp = (pageNum: number) => {
+    if (erasingPage === pageNum) {
+      setErasingPage(null);
+      return;
+    }
+    if (!draftStroke || draftStroke.page !== pageNum) return;
+    const pts = simplifyStrokePoints(draftStroke.points);
+    setDraftStroke(null);
+    if (pts.length < 2) return;
+    commitAnno({
+      ...savedAnno,
+      strokes: [
+        ...savedAnno.strokes,
+        {
+          id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          page: pageNum,
+          color: draftStroke.color,
+          width: draftStroke.kind === 'highlighter' ? 0.022 : 0.0038,
+          kind: draftStroke.kind,
+          points: pts,
+        },
+      ],
+      updatedAt: Date.now(),
+    });
+  };
+
+  const saveNoteDraft = () => {
+    if (!activeNote) return;
+    const clean = activeNote.text.trim();
+    if (!clean) {
+      setActiveNote(null);
+      return;
+    }
+    if (activeNote.id) {
+      commitAnno({
+        ...savedAnno,
+        notes: savedAnno.notes.map((n) => (n.id === activeNote.id ? { ...n, text: clean } : n)),
+        updatedAt: Date.now(),
+      });
+    } else {
+      const created: PdfMarginNote = {
+        id: `pn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        page: activeNote.page,
+        x: activeNote.x,
+        y: activeNote.y,
+        text: clean,
+        color: hlColor,
+        createdAt: Date.now(),
+      };
+      commitAnno({ ...savedAnno, notes: [...savedAnno.notes, created], updatedAt: Date.now() });
+    }
+    setActiveNote(null);
+  };
 
   useEffect(() => {
     onPageChange?.(page);
@@ -103,9 +264,12 @@ function PdfDocument({ blob, onPageChange }: { blob: Blob; onPageChange?: (n: nu
   if (error) return <p className="fv-msg">{error}</p>;
   if (!doc) return <p className="fv-msg">PDF wird geöffnet …</p>;
   const go = (n: number) => box.current?.querySelector(`[data-page="${Math.max(1, Math.min(doc.pages, n))}"]`)?.scrollIntoView({ block: 'start' });
+  const activeColors = tool === 'pen' ? PDF_PEN_COLORS : PDF_HIGHLIGHT_COLORS;
+  const activeColor = tool === 'pen' ? penColor : hlColor;
+
   return (
     <div className="fv-pdf">
-      <div className="fv-bar">
+      <div className="fv-bar fv-anno-bar">
         <button type="button" className="icon-btn" aria-label="Kleiner" onClick={() => setZoom((z) => Math.max(50, z - 25))}>
           −
         </button>
@@ -115,6 +279,52 @@ function PdfDocument({ blob, onPageChange }: { blob: Blob; onPageChange?: (n: nu
         <button type="button" className="icon-btn" aria-label="Größer" onClick={() => setZoom((z) => Math.min(250, z + 25))}>
           +
         </button>
+
+        <span className="fv-anno-sep" aria-hidden="true" />
+
+        <div className="seg compact" role="toolbar" aria-label="PDF-Annotation">
+          {(
+            [
+              ['view', 'Lesen'],
+              ['highlight', 'Textmarker'],
+              ['pen', 'Stift'],
+              ['note', 'Notiz'],
+              ['eraser', 'Radierer'],
+            ] as [AnnoTool, string][]
+          ).map(([id, label]) => (
+            <button key={id} type="button" className={tool === id ? 'on' : ''} onClick={() => setTool(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {(tool === 'highlight' || tool === 'pen' || tool === 'note') && (
+          <div className="fv-anno-colors" role="group" aria-label="Farbe wählen">
+            {activeColors.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={`Farbe ${c}`}
+                className={`fv-anno-dot${activeColor === c ? ' on' : ''}`}
+                style={{ background: c }}
+                onClick={() => (tool === 'pen' ? setPenColor(c) : setHlColor(c))}
+              />
+            ))}
+          </div>
+        )}
+
+        {undoStack.length > 0 && (
+          <button type="button" className="btn ghost sm" onClick={undoAnno} title="Letzte Markierung rückgängig">
+            ↶ Rückgängig
+          </button>
+        )}
+
+        {hasAnnotations && (
+          <button type="button" className="btn outline sm" disabled={exporting} onClick={() => void exportAnnotatedPdf()} title="PDF mit eingebrannten Markierungen speichern">
+            <IconDownload size={13} /> {exporting ? 'Export …' : 'Annotiertes PDF'}
+          </button>
+        )}
+
         <span className="grow" />
         <label className="fv-page">
           Seite{' '}
@@ -133,11 +343,138 @@ function PdfDocument({ blob, onPageChange }: { blob: Blob; onPageChange?: (n: nu
         </label>
       </div>
       <div className="fv-scroll" ref={box}>
-        {Array.from({ length: doc.pages }, (_, i) => i + 1).map((n) => (
-          <div key={n} className="fv-page-box" data-page={n} style={{ width: `${zoom}%` }}>
-            {urls[n] ? <img src={urls[n]} alt={`Seite ${n}`} draggable={false} /> : <div className="fv-page-ph">Seite {n}</div>}
-          </div>
-        ))}
+        {Array.from({ length: doc.pages }, (_, i) => i + 1).map((n) => {
+          const pageStrokes = savedAnno.strokes.filter((s) => s.page === n);
+          const pageHighlights = savedAnno.highlights.filter((h) => h.page === n);
+          const pageNotes = savedAnno.notes.filter((x) => x.page === n);
+          const liveDraft = draftStroke?.page === n ? draftStroke : null;
+
+          return (
+            <div key={n} className="fv-page-box" data-page={n} style={{ width: `${zoom}%` }}>
+              {urls[n] ? (
+                <div className="fv-page-stage">
+                  <img src={urls[n]} alt={`Seite ${n}`} draggable={false} />
+                  <svg
+                    className={`fv-anno-svg tool-${tool}`}
+                    viewBox="0 0 1000 1000"
+                    preserveAspectRatio="none"
+                    onPointerDown={(e) => onSvgDown(n, e)}
+                    onPointerMove={(e) => onSvgMove(n, e)}
+                    onPointerUp={() => onSvgUp(n)}
+                    onPointerCancel={() => onSvgUp(n)}
+                  >
+                    {pageHighlights.map((h) => (
+                      <rect
+                        key={h.id}
+                        x={h.x * 1000}
+                        y={h.y * 1000}
+                        width={h.w * 1000}
+                        height={h.h * 1000}
+                        fill={h.color}
+                        fillOpacity={0.35}
+                      />
+                    ))}
+                    {pageStrokes.map((s) => (
+                      <polyline
+                        key={s.id}
+                        fill="none"
+                        stroke={s.color}
+                        strokeOpacity={s.kind === 'highlighter' ? 0.38 : 0.92}
+                        strokeWidth={s.width * 1000}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        points={s.points.map(([px, py]) => `${px * 1000},${py * 1000}`).join(' ')}
+                      />
+                    ))}
+                    {liveDraft && liveDraft.points.length >= 2 && (
+                      <polyline
+                        fill="none"
+                        stroke={liveDraft.color}
+                        strokeOpacity={liveDraft.kind === 'highlighter' ? 0.38 : 0.92}
+                        strokeWidth={(liveDraft.kind === 'highlighter' ? 0.022 : 0.0038) * 1000}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        points={liveDraft.points.map(([px, py]) => `${px * 1000},${py * 1000}`).join(' ')}
+                      />
+                    )}
+                  </svg>
+
+                  {pageNotes.map((pn) => (
+                    <button
+                      key={pn.id}
+                      type="button"
+                      className="fv-anno-pin"
+                      style={{ left: `${pn.x * 100}%`, top: `${pn.y * 100}%`, borderColor: pn.color }}
+                      title={pn.text}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveNote({ id: pn.id, page: n, x: pn.x, y: pn.y, text: pn.text });
+                      }}
+                    >
+                      📝
+                    </button>
+                  ))}
+
+                  {activeNote && activeNote.page === n && (
+                    <div
+                      className="fv-anno-popover"
+                      style={{ left: `${Math.min(72, activeNote.x * 100)}%`, top: `${Math.min(78, activeNote.y * 100)}%` }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <textarea
+                        className="input sm"
+                        rows={3}
+                        autoFocus
+                        placeholder="Randnotiz auf dieser Folie …"
+                        value={activeNote.text}
+                        onChange={(e) => setActiveNote({ ...activeNote, text: e.target.value })}
+                      />
+                      <div className="row-gap" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                        <button type="button" className="btn primary sm" onClick={saveNoteDraft}>
+                          Speichern
+                        </button>
+                        {onMakeCard && activeNote.text.trim() && (
+                          <button
+                            type="button"
+                            className="btn outline sm"
+                            onClick={() => {
+                              const txt = activeNote.text.trim();
+                              saveNoteDraft();
+                              onMakeCard(txt.split('\n')[0].slice(0, 70), txt, n);
+                            }}
+                          >
+                            <IconCards size={12} /> Karteikarte
+                          </button>
+                        )}
+                        {activeNote.id && (
+                          <button
+                            type="button"
+                            className="btn ghost sm"
+                            onClick={() => {
+                              commitAnno({
+                                ...savedAnno,
+                                notes: savedAnno.notes.filter((x) => x.id !== activeNote.id),
+                                updatedAt: Date.now(),
+                              });
+                              setActiveNote(null);
+                            }}
+                          >
+                            Löschen
+                          </button>
+                        )}
+                        <button type="button" className="btn ghost sm" onClick={() => setActiveNote(null)}>
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="fv-page-ph">Seite {n}</div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -296,7 +633,25 @@ export function FileViewer({
           {content.kind === 'loading' && <p className="fv-msg">Wird geöffnet …</p>}
           {content.kind === 'missing' && <p className="fv-msg">Diese Datei ist auf diesem Gerät nicht gespeichert (vielleicht noch nicht synchronisiert).</p>}
           {content.kind === 'error' && <p className="fv-msg">{content.text}</p>}
-          {content.kind === 'pdf' && (mode === 'slides' && deck ? <div className="fv-slides-wrap"><SlideViewer deck={deck} fileId={file.id} /></div> : <PdfDocument blob={content.blob} onPageChange={setCurPage} />)}
+          {content.kind === 'pdf' &&
+            (mode === 'slides' && deck ? (
+              <div className="fv-slides-wrap">
+                <SlideViewer deck={deck} fileId={file.id} />
+              </div>
+            ) : (
+              <PdfDocument
+                blob={content.blob}
+                fileId={file.id}
+                fileName={file.name}
+                onPageChange={setCurPage}
+                onMakeCard={(front, back, pg) => {
+                  setCurPage(pg);
+                  setSplitFront(front);
+                  setSplitBack(back);
+                  setSplit(true);
+                }}
+              />
+            ))}
           {content.kind === 'image' && <ImageDocument blob={content.blob} alt={file.name} />}
           {content.kind === 'html' && <article className="fv-doc" dangerouslySetInnerHTML={{ __html: content.html }} />}
           {content.kind === 'slides' && (

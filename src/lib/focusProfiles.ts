@@ -1,0 +1,131 @@
+/**
+ * Focus Profiles / Learning Presets (`Schule`, `Studium MINT`, `Sprachen`, `Minimal`, `Alle`):
+ * filters visible Merkora Tools calmly per learner type without removing search access.
+ * Pure & dependency-free from store.ts.
+ */
+import { TOOL_CATALOG, type ToolId, type ToolMeta } from './toolsCatalog';
+
+export type FocusProfileId = 'all' | 'school' | 'uni_stem' | 'languages' | 'minimal';
+
+export const FOCUS_PROFILES: {
+  id: FocusProfileId;
+  label: string;
+  desc: string;
+  tools: ToolId[] | 'all';
+}[] = [
+  {
+    id: 'all',
+    label: 'Alle Werkzeuge',
+    desc: 'Alle Merkora Tools für Schule, Studium, Sprachen & MINT sichtbar.',
+    tools: 'all',
+  },
+  {
+    id: 'school',
+    label: 'Schule & Gymi',
+    desc: 'Fokus auf Hausaufgaben, Prüfungen, Noten, Stundenplan, Sprachen & Naturwissenschaften.',
+    tools: [
+      'todos',
+      'plan',
+      'exams',
+      'grades',
+      'timetable',
+      'pomodoro',
+      'focus',
+      'sounds',
+      'notes',
+      'breath',
+      'pdftools',
+      'languages',
+      'whiteboard',
+      'timeline',
+      'calc',
+      'physics',
+      'chemistry',
+      'periodic',
+    ],
+  },
+  {
+    id: 'uni_stem',
+    label: 'Studium MINT',
+    desc: 'Coding, Algorithmen, Logik, Netzwerk, Labor-Tools, Diagramme, PDF & Planung.',
+    tools: [
+      'todos',
+      'plan',
+      'exams',
+      'grades',
+      'timetable',
+      'pomodoro',
+      'focus',
+      'sounds',
+      'notes',
+      'breath',
+      'pdftools',
+      'visuals',
+      'models3d',
+      'whiteboard',
+      'diagrams',
+      'code',
+      'logic',
+      'network',
+      'calc',
+      'labs',
+      'physics',
+      'chemistry',
+      'periodic',
+      'trading',
+    ],
+  },
+  {
+    id: 'languages',
+    label: 'Sprachen & Geisteswiss.',
+    desc: 'Sprachen-Studio, Zeitleisten, Diagramme, Notizen, PDFs, Fokus & Klavier.',
+    tools: [
+      'todos',
+      'plan',
+      'exams',
+      'grades',
+      'timetable',
+      'pomodoro',
+      'focus',
+      'sounds',
+      'notes',
+      'breath',
+      'pdftools',
+      'languages',
+      'timeline',
+      'diagrams',
+      'whiteboard',
+      'piano',
+    ],
+  },
+  {
+    id: 'minimal',
+    label: 'Minimal',
+    desc: 'Nur die wichtigsten Essentials: To-dos, Prüfungen, Stundenplan, Pomodoro, Fokus, Notizblock & PDFs.',
+    tools: ['todos', 'exams', 'timetable', 'pomodoro', 'focus', 'notes', 'pdftools'],
+  },
+];
+
+export function getFocusProfileMeta(profile?: FocusProfileId) {
+  return FOCUS_PROFILES.find((p) => p.id === (profile ?? 'all')) ?? FOCUS_PROFILES[0];
+}
+
+/** Returns whether a tool should be displayed in the ToolsHub directory for `profile` + `hiddenTools`. */
+export function isToolVisible(
+  id: ToolId,
+  profile: FocusProfileId = 'all',
+  hiddenTools: string[] = [],
+): boolean {
+  if (hiddenTools.includes(id)) return false;
+  const meta = getFocusProfileMeta(profile);
+  if (meta.tools === 'all') return true;
+  return meta.tools.includes(id);
+}
+
+/** Filters `TOOL_CATALOG` by active Focus Profile and per-tool overrides. */
+export function visibleToolsForProfile(
+  profile: FocusProfileId = 'all',
+  hiddenTools: string[] = [],
+): ToolMeta[] {
+  return TOOL_CATALOG.filter((tool) => isToolVisible(tool.id, profile, hiddenTools));
+}

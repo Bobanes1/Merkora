@@ -29,7 +29,8 @@ export function buildSkillHandbookHtml(skill: Skill): string {
             ? `<div class="ex"><b>Beispiel:</b> ${mdLightToHtml(l.set.example.problem)}${l.set.example.steps.length ? `<ol>${l.set.example.steps.map((s) => `<li>${mdLightToHtml(s)}</li>`).join('')}</ol>` : ''}${l.set.example.answer ? `<p><b>Ergebnis:</b> ${mdLightToHtml(l.set.example.answer)}</p>` : ''}</div>`
             : '';
           const count = l.set ? taskList(l.set).length : 0;
-          return `<article class="lesson"><h3>${escapeHtml(l.title)}</h3><p class="goal">${escapeHtml(l.goal || '')}${count ? ` · ${count} Übungsaufgaben` : ''}</p>${bites}${example}</article>`;
+          const noteHtml = l.note?.trim() ? `<div class="note-box"><b>Eigene Notiz:</b><p>${mdLightToHtml(l.note)}</p></div>` : '';
+          return `<article class="lesson"><h3>${escapeHtml(l.title)}</h3><p class="goal">${escapeHtml(l.goal || '')}${count ? ` · ${count} Übungsaufgaben` : ''}</p>${bites}${example}${noteHtml}</article>`;
         })
         .join('');
       return `<section class="stage"><h2>Stufe ${idx + 1}: ${escapeHtml(st.name)}</h2>${st.goal ? `<p class="muted">${escapeHtml(st.goal)}</p>` : ''}${sheetHtml}${lessonsHtml}</section>`;
@@ -54,6 +55,8 @@ export function buildSkillHandbookHtml(skill: Skill): string {
   .goal { margin: 0 0 8px; font-size: 12.5px; color: #5a6d6b; }
   .bite { margin: 6px 0; }
   .ex { margin: 8px 0 0; background: #fffbf0; padding: 8px 10px; border-radius: 6px; border: 1px solid #f0dfb4; }
+  .note-box { margin: 8px 0 0; background: #f6f8fa; padding: 8px 10px; border-radius: 6px; border-left: 3px solid #6b8785; }
+  .note-box p { margin: 4px 0 0; }
   code { background: #eef3f2; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
   @media print { body { margin: 0; } .no-print { display: none; } }
 </style>

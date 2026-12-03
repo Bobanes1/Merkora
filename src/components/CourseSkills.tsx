@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { combineMaterialsText, unifiedCourseMaterials } from '../lib/courseDocs';
 import { materialAsDeckFile } from '../lib/deckFiles';
+import { hasKey } from '../lib/ai';
 import { DOMAIN_LABEL } from '../lib/practice';
-import { nextLesson, skillProgress } from '../lib/skills';
+import { nextLesson, skillComplete, skillCompletionProgress, skillProgress } from '../lib/skills';
 import { updateSkill, useData, type Course, type DeckFile } from '../lib/store';
 import { IconClose, IconPlus, IconSparkle } from './Icons';
 import { Mascot } from './Mascot';
@@ -43,7 +44,10 @@ export function CourseSkills({ course, onOpenMaterial }: { course: Course; onOpe
       {linked.length > 0 ? (
         <div className="course-skill-list">
           {linked.map((s) => {
+            const aiOk = hasKey();
             const p = skillProgress(s);
+            const cp = skillCompletionProgress(s, aiOk);
+            const isDone = skillComplete(s, aiOk);
             const nxt = nextLesson(s);
             return (
               <div key={s.id} className="course-skill-card">
@@ -57,11 +61,19 @@ export function CourseSkills({ course, onOpenMaterial }: { course: Course; onOpe
                   <small className="muted">
                     {s.status === 'planning'
                       ? 'Wird geplant …'
-                      : `${p.done} von ${p.total} Lektionen${nxt ? ` · Nächste: ${nxt.lesson.title}` : ' · Abgeschlossen'}`}
+                      : `${p.done} von ${p.total} Lektionen${
+                          nxt
+                            ? ` · Nächste: ${nxt.lesson.title}`
+                            : isDone
+                              ? ' · Abgeschlossen'
+                              : cp.openTests > 0
+                                ? ' · Stufentest offen'
+                                : ' · Mini-Projekt offen'
+                        }`}
                   </small>
-                  {s.status === 'active' && p.total > 0 && (
+                  {s.status === 'active' && cp.total > 0 && (
                     <span className="bar" aria-hidden="true">
-                      <i style={{ width: `${Math.round(p.share * 100)}%` }} />
+                      <i style={{ width: `${Math.round(cp.share * 100)}%` }} />
                     </span>
                   )}
                 </Link>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { hasKey } from '../lib/ai';
 import type { CardDensity } from '../lib/cardCount';
@@ -24,10 +24,13 @@ import {
 import { CostHint } from './CostHint';
 import { CreateWithAI } from './CreateWithAI';
 import { FileViewer } from './FileViewer';
-import { IconCards, IconDoc, IconNote, IconPlus, IconSparkle, IconTrash, IconUpload } from './Icons';
+import { IconCards, IconDoc, IconImage, IconNote, IconPlus, IconSparkle, IconTrash, IconUpload } from './Icons';
 import { LocalFoldersPanel } from './LocalFoldersPanel';
 import { Modal } from './Modal';
 import { StartSkillModal } from './StartSkillModal';
+
+const WebImportModal = lazy(() => import('./WebImportModal').then((m) => ({ default: m.WebImportModal })));
+const PhotoScannerModal = lazy(() => import('./PhotoScannerModal').then((m) => ({ default: m.PhotoScannerModal })));
 
 /**
  * Modul-Materialbox: upload PDFs, PowerPoints, Word docs or notes once into a course/module,
@@ -53,6 +56,8 @@ export function CourseDocs({ course }: { course: Course }) {
   const [aiDeckItems, setAiDeckItems] = useState<ModuleMaterialItem[] | null>(null);
   const [deckChoice, setDeckChoice] = useState<ModuleMaterialItem[] | null>(null);
   const [skillItems, setSkillItems] = useState<ModuleMaterialItem[] | null>(null);
+  const [webOpen, setWebOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
 
   const validKeys = useMemo(() => new Set(items.map((x) => x.key)), [items]);
   const pickedKeys = selected.filter((k) => validKeys.has(k));
@@ -142,6 +147,12 @@ export function CourseDocs({ course }: { course: Course }) {
           </button>
           <button type="button" className="btn outline sm" onClick={() => setAddingNote((v) => !v)}>
             <IconPlus size={14} /> Text / Notiz
+          </button>
+          <button type="button" className="btn outline sm" onClick={() => setWebOpen(true)} title="YouTube-Transkript oder Web-Artikel importieren">
+            🌐 Web / YouTube
+          </button>
+          <button type="button" className="btn outline sm" onClick={() => setScanOpen(true)} title="Buchseite oder Tafelbild zuschneiden & scannen">
+            <IconImage size={14} /> Foto-Scanner
           </button>
           <input
             ref={fileRef}
@@ -339,6 +350,17 @@ export function CourseDocs({ course }: { course: Course }) {
           courseId={course.id}
           onClose={() => setSkillItems(null)}
         />
+      )}
+
+      {webOpen && (
+        <Suspense fallback={null}>
+          <WebImportModal courseId={course.id} onClose={() => setWebOpen(false)} />
+        </Suspense>
+      )}
+      {scanOpen && (
+        <Suspense fallback={null}>
+          <PhotoScannerModal courseId={course.id} onClose={() => setScanOpen(false)} />
+        </Suspense>
       )}
     </div>
   );

@@ -534,6 +534,8 @@ export function mergeData(local: Data, remote: Data): Data {
     ...(trading ? { trading } : {}),
     timetable: unionById(local.timetable ?? [], remote.timetable ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
     timelines: unionById(local.timelines ?? [], remote.timelines ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
+    pdfAnnotations: unionById(local.pdfAnnotations ?? [], remote.pdfAnnotations ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
+    courseNotes: unionById(local.courseNotes ?? [], remote.courseNotes ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
     reviews: reviews.sort((x, y) => x.at - y.at),
     exams: unionById(local.exams ?? [], remote.exams ?? [], isDel, (x, y) => ((y.updatedAt ?? y.createdAt) > (x.updatedAt ?? x.createdAt) ? y : x)),
     todos: mergeTodos(local.todos ?? [], remote.todos ?? [], isDel),

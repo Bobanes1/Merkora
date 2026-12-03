@@ -1,34 +1,36 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import type * as THREE from 'three';
 import {
   MODELS_3D,
+  type Hotspot3D,
   type Model3DCat,
   type Model3DDef,
-  type Model3DScene,
 } from '../../lib/models3d';
-import { parseCustom3DFile } from '../../lib/modelImport';
-import { applyExplode, projectWebGL3D, WebGL3DRenderer } from '../../lib/webgl3d';
 import { IconPause, IconPlay, IconRefresh, IconUpload } from '../Icons';
+import type { Three3DViewportHandle } from './Three3DViewport';
+
+const LazyViewport = lazy(() => import('./Three3DViewport'));
 
 const CATS: ('Alle' | Model3DCat)[] = ['Alle', 'Biologie', 'Chemie', 'Physik', 'Astronomie', 'Mathematik'];
 
 /**
- * Interactive 60-FPS GPU WebGL2 3D Models Studio:
- * - Hardware PBR-style 3-point lighting, Fresnel rim glow, Z-buffer & translucent X-Ray glass pass
- * - 12 built-in scientific models + custom .obj / .pdb / .xyz 3D file import
- * - Removable anatomical/structural layers, 0–100 % Exploded View slider, and interactive 3D Quiz mode
+ * Interactive 60-FPS Three.js PBR 3D Models Studio:
+ * - Procedural Studio HDRI + 3-point lighting, real-time cross-section clipping plane, X-Ray glass & 0-100% Exploded View
+ * - High-detail procedural biological, chemical, physical & mathematical models + .glb / .gltf / .stl / .obj / .pdb / .xyz import
  */
 export function Models3DTool() {
   const [cat, setCat] = useState<'Alle' | Model3DCat>('Alle');
   const [modelId, setModelId] = useState(MODELS_3D[0].id);
   const [variantId, setVariantId] = useState<string | undefined>(undefined);
-  const [customModel, setCustomModel] = useState<{ name: string; scene: Model3DScene } | null>(null);
+  const [customModel, setCustomModel] = useState<{ id: string; name: string; group: THREE.Group; hotspots: Hotspot3D[] } | null>(null);
   const [customError, setCustomError] = useState('');
   const [autoSpin, setAutoSpin] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
   const [xray, setXray] = useState(false);
+  const [spaceFilling, setSpaceFilling] = useState(false);
   const [explode, setExplode] = useState(0);
+  const [clip, setClip] = useState(0);
   const [hiddenLayers, setHiddenLayers] = useState<string[]>([]);
-  const [zoom, setZoom] = useState(1);
   const [activeSpot, setActiveSpot] = useState<string | null>(null);
   const [quizOn, setQuizOn] = useState(false);
   const [quizTargetId, setQuizTargetId] = useState<string | null>(null);
@@ -36,13 +38,8 @@ export function Models3DTool() {
   const [quizScore, setQuizScore] = useState({ right: 0, total: 0 });
   const [webglReady, setWebglReady] = useState(true);
 
-  const glCanvasRef = useRef<HTMLCanvasElement>(null);
-  const hudCanvasRef = useRef<HTMLCanvasElement>(null);
+  const vpRef = useRef<Three3DViewportHandle>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const rotRef = useRef<[number, number]>([MODELS_3D[0].defaultRot[0], MODELS_3D[0].defaultRot[1]]);
-  const velRef = useRef<[number, number]>([0, 0]);
-  const dragRef = useRef<{ down: boolean; x: number; y: number; moved: boolean }>({ down: false, x: 0, y: 0, moved: false });
-  const spotsScreenRef = useRef<{ id: string; x: number; y: number }[]>([]);
 
   const builtInModel = useMemo(() => MODELS_3D.find((m) => m.id === modelId) ?? MODELS_3D[0], [modelId]);
   const model: Model3DDef = useMemo(() => {
@@ -51,9 +48,9 @@ export function Models3DTool() {
         id: '__custom__',
         title: customModel.name,
         category: 'Chemie',
-        summary: 'Eigenes 3D-Modell / Molekül – lokal per WebGL2 gerendert.',
+        summary: 'Eigenes 3D-Modell / Molekül – lokal per Three.js PBR gerendert.',
         defaultRot: [0.32, 0.55],
-        build: () => customModel.scene,
+        build: () => ({ primitives: [], hotspots: customModel.hotspots }),
       };
     }
     return builtInModel;
@@ -65,8 +62,8 @@ export function Models3DTool() {
 
   const staticScene = useMemo(() => model.build(0, currentVariant), [model, currentVariant]);
   const visibleHotspots = useMemo(
-    () => staticScene.hotspots.filter((h) => !h.layer || !hiddenSet.has(h.layer)),
-    [staticScene, hiddenSet],
+    () => (customModel ? customModel.hotspots : staticScene.hotspots.filter((h) => !h.layer || !hiddenSet.has(h.layer))),
+    [customModel, staticScene, hiddenSet],
   );
   const selectedHotspot = visibleHotspots.find((h) => h.id === activeSpot) ?? visibleHotspots[0] ?? null;
 
@@ -81,13 +78,13 @@ export function Models3DTool() {
     setActiveSpot(null);
     setHiddenLayers([]);
     setExplode(0);
+    setClip(0);
     setXray(false);
-    setZoom(1);
+    setSpaceFilling(false);
     setQuizOn(false);
     setQuizTargetId(null);
     setQuizFeedback(null);
-    rotRef.current = [next.defaultRot[0], next.defaultRot[1]];
-    velRef.current = [0, 0];
+    vpRef.current?.resetCamera(next.defaultRot);
   };
 
   const selectModel = (id: string) => {
@@ -123,205 +120,27 @@ export function Models3DTool() {
     if (!file) return;
     setCustomError('');
     try {
-      const text = await file.text();
-      const scene = parseCustom3DFile(file.name, text);
-      setCustomModel({ name: file.name, scene });
+      const { loadCustom3DFile } = await import('../../lib/threeStudio');
+      const loaded = await loadCustom3DFile(file);
+      setCustomModel({ id: String(Date.now()), name: loaded.name, group: loaded.group, hotspots: loaded.hotspots });
       resetViewFor({
         id: '__custom__',
-        title: file.name,
+        title: loaded.name,
         category: 'Chemie',
         summary: '',
         defaultRot: [0.32, 0.55],
-        build: () => scene,
+        build: () => ({ primitives: [], hotspots: loaded.hotspots }),
       });
     } catch (e) {
       setCustomError((e as Error).message || 'Datei konnte nicht als 3D-Modell gelesen werden.');
     }
   };
 
-  // Persistent WebGL2 renderer lifecycle
-  const rendererRef = useRef<WebGL3DRenderer | null>(null);
-  useEffect(() => {
-    const glCanvas = glCanvasRef.current;
-    if (!glCanvas) return;
-    const r = WebGL3DRenderer.create(glCanvas);
-    rendererRef.current = r;
-    setWebglReady(Boolean(r));
-    return () => {
-      r?.dispose();
-      rendererRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    let raf = 0;
-    const startMs = performance.now();
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-    const frame = (nowMs: number) => {
-      const glCanvas = glCanvasRef.current;
-      const hudCanvas = hudCanvasRef.current;
-      if (!glCanvas || !hudCanvas) return;
-
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const rect = hudCanvas.getBoundingClientRect();
-      const w = Math.max(280, Math.round(rect.width));
-      const h = Math.max(260, Math.round(rect.height));
-      const pw = Math.round(w * dpr);
-      const ph = Math.round(h * dpr);
-
-      if (glCanvas.width !== pw || glCanvas.height !== ph) {
-        glCanvas.width = pw;
-        glCanvas.height = ph;
-      }
-      if (hudCanvas.width !== pw || hudCanvas.height !== ph) {
-        hudCanvas.width = pw;
-        hudCanvas.height = ph;
-      }
-
-      const t = reduced ? 0 : (nowMs - startMs) / 1000;
-      if (!dragRef.current.down) {
-        if (autoSpin && !reduced) rotRef.current[1] += 0.0052;
-        rotRef.current[0] = Math.max(-1.45, Math.min(1.45, rotRef.current[0] + velRef.current[0]));
-        rotRef.current[1] += velRef.current[1];
-        velRef.current[0] *= 0.91;
-        velRef.current[1] *= 0.91;
-      }
-
-      const [rx, ry] = rotRef.current;
-      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-      const scene = model.build(t, currentVariant);
-
-      // 1. Hardware-accelerated WebGL2 PBR-shaded 3D geometry pass
-      const renderer = rendererRef.current;
-      if (renderer) {
-        renderer.render(scene, pw, ph, {
-          rx,
-          ry,
-          zoom,
-          isDark,
-          activeSpot: quizOn ? null : activeSpot,
-          hiddenLayers: hiddenSet,
-          explode,
-          xray,
-        });
-      }
-
-      // 2. Crisp Retina 2D HUD overlay pass (atom labels, hotspot pins & quiz markers)
-      const ctx = hudCanvas.getContext('2d');
-      if (ctx) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, w, h);
-        const expMap = scene.layerExplode ?? {};
-
-        // Atom / planet short labels projected onto spheres
-        if (showLabels && !quizOn) {
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          for (const prim of scene.primitives) {
-            if (prim.kind !== 'sphere' || !prim.label) continue;
-            const lk = prim.layer ?? prim.partId;
-            if (lk && hiddenSet.has(lk)) continue;
-            const pos = applyExplode(prim.pos, prim.explode ?? (lk ? expMap[lk] : undefined), explode);
-            const pp = projectWebGL3D(pos, rx, ry, w, h, zoom);
-            const sr = prim.r * pp.scale;
-            if (sr < 11) continue;
-            ctx.font = `700 ${Math.min(13, Math.max(10, Math.round(sr * 0.52)))}px system-ui, sans-serif`;
-            ctx.fillStyle = 'rgba(0,0,0,0.45)';
-            ctx.fillText(prim.label, pp.x + 1, pp.y + 1);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillText(prim.label, pp.x, pp.y);
-          }
-        }
-
-        // Interactive hotspot pins (always shown in Quiz mode without text labels!)
-        const screenSpots: { id: string; x: number; y: number }[] = [];
-        if (showLabels || quizOn) {
-          for (const hs of scene.hotspots) {
-            const lk = hs.layer ?? hs.id;
-            if (lk && hiddenSet.has(lk)) continue;
-            const pos = applyExplode(hs.pos, expMap[lk], explode);
-            const pp = projectWebGL3D(pos, rx, ry, w, h, zoom);
-            screenSpots.push({ id: hs.id, x: pp.x, y: pp.y });
-            const isSel = !quizOn && activeSpot === hs.id;
-
-            ctx.save();
-            ctx.beginPath();
-            ctx.arc(pp.x, pp.y, isSel || quizOn ? 9 : 6.5, 0, Math.PI * 2);
-            ctx.fillStyle = isSel ? hs.color : isDark ? 'rgba(12, 22, 22, 0.88)' : 'rgba(255, 255, 255, 0.94)';
-            ctx.fill();
-            ctx.lineWidth = 2.4;
-            ctx.strokeStyle = quizOn ? '#f59e0b' : hs.color;
-            ctx.stroke();
-
-            if (quizOn) {
-              ctx.fillStyle = isDark ? '#fef3c7' : '#92400e';
-              ctx.font = '700 11px system-ui, sans-serif';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              ctx.fillText('?', pp.x, pp.y + 0.5);
-            } else {
-              ctx.font = '600 11.5px system-ui, sans-serif';
-              const tw = ctx.measureText(hs.label).width;
-              const bx = Math.min(w - tw - 18, pp.x + 11);
-              const by = Math.max(8, Math.min(h - 28, pp.y - 11));
-              ctx.fillStyle = isDark ? 'rgba(12, 22, 22, 0.86)' : 'rgba(255, 255, 255, 0.92)';
-              ctx.strokeStyle = isSel ? hs.color : isDark ? 'rgba(255,255,255,0.16)' : 'rgba(15,23,42,0.16)';
-              ctx.lineWidth = isSel ? 1.6 : 1;
-              ctx.beginPath();
-              if (typeof ctx.roundRect === 'function') ctx.roundRect(bx, by, tw + 12, 21, 6);
-              else ctx.rect(bx, by, tw + 12, 21);
-              ctx.fill();
-              ctx.stroke();
-              ctx.fillStyle = isDark ? '#e6f4f3' : '#0f172a';
-              ctx.textBaseline = 'middle';
-              ctx.textAlign = 'left';
-              ctx.fillText(hs.label, bx + 6, by + 10.5);
-            }
-            ctx.restore();
-          }
-        }
-        spotsScreenRef.current = screenSpots;
-      }
-
-      raf = requestAnimationFrame(frame);
-    };
-
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, [model, currentVariant, autoSpin, showLabels, zoom, activeSpot, hiddenSet, explode, xray, quizOn]);
-
-  const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { down: true, x: e.clientX, y: e.clientY, moved: false };
-    velRef.current = [0, 0];
-  };
-
-  const onPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!dragRef.current.down) return;
-    const dx = e.clientX - dragRef.current.x;
-    const dy = e.clientY - dragRef.current.y;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragRef.current.moved = true;
-    dragRef.current.x = e.clientX;
-    dragRef.current.y = e.clientY;
-    rotRef.current[1] += dx * 0.0085;
-    rotRef.current[0] = Math.max(-1.45, Math.min(1.45, rotRef.current[0] + dy * 0.0085));
-    velRef.current = [dy * 0.003, dx * 0.003];
-  };
-
-  const onPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    const wasClick = !dragRef.current.moved;
-    dragRef.current.down = false;
-    if (!wasClick) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const hit = spotsScreenRef.current.find((s) => Math.hypot(s.x - mx, s.y - my) < 28);
-    if (!hit) return;
+  const onHotspotPick = (id: string) => {
     if (quizOn && quizTargetId) {
       const target = visibleHotspots.find((h) => h.id === quizTargetId);
-      const clicked = visibleHotspots.find((h) => h.id === hit.id);
-      if (hit.id === quizTargetId) {
+      const clicked = visibleHotspots.find((h) => h.id === id);
+      if (id === quizTargetId) {
         setQuizScore((s) => ({ right: s.right + 1, total: s.total + 1 }));
         setQuizFeedback({ ok: true, msg: `Richtig! ${target?.label ?? ''}` });
         setQuizTargetId(pickNextQuiz(visibleHotspots, quizTargetId));
@@ -331,34 +150,42 @@ export function Models3DTool() {
       }
       return;
     }
-    setActiveSpot((cur) => (cur === hit.id ? null : hit.id));
+    const nextId = activeSpot === id ? null : id;
+    setActiveSpot(nextId);
+    if (nextId) {
+      const hs = visibleHotspots.find((h) => h.id === nextId);
+      if (hs) vpRef.current?.focusHotspot(hs.pos);
+    } else {
+      vpRef.current?.focusHotspot([0, 0, 0]);
+    }
   };
 
   const quizTarget = quizOn && quizTargetId ? visibleHotspots.find((h) => h.id === quizTargetId) : null;
-  const hasLayers = Boolean(model.layers?.length);
+  const hasLayers = !customModel && Boolean(model.layers?.length);
+  const isMolOrDna = !customModel && (model.id === 'molecules' || model.id === 'dna');
 
   return (
     <section className="panel">
       <div className="panel-head">
         <div>
-          <h2>Interaktive 3D-Modelle {webglReady && <span className="badge">WebGL2</span>}</h2>
+          <h2>Interaktive 3D-Modelle {webglReady && <span className="badge">Three.js PBR</span>}</h2>
           <p className="muted small">
-            {MODELS_3D.length} zerlegbare 3D-Modelle mit Echtzeit-Beleuchtung, Röntgen-Modus, 3D-Quiz &amp; eigenem .obj/.pdb/.xyz-Import – 100 % offline.
+            {MODELS_3D.length} hochdetaillierte 3D-Modelle mit Querschnitt, Röntgen-Modus, 3D-Quiz &amp; .glb/.gltf/.stl/.obj/.pdb/.xyz-Import – 100 % offline.
           </p>
         </div>
         <div className="row-gap" style={{ flexWrap: 'wrap' }}>
           <input
             ref={fileRef}
             type="file"
-            accept=".obj,.pdb,.xyz"
+            accept=".glb,.gltf,.stl,.obj,.pdb,.xyz"
             style={{ display: 'none' }}
             onChange={(e) => {
               void handleImportFile(e.target.files?.[0]);
               e.target.value = '';
             }}
           />
-          <button type="button" className="btn outline sm" onClick={() => fileRef.current?.click()} title="Eigenes 3D-Modell (.obj) oder Molekül (.pdb, .xyz) laden">
-            <IconUpload size={13} /> .obj / .pdb laden
+          <button type="button" className="btn outline sm" onClick={() => fileRef.current?.click()} title="Eigenes 3D-Modell (.glb, .gltf, .stl, .obj) oder Molekül (.pdb, .xyz) laden">
+            <IconUpload size={13} /> 3D / .glb laden
           </button>
           <button type="button" className="btn ghost sm" onClick={() => setAutoSpin((v) => !v)}>
             {autoSpin ? <IconPause size={13} /> : <IconPlay size={13} />} {autoSpin ? 'Stopp' : 'Drehen'}
@@ -369,23 +196,23 @@ export function Models3DTool() {
           <button type="button" className={'chip' + (xray ? ' on' : '')} onClick={() => setXray((v) => !v)} title="Röntgen- / Glas-Ansicht">
             Röntgen
           </button>
+          {isMolOrDna && (
+            <button type="button" className={'chip' + (spaceFilling ? ' on' : '')} onClick={() => setSpaceFilling((v) => !v)} title="Zwischen Kugel-Stab und Kalottenmodell wechseln">
+              Kalotten
+            </button>
+          )}
           {visibleHotspots.length >= 2 && (
             <button type="button" className={'chip' + (quizOn ? ' on' : '')} onClick={startOrStopQuiz}>
               3D-Quiz
             </button>
           )}
-          <button type="button" className="btn ghost sm" onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))} aria-label="Verkleinern">
+          <button type="button" className="btn ghost sm" onClick={() => vpRef.current?.zoomBy(1.18)} aria-label="Verkleinern">
             −
           </button>
-          <button type="button" className="btn ghost sm" onClick={() => setZoom((z) => Math.min(1.8, Number((z + 0.15).toFixed(2))))} aria-label="Vergrößern">
+          <button type="button" className="btn ghost sm" onClick={() => vpRef.current?.zoomBy(0.84)} aria-label="Vergrößern">
             +
           </button>
-          <button
-            type="button"
-            className="btn ghost sm"
-            onClick={() => resetViewFor(model)}
-            title="Ansicht zurücksetzen"
-          >
+          <button type="button" className="btn ghost sm" onClick={() => resetViewFor(model)} title="Ansicht zurücksetzen">
             <IconRefresh size={13} /> Reset
           </button>
         </div>
@@ -399,9 +226,7 @@ export function Models3DTool() {
             {c}
           </button>
         ))}
-        {customModel && (
-          <span className="chip on">Eigene Datei: {customModel.name}</span>
-        )}
+        {customModel && <span className="chip on">Eigene Datei: {customModel.name}</span>}
       </div>
 
       <div className="m3d-layout">
@@ -438,8 +263,8 @@ export function Models3DTool() {
             </div>
           )}
 
-          {hasLayers && (
-            <div className="m3d-pro-bar">
+          <div className="m3d-pro-bar">
+            {hasLayers && (
               <div className="m3d-layers">
                 <small className="muted">Schichten:</small>
                 {model.layers!.map((l) => {
@@ -458,21 +283,22 @@ export function Models3DTool() {
                   );
                 })}
               </div>
-              <label className="m3d-explode">
-                <small className="muted">Explosion</small>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={explode}
-                  onChange={(e) => setExplode(Number(e.target.value))}
-                  aria-label="Explosionsansicht"
-                />
-                <small className="muted">{Math.round(explode * 100)}%</small>
+            )}
+            <div className="m3d-sliders">
+              {hasLayers && (
+                <label className="m3d-explode">
+                  <small className="muted">Explosion</small>
+                  <input type="range" min={0} max={1} step={0.02} value={explode} onChange={(e) => setExplode(Number(e.target.value))} aria-label="Explosionsansicht" />
+                  <small className="muted">{Math.round(explode * 100)}%</small>
+                </label>
+              )}
+              <label className="m3d-explode" title="Schneidet das 3D-Modell live auf, um ins Innere zu blicken">
+                <small className="muted">Querschnitt</small>
+                <input type="range" min={0} max={1} step={0.02} value={clip} onChange={(e) => setClip(Number(e.target.value))} aria-label="3D-Querschnitt" />
+                <small className="muted">{Math.round(clip * 100)}%</small>
               </label>
             </div>
-          )}
+          </div>
 
           {quizOn && quizTarget && (
             <div className="m3d-quiz-banner">
@@ -489,28 +315,26 @@ export function Models3DTool() {
             </div>
           )}
 
-          <div className="m3d-canvas-wrap m3d-studio-bg">
-            <canvas ref={glCanvasRef} className="m3d-canvas m3d-gl-canvas" />
-            <canvas
-              ref={hudCanvasRef}
-              className="m3d-canvas m3d-hud-canvas"
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={() => {
-                dragRef.current.down = false;
-              }}
-              onWheel={(e) => {
-                e.preventDefault();
-                setZoom((z) => Math.max(0.65, Math.min(1.8, Number((z - Math.sign(e.deltaY) * 0.08).toFixed(2)))));
-              }}
+          <Suspense fallback={<div className="m3d-canvas-wrap m3d-studio-bg" style={{ minHeight: 380, display: 'grid', placeItems: 'center' }}><span className="muted small">3D-Engine wird geladen …</span></div>}>
+            <LazyViewport
+              ref={vpRef}
+              modelId={model.id}
+              variantId={currentVariant}
+              custom={customModel}
+              hiddenLayers={hiddenSet}
+              explode={explode}
+              clip={clip}
+              xray={xray}
+              spaceFilling={spaceFilling}
+              autoSpin={autoSpin}
+              showLabels={showLabels}
+              activeSpot={activeSpot}
+              quizOn={quizOn}
+              onHotspotClick={onHotspotPick}
+              onDropCustomFile={(f) => void handleImportFile(f)}
+              onWebglStatus={setWebglReady}
             />
-            <span className="m3d-hint">
-              {quizOn
-                ? 'Drehe das Modell und klicke den gesuchten ?-Punkt an'
-                : 'Ziehen zum Drehen · Scrollen zum Zoomen · Punkte anklicken'}
-            </span>
-          </div>
+          </Suspense>
 
           {!quizOn && (
             <div className="m3d-info">
@@ -520,7 +344,7 @@ export function Models3DTool() {
                     key={hs.id}
                     type="button"
                     className={'chip' + (selectedHotspot?.id === hs.id ? ' on' : '')}
-                    onClick={() => setActiveSpot((cur) => (cur === hs.id ? null : hs.id))}
+                    onClick={() => onHotspotPick(hs.id)}
                   >
                     {hs.label}
                   </button>

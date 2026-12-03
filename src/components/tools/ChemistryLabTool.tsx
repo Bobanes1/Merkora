@@ -1,13 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   balanceEquation,
   molarMass,
   solveStoichiometry,
   titrationCurve,
   type BalancedEquation,
+  type ChemistryLabTab,
 } from '../../lib/chemistryLab';
-
-type ChemTab = 'balance' | 'molar' | 'stoich' | 'titration';
 
 const PRESET_EQUATIONS = [
   'Fe + O2 -> Fe2O3',
@@ -23,11 +22,21 @@ function renderFormulaSub(f: string) {
   );
 }
 
-export function ChemistryLabTool() {
-  const [tab, setTab] = useState<ChemTab>('balance');
+export function ChemistryLabTool({
+  compact = false,
+  initialTab,
+  initialEquation,
+  initialFormula,
+}: {
+  compact?: boolean;
+  initialTab?: ChemistryLabTab;
+  initialEquation?: string;
+  initialFormula?: string;
+} = {}) {
+  const [tab, setTab] = useState<ChemistryLabTab>(initialTab ?? 'balance');
 
   // 1. Balancer
-  const [eqInput, setEqInput] = useState('Fe + O2 -> Fe2O3');
+  const [eqInput, setEqInput] = useState(initialEquation || 'Fe + O2 -> Fe2O3');
   const eqResult = useMemo<{ ok: true; data: BalancedEquation } | { ok: false; error: string }>(() => {
     try {
       return { ok: true, data: balanceEquation(eqInput) };
@@ -37,7 +46,16 @@ export function ChemistryLabTool() {
   }, [eqInput]);
 
   // 2. Molar mass
-  const [molarInput, setMolarInput] = useState('Ca(OH)2');
+  const [molarInput, setMolarInput] = useState(initialFormula || 'Ca(OH)2');
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
+  useEffect(() => {
+    if (initialEquation) setEqInput(initialEquation);
+  }, [initialEquation]);
+  useEffect(() => {
+    if (initialFormula) setMolarInput(initialFormula);
+  }, [initialFormula]);
   const molarResult = useMemo(() => {
     try {
       return { ok: true as const, data: molarMass(molarInput) };
@@ -72,16 +90,19 @@ export function ChemistryLabTool() {
 
   const concValue = (Number(concMol.replace(',', '.')) || 0) / Math.max(1e-6, Number(concVolL.replace(',', '.')) || 1);
 
+  const Wrap = compact ? 'div' : 'section';
   return (
-    <section className="panel chem-tool">
-      <div className="panel-head">
-        <div>
-          <h2>Chemie-Labor &amp; Stöchiometrie</h2>
-          <p className="muted small">
-            Reaktionsgleichungen automatisch ausgleichen, molare Massen mit PSE berechnen &amp; pH-Titrationskurven simulieren.
-          </p>
+    <Wrap className={compact ? 'chem-tool compact' : 'panel chem-tool'}>
+      {!compact && (
+        <div className="panel-head">
+          <div>
+            <h2>Chemie-Labor &amp; Stöchiometrie</h2>
+            <p className="muted small">
+              Reaktionsgleichungen automatisch ausgleichen, molare Massen mit PSE berechnen &amp; pH-Titrationskurven simulieren.
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="seg" role="tablist" style={{ flexWrap: 'wrap', marginBottom: 12 }}>
         {[
@@ -90,7 +111,7 @@ export function ChemistryLabTool() {
           ['stoich', 'Stöchiometrie & c'],
           ['titration', 'pH & Titration'],
         ].map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id as ChemTab)}>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id as ChemistryLabTab)}>
             {label}
           </button>
         ))}
@@ -303,6 +324,6 @@ export function ChemistryLabTool() {
           </div>
         </div>
       )}
-    </section>
+    </Wrap>
   );
 }

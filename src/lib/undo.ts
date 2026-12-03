@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { getState, update, type Data } from './store';
 
 type Item = Record<string, unknown>;
-const LISTS = ['workspaces', 'courses', 'decks', 'reviews', 'jobs', 'exams', 'todos', 'skills', 'homework'] as const;
+const LISTS = ['workspaces', 'courses', 'decks', 'reviews', 'jobs', 'exams', 'todos', 'skills', 'homework', 'courseNotes'] as const;
 
 /**
  * Pure: `before` and `after` are the data right before and after the action, `current` is the data now.

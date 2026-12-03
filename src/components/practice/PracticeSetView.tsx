@@ -11,8 +11,11 @@ import { JavaSetup } from '../JavaSetup';
 import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconPause, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconSpeakerOff, IconStar, IconTarget } from '../Icons';
 import { useLearnFocus } from '../../lib/learnFocus';
 import { Lab } from '../labs/Labs';
+import { matchChemistryLabForTopic } from '../../lib/chemistryLab';
 import { matchLogicPresetForTopic } from '../../lib/logicSim';
 import { matchModel3DForTopic } from '../../lib/models3d';
+import { matchPhysicsLabForTopic } from '../../lib/physicsSim';
+import { matchTimelineLabForTopic } from '../../lib/timelines';
 import { completeJson, gradeAnswer, hasKey } from '../../lib/ai';
 import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
 import { useLiveSpeechHighlight } from '../useLiveSpeechHighlight';
@@ -26,7 +29,7 @@ import { CaseTaskView, ClassifyTaskView, ClozeTaskView, MultiTaskView, OrderTask
 import { MusicTaskView } from './MusicTask';
 import { WebCodeTask } from './WebCodeTask';
 import { BuildFigure, ProgramView, ScoreView, SketchView, SyntaxView, TablesView } from './Visuals';
-import { EstimateTaskView, LabelTaskView, RoleplayTaskView, ExplainTaskView, ScenarioTaskView, SheetTaskView } from './MoreTasks';
+import { EstimateTaskView, LabelTaskView, RoleplayTaskView, ExplainTaskView, ScenarioTaskView, SheetTaskView, SpotErrorTaskView } from './MoreTasks';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -105,6 +108,26 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
         });
       }
     }
+    if (!set.labs.some((l) => l.type === 'physics')) {
+      const phyMatch = matchPhysicsLabForTopic(set.topic);
+      if (phyMatch) extras.push({ type: 'physics', tab: phyMatch.tab, ask: phyMatch.ask });
+    }
+    if (!set.labs.some((l) => l.type === 'chemistry')) {
+      const chemMatch = matchChemistryLabForTopic(set.topic);
+      if (chemMatch) {
+        extras.push({
+          type: 'chemistry',
+          tab: chemMatch.tab,
+          ...(chemMatch.equation ? { equation: chemMatch.equation } : {}),
+          ...(chemMatch.formula ? { formula: chemMatch.formula } : {}),
+          ask: chemMatch.ask,
+        });
+      }
+    }
+    if (!set.labs.some((l) => l.type === 'timeline')) {
+      const tlMatch = matchTimelineLabForTopic(set.topic);
+      if (tlMatch) extras.push({ type: 'timeline', presetId: tlMatch.presetId, mode: tlMatch.mode, ask: tlMatch.ask });
+    }
     return extras.length ? [...extras, ...set.labs] : set.labs;
   })();
   const biteFigIdx = new Set(bites.map((b) => b.figure).filter((n): n is number => n !== undefined && !!set.figures?.[n]));
@@ -131,7 +154,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
     // the difficulty adapts: after clean solves a harder task, after a mistake not a harder one
     const j = pickNext(set, i);
     if (j !== null) setI(j);
-    else document.querySelector('.lesson-end-card, .practice-tasks > .form-ok')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    else document.querySelector('.lesson-end-card, .test-done, .practice-tasks > .form-ok')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
   const ctx: TaskCtx = { set, i, prog: set.progress[i] ?? { tries: 0, hints: 0 }, host, onNext: goNext, isLast: nextOpen(set, i) === null };
 
@@ -182,7 +205,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
         <div className="task-stations" style={{ ['--fill' as string]: `${n > 1 ? (Math.max(0, lastSolved(set, n)) / (n - 1)) * 100 : 0}%` }}>
           {Array.from({ length: total }, (_, k) => {
             const p = set.progress[k];
-            const helped = !!p && (p.hints > 0 || !!p.shown || !!p.dunno || p.tries > 1);
+            const helped = !!p && (p.hints > 0 || !!p.shown || !!p.dunno || !!p.guessed || p.tries > 1);
             const skipped = (!!p?.dunno || !!p?.shown) && !p?.solved;
             return (
               <button
@@ -191,7 +214,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
                 role="tab"
                 aria-selected={k === i}
                 className={(k === i ? 'on ' : '') + (p?.solved ? (helped ? 'done helped' : 'done') : skipped ? 'skipped' : '') + (p?.extra ? ' extra' : '') + (p?.bonus ? ' bonus' : '')}
-                title={p?.solved ? (helped ? 'gelöst mit Hilfe' : 'gelöst ohne Hilfe') : skipped ? 'übersprungen – Lösung angesehen' : `Aufgabe ${k + 1}`}
+                title={p?.solved ? (p.guessed ? 'gelöst (als geraten markiert)' : helped ? 'gelöst mit Hilfe' : 'gelöst ohne Hilfe') : skipped ? 'übersprungen – Lösung angesehen' : `Aufgabe ${k + 1}`}
                 onClick={() => setI(k)}
               >
                 {p?.solved ? <IconCheck size={13} /> : skipped ? '?' : k + 1}
@@ -230,6 +253,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
         {t?.type === 'scenario' && <ScenarioTaskView key={set.id + i} ctx={ctx} task={t} />}
         {t?.type === 'roleplay' && <RoleplayTaskView key={set.id + i} ctx={ctx} task={t} />}
         {t?.type === 'explain' && <ExplainTaskView key={set.id + i} ctx={ctx} task={t} />}
+        {t?.type === 'spotError' && <SpotErrorTaskView key={set.id + i} ctx={ctx} task={t} />}
         {settled === n && (onDone ?? <p className="form-ok">{done === n ? 'Alle Aufgaben gelöst – stark!' : 'Alle Aufgaben durch.'}</p>)}
         {settled === n && startDone < n && <Confetti count={50} />}
     </section>
@@ -1307,6 +1331,16 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
         >
           <IconPlus size={14} /> {note || 'Als Karte speichern'}
         </button>
+        {ctx.prog.solved && !ctx.prog.shown && !ctx.prog.dunno && (
+          <button
+            type="button"
+            className={'btn sm ' + (ctx.prog.guessed ? 'soft' : 'ghost')}
+            onClick={() => ctx.host.progress(ctx.i, { guessed: !ctx.prog.guessed })}
+            title="Als unsicher markieren – kommt beim Fehler-Drill und in der Wiederholung wieder dran"
+          >
+            {ctx.prog.guessed ? 'Geraten ✓' : 'War geraten'}
+          </button>
+        )}
         {ctx.prog.solved && !noNext && (
           <button type="button" className="btn outline sm" data-primary onClick={ctx.onNext}>
             Nächste Aufgabe ›

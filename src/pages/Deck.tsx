@@ -161,11 +161,6 @@ export default function DeckPage() {
             <button type="button" className="mastery-chip" onClick={() => setTab('mastery')} title="Fortschritt ansehen">
               <Plant pct={masteryPercent(deck.cards)} size={22} /> {masteryPercent(deck.cards)} %
             </button>
-            {(deck.files?.length ?? 0) > 0 && (
-              <button type="button" className="files-chip" onClick={() => setTab('source')} title="Deine Dateien ansehen">
-                <IconNote size={14} /> {deck.files!.length} {deck.files!.length === 1 ? 'Datei' : 'Dateien'}
-              </button>
-            )}
             {exam ? (
               <Link to="/tools?tab=exams" className="exam-chip" title={`${exam.title} · zu den Prüfungen`}>
                 <IconCalendar size={14} /> {countdownText(exam)}
@@ -186,9 +181,11 @@ export default function DeckPage() {
             <button type="button" className={`btn ${chat ? 'soft' : 'ghost'} sm`} aria-pressed={chat} aria-label="Tutor" title="Tutor Pip" onClick={() => setChat(!chat)}>
               <IconChat size={15} /> <span className="act-label">Tutor</span>
             </button>
-            <button type="button" className="btn primary sm" onClick={() => (setCustomRound(null), setTab('learn'))} title={est ? `Geschätzte Lernzeit: ${est}` : undefined}>
-              <IconPlay size={12} /> {due > 0 ? `Jetzt lernen (${due}${est ? ` · ${est}` : ''})` : 'Lernen'}
-            </button>
+            {barTab !== 'learn' && (
+              <button type="button" className="btn primary sm" onClick={() => (setCustomRound(null), setTab('learn'))} title={est ? `Geschätzte Lernzeit: ${est}` : undefined}>
+                <IconPlay size={12} /> {due > 0 ? `Jetzt lernen (${due}${est ? ` · ${est}` : ''})` : 'Lernen'}
+              </button>
+            )}
           </div>
         </div>
         )}

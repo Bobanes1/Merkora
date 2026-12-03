@@ -73,7 +73,7 @@ export function KnowledgeGraphView({ courseId }: { courseId?: string }) {
 
     const pos = new Map<string, { x: number; y: number; r: number }>();
     for (const n of graph.nodes) {
-      const r = n.kind === 'deck' ? 21 : n.kind === 'skill' ? 18 : 13;
+      const r = n.kind === 'deck' ? 21 : n.kind === 'skill' ? 18 : n.kind === 'note' ? 16 : 13;
       pos.set(n.id, {
         x: cx + n.x * rx,
         y: cy + n.y * ry,
@@ -102,7 +102,7 @@ export function KnowledgeGraphView({ courseId }: { courseId?: string }) {
     for (const n of graph.nodes) {
       const p = pos.get(n.id);
       if (!p) continue;
-      const col = colorForRetention(n.retention);
+      const col = n.kind === 'note' ? '#6366f1' : colorForRetention(n.retention);
       const isSel = n.id === selectedId;
 
       if (isSel) {
@@ -266,12 +266,20 @@ export function KnowledgeGraphView({ courseId }: { courseId?: string }) {
         <aside className="kg-inspector">
           {selected ? (
             <>
-              <span className="badge">{selected.kind === 'deck' ? 'Deck' : selected.kind === 'skill' ? 'Skill' : 'Konzept'}</span>
+              <span className="badge">
+                {selected.kind === 'deck' ? 'Deck' : selected.kind === 'skill' ? 'Skill' : selected.kind === 'note' ? 'Notiz' : 'Konzept'}
+              </span>
               <h3 className="kg-insp-title">{selected.label}</h3>
-              <p className="muted small">
-                Prognose {daysAhead === 0 ? 'heute' : `in ${daysAhead} Tagen`}: <b style={{ color: colorForRetention(selected.retention) }}>{selected.retention} %</b>
-                {selected.cardRefs.length > 0 ? ` · ${selected.cardRefs.length} Karten` : ''}
-              </p>
+              {selected.kind === 'note' ? (
+                <p className="muted small">
+                  {(data.courseNotes ?? []).find((x) => x.id === selected.noteId)?.body.slice(0, 140) || 'Verknüpfte Fach-Notiz im Second Brain.'}
+                </p>
+              ) : (
+                <p className="muted small">
+                  Prognose {daysAhead === 0 ? 'heute' : `in ${daysAhead} Tagen`}: <b style={{ color: colorForRetention(selected.retention) }}>{selected.retention} %</b>
+                  {selected.cardRefs.length > 0 ? ` · ${selected.cardRefs.length} Karten` : ''}
+                </p>
+              )}
               <div className="kg-insp-actions">
                 {selected.cardRefs.length > 0 && (
                   <button

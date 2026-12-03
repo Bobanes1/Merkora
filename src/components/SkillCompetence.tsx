@@ -1,25 +1,17 @@
-import { makeReview, useSkillTask } from '../lib/skillRun';
 import { competenceMap, weakLessons, type CompetenceState, type Skill } from '../lib/skills';
 import { IconSparkle } from './Icons';
 
 const LABEL: Record<CompetenceState, string> = { good: 'sitzt', ok: 'fast', weak: 'wackelt', new: 'noch offen', skipped: 'übersprungen' };
 
 /** How well each topic (lesson) sits – from first tries, hints and the stage test; weak topics can be trained at once. */
-export function SkillCompetence({ skill, onOpen, onTrain }: { skill: Skill; onOpen: (lessonId: string) => void; onTrain: () => void }) {
-  const t = useSkillTask(skill.id + ':review');
+export function SkillCompetence({ skill, onOpen, onTrain }: { skill: Skill; onOpen: (lessonId: string) => void; onTrain: (focusIds: string[]) => void }) {
   const map = competenceMap(skill);
   const rows = map.flatMap((g) => g.rows);
   const tried = rows.filter((r) => r.state !== 'new' && r.state !== 'skipped');
   if (!tried.length) return null;
   const weak = weakLessons(skill);
   const count = (s: CompetenceState) => rows.filter((r) => r.state === s).length;
-  const train = () => {
-    void makeReview(
-      skill.id,
-      weak.map((l) => l.id),
-    );
-    onTrain();
-  };
+  const train = () => onTrain(weak.map((l) => l.id));
   return (
     <details className="panel skill-competence" open>
       <summary>
@@ -35,7 +27,7 @@ export function SkillCompetence({ skill, onOpen, onTrain }: { skill: Skill; onOp
           <span className="grow">
             Am unsichersten: <b>{weak.map((l) => l.title).join(', ')}</b>
           </span>
-          <button type="button" className="btn primary sm" onClick={train} disabled={t.busy}>
+          <button type="button" className="btn primary sm" onClick={train}>
             <IconSparkle size={14} /> Schwachstellen üben
           </button>
         </div>
@@ -63,20 +55,13 @@ export function SkillCompetence({ skill, onOpen, onTrain }: { skill: Skill; onOp
  * The competence map at a glance, right under the skill header: one small field per lesson
  * (green = sitzt, yellow = fast, orange = wackelt, grey = offen), counts and „Schwachstellen üben“.
  */
-export function CompetenceStrip({ skill, onOpen, onTrain }: { skill: Skill; onOpen: (lessonId: string) => void; onTrain: () => void }) {
-  const t = useSkillTask(skill.id + ':review');
+export function CompetenceStrip({ skill, onOpen, onTrain }: { skill: Skill; onOpen: (lessonId: string) => void; onTrain: (focusIds: string[]) => void }) {
   const map = competenceMap(skill);
   const rows = map.flatMap((g) => g.rows);
   if (!rows.some((r) => r.state !== 'new' && r.state !== 'skipped')) return null;
   const weak = weakLessons(skill);
   const count = (s: CompetenceState) => rows.filter((r) => r.state === s).length;
-  const train = () => {
-    void makeReview(
-      skill.id,
-      weak.map((l) => l.id),
-    );
-    onTrain();
-  };
+  const train = () => onTrain(weak.map((l) => l.id));
   return (
     <div className="comp-strip skill-competence">
       <div className="comp-cells" role="list" aria-label="Kompetenz je Lektion">
@@ -101,7 +86,7 @@ export function CompetenceStrip({ skill, onOpen, onTrain }: { skill: Skill; onOp
         <i className="good" /> {count('good')} sitzen <i className="ok" /> {count('ok')} fast <i className="weak" /> {count('weak')} wackeln
       </span>
       {weak.length > 0 && (
-        <button type="button" className="btn outline sm" onClick={train} disabled={t.busy}>
+        <button type="button" className="btn outline sm" onClick={train}>
           <IconSparkle size={13} /> Schwachstellen üben
         </button>
       )}

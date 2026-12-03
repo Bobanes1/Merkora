@@ -13,7 +13,6 @@ import {
   IconChecklist,
   IconDoc,
   IconFlame,
-  IconHeadphones,
   IconPlay,
   IconPlus,
   IconPractice,
@@ -30,17 +29,16 @@ import { NoKeyHint } from '../components/NoKey';
 import { countdownText, dailyPlan, examAt, examCards, examForecast, forecastText, readiness, upcomingExams } from '../lib/exams';
 import { pathProgress, playerLevel, totalXp, xpStreak, xpToday } from '../lib/path';
 import { masteryPercent, streak } from '../lib/stats';
-import { applyStreakProtection, deckUrl, dueCards, newCardsLeft, setSettings, useStore, type Deck } from '../lib/store';
+import { applyStreakProtection, deckUrl, dueCards, setSettings, useStore, type Deck } from '../lib/store';
 import { notify } from '../lib/undo';
-import { dueAcross } from '../lib/sessions';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
 import { StudySession, type SessionItem } from '../components/StudySession';
 import { dayKey } from '../lib/util';
 import { shortName } from '../lib/deckNames';
 import { WeekReview } from '../components/WeekReview';
 import { HomeTodos } from '../components/HomeTodos';
-import { buildAutopilotPlan } from '../lib/autopilot';
 import { buildDailyPlan, type DailyPlanBudget } from '../lib/dailyPlan';
+import { useT } from '../lib/i18n';
 import { useHomeworkDocs } from '../lib/useHomework';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
 
@@ -101,12 +99,13 @@ function DeckRow({ deck }: { deck: Deck }) {
 
 export default function Dashboard() {
   const data = useStore((s) => s.data);
+  const { t } = useT();
   const apiKey = useStore((s) => s.apiKey);
   const navigate = useNavigate();
   // phone: only the essentials (due decks, to-dos, next exam)
   const phone = usePhone();
   const [exam, setExam] = useState(false);
-  const [session, setSession] = useState<{ title: string; items: SessionItem[]; audio?: boolean } | null>(null);
+  const [session, setSession] = useState<{ title: string; items: SessionItem[] } | null>(null);
   const [planBudget, setPlanBudget] = useState<DailyPlanBudget>(30);
   const { docs: hwDocs } = useHomeworkDocs();
   useEffect(() => {
@@ -134,9 +133,6 @@ export default function Dashboard() {
   const serie = Math.max(xpStreak(data), streak(data.reviews, now, { frozenDays: data.game.frozenDays }));
   const exams = upcomingExams(data);
   const dueDecks = activeDecks.filter((d) => dueCards(d).length > 0).sort((a, b) => dueCards(b).length - dueCards(a).length);
-  // the skill used last (active ones only)
-  const lastSkill = [...(data.skills ?? [])].filter((s) => s.status === 'active').sort((a, b) => b.updatedAt - a.updatedAt)[0];
-  const skillNext = lastSkill ? { skill: lastSkill, lesson: nextLesson(lastSkill)?.lesson.title, prog: skillProgress(lastSkill) } : null;
   // to-dos of today (and overdue ones) for the line on the start page
   const todayKey = dayKey(Date.now());
   const todosToday = (data.todos ?? []).filter((t) => !t.doneAt && t.due && t.due <= todayKey);
@@ -157,34 +153,20 @@ export default function Dashboard() {
     .find((x) => x.p.done < x.p.total);
 
   const dailyPlaylist = useMemo(() => buildDailyPlan(data, hwDocs, planBudget, now), [data, hwDocs, planBudget, today]);
-
-  const startAllDue = (audio = false) => {
-    const items = dueAcross(activeDecks, (d) => newCardsLeft(d));
-    if (!items.length) return;
-    const rank = new Map<string, number>();
-    buildAutopilotPlan(data, 60).cards.forEach((c, i) => rank.set(`${c.deckId}|${c.cardId}`, i));
-    const sorted = [...items].sort((a, b) => {
-      const ra = rank.get(`${a.deckId}|${a.cardId}`) ?? 9999;
-      const rb = rank.get(`${b.deckId}|${b.cardId}`) ?? 9999;
-      return ra - rb;
-    });
-    setSession({ title: audio ? 'Unterwegs anhören' : 'Alle fälligen Karten heute', items: sorted, audio });
-  };
-
-  const startQuickMix = () => {
-    const plan = buildAutopilotPlan(data, 15);
-    if (plan.cards.length) {
-      setSession({
-        title: '15 Min. Fokus-Mix',
-        items: plan.cards.map(({ deckId, cardId }) => ({ deckId, cardId })),
-      });
-    }
-  };
+  const plannedSkillIds = useMemo(
+    () => new Set(dailyPlaylist.steps.filter((s) => s.kind === 'skill').map((s) => s.skillId)),
+    [dailyPlaylist],
+  );
+  // Prefer an active skill not already featured inside today's Daily Plan so tiles don't duplicate it
+  const tileSkill = [...(data.skills ?? [])]
+    .filter((s) => s.status === 'active' && !plannedSkillIds.has(s.id))
+    .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const skillNext = tileSkill ? { skill: tileSkill, lesson: nextLesson(tileSkill)?.lesson.title, prog: skillProgress(tileSkill) } : null;
 
   if (session) {
     return (
       <div className="page">
-        <StudySession title={session.title} items={session.items} initialAudioMode={session.audio} onExit={() => setSession(null)} />
+        <StudySession title={session.title} items={session.items} onExit={() => setSession(null)} />
       </div>
     );
   }
@@ -216,33 +198,8 @@ export default function Dashboard() {
                   : 'Alles wiederholt. Bereit, wenn du es bist.'}
             </p>
             <HeroStats serie={serie} />
-            {due > 0 && (
-              <div className="hero-cta-row">
-                <button type="button" className="btn hero-btn sm" onClick={() => startAllDue(false)}>
-                  <IconPlay size={13} /> Alle fälligen lernen ({due})
-                </button>
-                <button
-                  type="button"
-                  className="btn hero-btn-ghost sm"
-                  onClick={() => startAllDue(true)}
-                  title="Pendler-Audio-Modus: Frage und Antwort automatisch laut vorlesen lassen"
-                >
-                  <IconHeadphones size={13} /> Unterwegs anhören
-                </button>
-                {due > 25 && !phone && (
-                  <button
-                    type="button"
-                    className="btn hero-btn-ghost sm"
-                    onClick={startQuickMix}
-                    title="Die 20 dringendsten Karten (Prüfung &amp; Problemkarten zuerst)"
-                  >
-                    15 Min.-Mix
-                  </button>
-                )}
-              </div>
-            )}
           </div>
-          <button type="button" className="hero-ring" title={dueDecks[0] ? 'Jetzt lernen' : 'Statistik ansehen'} onClick={() => (due > 0 ? startAllDue(false) : navigate('/stats'))}>
+          <button type="button" className="hero-ring" title="Statistik ansehen" aria-label="Statistik ansehen" onClick={() => navigate('/stats')}>
             <GoalRing cards={cardsToday} cardGoal={cardGoal} minutes={minutesToday} minuteGoal={minuteGoal} hero />
           </button>
         </section>
@@ -253,10 +210,10 @@ export default function Dashboard() {
 
         <div className="home-panel">
             {dailyPlaylist.steps.length > 0 && (
-              <section className="daily-plan-card" aria-label="Lernplan für heute">
+              <section className="daily-plan-card" aria-label={t('dash.dailyPlan')}>
                 <div className="daily-plan-head">
                   <div>
-                    <b>Lernplan für heute</b>
+                    <b>{t('dash.dailyPlan')}</b>
                     <small className="muted"> · ca. {dailyPlaylist.totalMinutes} Min. (Karten, Skills &amp; Aufgaben)</small>
                   </div>
                   <div className="seg compact" role="radiogroup" aria-label="Zeitbudget">
@@ -297,7 +254,7 @@ export default function Dashboard() {
                   <span className="home-tile-icon">
                     <IconStar size={18} />
                   </span>
-                  <b>Lernpfad</b>
+                  <b>{t('dash.path')}</b>
                   <span className="home-tile-text">{pathDeck.deck.name}</span>
                   <small>
                     {pathDeck.p.done}/{pathDeck.p.total} Stationen · {pathDeck.p.stars} ★
@@ -319,7 +276,7 @@ export default function Dashboard() {
                   <span className="home-tile-icon">
                     <IconPractice size={18} />
                   </span>
-                  <b>Weiterüben</b>
+                  <b>{t('dash.continue')}</b>
                   <span className="home-tile-text">{skillNext.skill.title}</span>
                   <span className="bar mini" aria-hidden="true" style={{ width: '100%', margin: '2px 0' }}>
                     <i style={{ width: `${Math.round(skillNext.prog.share * 100)}%` }} />
@@ -370,7 +327,7 @@ export default function Dashboard() {
                       <span className="home-widget-ico" aria-hidden="true">
                         <IconTimer size={15} />
                       </span>
-                      <h2>Fokus</h2>
+                      <h2>{t('dash.focus')}</h2>
                     </div>
                     <Link to="/tools?tab=pomodoro" className="small-link">
                       Großer Timer <IconChevron size={12} />
@@ -384,7 +341,7 @@ export default function Dashboard() {
                       <span className="home-widget-ico nav-c5" aria-hidden="true">
                         <IconChecklist size={15} />
                       </span>
-                      <h2>To-dos</h2>
+                      <h2>{t('dash.todos')}</h2>
                     </div>
                     <Link to="/tools?tab=todos" className="small-link">
                       Alle To-dos <IconChevron size={12} />

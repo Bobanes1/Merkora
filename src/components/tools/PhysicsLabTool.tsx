@@ -9,12 +9,14 @@ import {
   simulatePendulum,
   simulateProjectile,
   thinLensSolve,
+  type PhysicsLabTab,
 } from '../../lib/physicsSim';
 
-type Tab = 'projectile' | 'pendulum' | 'waves' | 'optics' | 'formulas';
-
-export function PhysicsLabTool() {
-  const [tab, setTab] = useState<Tab>('projectile');
+export function PhysicsLabTool({ compact = false, initialTab }: { compact?: boolean; initialTab?: PhysicsLabTab } = {}) {
+  const [tab, setTab] = useState<PhysicsLabTab>(initialTab ?? 'projectile');
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
 
   // 1. Projectile
   const [v0, setV0] = useState(24);
@@ -136,14 +138,17 @@ export function PhysicsLabTool() {
   const curPendPt = pend.points[pendStep % pend.points.length] ?? pend.points[0];
   const eMax = Math.max(0.01, ...pend.points.map((p) => p.eTot));
 
+  const Wrap = compact ? 'div' : 'section';
   return (
-    <section className="panel phy-tool">
-      <div className="panel-head">
-        <div>
-          <h2>Physik-Labor &amp; Simulationen</h2>
-          <p className="muted small">Interaktive Experimente in Echtzeit plus Formel-Umsteller &amp; SI-Einheiten – 100 % offline.</p>
+    <Wrap className={compact ? 'phy-tool compact' : 'panel phy-tool'}>
+      {!compact && (
+        <div className="panel-head">
+          <div>
+            <h2>Physik-Labor &amp; Simulationen</h2>
+            <p className="muted small">Interaktive Experimente in Echtzeit plus Formel-Umsteller &amp; SI-Einheiten – 100 % offline.</p>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="seg" role="tablist" style={{ flexWrap: 'wrap', marginBottom: 12 }}>
         {[
@@ -153,7 +158,7 @@ export function PhysicsLabTool() {
           ['optics', 'Strahlenoptik'],
           ['formulas', 'Formeln & Einheiten'],
         ].map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id as Tab)}>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id as PhysicsLabTab)}>
             {label}
           </button>
         ))}
@@ -500,6 +505,6 @@ export function PhysicsLabTool() {
           </div>
         </div>
       )}
-    </section>
+    </Wrap>
   );
 }

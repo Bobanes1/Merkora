@@ -22,7 +22,7 @@ function makeRandomArray(len = 10): number[] {
 const DEFAULT_BST_VALUES = [50, 28, 74, 16, 39, 62, 88];
 
 /** Interactive Algorithms & Data Structures Visualizer (Sorting, BFS/DFS/Dijkstra, Binary Search Tree) – 100% offline. */
-export function AlgoLabTool() {
+export function AlgoLabTool({ embedded = false }: { embedded?: boolean }) {
   const [mode, setMode] = useState<LabMode>('sort');
 
   // --- Sorting state ---
@@ -136,16 +136,18 @@ export function AlgoLabTool() {
     setBstTrace({ ...res, target: n });
   };
 
-  return (
-    <section className="panel algo-tool">
-      <div className="panel-head">
-        <div>
-          <h2>Algo-Labor (Sortieren, Graphen &amp; Bäume)</h2>
-          <p className="muted small">
-            Verstehe Algorithmen &amp; Datenstrukturen Schritt für Schritt mit Pseudocode, Distanztabelle und Live-Suchpfad.
-          </p>
+  const inner = (
+    <>
+      {!embedded && (
+        <div className="panel-head">
+          <div>
+            <h2>Algo-Labor (Sortieren, Graphen &amp; Bäume)</h2>
+            <p className="muted small">
+              Verstehe Algorithmen &amp; Datenstrukturen Schritt für Schritt mit Pseudocode, Distanztabelle und Live-Suchpfad.
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="seg wrap" role="tablist" aria-label="Algo-Labor Modus">
         <button type="button" role="tab" aria-selected={mode === 'sort'} className={mode === 'sort' ? 'on' : ''} onClick={() => setMode('sort')}>
@@ -442,6 +444,8 @@ export function AlgoLabTool() {
           </aside>
         </div>
       )}
-    </section>
+    </>
   );
+
+  return embedded ? <div className="algo-tool embedded">{inner}</div> : <section className="panel algo-tool">{inner}</section>;
 }

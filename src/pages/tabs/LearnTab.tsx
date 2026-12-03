@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playUi } from '../../lib/uiSound';
-import { IconBulb, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPlus, IconShuffle, IconSparkle } from '../../components/Icons';
+import { IconBulb, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPlus, IconSparkle } from '../../components/Icons';
 import { CardContent, lookOf } from '../../components/CardContent';
 import { DrawPad } from '../../components/DrawPad';
 import { Confetti, Mascot, praise, type Mood } from '../../components/Mascot';
@@ -555,7 +555,7 @@ export default function LearnTab({
             <button type="button" className={`chip ${pickFilter === 'cram' ? 'on' : ''}`} onClick={() => setPickFilter('cram')} title="Schwierigste Karten zuerst – ideal kurz vor der Prüfung">
               Prüfungs-Cramming
             </button>
-            <button type="button" className={`chip ${pickFilter === 'all' ? 'on' : ''}`} onClick={() => setPickFilter('all')}>
+            <button type="button" className={`chip ${pickFilter === 'all' ? 'on' : ''}`} onClick={() => setPickFilter('all')} title="Alle aktiven Karten zufällig gemischt üben">
               Alle ({activeCards.length})
             </button>
           </div>
@@ -621,11 +621,6 @@ export default function LearnTab({
               }}
             >
               <IconPlus size={16} /> 10 neue Karten
-            </button>
-          )}
-          {pickFilter !== 'all' && (
-            <button type="button" className="btn ghost" onClick={() => startIds([...activeCards.map((c) => c.id)].sort(() => Math.random() - 0.5), 'all', 'Freies Üben')}>
-              <IconShuffle size={16} /> Alle mischen
             </button>
           )}
           {mode !== null && (

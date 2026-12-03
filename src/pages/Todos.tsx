@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { playUi } from '../lib/uiSound';
+import { DatePicker } from '../components/DatePicker';
 import { Mascot } from '../components/Mascot';
 import { Confetti } from '../components/Mascot';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -641,15 +642,21 @@ function TodoDetails({ t, today, tomorrow, deckLink, onCheck, onDelete, onClose 
       </div>
 
       <div className="td-props">
-        <label className="td-prop">
+        <div className="td-prop">
           <span>
             <IconCalendar size={14} /> Datum
           </span>
           <span className={'td-prop-value ' + tone}>
-            <input className="input sm" type="date" value={t.due ?? ''} onChange={(e) => set({ due: e.target.value || undefined })} />
+            <DatePicker
+              value={t.due ?? ''}
+              placeholder="Datum wählen"
+              compact
+              ariaLabel="Fälligkeitsdatum"
+              onChange={(v) => set({ due: v || undefined })}
+            />
             <input className="input sm" type="time" value={t.time ?? ''} onChange={(e) => set({ time: e.target.value || undefined })} aria-label="Uhrzeit" />
           </span>
-        </label>
+        </div>
         <div className="td-prop">
           <span>
             <IconFlag size={14} /> Priorität

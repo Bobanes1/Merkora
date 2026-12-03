@@ -17,6 +17,10 @@ import { normalizeStoredGrades, type StoredGrades } from './grades';
 import { normalizeTradingState, type TradingState } from './tradingEngine';
 import type { TimetableEntry } from './timetable';
 import type { TimelineDoc } from './timelines';
+import type { PdfAnnotationDoc } from './pdfAnnotations';
+import type { CourseNote } from './courseNotes';
+import type { FocusProfileId } from './focusProfiles';
+import type { UiLang } from './i18n';
 
 export type Provider = 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom';
 
@@ -301,6 +305,12 @@ export type Settings = {
   setupDone: boolean;
   /** Learner role picked during onboarding (uni, school, work, self). */
   profile?: UserProfile;
+  /** Tools Hub visibility preset ('all' | 'school' | 'uni_stem' | 'languages' | 'minimal'). */
+  focusProfile?: FocusProfileId;
+  /** Per-tool IDs manually hidden in the Tools Hub directory. */
+  hiddenTools?: string[];
+  /** UI language ('de' | 'en' | 'fr'). */
+  uiLang?: UiLang;
   /** Desktop: global quick-capture shortcut enabled and accelerator string (default Alt+Shift+M). */
   globalShortcutOn?: boolean;
   globalShortcut?: string;
@@ -433,6 +443,10 @@ export type Data = {
   timetable?: TimetableEntry[];
   /** Custom user timelines (lib/timelines.ts). */
   timelines?: TimelineDoc[];
+  /** Lightweight vector PDF annotations (strokes, highlights, margin notes). */
+  pdfAnnotations?: PdfAnnotationDoc[];
+  /** Structured Markdown / Cornell notes with [[Wiki-Links]] per course. */
+  courseNotes?: CourseNote[];
   /** Deleted ids with time – so a sync doesn't bring them back. */
   deleted?: Record<string, number>;
   /** When this copy was last saved (to pick the newest copy on start). */
@@ -1261,6 +1275,52 @@ export function setTimelines(next: TimelineDoc[] | ((prev: TimelineDoc[]) => Tim
       ...(removed.length ? { deleted: tomb(d, removed) } : {}),
     };
   });
+}
+
+export function setPdfAnnotations(doc: PdfAnnotationDoc) {
+  const stamped: PdfAnnotationDoc = { ...doc, updatedAt: Date.now() };
+  update((d) => {
+    const list = d.pdfAnnotations ?? [];
+    const exists = list.some((x) => x.id === stamped.id);
+    return {
+      ...d,
+      pdfAnnotations: exists ? list.map((x) => (x.id === stamped.id ? stamped : x)) : [...list, stamped],
+    };
+  });
+}
+
+export function addCourseNote(courseId: string, partial: Partial<CourseNote> = {}): CourseNote {
+  const now = Date.now();
+  const note: CourseNote = {
+    id: partial.id ?? uid(),
+    courseId,
+    title: partial.title?.trim() || 'Neue Notiz',
+    mode: partial.mode ?? 'markdown',
+    body: partial.body ?? '',
+    cues: partial.cues ?? '',
+    summary: partial.summary ?? '',
+    ...(partial.tags?.length ? { tags: partial.tags } : {}),
+    ...(partial.pinned ? { pinned: true } : {}),
+    createdAt: partial.createdAt ?? now,
+    updatedAt: now,
+  };
+  update((d) => ({ ...d, courseNotes: [note, ...(d.courseNotes ?? [])] }));
+  return note;
+}
+
+export function updateCourseNote(id: string, patch: Partial<CourseNote>) {
+  update((d) => ({
+    ...d,
+    courseNotes: (d.courseNotes ?? []).map((n) => (n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n)),
+  }));
+}
+
+export function deleteCourseNote(id: string) {
+  update((d) => ({
+    ...d,
+    courseNotes: (d.courseNotes ?? []).filter((n) => n.id !== id),
+    deleted: tomb(d, [id]),
+  }));
 }
 
 // ---------- gamification ----------

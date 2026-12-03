@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSwipe } from './useSwipe';
 import { ASK_SIDES, asksBack, sidesFor, type AskSide } from '../lib/askSide';
-import { speak, stopSpeaking } from '../lib/speech';
+import { stopSpeaking } from '../lib/speech';
 import { htmlSpeech } from '../lib/speechText';
 import { SpeakButton } from './SpeakButton';
 import { usePhone } from '../lib/phone';
@@ -25,7 +25,7 @@ import { addXp, deckUrl, dueCards, getState, logReview, reviewCard, toggleSuspen
 import { undoable } from '../lib/undo';
 import { pipGreeting, pipReaction } from '../lib/pipLines';
 import { CardContent, lookOf } from './CardContent';
-import { IconBulb, IconClose, IconDoc, IconEdit, IconHeadphones, IconHelp, IconPause, IconPlay, IconPractice, IconSparkle } from './Icons';
+import { IconBulb, IconClose, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPractice, IconSparkle } from './Icons';
 import { FocusButton } from './Pomodoro';
 import { PdfSourceDrawer } from './PdfStudio';
 import { pdfFiles } from '../lib/deckFiles';
@@ -55,20 +55,18 @@ function compareTypedOffline(expected: string, actual: string): { score: Rating;
 }
 
 /**
- * Unified cross-deck study round (Startseite „Alle fälligen“, Prüfung üben, eigene Sitzungen):
- * includes Commute Audio Mode, Type-in answer mode, Pip reactions, leech notices, AI explain/analogy,
+ * Unified cross-deck study round (Prüfung üben, Fach lernen, eigene Sitzungen):
+ * includes Type-in answer mode, Pip reactions, leech notices, AI explain/analogy,
  * swipe haptics, cloze deletions, revealable hints (H), inline editing (E), suspend, undo (Z), and WeaknessRecap.
  */
 export function StudySession({
   title,
   items,
   onExit,
-  initialAudioMode = false,
 }: {
   title: string;
   items: SessionItem[];
   onExit: () => void;
-  initialAudioMode?: boolean;
 }) {
   const data = useStore((s) => s.data);
   const [queue, setQueue] = useState(items);
@@ -80,7 +78,6 @@ export function StudySession({
   const [scratch, setScratch] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
-  const [audioMode, setAudioMode] = useState(initialAudioMode);
   const [typeMode, setTypeMode] = useState(false);
   const [typed, setTyped] = useState('');
   const [grade, setGrade] = useState<{ score: Rating; verdict: string; feedback: string } | null>(null);
@@ -112,17 +109,6 @@ export function StudySession({
     setError('');
     setLeechBanner(false);
   };
-
-  // Commute Audio Mode: automatically read front when card changes, and back when flipped
-  useEffect(() => {
-    if (!audioMode || !card || !deck) return;
-    const qa = sidesFor(card, asksBack(side, card.id, seed));
-    const sayText = (t: string) => (card.html ? htmlSpeech(t) : t);
-    const qStr = hasCloze(qa.question) ? renderClozeQuestion(qa.question, false) : sayText(qa.question);
-    const aStr = hasCloze(qa.answer) ? renderClozeAnswer(qa.answer, false) : sayText(qa.answer);
-    stopSpeaking();
-    speak(flipped ? aStr : qStr);
-  }, [audioMode, card?.id, flipped, deck?.id, side, seed]);
 
   const rate = useCallback(
     (r: Rating) => {
@@ -226,21 +212,10 @@ export function StudySession({
       </span>
       <span className="grow" />
       {undoBtn}
-      <button
-        type="button"
-        className={`btn ${audioMode ? 'soft' : 'ghost'} sm`}
-        title="Pendler-Audio-Modus: liest Frage und Antwort automatisch laut vor"
-        onClick={() => {
-          if (audioMode) stopSpeaking();
-          setAudioMode((v) => !v);
-        }}
-      >
-        <IconHeadphones size={14} /> <span className="act-label">{audioMode ? 'Audio an' : 'Audio'}</span>
-      </button>
       {card && deck && (
         <>
           <button type="button" className="icon-btn" title="Schmierblatt / Notiz" aria-label="Schmierblatt öffnen" onClick={() => setScratch(true)}>
-            <IconEdit size={15} />
+            <IconNote size={15} />
           </button>
           <button type="button" className="icon-btn" title="Karte pausieren" aria-label="Karte pausieren" onClick={suspendCurrent}>
             <IconPause size={15} />
@@ -405,9 +380,6 @@ export function StudySession({
       {(leechBanner || isLeech(card)) && (
         <div className="leech-hint" role="status">
           <span>Problemkarte ({card.srs.lapses}× vergessen) – eine Eselsbrücke oder Vereinfachung hilft hier oft sofort.</span>
-          <button type="button" className="btn outline sm" onClick={() => setEditing(true)}>
-            Karte bearbeiten
-          </button>
         </div>
       )}
       <Mascot className="learn-mascot" who="pip" mood={mood} pulse={done + queue.length} size={56} say={moodSay || undefined} />
@@ -453,11 +425,7 @@ export function StudySession({
         )}
         {!flipped && (
           <span className="fc-hint">
-            {audioMode
-              ? 'Pendler-Audio aktiv · Tippen für die Antwort'
-              : phone
-                ? 'Tippen zum Umdrehen – danach wischen: ← Nochmal, Gut →'
-                : 'Klicken oder Leertaste zum Umdrehen'}
+            {phone ? 'Tippen zum Umdrehen – danach wischen: ← Nochmal, Gut →' : 'Klicken oder Leertaste zum Umdrehen'}
           </span>
         )}
       </div>
@@ -513,27 +481,14 @@ export function StudySession({
 
       {flipped ? (
         <>
-          {audioMode ? (
-            <div className="rate-row audio-rate-row">
-              <button type="button" className="rate again" onClick={() => rate(1)}>
-                <b>Nochmal</b>
-                <small>{preview(1)}</small>
+          <div className="rate-row">
+            {RATINGS.map((r) => (
+              <button type="button" key={r.value} className={`rate ${r.cls} ${grade && grade.score === r.value ? 'suggested' : ''}`} onClick={() => rate(r.value)}>
+                <b>{r.label}</b>
+                <small>{preview(r.value)}</small>
               </button>
-              <button type="button" className="rate good" onClick={() => rate(3)}>
-                <b>Gewusst · Weiter</b>
-                <small>{preview(3)}</small>
-              </button>
-            </div>
-          ) : (
-            <div className="rate-row">
-              {RATINGS.map((r) => (
-                <button type="button" key={r.value} className={`rate ${r.cls} ${grade && grade.score === r.value ? 'suggested' : ''}`} onClick={() => rate(r.value)}>
-                  <b>{r.label}</b>
-                  <small>{preview(r.value)}</small>
-                </button>
-              ))}
-            </div>
-          )}
+            ))}
+          </div>
           {hasKey('chat') && (
             <div className="row-gap center">
               {!analogy && (

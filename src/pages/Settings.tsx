@@ -7,6 +7,9 @@ import { ConfirmModal } from '../components/Modal';
 import { PROVIDERS, detectOllama, listModels, testConnection } from '../lib/ai';
 import { clearAiUsage, monthlyAiUsage } from '../lib/aiUsage';
 import { inTauri, setGlobalShortcut } from '../lib/desktop';
+import { FOCUS_PROFILES, isToolVisible } from '../lib/focusProfiles';
+import { UI_LANGS, useT, type I18nKey, type UiLang } from '../lib/i18n';
+import { TOOL_CATALOG } from '../lib/toolsCatalog';
 import { desktop, getState, isAndroid, isDesktop, replaceAll, resetAll, setApiKey, setChatKey, setPrivacy, setSettings, useStore, type Data, type Provider } from '../lib/store';
 import { download } from '../lib/util';
 import { notify } from '../lib/undo';
@@ -27,6 +30,7 @@ const AREAS = [
 /** Tabs for the areas (left, or on top on small windows) plus a search over all settings. */
 function SettingsNav({ tab, setTab, query, setQuery }: { tab: string; setTab: (t: string) => void; query: string; setQuery: (q: string) => void }) {
   const location = useLocation();
+  const { t } = useT();
   // a link like /settings#lernen or /settings#shortcuts opens that tab (and scrolls if needed)
   useEffect(() => {
     const h = location.hash.slice(1);
@@ -63,7 +67,7 @@ function SettingsNav({ tab, setTab, query, setQuery }: { tab: string; setTab: (t
             }}
           >
             <a.icon size={15} />
-            <span>{a.label}</span>
+            <span>{t(`set.area.${a.id}` as I18nKey)}</span>
           </a>
         ))}
       </div>
@@ -98,6 +102,9 @@ import { checkForUpdate, installUpdate, useUpdate } from '../lib/update';
 
 export default function Settings() {
   const settings = useStore((s) => s.data.settings);
+  const { lang, t } = useT();
+  const focusProfile = settings.focusProfile ?? 'all';
+  const hiddenTools = settings.hiddenTools ?? [];
   const apiKey = useStore((s) => s.apiKey);
   const privacy = useStore((s) => s.privacy);
   const [tab, setTab] = useState<string>(() => {
@@ -178,7 +185,7 @@ export default function Settings() {
     <div className="page settings-page">
       <header className="page-head">
         <div className="page-title">
-          <h1>Einstellungen</h1>
+          <h1>{t('set.title')}</h1>
           <p className="page-intro">Lernen, KI, Darstellung, Sync und Daten – alles, was du an Merkora anpassen kannst.</p>
         </div>
       </header>
@@ -389,7 +396,75 @@ export default function Settings() {
       </div>
 
       <div id="darstellung" className="settings-area">
-      <h2 className="settings-area-title">Darstellung</h2>
+      <h2 className="settings-area-title">{t('set.area.darstellung')}</h2>
+      <section className="panel">
+        <h2>{t('set.lang')} &amp; {t('set.profile')}</h2>
+        <div style={{ marginBottom: 14 }}>
+          <span className="field-label">{t('set.lang')}</span>
+          <div className="seg" role="radiogroup" aria-label={t('set.lang')}>
+            {UI_LANGS.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                role="radio"
+                aria-checked={lang === l.id}
+                className={`seg-btn ${lang === l.id ? 'on' : ''}`}
+                onClick={() => setSettings({ uiLang: l.id as UiLang })}
+              >
+                {l.native}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <span className="field-label">{t('set.profile')}</span>
+          <div className="fp-grid" role="radiogroup" aria-label={t('set.profile')}>
+            {FOCUS_PROFILES.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={focusProfile === p.id}
+                className={`fp-card${focusProfile === p.id ? ' on' : ''}`}
+                onClick={() => setSettings({ focusProfile: p.id })}
+              >
+                <b>{p.label}</b>
+                <small className="muted">{p.desc}</small>
+              </button>
+            ))}
+          </div>
+          <details style={{ marginTop: 10 }}>
+            <summary className="small muted" style={{ cursor: 'pointer' }}>
+              Einzelne Werkzeuge ein-/ausblenden ({TOOL_CATALOG.length - hiddenTools.length} / {TOOL_CATALOG.length})
+            </summary>
+            <div className="fp-tool-list">
+              {TOOL_CATALOG.map((tool) => {
+                const visible = isToolVisible(tool.id, focusProfile, hiddenTools);
+                const manuallyHidden = hiddenTools.includes(tool.id);
+                return (
+                  <label key={tool.id} className="check-row small">
+                    <input
+                      type="checkbox"
+                      checked={!manuallyHidden}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                          ? hiddenTools.filter((x) => x !== tool.id)
+                          : [...new Set([...hiddenTools, tool.id])];
+                        setSettings({ hiddenTools: next });
+                      }}
+                    />
+                    <span>
+                      {tool.label}
+                      {!visible && !manuallyHidden ? ' (durch Profil ausgeblendet)' : ''}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </details>
+        </div>
+      </section>
       <section className="panel">
         <h2>Farbschema und Animationen</h2>
         <div className="seg" role="radiogroup" aria-label="Farbschema">

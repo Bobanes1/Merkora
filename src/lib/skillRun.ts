@@ -258,7 +258,7 @@ export function reviseProposal(id: string, request: string) {
   });
 }
 
-/** A lesson's tasks (made once); afterwards the next lesson is prepared in the background. */
+/** A lesson's tasks (made once); background preload of the next lesson runs separately once >50 % is settled. */
 export function ensureLesson(id: string, lessonId: string) {
   return run(id + ':' + lessonId, async () => {
     const s = skill(id);
@@ -270,9 +270,17 @@ export function ensureLesson(id: string, lessonId: string) {
       updateSkill(id, (x) => ({ stages: x.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, set } : l)) })) }));
       void checkSet(id, set.id, lessonSpot(lessonId));
     }
-    const next = lessonAfter(skill(id)!, lessonId);
-    if (next) void run(id + ':' + next.lesson.id, async () => ensureLessonQuiet(id, next.lesson.id));
   });
+}
+/** Quietly preloads the next unbuilt lesson once the learner has crossed 50 % of the current lesson. */
+export function preloadNextLesson(id: string, currentLessonId: string) {
+  const s = skill(id);
+  if (!s) return;
+  const next = lessonAfter(s, currentLessonId);
+  if (!next || next.lesson.set) return;
+  const key = id + ':' + next.lesson.id;
+  if (status.get(key)?.busy) return;
+  void run(key, async () => ensureLessonQuiet(id, next.lesson.id));
 }
 /** Makes a lesson again (new explanation and tasks) – its progress starts over. */
 export function redoLesson(id: string, lessonId: string) {

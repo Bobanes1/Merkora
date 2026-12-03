@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { mixLabel, pauseAll, resumeAll, useAmbient } from '../../lib/ambient';
+import { FOCUS_PROFILES, getFocusProfileMeta, isToolVisible } from '../../lib/focusProfiles';
+import { useT, type I18nKey } from '../../lib/i18n';
 import { fmtClock, pomodoro, usePomodoro } from '../../lib/pomodoro';
 import { remaining } from '../../lib/pomodoroRule';
-import { useStore } from '../../lib/store';
+import { setSettings, useStore } from '../../lib/store';
 import {
   TOOL_CATALOG,
   TOOL_GROUPS,
@@ -52,6 +54,9 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
   const [groupFilter, setGroupFilter] = useState<'all' | ToolGroupId>('all');
 
   const data = useStore((s) => s.data);
+  const { t } = useT();
+  const focusProfile = data.settings.focusProfile ?? 'all';
+  const hiddenTools = data.settings.hiddenTools ?? [];
   const pomo = usePomodoro();
   const amb = useAmbient();
 
@@ -78,17 +83,20 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
   const activeMixText = soundCount > 0 ? mixLabel(amb.playing) : '';
   const hasLiveStatus = pomo.running || soundCount > 0 || openTodayCount > 0 || upcomingExam !== null;
 
-  const filtered = filterTools(query, groupFilter);
   const q = query.trim();
+  const baseFiltered = filterTools(query, groupFilter);
+  // Keep every tool reachable via Search, while directory view respects Focus Profile + hiddenTools
+  const filtered = q ? baseFiltered : baseFiltered.filter((tool) => isToolVisible(tool.id, focusProfile, hiddenTools));
   const visibleGroups = TOOL_GROUPS.filter((g) => groupFilter === 'all' || groupFilter === g.id);
+  const visibleTotal = TOOL_CATALOG.filter((tool) => isToolVisible(tool.id, focusProfile, hiddenTools)).length;
 
   return (
     <div className="tools-hub">
       <header className="tools-hub-head">
         <div className="tools-hub-title">
-          <h1>Merkora Tools</h1>
+          <h1>{t('tools.title')}</h1>
           <p className="muted small">
-            {TOOL_CATALOG.length} Werkzeuge für Planung, Fokus, MINT &amp; Kreatives.
+            {visibleTotal} von {TOOL_CATALOG.length} Werkzeugen sichtbar ({getFocusProfileMeta(focusProfile).label}).
           </p>
         </div>
 
@@ -107,8 +115,8 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                   setQuery('');
                 }
               }}
-              placeholder="Tool suchen …"
-              aria-label="Merkora Tools durchsuchen"
+              placeholder={t('tools.search')}
+              aria-label={t('tools.search')}
             />
             {query && (
               <button type="button" className="tools-search-clear" aria-label="Suche leeren" onClick={() => setQuery('')}>
@@ -118,6 +126,22 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
           </div>
         </div>
       </header>
+
+      <div className="fp-bar" role="radiogroup" aria-label="Fokus-Profil">
+        {FOCUS_PROFILES.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="radio"
+            aria-checked={focusProfile === p.id}
+            className={`chip sm${focusProfile === p.id ? ' on' : ''}`}
+            title={p.desc}
+            onClick={() => setSettings({ focusProfile: p.id })}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
 
       {!q && groupFilter === 'all' && hasLiveStatus && (
         <div className="tools-status-strip" role="status" aria-label="Aktive Status-Übersicht">
@@ -193,11 +217,12 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
             className={`chip nav-c2${groupFilter === 'all' ? ' on' : ''}`}
             onClick={() => setGroupFilter('all')}
           >
-            <IconGrid size={13} /> Alle ({TOOL_CATALOG.length})
+            <IconGrid size={13} /> Alle ({visibleTotal})
           </button>
           {TOOL_GROUPS.map((g) => {
             const meta = GROUP_STYLE[g.id];
             const GIcon = meta.icon;
+            const grpLabel = t(`tools.group.${g.id}` as I18nKey);
             return (
               <button
                 key={g.id}
@@ -207,7 +232,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                 className={`chip ${meta.color}${groupFilter === g.id ? ' on' : ''}`}
                 onClick={() => setGroupFilter(g.id)}
               >
-                <GIcon size={13} /> {g.label}
+                <GIcon size={13} /> {grpLabel}
               </button>
             );
           })}

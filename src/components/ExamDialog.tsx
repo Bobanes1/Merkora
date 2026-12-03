@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { addExam, updateExam, type Exam } from '../lib/store';
 import { dayKey } from '../lib/util';
+import { DatePicker } from './DatePicker';
 import { ScopePicker, type Scope } from './DeckPicker';
 import { Modal } from './Modal';
 
@@ -65,7 +66,7 @@ export function ExamDialog({ exam, presetDeckId, presetDate, onClose }: { exam?:
           <label className="field-label" htmlFor="exam-date">
             Datum
           </label>
-          <input id="exam-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+          <DatePicker id="exam-date" value={date} placeholder="Prüfungsdatum wählen" clearable={false} ariaLabel="Prüfungsdatum" onChange={setDate} />
         </div>
         <div>
           <label className="field-label" htmlFor="exam-time">

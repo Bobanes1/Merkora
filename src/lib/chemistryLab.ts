@@ -350,3 +350,23 @@ export function titrationCurve(opts: {
     indicator,
   };
 }
+
+export type ChemistryLabTab = 'balance' | 'molar' | 'stoich' | 'titration';
+
+/** Automatically matches a chemistry lab tab (titration, stoichiometry, molar mass, balancer) for a topic. Pure – tested. */
+export function matchChemistryLabForTopic(topic: string): { tab: ChemistryLabTab; equation?: string; formula?: string; ask: string } | null {
+  const t = topic.toLowerCase();
+  if (/\b(titration|titrationskurve|ph[- ]?wert|säure[- ]?base|pufferlösung|pks|pka|neutralisation|äquivalenzpunkt)\b/.test(t)) {
+    return { tab: 'titration', ask: 'Verändere pKs-Wert und Konzentrationen und beobachte Äquivalenzpunkt sowie Pufferbereich.' };
+  }
+  if (/\b(stöchiometrie|stoffmenge|molare\s+konzentration|molarität|reaktionsausbeute)\b/.test(t)) {
+    return { tab: 'stoich', equation: 'C6H12O6 + O2 -> CO2 + H2O', ask: 'Berechne aus einer gegebenen Masse direkt Stoffmengen und Ausbeuten aller Reaktionspartner.' };
+  }
+  if (/\b(molmasse|molare\s+masse|periodensystem|atommasse|summenformel|avogadro)\b/.test(t)) {
+    return { tab: 'molar', formula: 'Ca(OH)2', ask: 'Prüfe beliebige Summenformeln und vergleiche molare Masse sowie Element-Zusammensetzung.' };
+  }
+  if (/\b(reaktionsgleichung|redoxreaktion|chemische[rn]?\s+reaktion|reaktionen\s+ausgleichen)\b/.test(t)) {
+    return { tab: 'balance', equation: 'Fe + O2 -> Fe2O3', ask: 'Teste eigene Reaktionsgleichungen und prüfe die exakt ausgeglichenen Koeffizienten.' };
+  }
+  return null;
+}

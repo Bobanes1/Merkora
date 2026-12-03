@@ -928,9 +928,9 @@ html.phone .files-chip {
 .practice-step { display: flex; gap: 10px; align-items: baseline; }
 .practice-step > span { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 0.75rem; font-weight: 700; display: grid; place-items: center; }
 .practice-nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
-.practice-nav button { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: inherit; font-weight: 700; cursor: pointer; display: grid; place-items: center; }
-.practice-nav button.on { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
-.practice-nav button.done { background: var(--ok-soft); color: var(--ok-ink); border-color: var(--ok); }
+.practice-nav button:not(.btn) { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: inherit; font-weight: 700; cursor: pointer; display: grid; place-items: center; }
+.practice-nav button:not(.btn).on { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.practice-nav button:not(.btn).done { background: var(--ok-soft); color: var(--ok-ink); border-color: var(--ok); }
 .practice-nav .right { text-align: right; }
 .practice-task { display: grid; gap: 10px; }
 .practice-task h3 { margin: 0; }

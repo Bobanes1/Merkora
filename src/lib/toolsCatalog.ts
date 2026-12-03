@@ -19,7 +19,6 @@ export type ToolId =
   | 'diagrams'
   | 'code'
   | 'logic'
-  | 'algo'
   | 'network'
   | 'calc'
   | 'labs'
@@ -27,7 +26,8 @@ export type ToolId =
   | 'chemistry'
   | 'periodic'
   | 'trading'
-  | 'piano';
+  | 'piano'
+  | 'languages';
 
 export type ToolsRouteTab = 'hub' | ToolId;
 
@@ -146,13 +146,6 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: 'logisim gatter and or xor cpu alu schaltung digitaltechnik computer',
   },
   {
-    id: 'algo',
-    group: 'stem',
-    label: 'Algo-Labor',
-    desc: 'Sortieren, BFS/DFS/Dijkstra-Graphen & Suchbäume Schritt für Schritt.',
-    keywords: 'algorithmen sortieren quicksort mergesort dijkstra bfs dfs baum datenstrukturen',
-  },
-  {
     id: 'network',
     group: 'stem',
     label: 'Netzwerk-Labor',
@@ -171,8 +164,8 @@ export const TOOL_CATALOG: ToolMeta[] = [
     id: 'labs',
     group: 'stem',
     label: 'Mathe-Labore',
-    desc: 'Interaktive Graphen, Statistik & Simulationen ohne KI.',
-    keywords: 'simulation graphen statistik funktionen mathe',
+    desc: 'Interaktive Graphen, Statistik, Funktionen & Algorithmen (Sortieren, BFS/DFS/Dijkstra, Suchbäume) – ohne KI.',
+    keywords: 'simulation graphen statistik funktionen mathe algorithmen algo-labor sortieren quicksort mergesort dijkstra bfs dfs baum datenstrukturen',
   },
   {
     id: 'physics',
@@ -244,6 +237,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     desc: 'Flowcharts, UML-Klassen, Sequenz- & ER-Diagramme direkt als Karte sichern.',
     keywords: 'diagramm flowchart uml klassendiagramm sequenz er mermaid svg',
   },
+  {
+    id: 'languages',
+    group: 'creative',
+    label: 'Sprachen-Studio',
+    desc: 'Offline-Konjugationen (EN/FR/ES/IT/LA), Artikel-Drills, Hören & Satzlücken.',
+    keywords: 'sprachen vokabeln konjugation verben artikel genus grammatik französisch englisch spanisch latein italienisch',
+  },
 ];
 
 const TOOL_ID_SET = new Set<string>(TOOL_CATALOG.map((t) => t.id));
@@ -252,10 +252,10 @@ export function isToolId(value: string | null | undefined): value is ToolId {
   return !!value && TOOL_ID_SET.has(value);
 }
 
-/** Resolves a `?tab=` query param (including legacy `?tab=java`) to a valid tool or `'hub'`. */
+/** Resolves a `?tab=` query param (including legacy `?tab=java` and `?tab=algo`) to a valid tool or `'hub'`. */
 export function resolveToolTab(rawParam: string | null | undefined): ToolsRouteTab {
   if (!rawParam) return 'hub';
-  const mapped = rawParam === 'java' ? 'code' : rawParam;
+  const mapped = rawParam === 'java' ? 'code' : rawParam === 'algo' ? 'labs' : rawParam;
   return isToolId(mapped) ? mapped : 'hub';
 }
 

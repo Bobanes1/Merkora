@@ -250,6 +250,7 @@ async function main() {
       '/tools?tab=chemistry',
       '/tools?tab=timeline',
       '/tools?tab=diagrams',
+      '/tools?tab=languages',
       '/homework',
       '/stats',
       '/settings',

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAmbient } from '../../lib/ambient';
+import { useT } from '../../lib/i18n';
 import { fmtClock, usePomodoro } from '../../lib/pomodoro';
 import { remaining } from '../../lib/pomodoroRule';
 import {
@@ -53,6 +54,7 @@ export function ToolsTopbar({
   const popWrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const { t } = useT();
   const pomo = usePomodoro();
   const amb = useAmbient();
   const soundCount = Object.keys(amb.playing).length;
@@ -175,7 +177,7 @@ export function ToolsTopbar({
                       choose(flatItems[activeIdx].id);
                     }
                   }}
-                  placeholder="Werkzeug wechseln …"
+                  placeholder={t('tools.search')}
                   aria-label="Werkzeug suchen"
                 />
                 {query && (

@@ -24,6 +24,12 @@ export function plausibility(t: Task): string | null {
       if (!t.solution.trim()) return 'Die Mustererklärung fehlt.';
       if (t.keyPoints.length < 2) return 'Es gibt zu wenige Kernpunkte.';
       return null;
+    case 'spotError':
+      if (t.steps.length < 3) return 'Es braucht mindestens 3 Schritte für die Fehlersuche.';
+      if (!Number.isInteger(t.errorIndex) || t.errorIndex < 0 || t.errorIndex >= t.steps.length) return 'Der fehlerhafte Schritt (errorIndex) liegt außerhalb der Schritte.';
+      if (t.fixes?.length && (!Number.isInteger(t.correctFix) || (t.correctFix ?? -1) < 0 || (t.correctFix ?? 0) >= t.fixes.length))
+        return 'Die richtige Korrektur (correctFix) liegt außerhalb der Optionen.';
+      return null;
     case 'code':
       if (!t.solution.trim()) return 'Die Musterlösung fehlt.';
       if (t.lang !== 'sql' && !t.tests.length) return 'Es gibt keine Tests.';

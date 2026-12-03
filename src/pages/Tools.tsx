@@ -49,6 +49,7 @@ const PhysicsLabTool = lazy(() => import('../components/tools/PhysicsLabTool').t
 const ChemistryLabTool = lazy(() => import('../components/tools/ChemistryLabTool').then((m) => ({ default: m.ChemistryLabTool })));
 const TimelineStudioTool = lazy(() => import('../components/tools/TimelineStudioTool').then((m) => ({ default: m.TimelineStudioTool })));
 const DiagramStudioTool = lazy(() => import('../components/tools/DiagramStudioTool').then((m) => ({ default: m.DiagramStudioTool })));
+const LanguageStudioTool = lazy(() => import('../components/tools/LanguageStudioTool').then((m) => ({ default: m.LanguageStudioTool })));
 
 const RECENT_KEY = 'merkora.recentTools';
 
@@ -142,7 +143,8 @@ function ToolPicker({
 export default function Tools() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const tab = resolveToolTab(params.get('tab'));
+  const rawTab = params.get('tab');
+  const tab = resolveToolTab(rawTab);
   const phone = usePhone();
   const [recentIds, setRecentIds] = useState<ToolId[]>(() => readRecentTools());
   const [focusRoom, setFocusRoom] = useState(false);
@@ -283,8 +285,6 @@ export default function Tools() {
 
       {tab === 'logic' && <LogicSimTool />}
 
-      {tab === 'algo' && <AlgoLabTool />}
-
       {tab === 'network' && <NetLabTool />}
 
       {tab === 'calc' && (
@@ -297,11 +297,13 @@ export default function Tools() {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h2>Mathe-Labore</h2>
-              <p className="muted small">Interaktive Simulationen mit Schiebereglern &amp; Vergleichsfunktion – ohne KI.</p>
+              <h2>Mathe- &amp; Algo-Labore</h2>
+              <p className="muted small">
+                Interaktive Simulationen für Statistik, Funktionen, Matrizen sowie Algorithmen (Sortieren, BFS/DFS/Dijkstra &amp; Suchbäume) – komplett offline.
+              </p>
             </div>
           </div>
-          <LabPicker />
+          <LabPicker initialSection={rawTab === 'algo' || params.get('sub') === 'algo' ? 'algo' : 'math'} />
         </section>
       )}
 
@@ -322,6 +324,8 @@ export default function Tools() {
       {tab === 'timeline' && <TimelineStudioTool />}
 
       {tab === 'diagrams' && <DiagramStudioTool />}
+
+      {tab === 'languages' && <LanguageStudioTool />}
       </Suspense>
     </div>
   );
@@ -371,18 +375,53 @@ export default function Tools() {
   );
 }
 
-function LabPicker() {
+function LabPicker({ initialSection = 'math' }: { initialSection?: 'math' | 'algo' }) {
+  const [section, setSection] = useState<'math' | 'algo'>(initialSection);
   const [i, setI] = useState(0);
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
+
   return (
     <div className="tool">
-      <div className="chips">
-        {LAB_DEFAULTS.map((l, k) => (
-          <button key={l.type} type="button" className={'chip' + (k === i ? ' on' : '')} onClick={() => setI(k)}>
-            {LAB_TITLES[l.type]}
-          </button>
-        ))}
+      <div className="seg compact wrap" role="tablist" aria-label="Mathe-Labore Bereich">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'math'}
+          className={section === 'math' ? 'on' : ''}
+          onClick={() => setSection('math')}
+        >
+          Mathe &amp; Statistik
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'algo'}
+          className={section === 'algo' ? 'on' : ''}
+          onClick={() => setSection('algo')}
+        >
+          Algorithmen (Sortieren · Graphen · Bäume)
+        </button>
       </div>
-      <Lab key={i} spec={LAB_DEFAULTS[i]} />
+
+      {section === 'math' ? (
+        <>
+          <div className="chips">
+            {LAB_DEFAULTS.map((l, k) => (
+              <button key={l.type} type="button" className={'chip' + (k === i ? ' on' : '')} onClick={() => setI(k)}>
+                {LAB_TITLES[l.type]}
+              </button>
+            ))}
+          </div>
+          <Lab key={i} spec={LAB_DEFAULTS[i]} />
+        </>
+      ) : (
+        <Suspense fallback={null}>
+          <AlgoLabTool embedded />
+        </Suspense>
+      )}
     </div>
   );
 }

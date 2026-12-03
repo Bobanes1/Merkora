@@ -31,7 +31,7 @@ export function aquaStats(d: Data, now = Date.now()): AquaStats {
     mockPassed: d.decks.reduce((a, x) => a + (x.mockHistory ?? []).filter((m) => m.passed).length, 0),
     todosDone: (d.todos ?? []).filter((t) => t.doneAt).length,
     xp: totalXp(d),
-    skillsCompleted: (d.skills ?? []).filter(skillComplete).length,
+    skillsCompleted: (d.skills ?? []).filter((s) => skillComplete(s)).length,
   };
 }
 

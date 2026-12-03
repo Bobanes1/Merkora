@@ -193,3 +193,200 @@ export const HTTP_STATUS_CODES: HttpStatusInfo[] = [
   { code: 502, name: 'Bad Gateway', group: '5xx', desc: 'Proxy/Gateway bekam ungültige Antwort vom Upstream-Server.' },
   { code: 503, name: 'Service Unavailable', group: '5xx', desc: 'Server kurzzeitig überlastet oder in Wartung.' },
 ];
+
+// ---------- Network Lab 2.0: TCP Packet-Loss Sim, Subnet Trainer & HTTP Simulator ----------
+
+export interface TcpPacketEvent {
+  seq: number;
+  status: 'ack' | 'retransmitted';
+  lostAttempts: number;
+  elapsedMs: number;
+}
+
+export interface TcpSimSummary {
+  packets: TcpPacketEvent[];
+  totalPacketsSent: number;
+  retransmissions: number;
+  effectiveThroughputPct: number;
+  totalTimeMs: number;
+}
+
+/** Deterministic TCP Stop-and-Wait / Retransmission simulation under packet loss. */
+export function simulateTcpTransfer(packetCount: number, lossRatePct: number, rttMs: number): TcpSimSummary {
+  const count = Math.max(1, Math.min(24, Math.round(packetCount)));
+  const loss = Math.max(0, Math.min(80, lossRatePct));
+  const rtt = Math.max(5, Math.min(500, rttMs));
+
+  const packets: TcpPacketEvent[] = [];
+  let retransmissions = 0;
+  let elapsed = 0;
+  let accLoss = 0;
+
+  for (let seq = 1; seq <= count; seq++) {
+    accLoss += loss;
+    let lostAttempts = 0;
+    while (accLoss >= 100 && lostAttempts < 3) {
+      accLoss -= 100;
+      lostAttempts++;
+      retransmissions++;
+      elapsed += rtt * 1.8; // Timeout penalty before retransmit
+    }
+    elapsed += rtt;
+    packets.push({
+      seq,
+      status: lostAttempts > 0 ? 'retransmitted' : 'ack',
+      lostAttempts,
+      elapsedMs: Math.round(elapsed),
+    });
+  }
+
+  const totalPacketsSent = count + retransmissions;
+  const effectiveThroughputPct = Math.round((count / Math.max(1, totalPacketsSent)) * 100);
+  return {
+    packets,
+    totalPacketsSent,
+    retransmissions,
+    effectiveThroughputPct,
+    totalTimeMs: Math.round(elapsed),
+  };
+}
+
+export interface SubnetChallenge {
+  ip: string;
+  cidr: number;
+  field: 'network' | 'broadcast' | 'usableHosts';
+  prompt: string;
+  expected: string;
+  hint: string;
+}
+
+const CHALLENGE_POOL: Array<{ ip: string; cidr: number; field: SubnetChallenge['field'] }> = [
+  { ip: '192.168.10.42', cidr: 24, field: 'network' },
+  { ip: '192.168.10.42', cidr: 24, field: 'broadcast' },
+  { ip: '192.168.1.130', cidr: 25, field: 'network' },
+  { ip: '10.0.4.70', cidr: 26, field: 'broadcast' },
+  { ip: '172.16.5.20', cidr: 28, field: 'usableHosts' },
+  { ip: '192.168.2.99', cidr: 26, field: 'network' },
+  { ip: '10.20.30.15', cidr: 30, field: 'usableHosts' },
+  { ip: '192.168.50.200', cidr: 25, field: 'broadcast' },
+];
+
+/** Generates a deterministic IPv4/CIDR subnetting challenge offline. */
+export function generateSubnetChallenge(seed: number): SubnetChallenge {
+  const s = Math.abs(Math.floor(seed));
+  const item = CHALLENGE_POOL[s % CHALLENGE_POOL.length];
+  const info = calcSubnet(item.ip, item.cidr)!;
+
+  if (item.field === 'network') {
+    return {
+      ip: item.ip,
+      cidr: item.cidr,
+      field: 'network',
+      prompt: `Wie lautet die Netzwerk-Adresse für ${item.ip}/${item.cidr}?`,
+      expected: info.network,
+      hint: `Subnetzmaske ist ${info.mask} (Blockgröße ${256 - Number(info.mask.split('.')[3]) || 256}).`,
+    };
+  }
+  if (item.field === 'broadcast') {
+    return {
+      ip: item.ip,
+      cidr: item.cidr,
+      field: 'broadcast',
+      prompt: `Wie lautet die Broadcast-Adresse für ${item.ip}/${item.cidr}?`,
+      expected: info.broadcast,
+      hint: `Subnetzmaske ${info.mask} – die höchste Adresse im Subnetz.`,
+    };
+  }
+  return {
+    ip: item.ip,
+    cidr: item.cidr,
+    field: 'usableHosts',
+    prompt: `Wie viele nutzbare Host-Adressen hat ${item.ip}/${item.cidr}?`,
+    expected: String(info.usableHosts),
+    hint: `Formel: 2^(32 - ${item.cidr}) - 2`,
+  };
+}
+
+/** Validates a user's subnet answer cleanly. */
+export function checkSubnetAnswer(challenge: SubnetChallenge, answer: string): boolean {
+  const clean = answer.trim().replace(/\s+/g, '');
+  return clean === challenge.expected;
+}
+
+export interface HttpSimResponse {
+  status: number;
+  statusText: string;
+  headers: string[];
+  body: string;
+  note: string;
+}
+
+/** Simulates realistic REST HTTP responses offline for teaching status codes & headers. */
+export function simulateHttpRequest(
+  method: 'GET' | 'POST' | 'DELETE',
+  path: string,
+  hasAuth: boolean,
+  rateLimited: boolean,
+): HttpSimResponse {
+  if (rateLimited) {
+    return {
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: ['HTTP/1.1 429 Too Many Requests', 'Retry-After: 30', 'X-RateLimit-Remaining: 0'],
+      body: '{"error": "Rate limit exceeded"}',
+      note: 'Der Client hat zu viele Anfragen pro Sekunde gesendet – Retry-After beachten.',
+    };
+  }
+  if (path === '/api/admin') {
+    if (!hasAuth) {
+      return {
+        status: 401,
+        statusText: 'Unauthorized',
+        headers: ['HTTP/1.1 401 Unauthorized', 'WWW-Authenticate: Bearer'],
+        body: '{"error": "Missing Bearer token"}',
+        note: 'Ohne Authorization-Header lehnt der Server geschützte Endpunkte mit 401 ab.',
+      };
+    }
+    return {
+      status: method === 'GET' ? 200 : 403,
+      statusText: method === 'GET' ? 'OK' : 'Forbidden',
+      headers: [`HTTP/1.1 ${method === 'GET' ? '200 OK' : '403 Forbidden'}`, 'Content-Type: application/json'],
+      body: method === 'GET' ? '{"role": "admin", "status": "ok"}' : '{"error": "Read-only admin endpoint"}',
+      note: method === 'GET' ? 'Gültiges Token – Zugriff gewährt.' : 'Eingeloggt, aber Methode nicht erlaubt/autorisiert (403).',
+    };
+  }
+  if (path === '/api/cards') {
+    if (method === 'GET') {
+      return {
+        status: 200,
+        statusText: 'OK',
+        headers: ['HTTP/1.1 200 OK', 'Content-Type: application/json', 'Cache-Control: private, max-age=60'],
+        body: '{"items": [{"id": 1, "front": "TCP/IP"}]}',
+        note: 'GET liefert vorhandene Ressourcen mit Status 200 OK.',
+      };
+    }
+    if (method === 'POST') {
+      return {
+        status: 201,
+        statusText: 'Created',
+        headers: ['HTTP/1.1 201 Created', 'Location: /api/cards/42'],
+        body: '{"id": 42, "created": true}',
+        note: 'POST legt eine neue Ressource an – Best Practice ist Status 201 Created.',
+      };
+    }
+    return {
+      status: 204,
+      statusText: 'No Content',
+      headers: ['HTTP/1.1 204 No Content'],
+      body: '(leerer Body)',
+      note: 'DELETE entfernt die Ressource und antwortet oft mit 204 No Content.',
+    };
+  }
+  return {
+    status: 404,
+    statusText: 'Not Found',
+    headers: ['HTTP/1.1 404 Not Found', 'Content-Type: application/json'],
+    body: `{"error": "Route ${path} not found"}`,
+    note: 'Unter dieser URL existiert auf dem Server kein Endpunkt.',
+  };
+}

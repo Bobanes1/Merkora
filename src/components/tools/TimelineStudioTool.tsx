@@ -11,7 +11,17 @@ import {
 } from '../../lib/timelines';
 import { notify } from '../../lib/undo';
 
-export function TimelineStudioTool() {
+export function TimelineStudioTool({
+  compact = false,
+  initialDocId,
+  initialMode,
+  inlineDoc,
+}: {
+  compact?: boolean;
+  initialDocId?: string;
+  initialMode?: 'view' | 'quiz';
+  inlineDoc?: { title: string; events: { year: number; title: string; summary?: string }[] };
+} = {}) {
   const data = useData();
   const customDocs = data.timelines ?? [];
   const allDocs = useMemo<TimelineDoc[]>(() => {
@@ -21,9 +31,35 @@ export function TimelineStudioTool() {
     return [...byId.values()];
   }, [customDocs]);
 
-  const [docId, setDocId] = useState(() => allDocs[0]?.id ?? '');
-  const curDoc = allDocs.find((d) => d.id === docId) ?? allDocs[0];
-  const [mode, setMode] = useState<'view' | 'quiz'>('view');
+  const inlineTimeline = useMemo<TimelineDoc | null>(
+    () =>
+      inlineDoc
+        ? {
+            id: '__inline__',
+            title: inlineDoc.title || 'Zeitleiste',
+            subject: 'Lektion',
+            epochs: [],
+            events: inlineDoc.events.map((ev, idx) => ({
+              id: `inl_${idx}`,
+              year: Math.round(ev.year),
+              title: ev.title,
+              ...(ev.summary ? { summary: ev.summary } : {}),
+            })),
+            updatedAt: 0,
+          }
+        : null,
+    [inlineDoc],
+  );
+
+  const [docId, setDocId] = useState(() => {
+    if (initialDocId) {
+      const hit = allDocs.find((d) => d.id === initialDocId || d.builtinId === initialDocId);
+      if (hit) return hit.id;
+    }
+    return allDocs[0]?.id ?? '';
+  });
+  const curDoc = inlineTimeline ?? allDocs.find((d) => d.id === docId) ?? allDocs[0];
+  const [mode, setMode] = useState<'view' | 'quiz'>(() => (initialMode === 'quiz' ? 'quiz' : 'view'));
   const [zoom, setZoom] = useState(120);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
 
@@ -40,7 +76,9 @@ export function TimelineStudioTool() {
 
   // Chronology Quiz
   const [quizCount, setQuizCount] = useState(6);
-  const [quizOrder, setQuizOrder] = useState<TimelineEvent[]>([]);
+  const [quizOrder, setQuizOrder] = useState<TimelineEvent[]>(() =>
+    initialMode === 'quiz' && curDoc ? buildChronologyQuiz(curDoc.events, 6) : [],
+  );
   const [quizResult, setQuizResult] = useState<ReturnType<typeof gradeChronologyOrder> | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
 
@@ -145,16 +183,11 @@ export function TimelineStudioTool() {
   const spanY = Math.max(10, maxY - minY);
   const selectedEvent = sortedEvents.find((e) => e.id === selectedEventId) ?? sortedEvents[0] ?? null;
 
+  const Wrap = compact ? 'div' : 'section';
   return (
-    <section className="panel tl-tool">
-      <div className="panel-head">
-        <div>
-          <h2>Zeitleisten-Studio &amp; Chronologie-Trainer</h2>
-          <p className="muted small">
-            Zoombare Epochen- &amp; Ereignis-Zeitleisten für Geschichte, Literatur, Informatik &amp; Biologie – inklusive Reihenfolge-Training.
-          </p>
-        </div>
-        <div className="row-gap">
+    <Wrap className={compact ? 'tl-tool compact' : 'panel tl-tool'}>
+      {compact ? (
+        <div className="tl-top-row" style={{ marginBottom: 8 }}>
           <div className="seg compact">
             <button type="button" className={mode === 'view' ? 'on' : ''} onClick={() => setMode('view')}>
               Zeitleiste
@@ -163,51 +196,79 @@ export function TimelineStudioTool() {
               Chronologie-Trainer
             </button>
           </div>
-          <button type="button" className="btn outline sm" onClick={() => setNewTlOpen((v) => !v)}>
-            <IconPlus size={14} /> Neue Zeitleiste
-          </button>
+          {!inlineTimeline && curDoc && <span className="muted small grow">{curDoc.title}</span>}
+          {mode === 'view' && (
+            <label className="row-gap small muted">
+              Zoom {zoom}%
+              <input type="range" min={60} max={240} step={20} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
+            </label>
+          )}
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="panel-head">
+            <div>
+              <h2>Zeitleisten-Studio &amp; Chronologie-Trainer</h2>
+              <p className="muted small">
+                Zoombare Epochen- &amp; Ereignis-Zeitleisten für Geschichte, Literatur, Informatik &amp; Biologie – inklusive Reihenfolge-Training.
+              </p>
+            </div>
+            <div className="row-gap">
+              <div className="seg compact">
+                <button type="button" className={mode === 'view' ? 'on' : ''} onClick={() => setMode('view')}>
+                  Zeitleiste
+                </button>
+                <button type="button" className={mode === 'quiz' ? 'on' : ''} onClick={startQuiz}>
+                  Chronologie-Trainer
+                </button>
+              </div>
+              <button type="button" className="btn outline sm" onClick={() => setNewTlOpen((v) => !v)}>
+                <IconPlus size={14} /> Neue Zeitleiste
+              </button>
+            </div>
+          </div>
 
-      {newTlOpen && (
-        <form className="input-row" style={{ marginBottom: 10 }} onSubmit={createTimeline}>
-          <input
-            className="input sm grow"
-            placeholder="Titel der neuen Zeitleiste (z. B. Kalter Krieg)"
-            value={newTlTitle}
-            onChange={(e) => setNewTlTitle(e.target.value)}
-            autoFocus
-          />
-          <button type="submit" className="btn primary sm">Anlegen</button>
-        </form>
+          {newTlOpen && (
+            <form className="input-row" style={{ marginBottom: 10 }} onSubmit={createTimeline}>
+              <input
+                className="input sm grow"
+                placeholder="Titel der neuen Zeitleiste (z. B. Kalter Krieg)"
+                value={newTlTitle}
+                onChange={(e) => setNewTlTitle(e.target.value)}
+                autoFocus
+              />
+              <button type="submit" className="btn primary sm">Anlegen</button>
+            </form>
+          )}
+
+          <div className="tl-top-row">
+            <select
+              className="input sm grow"
+              value={curDoc?.id ?? ''}
+              onChange={(e) => {
+                setDocId(e.target.value);
+                setQuizOrder([]);
+                setQuizResult(null);
+                setSelectedEventId(null);
+              }}
+              aria-label="Zeitleiste wählen"
+            >
+              {allDocs.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.subject}: {d.title} ({d.events.length} Ereignisse)
+                </option>
+              ))}
+            </select>
+
+            {mode === 'view' && (
+              <label className="row-gap small muted">
+                Zoom {zoom}%
+                <input type="range" min={60} max={280} step={20} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
+              </label>
+            )}
+          </div>
+        </>
       )}
-
-      <div className="tl-top-row">
-        <select
-          className="input sm grow"
-          value={curDoc?.id ?? ''}
-          onChange={(e) => {
-            setDocId(e.target.value);
-            setQuizOrder([]);
-            setQuizResult(null);
-            setSelectedEventId(null);
-          }}
-          aria-label="Zeitleiste wählen"
-        >
-          {allDocs.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.subject}: {d.title} ({d.events.length} Ereignisse)
-            </option>
-          ))}
-        </select>
-
-        {mode === 'view' && (
-          <label className="row-gap small muted">
-            Zoom {zoom}%
-            <input type="range" min={60} max={280} step={20} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
-          </label>
-        )}
-      </div>
 
       {mode === 'view' && curDoc && (
         <>
@@ -267,52 +328,54 @@ export function TimelineStudioTool() {
             </div>
           )}
 
-          <div className="tl-bottom-grid">
-            <form className="tl-add-form" onSubmit={addEvent}>
-              <b>Ereignis ergänzen</b>
-              <div className="input-row">
+          {!compact && (
+            <div className="tl-bottom-grid">
+              <form className="tl-add-form" onSubmit={addEvent}>
+                <b>Ereignis ergänzen</b>
+                <div className="input-row">
+                  <input
+                    className="input sm"
+                    style={{ width: 110 }}
+                    placeholder="Jahr (-44)"
+                    value={evYear}
+                    onChange={(e) => setEvYear(e.target.value)}
+                  />
+                  <input
+                    className="input sm grow"
+                    placeholder="Ereignis-Titel …"
+                    value={evTitle}
+                    onChange={(e) => setEvTitle(e.target.value)}
+                  />
+                </div>
                 <input
                   className="input sm"
-                  style={{ width: 110 }}
-                  placeholder="Jahr (-44)"
-                  value={evYear}
-                  onChange={(e) => setEvYear(e.target.value)}
+                  placeholder="Kurze Erklärung / Bedeutung (optional)"
+                  value={evSummary}
+                  onChange={(e) => setEvSummary(e.target.value)}
                 />
-                <input
-                  className="input sm grow"
-                  placeholder="Ereignis-Titel …"
-                  value={evTitle}
-                  onChange={(e) => setEvTitle(e.target.value)}
-                />
-              </div>
-              <input
-                className="input sm"
-                placeholder="Kurze Erklärung / Bedeutung (optional)"
-                value={evSummary}
-                onChange={(e) => setEvSummary(e.target.value)}
-              />
-              <button type="submit" className="btn primary sm" disabled={!evTitle.trim()}>
-                <IconPlus size={14} /> Zur Zeitleiste hinzufügen
-              </button>
-            </form>
+                <button type="submit" className="btn primary sm" disabled={!evTitle.trim()}>
+                  <IconPlus size={14} /> Zur Zeitleiste hinzufügen
+                </button>
+              </form>
 
-            {decks.length > 0 && (
-              <div className="tl-export-box">
-                <b>Als Lernkarten übernehmen</b>
-                <p className="muted small">Erstellt zu jedem Ereignis eine Frage-/Jahreszahl-Karte im gewählten Deck.</p>
-                <div className="input-row">
-                  <select className="input sm grow" value={exportDeckId} onChange={(e) => setExportDeckId(e.target.value)}>
-                    {decks.map((d) => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
-                    ))}
-                  </select>
-                  <button type="button" className="btn outline sm" disabled={!sortedEvents.length} onClick={exportToDeck}>
-                    <IconCards size={14} /> Export ({sortedEvents.length})
-                  </button>
+              {decks.length > 0 && (
+                <div className="tl-export-box">
+                  <b>Als Lernkarten übernehmen</b>
+                  <p className="muted small">Erstellt zu jedem Ereignis eine Frage-/Jahreszahl-Karte im gewählten Deck.</p>
+                  <div className="input-row">
+                    <select className="input sm grow" value={exportDeckId} onChange={(e) => setExportDeckId(e.target.value)}>
+                      {decks.map((d) => (
+                        <option key={d.id} value={d.id}>{d.name}</option>
+                      ))}
+                    </select>
+                    <button type="button" className="btn outline sm" disabled={!sortedEvents.length} onClick={exportToDeck}>
+                      <IconCards size={14} /> Export ({sortedEvents.length})
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </>
       )}
 
@@ -385,6 +448,6 @@ export function TimelineStudioTool() {
           </div>
         </div>
       )}
-    </section>
+    </Wrap>
   );
 }

@@ -2,7 +2,7 @@ import { avoidList, dropDuplicates, shareCount, splitMaterial } from '../lib/chu
 import { cardFrontText } from '../lib/content';
 import { CostHint } from './CostHint';
 import { estimate } from '../lib/costs';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { applyCuration, shouldCurate, uncovered, type CardDensity } from '../lib/cardCount';
 import { aiConfig, cardsPrompt, completeJson, curatePrompt, generateCardsInfo, hasKey, boldOn, loadVisionInfo, supportsImages } from '../lib/ai';
@@ -20,6 +20,8 @@ import { addCards, addCourse, addDeck, addWorkspace, deckUrl, getState, setSetti
 import { IconClose, IconDoc, IconSparkle, IconStop, IconTrash, IconUpload } from './Icons';
 import { Modal } from './Modal';
 import { NoKeyNotice } from './NoKey';
+
+const WebImportModal = lazy(() => import('./WebImportModal').then((m) => ({ default: m.WebImportModal })));
 
 type Draft = { front: string; back: string; svg?: string; diagram?: unknown; figure?: unknown; keep: boolean };
 type PdfInfo = { file: File; pages: string[]; figures: number[] };
@@ -120,6 +122,7 @@ export function CreateWithAI({
     ...(useSource && oldSource ? [{ name: 'Bisheriges Lernmaterial', text: oldSource }] : []),
   ]);
   const [name, setName] = useState(initialTitle ?? '');
+  const [webImportOpen, setWebImportOpen] = useState(false);
   // 0 = automatic (as many cards as the material needs)
   const [count, setCount] = useState(0);
   // „Automatisch“: compact (main topics, the default) or thorough – remembered
@@ -501,9 +504,26 @@ export function CreateWithAI({
           <span>Bisheriges Lernmaterial dieses Decks mitverwenden ({Math.round(oldSource.length / 1000) || '<1'}k Zeichen)</span>
         </label>
       )}
-      <label className="field-label" htmlFor="ai-text">
-        {files.length ? 'Eigene Notizen (optional)' : 'Oder füge deine Notizen ein'}
-      </label>
+      <div className="row-gap between" style={{ marginTop: 8 }}>
+        <label className="field-label" htmlFor="ai-text" style={{ margin: 0 }}>
+          {files.length ? 'Eigene Notizen (optional)' : 'Oder füge deine Notizen ein'}
+        </label>
+        <button type="button" className="btn ghost sm" onClick={() => setWebImportOpen(true)}>
+          🌐 YouTube / Web-URL
+        </button>
+      </div>
+      {webImportOpen && (
+        <Suspense fallback={null}>
+          <WebImportModal
+            courseId={courseId}
+            onClose={() => setWebImportOpen(false)}
+            onUseText={(impTitle, impText) => {
+              setNotes((prev) => [prev, impText].filter(Boolean).join('\n\n'));
+              if (!name.trim() && impTitle) setName(impTitle);
+            }}
+          />
+        </Suspense>
+      )}
       <textarea
         id="ai-text"
         className="input"

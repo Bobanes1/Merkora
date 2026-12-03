@@ -202,3 +202,21 @@ export function gradeChronologyOrder(
     details,
   };
 }
+
+/** Matches one of the built-in interactive timelines to a lesson topic. Pure – tested. */
+export function matchTimelineLabForTopic(topic: string): { presetId: string; mode?: 'view' | 'quiz'; ask: string } | null {
+  const t = topic.toLowerCase();
+  if (/\b(weltgeschichte|antike|mittelalter|frühe\s+neuzeit|französische\s+revolution|reformation|römisches\s+reich|kalter\s+krieg|zweiter\s+weltkrieg)\b/.test(t)) {
+    return { presetId: 'tl_history_modern', mode: 'quiz', ask: 'Erkunde die Epochen auf der Zeitleiste oder ordne die Meilensteine im Chronologie-Trainer.' };
+  }
+  if (/\b(literaturepochen|literaturgeschichte|barock|aufklärung|sturm\s+und\s+drang|weimarer\s+klassik|romantik|poetischer\s+realismus)\b/.test(t)) {
+    return { presetId: 'tl_literature_de', mode: 'view', ask: 'Zoome durch die deutschen Literaturepochen und trainiere die zeitliche Einordnung.' };
+  }
+  if (/\b(geschichte\s+der\s+informatik|turingmaschine|arpanet|computergeschichte|geschichte\s+der\s+ki)\b/.test(t)) {
+    return { presetId: 'tl_cs_history', mode: 'quiz', ask: 'Verfolge den Weg von der Analytical Engine bis zum Transformer-Modell.' };
+  }
+  if (/\b(evolution|darwin|mendel|vererbungsgesetze|dna[- ]?doppelhelix|crispr|geschichte\s+der\s+biologie)\b/.test(t)) {
+    return { presetId: 'tl_bio_evolution', mode: 'quiz', ask: 'Verknüpfe Meilensteine von der Zelltheorie bis CRISPR chronologisch.' };
+  }
+  return null;
+}

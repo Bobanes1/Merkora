@@ -6,6 +6,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { aiReady, PROVIDERS } from '../lib/ai';
 import { isAndroid, isDesktop, useStore } from '../lib/store';
 import { inTauri, onGlobalQuickCapture, setGlobalShortcut } from '../lib/desktop';
+import { useT } from '../lib/i18n';
 import { SECOND_MODEL } from '../config';
 import { CreateWithAI } from './CreateWithAI';
 import { NewDeckModal } from './NewDeck';
@@ -48,12 +49,13 @@ import { toolWindows, useToolWindows } from '../lib/toolWindows';
 
 /** „Merkora Tools“ in the sidebar: one plain entry; it shows the running timer or the open to-dos. */
 function SidebarToolbar({ onNavigate }: { onNavigate: () => void }) {
+  const { t } = useT();
   const p = usePomodoro();
   const openTodos = useStore((s) => (s.data.todos ?? []).filter((t) => !t.doneAt).length);
   const pomoClock = p.running ? fmtClock(remaining(p, Date.now())) : null;
   return (
-    <NavLink to="/tools" onClick={onNavigate} title="Merkora Tools" className={({ isActive }) => `nav-link nav-c-tools ${isActive ? 'active' : ''}`}>
-        <IconTools /> <span className="grow nav-text">Merkora Tools</span>
+    <NavLink to="/tools" onClick={onNavigate} title={t('nav.tools')} className={({ isActive }) => `nav-link nav-c-tools ${isActive ? 'active' : ''}`}>
+        <IconTools /> <span className="grow nav-text">{t('nav.tools')}</span>
         {pomoClock ? (
           <span className="pill-count pomo-pill" title="Pomodoro läuft">{pomoClock}</span>
         ) : (
@@ -69,6 +71,7 @@ function SidebarToolbar({ onNavigate }: { onNavigate: () => void }) {
 
 /** Shows that the learning progress is saved automatically. */
 function SaveState() {
+  const { t } = useT();
   const savedAt = useStore((s) => s.savedAt);
   const warning = useStore((s) => s.storageWarning);
   if (warning)
@@ -79,7 +82,7 @@ function SaveState() {
     );
   return (
     <div className="save-state" title="Merkora speichert deinen Lernstand automatisch – kurz nach jeder Änderung.">
-      <IconCheck size={13} /> Automatisch gespeichert
+      <IconCheck size={13} /> {t('nav.saved')}
       {savedAt ? ` · ${new Date(savedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}
     </div>
   );
@@ -96,6 +99,7 @@ export function areaOf(pathname: string): string {
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const [newDeck, setNewDeck] = useState(false);
   const [newMenu, setNewMenu] = useState(false);
@@ -247,7 +251,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <span className="plus">
               <IconPlus size={16} />
             </span>
-            <span className="nav-text">Neu</span>
+            <span className="nav-text">{t('nav.new')}</span>
             {!collapsed && <IconChevronDown size={14} className="sidebar-new-chev" />}
           </button>
           {newMenu && (
@@ -273,25 +277,25 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </div>
         <button type="button" className="search-btn" onClick={() => setSearch(true)} title="Karten, Decks und Kurse durchsuchen">
           <IconSearch size={16} />
-          <span className="nav-text">Suchen …</span>
+          <span className="nav-text">{t('nav.search')}</span>
           <kbd>Strg K</kbd>
         </button>
         <div className="nav-main">
-          <NavLink to="/dashboard" title="Start" className={({ isActive }) => `nav-link nav-c1 ${isActive ? 'active' : ''}`}>
-            <IconHome /> <span className="nav-text">Start</span>
+          <NavLink to="/dashboard" title={t('nav.start')} className={({ isActive }) => `nav-link nav-c1 ${isActive ? 'active' : ''}`}>
+            <IconHome /> <span className="nav-text">{t('nav.start')}</span>
           </NavLink>
-          <NavLink to="/library" end title="Bibliothek" className={({ isActive }) => `nav-link nav-c2 ${isActive ? 'active' : ''}`}>
-            <IconLibrary /> <span className="nav-text">Bibliothek</span>
+          <NavLink to="/library" end title={t('nav.library')} className={({ isActive }) => `nav-link nav-c2 ${isActive ? 'active' : ''}`}>
+            <IconLibrary /> <span className="nav-text">{t('nav.library')}</span>
           </NavLink>
-          <NavLink to="/skills" title="Skills" className={({ isActive }) => `nav-link nav-c3 ${isActive ? 'active' : ''}`}>
-            <IconPractice /> <span className="nav-text">Skills</span>
+          <NavLink to="/skills" title={t('nav.skills')} className={({ isActive }) => `nav-link nav-c3 ${isActive ? 'active' : ''}`}>
+            <IconPractice /> <span className="nav-text">{t('nav.skills')}</span>
           </NavLink>
-          <NavLink to="/stats" title="Statistik" className={({ isActive }) => `nav-link nav-c5 ${isActive ? 'active' : ''}`}>
-            <IconChart /> <span className="nav-text">Statistik</span>
+          <NavLink to="/stats" title={t('nav.stats')} className={({ isActive }) => `nav-link nav-c5 ${isActive ? 'active' : ''}`}>
+            <IconChart /> <span className="nav-text">{t('nav.stats')}</span>
           </NavLink>
           <SidebarToolbar onNavigate={close} />
-          <NavLink to="/settings" title="Einstellungen" className={({ isActive }) => `nav-link nav-c6 ${isActive ? 'active' : ''}`}>
-            <IconSettings /> <span className="nav-text">Einstellungen</span>
+          <NavLink to="/settings" title={t('nav.settings')} className={({ isActive }) => `nav-link nav-c6 ${isActive ? 'active' : ''}`}>
+            <IconSettings /> <span className="nav-text">{t('nav.settings')}</span>
           </NavLink>
         </div>
         <MiniPlayer onNavigate={close} />
@@ -301,12 +305,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <SaveState />
         <Link
           to="/settings#ki"
-          title={connected && ready ? 'KI verbunden' : 'Lokal nutzbar – KI optional in den Einstellungen aktivieren'}
+          title={connected && ready ? t('nav.aiConnected') : 'Lokal nutzbar – KI optional in den Einstellungen aktivieren'}
           className={`ai-status ${connected ? 'ok' : ''}`}
         >
           <IconKey size={16} />
           <span>
-            <b>{connected && ready ? 'KI verbunden' : 'Lokal · Offline bereit'}</b>
+            <b>{connected && ready ? t('nav.aiConnected') : t('nav.offlineReady')}</b>
             <small>
               {connected && ready
                 ? PROVIDERS[provider].short + (SECOND_MODEL && chatSeparate ? ` · Chat: ${PROVIDERS[chatProvider].short}` : '')
@@ -330,7 +334,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <PipTip area={areaOf(pathname)} />
       <Tour />
       {phone && <MiniPlayer phone />}
-      {phone && <PhoneNav onSearch={() => setSearch(true)} onNewDeck={() => setNewDeck(true)} onQuickCapture={(k) => setCapture(k)} />}
+      {phone && <PhoneNav onNewDeck={() => setNewDeck(true)} onQuickCapture={(k) => setCapture(k)} />}
       <ToolWindows />
       <main className="app-main" data-area={areaOf(pathname)}>
         <FocusBar />

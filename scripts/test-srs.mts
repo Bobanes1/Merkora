@@ -3628,6 +3628,8 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       uniqueIds.size === 27 &&
       !uniqueIds.has('homework' as never) &&
       !uniqueIds.has('rsvp' as never) &&
+      !uniqueIds.has('algo' as never) &&
+      uniqueIds.has('labs') &&
       uniqueIds.has('focus') &&
       uniqueIds.has('trading') &&
       uniqueIds.has('timetable') &&
@@ -3636,24 +3638,34 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       uniqueIds.has('chemistry') &&
       uniqueIds.has('timeline') &&
       uniqueIds.has('diagrams') &&
+      uniqueIds.has('languages') &&
       TC.TOOL_CATALOG.every((t) => validGroups.has(t.group) && t.label.trim().length > 0 && t.desc.trim().length > 0),
-    'Tools-Katalog: alle 27 Werkzeuge (inkl. 6 neue Tools, ohne RSVP & Hausaufgaben) eindeutig mit gültiger Kategorie, Titel & Beschreibung',
+    'Tools-Katalog: alle 27 Werkzeuge (Algo-Labor in Mathe-Labore fusioniert, ohne RSVP & Hausaufgaben) eindeutig mit gültiger Kategorie, Titel & Beschreibung',
   );
   ok(
     TC.resolveToolTab(null) === 'hub' &&
       TC.resolveToolTab('unknown') === 'hub' &&
       TC.resolveToolTab('java') === 'code' &&
-      TC.resolveToolTab('algo') === 'algo' &&
+      TC.resolveToolTab('algo') === 'labs' &&
       TC.resolveToolTab('homework') === 'hub' &&
       TC.resolveToolTab('trading') === 'trading' &&
       TC.resolveToolTab('focus') === 'focus',
-    'Tools-Routing: Standard ist hub, Legacy ?tab=java landet in code, gültige IDs (inkl. focus & trading) bleiben erhalten',
+    'Tools-Routing: Standard ist hub, Legacy ?tab=java -> code & ?tab=algo -> labs, gültige IDs (inkl. focus & trading) bleiben erhalten',
   );
   const logiHits = TC.filterTools('logisim', 'all');
+  const algoHits = TC.filterTools('dijkstra', 'all');
+  const algoLabelHits = TC.filterTools('algo-labor', 'all');
   const stemHits = TC.filterTools('', 'stem');
   ok(
-    logiHits.length === 1 && logiHits[0].id === 'logic' && stemHits.length === 10 && stemHits.every((t) => t.group === 'stem'),
-    'Tools-Filter: Suche nach Keywords (logisim) und Kategorie-Filter (stem) arbeiten exakt',
+    logiHits.length === 1 &&
+      logiHits[0].id === 'logic' &&
+      algoHits.length === 1 &&
+      algoHits[0].id === 'labs' &&
+      algoLabelHits.length === 1 &&
+      algoLabelHits[0].id === 'labs' &&
+      stemHits.length === 9 &&
+      stemHits.every((t) => t.group === 'stem'),
+    'Tools-Filter: Suche nach Keywords (logisim, dijkstra -> labs) und Kategorie-Filter (stem = 9) arbeiten exakt',
   );
   const rec = TC.pushRecentTool(['code', 'todos', 'pomodoro', 'notes'], 'todos', 4);
   ok(
@@ -3974,7 +3986,7 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     SR2.searchAll(searchCheckData, 'Notenrechner').some((h) => h.kind === 'tool' && h.id === 'grades') &&
       SR2.searchAll(searchCheckData, 'Whiteboard').some((h) => h.kind === 'tool' && h.id === 'whiteboard') &&
       SR2.searchAll(searchCheckData, 'Logik-Labor').some((h) => h.kind === 'tool' && h.id === 'logic') &&
-      SR2.searchAll(searchCheckData, 'Algo-Labor').some((h) => h.kind === 'tool' && h.id === 'algo') &&
+      SR2.searchAll(searchCheckData, 'Algo-Labor').some((h) => h.kind === 'tool' && h.id === 'labs' && h.route === '/tools?tab=labs') &&
       SR2.searchAll(searchCheckData, 'Netzwerk-Labor').some((h) => h.kind === 'tool' && h.id === 'network') &&
       SR2.searchAll(searchCheckData, 'Periodensystem').some((h) => h.kind === 'tool' && h.id === 'ptable' && h.route === '/tools?tab=periodic'),
     'Strg+K findet Notenrechner, Whiteboard & Labs sowie Periodensystem unter /tools?tab=periodic',
@@ -4210,35 +4222,114 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     'MarketFeed: Offline-Crash-Szenario erzeugt valide Kerzen und Marktnachrichten',
   );
 
-  // Offline Starter Skills & Mini-Starter-Skills
+  // Offline Starter Skills & Mini-Starter-Skills (7 Voll-Starter + 5 Mini-Starter)
   const SS = await import('../src/lib/starterSkills');
   const PR2 = await import('../src/lib/practice');
+  const DG2 = await import('../src/lib/diagram');
+  const VS2 = await import('../src/lib/visuals');
+  const TK2 = await import('../src/lib/tasks');
+  const SH2 = await import('../src/lib/sheet');
+  const MU2 = await import('../src/lib/music');
   const fullStarters = SS.STARTER_SKILLS.filter((x) => !x.mini);
   const miniStarters = SS.STARTER_SKILLS.filter((x) => x.mini);
-  let allStartersValid = fullStarters.length === 4 && miniStarters.length === 3;
+  const starterIssues: string[] = [];
+  if (fullStarters.length !== 7 || miniStarters.length !== 5) {
+    starterIssues.push(`Erwartet 7+5 Starter, gefunden ${fullStarters.length}+${miniStarters.length}`);
+  }
+  const validateTaskSet = (label: string, set: PR2.PracticeSet, isTest: boolean, isMini: boolean) => {
+    const tasks = PR2.taskList(set);
+    if (set.progress.length !== tasks.length) starterIssues.push(`${label}: progress length mismatch`);
+    if (isTest && tasks.length < 4) starterIssues.push(`${label}: test has < 4 tasks (${tasks.length})`);
+    if (!isTest) {
+      const bites = set.bites ?? [];
+      if (bites.length < 2 || bites.some((b) => !b.title || !b.text)) {
+        starterIssues.push(`${label}: needs >= 2 valid bites`);
+      }
+      if (!set.example) starterIssues.push(`${label}: missing example`);
+      if (tasks.length < (isMini ? 3 : 4)) starterIssues.push(`${label}: too few tasks (${tasks.length})`);
+      const hasVisualOrLab =
+        (set.figures?.length ?? 0) > 0 || !!set.program || !!set.score || set.labs.length > 0;
+      if (!hasVisualOrLab) starterIssues.push(`${label}: missing visual, program, score, or lab`);
+    }
+    for (const fig of set.figures ?? []) {
+      const svg = DG2.renderDiagram(fig.diagram);
+      if (!svg || !svg.includes('<svg')) starterIssues.push(`${label}: diagram render failed`);
+    }
+    if (set.program) {
+      const lineCount = set.program.code.split('\n').length;
+      if (
+        !set.program.trace.length ||
+        set.program.trace.some((tr) => tr.line < 1 || tr.line > lineCount)
+      ) {
+        starterIssues.push(`${label}: invalid program trace lines`);
+      }
+    }
+    if (set.score && !VS2.parseScore(set.score)) {
+      starterIssues.push(`${label}: invalid score`);
+    }
+    for (const lab of set.labs) {
+      if (lab.type === 'formula') {
+        const init = Object.fromEntries(lab.vars.map((v) => [v.name, v.value]));
+        const val = VS2.formulaValue(lab, init);
+        if (val === null || !Number.isFinite(val)) starterIssues.push(`${label}: formula lab evaluation failed`);
+      }
+    }
+    for (const tk of tasks as any[]) {
+      if (tk.type === 'spotError') {
+        if (
+          tk.errorIndex < 0 ||
+          tk.errorIndex >= tk.steps.length ||
+          !tk.fixes ||
+          tk.correctFix < 0 ||
+          tk.correctFix >= tk.fixes.length
+        ) {
+          starterIssues.push(`${label}: invalid spotError indices`);
+        }
+      } else if (tk.type === 'scenario') {
+        if (!TK2.scenarioOk(tk)) starterIssues.push(`${label}: invalid scenario graph`);
+      } else if (tk.type === 'label') {
+        const all = DG2.diagramLabels(tk.diagram);
+        if (
+          tk.hide.length < 2 ||
+          tk.hide.some((idx: number, k: number) => idx < 0 || idx >= all.length || all[idx] !== tk.labels[k])
+        ) {
+          starterIssues.push(`${label}: invalid label indices/labels`);
+        }
+      } else if (tk.type === 'sheet') {
+        const solved = SH2.evalSheet(TK2.fillSheet(tk.rows, tk.expect));
+        const hasErr = Object.keys(tk.expect).some((k) => {
+          const p = SH2.cellPos(k);
+          return !p || SH2.isErr(solved[p[1]][p[0]]);
+        });
+        if (hasErr) starterIssues.push(`${label}: invalid sheet expect`);
+      } else if (tk.type === 'music') {
+        if (!MU2.parseMusic(tk.music)) starterIssues.push(`${label}: invalid music task`);
+      } else if (tk.type === 'code' && tk.lang === 'sql') {
+        if (tk.starter.trim() === tk.solution.trim()) starterIssues.push(`${label}: SQL starter leaks solution`);
+      }
+    }
+  };
   for (const meta of SS.STARTER_SKILLS) {
     const sk = meta.build(1_700_000_000_000);
-    if (sk.status !== 'active' || sk.stages.length === 0) allStartersValid = false;
+    if (sk.status !== 'active' || sk.stages.length === 0 || sk.starterVersion !== SS.STARTER_VERSION) {
+      starterIssues.push(`${meta.id}: invalid status/stages/version`);
+    }
     for (const st of sk.stages) {
-      if (!st.sheet) allStartersValid = false;
-      if (!meta.mini && !st.test) allStartersValid = false;
+      if (!st.sheet) starterIssues.push(`${meta.id}/${st.id}: missing sheet`);
+      if (!meta.mini) {
+        if (!st.test) starterIssues.push(`${meta.id}/${st.id}: missing stage test`);
+        else validateTaskSet(`${meta.id}/${st.id}/test`, st.test, true, false);
+      }
       for (const l of st.lessons) {
-        const bites = l.set?.bites ?? [];
-        if (
-          !l.set ||
-          l.set.progress.length !== PR2.taskList(l.set).length ||
-          bites.length < (meta.mini ? 2 : 1) ||
-          bites.some((b) => !b.title || !b.text) ||
-          (meta.mini && !l.set.example)
-        ) {
-          allStartersValid = false;
-        }
+        if (!l.set) starterIssues.push(`${meta.id}/${l.id}: missing set`);
+        else validateTaskSet(`${meta.id}/${l.id}`, l.set, false, !!meta.mini);
       }
     }
   }
   ok(
-    allStartersValid,
-    'StarterSkills: 4 Voll-Starter + 3 Mini-Starter komplett offline mit Spickzettel & ausführlichen Story-Karten',
+    starterIssues.length === 0,
+    'StarterSkills: alle 7 Voll-Starter + 5 Mini-Starter komplett offline, ohne Spoiler und strukturell valide' +
+      (starterIssues.length ? ` (${starterIssues.slice(0, 3).join('; ')})` : ''),
   );
 
   const inst1 = SS.installStarterSkill('starter-logic', [], { courseId: 'c1', now: 1234 });
@@ -4248,26 +4339,59 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     'StarterSkills: installStarterSkill erstellt aktiven Skill und dedupliziert zuverlässig',
   );
 
-  // Auto-Hydration älterer Mini-/Starter-Skills ohne bestehende Bites/Beispiele/Spickzettel
-  const legacyMini = SS.STARTER_SKILLS.find((x) => x.id === 'mini-learning')!.build(999);
-  legacyMini.stages[0].sheet = undefined;
-  legacyMini.stages[0].lessons[0].set = {
-    ...legacyMini.stages[0].lessons[0].set!,
-    bites: undefined,
-    example: undefined,
-    style: undefined,
-    progress: [{ solved: true, tries: 1, hints: 0 }],
+  // Auto-Hydration älterer v1-Starter-Skills (upgradet offene Lektionen, schützt erledigte Lektionen, idempotent)
+  const legacyFinance = SS.STARTER_SKILLS.find((x) => x.id === 'starter-finance')!.build(999);
+  legacyFinance.starterVersion = undefined;
+  legacyFinance.stages[0].sheet = undefined;
+  legacyFinance.stages[0].passed = false;
+  legacyFinance.stages[0].test = {
+    ...legacyFinance.stages[0].test!,
+    tasks: legacyFinance.stages[0].test!.tasks!.slice(0, 1),
+    progress: [{ tries: 0, hints: 0 }],
   };
-  const hydrated = SS.hydrateStarterSkillContent(legacyMini);
+  // Lektion 0 ist bereits abgeschlossen (darf ihren Haken & Aufgaben behalten, bekommt aber Theorie/Figures)
+  legacyFinance.stages[0].lessons[0] = {
+    ...legacyFinance.stages[0].lessons[0],
+    doneAt: 12345,
+    set: {
+      ...legacyFinance.stages[0].lessons[0].set!,
+      bites: undefined,
+      figures: undefined,
+      tasks: legacyFinance.stages[0].lessons[0].set!.tasks!.slice(0, 1),
+      progress: [{ solved: true, tries: 1, hints: 0 }],
+    },
+  };
+  // Lektion 1 ist noch offen (50 % < 80 %: erhält neue Aufgaben, behält bisherigen Fortschritt auf Aufgabe 0)
+  legacyFinance.stages[0].lessons[1] = {
+    ...legacyFinance.stages[0].lessons[1],
+    set: {
+      ...legacyFinance.stages[0].lessons[1].set!,
+      bites: undefined,
+      labs: [],
+      tasks: legacyFinance.stages[0].lessons[1].set!.tasks!.slice(0, 2),
+      progress: [{ solved: true, tries: 2, hints: 1 }, { tries: 0, hints: 0 }],
+    },
+  };
+  const hydrated = SS.hydrateStarterSkillContent(legacyFinance);
   const hydratedTwice = hydrated ? SS.hydrateStarterSkillContent(hydrated) : null;
+  const resetFinance = hydrated ? SS.resetStarterSkillToLatest({ ...hydrated, pinned: true }, 2026) : null;
   ok(
     !!hydrated &&
+      hydrated.starterVersion === SS.STARTER_VERSION &&
       hydrated.stages[0].sheet !== undefined &&
       (hydrated.stages[0].lessons[0].set?.bites?.length ?? 0) >= 2 &&
-      !!hydrated.stages[0].lessons[0].set?.example &&
-      hydrated.stages[0].lessons[0].set?.progress[0]?.solved === true &&
-      hydratedTwice === null,
-    'StarterSkills: hydrateStarterSkillContent ergänzt fehlende Theorie unter Erhalt des Lernstands (idempotent)',
+      (hydrated.stages[0].lessons[0].set?.figures?.length ?? 0) >= 1 &&
+      hydrated.stages[0].lessons[0].doneAt === 12345 &&
+      hydrated.stages[0].lessons[0].set?.progress.length === 1 &&
+      (hydrated.stages[0].lessons[1].set?.tasks?.length ?? 0) === 4 &&
+      hydrated.stages[0].lessons[1].set?.progress[0]?.solved === true &&
+      (hydrated.stages[0].lessons[1].set?.labs?.length ?? 0) >= 1 &&
+      (hydrated.stages[0].test?.tasks?.length ?? 0) === 4 &&
+      hydratedTwice === null &&
+      !!resetFinance &&
+      resetFinance.pinned === true &&
+      !resetFinance.stages[0].lessons[0].doneAt,
+    'StarterSkills: v1->v2 Hydration schützt erledigte Lektionen, erweitert offene Lektionen/Tests, ist idempotent & resetbar',
   );
 
   // Toast-Bestätigungen über notify() ohne Rückgängig-Zwang
@@ -4553,6 +4677,89 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       'Timetable: erkennt laufende Veranstaltung, Konflikte & erzeugt gültiges .ics',
     );
 
+    // 1b. Timetable Import (.ics roundtrip, BYDAY, duplicates, Sunday skip, CSV, Free Text, Course Match & Merge)
+    const icsRoundTrip = TT.parseTimetableImport(ics, 'plan.ics');
+    const rtMathe = icsRoundTrip.entries.find((e) => e.day === 0 && e.startMin === 8 * 60 + 15);
+    ok(
+      icsRoundTrip.format === 'ics' &&
+        icsRoundTrip.entries.length === 3 &&
+        rtMathe?.title === 'Mathe I' &&
+        rtMathe?.kind === 'lecture' &&
+        rtMathe?.room === 'HG E 3',
+      'Timetable Import: .ics Roundtrip bewahrt Titel ohne Doppel-Typ, Raum & Zeiten',
+    );
+
+    const multiWeekIcs = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'DTSTART;TZID=Europe/Zurich:20261207T081500',
+      'DTEND;TZID=Europe/Zurich:20261207T094500',
+      'SUMMARY:Analysis I',
+      'RRULE:FREQ=WEEKLY;BYDAY=MO,WE',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'DTSTART:20261214T081500',
+      'DTEND:20261214T094500',
+      'SUMMARY:Analysis I',
+      'LOCATION:HG G 3',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'DTSTART:20261213T100000',
+      'DTEND:20261213T110000',
+      'SUMMARY:Sonntagstutorium',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const icsAdv = TT.parseTimetableIcs(multiWeekIcs);
+    ok(
+      icsAdv.entries.length === 2 &&
+        icsAdv.collapsedDuplicates === 1 &&
+        icsAdv.skippedSunday === 1 &&
+        icsAdv.entries.some((e) => e.day === 0 && e.room === 'HG G 3') &&
+        icsAdv.entries.some((e) => e.day === 2),
+      'Timetable Import: .ics fasst Wiederholungen zusammen, unterstützt BYDAY & überspringt Sonntag',
+    );
+
+    const csvRaw = [
+      'Tag;Von;Bis;Titel;Typ;Raum;Dozent',
+      'Mo;08:15;09:45;Lineare Algebra I;Vorlesung;HG E 3;Prof. Weber',
+      'Do;14:15;15:45;Algorithmen Labor;Praktikum;CAB H 56;Dr. Frei',
+    ].join('\n');
+    const csvRes = TT.parseTimetableImport(csvRaw, 'semester.csv');
+    ok(
+      csvRes.format === 'csv' &&
+        csvRes.entries.length === 2 &&
+        csvRes.entries[0].room === 'HG E 3' &&
+        csvRes.entries[0].lecturer === 'Prof. Weber' &&
+        csvRes.entries[1].day === 3 &&
+        csvRes.entries[1].kind === 'lab',
+      'Timetable Import: Semikolon-CSV mit deutschen Spalten wird korrekt eingelesen',
+    );
+
+    const textRaw = [
+      'Mo 08:15-09:45 Lineare Algebra I (HG E 3)',
+      'Dienstag:',
+      '10:15 - 11:45 Statistik Übung · Raum KOL-F-101',
+    ].join('\n');
+    const textRes = TT.parseTimetableImport(textRaw);
+    const matched = TT.matchCoursesToTimetable(textRes.entries, [{ id: 'c_linalg', name: 'Lineare Algebra' }]);
+    const mergedSame = TT.mergeTimetableEntries(matched, [matched[0]], 'merge');
+    const replaced = TT.mergeTimetableEntries(ttEntries, matched, 'replace');
+    ok(
+      textRes.format === 'text' &&
+        textRes.entries.length === 2 &&
+        textRes.entries[0].room === 'HG E 3' &&
+        textRes.entries[1].day === 1 &&
+        textRes.entries[1].kind === 'exercise' &&
+        textRes.entries[1].room === 'KOL-F-101' &&
+        matched[0].courseId === 'c_linalg' &&
+        mergedSame.added === 0 &&
+        mergedSame.skipped === 1 &&
+        replaced.entries.length === 2,
+      'Timetable Import: Freitext, Kurs-Matching, Merge-Deduplizierung & Replace funktionieren',
+    );
+
     // 2. PDF Toolkit (parsePageRange + real pdf-lib merge/rotate)
     const parsedPages = PDFT.parsePageRange('1-3, 5, 3, 99', 6);
     const pdfA = await PDFDocument.create();
@@ -4675,6 +4882,612 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       'Skill-Challenges: Halbaddierer, Binomialverteilung & Crash-Stresstest werden objektiv & automatisch geprüft',
     );
   }
+
+  // Roadmap v0.17–v0.19 Master Features Tests
+  {
+    const PA = await import('../src/lib/pdfAnnotations');
+    const CN = await import('../src/lib/courseNotes');
+    const LD = await import('../src/lib/languageDrills');
+    const WI = await import('../src/lib/webImport');
+    const IS = await import('../src/lib/imageScan');
+    const FP = await import('../src/lib/focusProfiles');
+    const I18N = await import('../src/lib/i18n');
+    const { PDFDocument } = await import('pdf-lib');
+
+    // 1. PDF Annotations + real pdf-lib export + eraser + sync merge
+    const rawDoc = await PDFDocument.create();
+    rawDoc.addPage([400, 600]);
+    const rawBytes = await rawDoc.save();
+    let anno = PA.emptyPdfAnnotations('file_1', 'skript.pdf');
+    const pts = PA.simplifyStrokePoints([[0.1, 0.1], [0.1005, 0.1005], [0.3, 0.25], [0.5, 0.4]]);
+    anno = {
+      ...anno,
+      strokes: [{ id: 's1', page: 1, color: '#ef4444', width: 0.004, kind: 'pen', points: pts }],
+      highlights: [{ id: 'h1', page: 1, x: 0.1, y: 0.7, w: 0.4, h: 0.05, color: '#fde047' }],
+      notes: [{ id: 'n1', page: 1, x: 0.2, y: 0.3, text: 'Wichtig für Prüfung – Übung 3', color: '#fde047', createdAt: 100 }],
+    };
+    const outPdf = await PA.buildAnnotatedPdfBytes(rawBytes, anno);
+    const reloaded = await PDFDocument.load(outPdf);
+    const erased = PA.eraseNearPoint(anno, 1, 0.3, 0.25, 0.04);
+    ok(
+      reloaded.getPageCount() === 1 &&
+        outPdf.byteLength > rawBytes.byteLength &&
+        pts.length === 3 &&
+        erased.strokes.length === 0 &&
+        erased.highlights.length === 1,
+      'PDF Annotations: Vektor-Overlay, pdf-lib Export & Radierer arbeiten exakt',
+    );
+
+    // 2. Course Notes (Cornell, Wiki-Links, Backlinks, Cornell->Flashcards)
+    const note1 = {
+      id: 'cn1',
+      courseId: 'c1',
+      title: 'Lineare Abbildungen',
+      mode: 'cornell' as const,
+      cues: 'Was ist der Kern einer Matrix?\nWann ist f injektiv?',
+      body: 'Menge aller Vektoren v mit Av = 0.\n\nWenn Ker(f) = {0}. Siehe [[Basiswechsel]] und [[Skript S. 14]].',
+      summary: 'Kern beschreibt Lösungsraum von Ax=0.',
+      tags: ['LinAlg'],
+      createdAt: 10,
+      updatedAt: 20,
+    };
+    const note2 = {
+      id: 'cn2',
+      courseId: 'c1',
+      title: 'Basiswechsel',
+      mode: 'markdown' as const,
+      cues: '',
+      body: 'Nutzt [[Lineare Abbildungen]] zur Transformation.',
+      summary: '',
+      createdAt: 11,
+      updatedAt: 25,
+    };
+    const links1 = CN.resolveWikiLinks(
+      note1,
+      [note1, note2],
+      [],
+      [{ id: 'm1', name: 'Skript.pdf' }],
+    );
+    const back1 = CN.findBacklinks(note1, [note1, note2]);
+    const genCards = CN.cornellToFlashcards(note1);
+    ok(
+      links1.some((l) => l.kind === 'note' && l.targetId === 'cn2') &&
+        links1.some((l) => l.kind === 'pdf' && l.page === 14) &&
+        back1.length === 1 && back1[0].id === 'cn2' &&
+        genCards.length === 2 &&
+        genCards[0].front.includes('Kern') &&
+        genCards[1].back.includes('Ker(f)'),
+      'Course Notes: Cornell->Karteikarten, [[Wiki-Links]] & Backlinks funktionieren offline',
+    );
+
+    // 3. Language Studio Drills
+    const artExtracted = LD.extractArticleItemsFromDeck([
+      { id: 'v1', front: 'la maison', back: 'das Haus' },
+      { id: 'v2', front: 'der Algorithmus', back: 'algorithm' },
+    ]);
+    const cloze = LD.buildClozeDrillFromCard('Wie geht es dir?', 'Mir geht es ausgezeichnet heute.');
+    const chkExact = LD.checkLanguageAnswer('êtes', 'êtes');
+    const chkAccent = LD.checkLanguageAnswer('habló', 'hablo');
+    const chkWrong = LD.checkLanguageAnswer('suis', 'es');
+    ok(
+      LD.VERB_BANK.length >= 25 &&
+        artExtracted.length === 2 &&
+        artExtracted[0].article === 'la' &&
+        artExtracted[1].article === 'der' &&
+        cloze?.answer === 'ausgezeichnet' &&
+        chkExact.ok && !chkExact.almost &&
+        chkAccent.ok && chkAccent.almost &&
+        !chkWrong.ok,
+      'Sprachen-Studio: Verben, Artikel-Extraktion, Satzlücken & Akzent-Toleranz exakt',
+    );
+
+    // 4. Web & YouTube Importer
+    const ytId = WI.parseYouTubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5s');
+    const ytShort = WI.parseYouTubeId('https://youtu.be/dQw4w9WgXcQ');
+    const tracks = WI.extractCaptionTracksFromHtml('"captionTracks":[{"baseUrl":"https://www.youtube.com/api/timedtext?lang=de","languageCode":"de","name":{"simpleText":"Deutsch"}}]');
+    const transcript = WI.parseYouTubeTranscriptXml('<transcript><text start="0" dur="2">Hallo Welt.</text><text start="2" dur="2">Willkommen zum Kurs!</text></transcript>');
+    const art = WI.extractArticleTextFromHtml('<html><head><title>Quantenmechanik</title></head><body><nav>Menü</nav><article><h1>Wellenfunktion</h1><p>Sie beschreibt den Zustand.</p></article></body></html>');
+    ok(
+      ytId === 'dQw4w9WgXcQ' &&
+        ytShort === 'dQw4w9WgXcQ' &&
+        tracks.length === 1 && tracks[0].lang === 'de' &&
+        transcript.includes('Hallo Welt.') &&
+        art.title === 'Quantenmechanik' &&
+        art.text.includes('Wellenfunktion') &&
+        !art.text.includes('Menü'),
+      'Web/YouTube-Import: Video-ID, Untertitel-XML & saubere Artikel-Extraktion ohne Skript/Nav',
+    );
+
+    // 5. Image Scan + Focus Profiles + i18n
+    const clamped = IS.clampCropRect({ x: -0.2, y: 0.5, w: 0.8, h: 0.9 });
+    const px = new Uint8ClampedArray([210, 210, 210, 255, 40, 40, 40, 255]);
+    IS.applyScanFilterToRgba(px, 'bw');
+    const minTools = FP.visibleToolsForProfile('minimal');
+    const langTools = FP.visibleToolsForProfile('languages');
+    const keysDe = Object.keys(I18N.STRINGS.de);
+    const keysEn = Object.keys(I18N.STRINGS.en);
+    const keysFr = Object.keys(I18N.STRINGS.fr);
+    ok(
+      clamped.x === 0 && clamped.h === 0.5 &&
+        px[0] === 255 && px[4] === 18 &&
+        minTools.length === 7 &&
+        langTools.some((x) => x.id === 'languages') &&
+        !FP.isToolVisible('logic', 'languages') &&
+        keysDe.length === keysEn.length && keysDe.length === keysFr.length &&
+        I18N.t('nav.library', 'en') === 'Library' &&
+        I18N.t('nav.library', 'fr') === 'Bibliothèque',
+      'Scanner, Fokus-Profile & Mehrsprachigkeit (DE/EN/FR) arbeiten exakt',
+    );
+
+    // 6. Sync merge for pdfAnnotations & courseNotes
+    const SYNC = await import('../src/lib/sync');
+    const baseData = {
+      version: 2 as const,
+      workspaces: [],
+      courses: [],
+      decks: [],
+      reviews: [],
+      jobs: [],
+      exams: [],
+      settings: {
+        provider: 'openai' as const,
+        model: 'gpt-4o-mini',
+        baseUrl: '',
+        setupDone: true,
+        claudeBatch: false,
+        animations: true,
+        theme: 'system' as const,
+        newPerDay: 20,
+        reminderOn: false,
+        reminderTime: '18:00',
+        trayOnClose: false,
+        pomodoroWork: 25,
+        pomodoroBreak: 5,
+        chatSeparate: false,
+        chatProvider: 'openai' as const,
+        chatModel: '',
+        chatBaseUrl: '',
+      },
+      game: { xp: 0, xpByDay: {}, dailyGoal: 50 },
+    };
+    const mergedSync = SYNC.mergeData(
+      { ...baseData, pdfAnnotations: [anno], courseNotes: [note1] },
+      { ...baseData, pdfAnnotations: [{ ...anno, updatedAt: anno.updatedAt + 50, notes: [] }], courseNotes: [note2] },
+    );
+    ok(
+      mergedSync.pdfAnnotations?.length === 1 &&
+        mergedSync.pdfAnnotations[0].notes.length === 0 &&
+        mergedSync.courseNotes?.length === 2,
+      'Sync mergeData: führt pdfAnnotations & courseNotes anhand updatedAt verlustfrei zusammen',
+    );
+  }
+}
+
+console.log('Skills 2.0: Error Analysis, Geraten, Offline-Review & Integrationen');
+{
+  const S2 = await import('../src/lib/skills');
+  const P2 = await import('../src/lib/practice');
+  const T2 = await import('../src/lib/tasks');
+  const C2 = await import('../src/lib/taskCheck');
+  const PRNT = await import('../src/lib/skillPrint');
+
+  // 1. War geraten -> cleanSolve false + taskScore 0.55 + resetMistakeTasks resets it while keeping clean tasks
+  const cleanProg = { solved: true, tries: 1, hints: 0 };
+  const guessedProg = { solved: true, tries: 1, hints: 0, guessed: true };
+  ok(P2.cleanSolve(cleanProg) && !P2.cleanSolve(guessedProg), 'cleanSolve schließt als geraten markierte Aufgaben aus');
+  ok(S2.taskScore(cleanProg) === 1 && S2.taskScore(guessedProg) === 0.55, 'taskScore bewertet geratene Treffer mit 0.55');
+
+  const dummyTask = { type: 'calc' as const, problem: '1+1?', answer: { type: 'number' as const, value: '2' }, hints: [], steps: [] };
+  const resetRes = S2.resetMistakeTasks({
+    id: 'set-reset',
+    createdAt: 1000,
+    kind: 'math',
+    topic: 'Test',
+    intro: '',
+    tasks: [dummyTask, { ...dummyTask, problem: '2+2?' }, { ...dummyTask, problem: '3+3?' }],
+    labs: [],
+    progress: [cleanProg, guessedProg, { solved: true, tries: 3, hints: 1 }],
+  });
+  ok(
+    resetRes.resetCount === 2 &&
+      resetRes.set.progress[0].solved === true &&
+      !resetRes.set.progress[1].solved &&
+      !resetRes.set.progress[2].solved,
+    'resetMistakeTasks setzt nur Fehler/Geraten zurück und lässt sichere Treffer stehen',
+  );
+
+  // 2. spotError parsing & plausibility
+  const spotParsed = T2.parseActive({
+    type: 'spotError',
+    prompt: 'Finde den Fehler',
+    steps: ['a = 1', 'if a = 2: return True', 'return False'],
+    errorIndex: 1,
+    fixes: ['Vergleich braucht == statt =', 'return muss weg'],
+    correctFix: 0,
+    hints: ['Schau auf das Gleichheitszeichen'],
+  });
+  ok(
+    spotParsed?.type === 'spotError' &&
+      spotParsed.errorIndex === 1 &&
+      spotParsed.correctFix === 0 &&
+      C2.plausibility(spotParsed) === null,
+    'parseActive & plausibility akzeptieren valide spotError-Aufgaben',
+  );
+  ok(
+    C2.plausibility({
+      type: 'spotError',
+      prompt: 'Kaputt',
+      steps: ['1', '2', '3'],
+      errorIndex: 5,
+      hints: [],
+    }) !== null,
+    'plausibility erkennt ungültigen errorIndex in spotError',
+  );
+
+  // 3. paceOverride & effectiveTargetDate
+  const mockSkill: import('../src/lib/skills').Skill = {
+    id: 'sk-test',
+    topic: 'Statistik',
+    title: 'Statistik',
+    domain: 'math',
+    levels: ['Basis', 'Fortgeschritten'],
+    targetLevel: 1,
+    level: 'Studium',
+    targetDate: '2026-12-20',
+    examId: 'ex-stat',
+    paceOverride: 'gentle',
+    status: 'active',
+    plan: {},
+    stages: [
+      {
+        id: 'st-1',
+        name: 'Stufe 1',
+        goal: 'Grundlagen',
+        sheet: '- Wichtig: $E[X]$',
+        lessons: [
+          {
+            id: 'l-1',
+            title: 'Erwartungswert',
+            goal: 'Mittel berechnen',
+            doneAt: 10_000,
+            note: 'Immer erst Wahrscheinlichkeiten prüfen!',
+            set: {
+              id: 's-1',
+              createdAt: 1000,
+              kind: 'math',
+              topic: 'Erwartungswert',
+              intro: '',
+              bites: [
+                {
+                  title: 'Idee',
+                  text: 'Gewichteter Schnitt',
+                  takeaway: 'Der Erwartungswert gewichtet jeden Ausgang mit seiner Wahrscheinlichkeit.',
+                  pitfall: 'Nicht einfach alle Werte ohne Gewichtung mitteln.',
+                  check: { type: 'tf', statement: 'Gleichwahrscheinliche Werte ergeben das arithmetische Mittel.', answer: true },
+                },
+                {
+                  title: 'Wiederholung',
+                  text: 'Doppelter Merksatz',
+                  takeaway: 'Der Erwartungswert gewichtet jeden Ausgang mit seiner Wahrscheinlichkeit.',
+                },
+              ],
+              tasks: [dummyTask, { ...dummyTask, problem: 'Varianz?' }],
+              labs: [],
+              progress: [cleanProg, guessedProg],
+            },
+          },
+          {
+            id: 'l-2',
+            title: 'Streuung',
+            goal: 'Varianz verstehen',
+            doneAt: 20_000,
+            set: {
+              id: 's-2',
+              createdAt: 1000,
+              kind: 'math',
+              topic: 'Streuung',
+              intro: '',
+              tasks: [{ ...dummyTask, problem: 'Sigma?' }],
+              labs: [],
+              progress: [{ solved: false, tries: 1, hints: 1 }],
+            },
+          },
+        ],
+      },
+    ],
+    createdAt: 1000,
+    updatedAt: 1000,
+  };
+
+  ok(S2.paceOf(mockSkill) === 'gentle', 'paceOf respektiert paceOverride');
+  ok(
+    S2.effectiveTargetDate(mockSkill, [{ id: 'ex-stat', date: '2027-01-15' }]) === '2027-01-15' &&
+      S2.effectiveTargetDate(mockSkill, []) === '2026-12-20',
+    'effectiveTargetDate priorisiert verknüpfte Prüfung',
+  );
+
+  // 4. Offline review prioritization + deduplicated flashcard & notebook extraction + print note
+  const rev = S2.buildOfflineReviewSet(mockSkill, { count: 3, now: 100_000 });
+  ok(
+    !!rev &&
+      rev.set.tasks?.length === 3 &&
+      P2.taskList(rev.set)[0] &&
+      rev.set.progress.every((p) => !p.solved),
+    'buildOfflineReviewSet erzeugt sofort eine frische Offline-Wiederholung',
+  );
+  const firstProblem = (P2.taskList(rev!.set)[0] as { problem?: string }).problem;
+  ok(firstProblem === 'Sigma?', 'buildOfflineReviewSet priorisiert ungelöste/schwierige Aufgaben zuerst');
+
+  const cards = S2.extractSkillFlashcards(mockSkill);
+  ok(cards.length === 2, 'extractSkillFlashcards dedupliziert Merksätze & extrahiert Checks');
+  const md = S2.buildSkillNotesMarkdown(mockSkill);
+  ok(
+    md.includes('## Stufe 1') && md.includes('Eigene Notiz') && md.includes('Wahrscheinlichkeiten prüfen'),
+    'buildSkillNotesMarkdown enthält Spickzettel, Merksätze & eigene Notizen',
+  );
+  const handbook = PRNT.buildSkillHandbookHtml(mockSkill);
+  ok(handbook.includes('Eigene Notiz:') && handbook.includes('Wahrscheinlichkeiten prüfen'), 'Handbuch-HTML enthält persönliche Lektions-Notizen');
+}
+
+console.log('Eingebettete Fach-Labore: Physik, Chemie & Zeitleiste');
+{
+  const PHY = await import('../src/lib/physicsSim');
+  const CHM = await import('../src/lib/chemistryLab');
+  const TML = await import('../src/lib/timelines');
+  const P3 = await import('../src/lib/practice');
+
+  ok(
+    PHY.matchPhysicsLabForTopic('Schiefer Wurf in der Kinematik')?.tab === 'projectile' &&
+      PHY.matchPhysicsLabForTopic('Das Federpendel und Energieerhaltung')?.tab === 'pendulum' &&
+      PHY.matchPhysicsLabForTopic('Stehende Welle und Interferenz')?.tab === 'waves' &&
+      PHY.matchPhysicsLabForTopic('Linsengleichung an der Sammellinse')?.tab === 'optics' &&
+      PHY.matchPhysicsLabForTopic('Französische Grammatik') === null,
+    'matchPhysicsLabForTopic erkennt Physik-Themen exakt und lehnt fremde Themen ab',
+  );
+
+  ok(
+    CHM.matchChemistryLabForTopic('Titration schwacher Säuren & pKs-Wert')?.tab === 'titration' &&
+      CHM.matchChemistryLabForTopic('Stöchiometrie und Stoffmenge')?.tab === 'stoich' &&
+      CHM.matchChemistryLabForTopic('Molare Masse und Periodensystem')?.tab === 'molar' &&
+      CHM.matchChemistryLabForTopic('Redoxreaktion ausgleichen')?.tab === 'balance' &&
+      CHM.matchChemistryLabForTopic('Python Schleifen') === null,
+    'matchChemistryLabForTopic erkennt Chemie-Themen exakt und lehnt fremde Themen ab',
+  );
+
+  ok(
+    TML.matchTimelineLabForTopic('Die Französische Revolution im Überblick')?.presetId === 'tl_history_modern' &&
+      TML.matchTimelineLabForTopic('Epochen der Weimarer Klassik & Romantik')?.presetId === 'tl_literature_de' &&
+      TML.matchTimelineLabForTopic('Geschichte der Informatik von Turing bis KI')?.presetId === 'tl_cs_history' &&
+      TML.matchTimelineLabForTopic('Darwin, Mendel und Evolution')?.presetId === 'tl_bio_evolution' &&
+      TML.matchTimelineLabForTopic('Zinseszins berechnen') === null,
+    'matchTimelineLabForTopic erkennt alle 4 Zeitleisten-Bereiche exakt',
+  );
+
+  const lPhy = P3.parseLab({ type: 'physics', tab: 'optics', ask: 'Teste die Brennweite' });
+  const lChm = P3.parseLab({ type: 'chemistry', tab: 'balance', equation: 'H2 + O2 -> H2O' });
+  const lTlPreset = P3.parseLab({ type: 'timeline', presetId: 'history_modern', mode: 'quiz' });
+  const lTlCustom = P3.parseLab({
+    type: 'timeline',
+    title: 'Raumfahrt',
+    mode: 'view',
+    events: [
+      { year: 1957, title: 'Sputnik 1' },
+      { year: 1969, title: 'Apollo 11' },
+    ],
+  });
+  const lTlBad = P3.parseLab({ type: 'timeline', events: [{ year: 2000, title: 'Nur eins' }] });
+  ok(
+    lPhy?.type === 'physics' &&
+      lPhy.tab === 'optics' &&
+      lChm?.type === 'chemistry' &&
+      lChm.equation === 'H2 + O2 -> H2O' &&
+      lTlPreset?.type === 'timeline' &&
+      lTlPreset.presetId === 'tl_history_modern' &&
+      lTlCustom?.type === 'timeline' &&
+      lTlCustom.events?.length === 2 &&
+      lTlBad === null,
+    'parseLab parst physics, chemistry und timeline (Preset & Custom) valide',
+  );
+}
+
+console.log('Skill-Abschluss: Stufentest & Mini-Projekt');
+{
+  const S3 = await import('../src/lib/skills');
+  const dummy = { type: 'calc' as const, problem: '1+1?', answer: { type: 'number' as const, value: '2' }, hints: [], steps: [] };
+  const skStage: import('../src/lib/skills').Skill = {
+    id: 'sk-comp',
+    topic: 'Test',
+    title: 'Test',
+    domain: 'math',
+    levels: ['Basis'],
+    targetLevel: 0,
+    level: '',
+    status: 'active',
+    lastReviewAt: Date.now(),
+    plan: {},
+    stages: [
+      {
+        id: 'st1',
+        name: 'Stufe 1',
+        goal: '',
+        lessons: [
+          {
+            id: 'l1',
+            title: 'L1',
+            goal: '',
+            doneAt: Date.now(),
+            set: { id: 's1', createdAt: 1, kind: 'math', topic: 'T', intro: '', tasks: [dummy], labs: [], progress: [{ solved: true, tries: 1, hints: 0 }] },
+          },
+        ],
+      },
+    ],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const cp1 = S3.skillCompletionProgress(skStage, true);
+  ok(
+    !S3.skillComplete(skStage, true) &&
+      !S3.skillComplete(skStage, false) &&
+      cp1.openTests === 1 &&
+      cp1.share < 1 &&
+      S3.remainingText(skStage, true).includes('Stufentest') &&
+      S3.nextStep(skStage)?.kind === 'test',
+    'Skill mit erledigten Lektionen aber offenem Stufentest zählt nicht als abgeschlossen',
+  );
+
+  // Stage passed, mini project still open with AI available
+  const skProj = { ...skStage, stages: [{ ...skStage.stages[0], passed: true }] };
+  const cp2 = S3.skillCompletionProgress(skProj, true);
+  ok(
+    !S3.skillComplete(skProj, true) &&
+      cp2.openProjects === 1 &&
+      cp2.share < 1 &&
+      S3.remainingText(skProj, true).includes('Mini-Projekt') &&
+      S3.nextStep(skProj)?.kind === 'project',
+    'Skill mit bestandenem Stufentest aber offenem Mini-Projekt (KI verfügbar) ist noch nicht komplett',
+  );
+
+  // Once skipped or done, skillComplete becomes true
+  const skSkipped = { ...skStage, stages: [{ ...skStage.stages[0], passed: true, projectSkipped: true }] };
+  ok(
+    S3.skillComplete(skSkipped, true) &&
+      S3.skillCompletionProgress(skSkipped, true).share === 1 &&
+      S3.remainingText(skSkipped, true) === 'komplett abgeschlossen',
+    'Skill komplett abgeschlossen erst nach Stufentest + Mini-Projekt (oder Überspringen)',
+  );
+}
+
+console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topologie');
+{
+  const CALC = await import('../src/lib/calc');
+  const assignOk = CALC.parseAssignment('a = 2*3 + 1');
+  const assignReserved = CALC.parseAssignment('pi = 3');
+  const valVars = CALC.evalCalcExpr('2a + ans', 'deg', { a: 3, ans: 10 });
+  const plotPts = CALC.samplePlot('x^2 - 4', -3, 3, 60, 'rad');
+  const deriv = CALC.numericDerivative('x^2', 3, 'rad');
+  const roots = CALC.findRoots('x^2 - 4', -5, 5, 'rad');
+  const qTwo = CALC.solveQuadratic(1, -3, 2);
+  const qComplex = CALC.solveQuadratic(1, 0, 1);
+  const qLin = CALC.solveQuadratic(0, 2, -6);
+  const lgs2 = CALC.solveLinearSystem(
+    [
+      [2, 1],
+      [1, -1],
+    ],
+    [5, 1],
+  );
+  const lgs3 = CALC.solveLinearSystem(
+    [
+      [1, 1, 1],
+      [2, -1, 1],
+      [1, 2, -1],
+    ],
+    [6, 3, 2],
+  );
+  const lgsInc = CALC.solveLinearSystem(
+    [
+      [1, 2],
+      [2, 4],
+    ],
+    [3, 7],
+  );
+  ok(
+    assignOk?.name === 'a' &&
+      assignReserved === null &&
+      valVars === 16 &&
+      plotPts.length === 61 &&
+      Math.abs(deriv - 6) < 1e-4 &&
+      roots.length === 2 &&
+      Math.abs(roots[0] + 2) < 1e-3 &&
+      Math.abs(roots[1] - 2) < 1e-3 &&
+      qTwo.kind === 'two' &&
+      qTwo.roots[0] === 1 &&
+      qTwo.roots[1] === 2 &&
+      qComplex.kind === 'complex' &&
+      qLin.kind === 'linear' &&
+      qLin.roots[0] === 3 &&
+      lgs2.status === 'unique' &&
+      Math.abs(lgs2.solution[0] - 2) < 1e-9 &&
+      Math.abs(lgs2.solution[1] - 1) < 1e-9 &&
+      lgs3.status === 'unique' &&
+      Math.abs(lgs3.solution[0] - 1) < 1e-9 &&
+      Math.abs(lgs3.solution[1] - 2) < 1e-9 &&
+      Math.abs(lgs3.solution[2] - 3) < 1e-9 &&
+      lgsInc.status === 'inconsistent',
+    'Rechner 2.0: Variablen, Plotter, Ableitung, Nullstellen, Quadratik & Gauß-LGS (2x2/3x3) exakt',
+  );
+
+  const PTE = await import('../src/lib/periodicTable');
+  const cFull = PTE.electronConfig(6);
+  const crFull = PTE.electronConfig(24);
+  const cuFull = PTE.electronConfig(29);
+  const feNoble = PTE.nobleGasConfig(26);
+  const heNoble = PTE.nobleGasConfig(2);
+  const heatF = PTE.elementHeatmapRatio(PTE.ELEMENTS.find((e) => e.z === 9)!, 'en');
+  const qPte = PTE.buildElementQuizQuestion(1);
+  ok(
+    cFull === '1s² 2s² 2p²' &&
+      crFull.includes('4s¹ 3d⁵') &&
+      cuFull.includes('4s¹ 3d¹⁰') &&
+      feNoble === '[Ar] 4s² 3d⁶' &&
+      heNoble === '1s²' &&
+      heatF !== null &&
+      heatF > 0.9 &&
+      qPte.options.length === 4 &&
+      qPte.options.some((o) => o.z === qPte.targetZ),
+    'Periodensystem 2.0: Orbital-Konfiguration (inkl. Cr/Cu), Edelgaskern, Heatmap & Quiz valide',
+  );
+
+  const DIAG = await import('../src/lib/diagramStudio');
+  ok(
+    DIAG.detectDiagramKind(DIAG.DIAGRAM_TEMPLATES.state.code) === 'state' &&
+      DIAG.detectDiagramKind(DIAG.DIAGRAM_TEMPLATES.gantt.code) === 'gantt' &&
+      DIAG.detectDiagramKind(DIAG.DIAGRAM_TEMPLATES.mindmap.code) === 'mindmap',
+    'Diagramm-Studio 2.0: State-, Gantt- und Mindmap-Templates & Erkennung funktionieren',
+  );
+
+  const NET = await import('../src/lib/netSim');
+  const tcp = NET.simulateTcpTransfer(10, 20, 40);
+  const subCh = NET.generateSubnetChallenge(0);
+  const http401 = NET.simulateHttpRequest('GET', '/api/admin', false, false);
+  const http201 = NET.simulateHttpRequest('POST', '/api/cards', true, false);
+  const http429 = NET.simulateHttpRequest('GET', '/api/cards', true, true);
+  ok(
+    tcp.packets.length === 10 &&
+      tcp.retransmissions === 2 &&
+      tcp.effectiveThroughputPct < 100 &&
+      NET.checkSubnetAnswer(subCh, subCh.expected) &&
+      !NET.checkSubnetAnswer(subCh, '0.0.0.0') &&
+      http401.status === 401 &&
+      http201.status === 201 &&
+      http429.status === 429,
+    'Netzwerk-Labor 2.0: TCP-Retransmits, Subnetz-Trainer & HTTP-Simulator verhalten sich realistisch',
+  );
+
+  const TOPO = await import('../src/lib/netTopology');
+  const home = TOPO.NET_PRESETS[0];
+  const simHttps = TOPO.simulateNetworkAction(home.nodes, home.links, 'https', home.defaultSourceId, home.defaultTargetId);
+  const simSsh = TOPO.simulateNetworkAction(home.nodes, home.links, 'ssh', home.defaultSourceId, home.defaultTargetId);
+  const brokenLinks = home.links.map((l) => (l.id === 'l3' ? { ...l, active: false } : l));
+  const simCut = TOPO.simulateNetworkAction(home.nodes, brokenLinks, 'ping', home.defaultSourceId, home.defaultTargetId);
+
+  const split = TOPO.NET_PRESETS[2];
+  const simBcast = TOPO.simulateNetworkAction(split.nodes, split.links, 'broadcast', 'pc1');
+  const reachedPc3 = simBcast.events.some((e) => e.toId === 'pc3');
+  const routerStopped = simBcast.events.some((e) => e.status === 'info' && e.toId === 'rtr1');
+
+  ok(
+    simHttps.ok &&
+      simHttps.events.some((e) => e.protocol.includes('DNS')) &&
+      !simSsh.ok &&
+      simSsh.events.some((e) => e.status === 'blocked') &&
+      !simCut.ok &&
+      simCut.events.some((e) => e.status === 'dropped') &&
+      simBcast.ok &&
+      routerStopped &&
+      !reachedPc3,
+    'Virtueller Netzwerk-Baukasten: HTTPS+DNS, Firewall-Block auf SSH, Kabelbruch-Drop & Router-Broadcast-Isolation korrekt',
+  );
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

@@ -4,6 +4,7 @@ import { AuthLayout } from '../components/AuthLayout';
 import { IconCheck, IconEye, IconEyeOff, IconSparkle } from '../components/Icons';
 import { Mascot } from '../components/Mascot';
 import { detectOllama, PROVIDERS, testConnection } from '../lib/ai';
+import { UI_LANGS, detectSystemLang, useT, type UiLang } from '../lib/i18n';
 import { installStarterSkill } from '../lib/starterSkills';
 import { addCards, addCourse, addDeck, addSkill, getState, setApiKey, setPrivacy, setSettings, useStore, type Provider, type UserProfile } from '../lib/store';
 
@@ -61,6 +62,7 @@ function seedStarterPack() {
 export default function Setup() {
   const navigate = useNavigate();
   const settings = useStore((s) => s.data.settings);
+  const { lang, t } = useT();
   const storedKey = useStore((s) => s.apiKey);
   const privacy = useStore((s) => s.privacy);
   const [step, setStep] = useState<1 | 2>(() => (new URLSearchParams(location.search).get('stay') !== null ? 2 : 1));
@@ -84,8 +86,16 @@ export default function Setup() {
     }
   }, [navigate, step]);
 
+  useEffect(() => {
+    if (!getState().data.settings.uiLang) {
+      setSettings({ uiLang: detectSystemLang() });
+    }
+  }, []);
+
+  const mappedFocus = profile === 'school' ? 'school' : 'all';
+
   const finishOffline = () => {
-    setSettings({ setupDone: true, profile });
+    setSettings({ setupDone: true, profile, focusProfile: mappedFocus });
     if (withStarter) seedStarterPack();
     navigate('/dashboard');
   };
@@ -94,6 +104,7 @@ export default function Setup() {
     setSettings({
       provider,
       profile,
+      focusProfile: mappedFocus,
       setupDone: true,
       model: model.trim() || (provider === settings.provider ? settings.model : ''),
       baseUrl: baseUrl.trim(),
@@ -156,14 +167,37 @@ export default function Setup() {
     return (
       <AuthLayout variant="setup">
         <section className="auth-card setup-welcome-card">
+          <div className="row-gap between" style={{ marginBottom: 8 }}>
+            <span className="muted small">{t('set.lang')}</span>
+            <div className="seg compact" role="radiogroup" aria-label={t('set.lang')}>
+              {UI_LANGS.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={lang === l.id}
+                  className={lang === l.id ? 'on' : ''}
+                  onClick={() => setSettings({ uiLang: l.id as UiLang })}
+                >
+                  {l.id.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="setup-welcome-head">
             <Mascot who="pip" mood="wave" size={68} />
             <div>
-              <h2 className="auth-title" style={{ marginBottom: 4 }}>Willkommen bei Merkora</h2>
+              <h2 className="auth-title" style={{ marginBottom: 4 }}>Hallo, ich bin Pip – willkommen bei Merkora!</h2>
               <p className="muted small" style={{ margin: 0 }}>
-                Dein ruhiger Lernplatz – 100 % offline nutzbar, ganz ohne Account.
+                Dein ruhiger All-in-One-Lernplatz mit FSRS-Karten, 12 Offline-Skills &amp; interaktiven 3D-Laboren – 100 % lokal ohne Account.
               </p>
             </div>
+          </div>
+
+          <div className="setup-highlights" aria-label="Highlights">
+            <span className="badge">FSRS-5 Karten &amp; Prüfungen</span>
+            <span className="badge">12 Offline-Starter-Skills</span>
+            <span className="badge">27 Tools &amp; 3D-Labore</span>
           </div>
 
           <span className="field-label" style={{ marginTop: 14 }}>Wofür nutzt du Merkora hauptsächlich?</span>
