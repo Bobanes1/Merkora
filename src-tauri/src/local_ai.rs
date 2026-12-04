@@ -630,19 +630,21 @@ async fn ensure_engine(model_id: &str, on_progress: &impl Fn(LocalAiProgress)) -
         let r = crate::java_setup::unpack(&archive, &name, &fresh);
         let _ = std::fs::remove_file(&archive);
         r?;
-        let Some(_exe) = find_server_bin(&fresh, 0) else {
+        let Some(exe) = find_server_bin(&fresh, 0) else {
             let _ = std::fs::remove_dir_all(&fresh);
             return Err("In der geladenen Engine wurde llama-server nicht gefunden.".into());
         };
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            if let Ok(meta) = std::fs::metadata(&_exe) {
+            if let Ok(meta) = std::fs::metadata(&exe) {
                 let mut perms = meta.permissions();
                 perms.set_mode(0o755);
                 let _ = std::fs::set_permissions(&exe, perms);
             }
         }
+        #[cfg(not(unix))]
+        let _ = &exe;
         let _ = std::fs::remove_dir_all(&dest);
         std::fs::rename(&fresh, &dest).map_err(|e| e.to_string())
     })
