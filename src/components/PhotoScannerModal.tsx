@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { hasKey } from '../lib/ai';
 import { clampCropRect, processScannedImage, type CropRect, type ScanFilter } from '../lib/imageScan';
-import { ocrImageBlob } from '../lib/ocr';
+import { ocrImageBlob, type OcrLang } from '../lib/ocr';
+import { useInstalledPacks } from '../lib/packHooks';
 import { addCourse, addCourseNote, addDeck, addWorkspace, useData } from '../lib/store';
 import { notify } from '../lib/undo';
 import { CreateWithAI } from './CreateWithAI';
@@ -43,6 +44,10 @@ export function PhotoScannerModal({
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [ocrText, setOcrText] = useState('');
+  const [ocrLang, setOcrLang] = useState<OcrLang>('deu+eng');
+  const [ocrConf, setOcrConf] = useState<number | null>(null);
+  const installedPacks = useInstalledPacks();
+  const hasOcrSuite = installedPacks.includes('pack-ocr-turbo');
   const [title, setTitle] = useState('Tafel-Scan');
   const [courseId, setCourseId] = useState(presetCourseId ?? data.courses[0]?.id ?? '');
   const [occlusionOpen, setOcclusionOpen] = useState<{ deckId: string; img: { id: string; url: string } } | null>(null);
@@ -112,10 +117,12 @@ export function PhotoScannerModal({
     if (!target) return;
     setBusy('Texterkennung läuft …');
     setErr('');
+    setOcrConf(null);
     try {
-      const res = await ocrImageBlob(target, { onProgress: (s) => setBusy(s) });
+      const res = await ocrImageBlob(target, { lang: hasOcrSuite ? ocrLang : 'deu+eng', onProgress: (s) => setBusy(s) });
       if (!res.text.trim()) throw new Error('Kein Text im Scan erkannt. Versuche „Dokument S/W“ oder einen engeren Zuschnitt.');
       setOcrText(res.text.trim());
+      setOcrConf(Math.round(res.confidence));
     } catch (e) {
       setErr((e as Error).message || 'OCR fehlgeschlagen.');
     } finally {
@@ -262,6 +269,25 @@ export function PhotoScannerModal({
               <label className="small muted">Unten <input type="range" min={20} max={100} value={bottom} onChange={(e) => setBottom(Math.max(Number(e.target.value), top + 10))} /></label>
             </div>
 
+            {hasOcrSuite && (
+              <>
+                <label className="field-label" style={{ marginTop: 6 }}>OCR-Sprache (Scanner-Suite)</label>
+                <div className="chips">
+                  {(
+                    [
+                      ['deu+eng', 'DE + EN'],
+                      ['deu', 'Nur Deutsch'],
+                      ['eng', 'Nur Englisch'],
+                    ] as [OcrLang, string][]
+                  ).map(([l, label]) => (
+                    <button key={l} type="button" className={`chip sm${ocrLang === l ? ' on' : ''}`} onClick={() => setOcrLang(l)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
             <div className="row-gap" style={{ marginTop: 8, flexWrap: 'wrap' }}>
               <button type="button" className="btn primary sm" disabled={!!busy} onClick={() => void openOcclusion()}>
                 <IconImage size={14} /> Bild-Abdeck-Karten
@@ -276,7 +302,12 @@ export function PhotoScannerModal({
 
       {ocrText && (
         <div style={{ marginTop: 12 }}>
-          <label className="field-label">Erkannter Text</label>
+          <div className="row-gap between">
+            <label className="field-label">Erkannter Text</label>
+            {hasOcrSuite && ocrConf !== null && ocrConf > 0 && (
+              <span className="pill small">Qualität: {ocrConf} %</span>
+            )}
+          </div>
           <textarea className="input" rows={5} value={ocrText} onChange={(e) => setOcrText(e.target.value)} />
           <div className="row-gap" style={{ marginTop: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn primary sm" onClick={saveAsNote}>

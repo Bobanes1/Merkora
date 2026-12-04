@@ -558,21 +558,24 @@ export const VISUAL_PRESETS: VisualPreset[] = [
       <g ${partAttrs('membran', o.highlight)}>
         <ellipse cx="300" cy="172" rx="138" ry="118" fill="${p.tealNode}" stroke="${p.teal}" stroke-width="6"/>
         <ellipse cx="300" cy="172" rx="131" ry="111" fill="none" stroke="${p.onAccent}" stroke-width="1.5" stroke-dasharray="5 5" opacity="0.6"/>
-        <line x1="432" y1="118" x2="454" y2="66" stroke="${p.teal}" stroke-width="1.8"/>
+        <line x1="423" y1="118" x2="454" y2="66" stroke="${p.teal}" stroke-width="1.8"/>
+        <circle cx="423" cy="118" r="3.5" fill="${p.teal}" stroke="${p.bg}" stroke-width="1.2"/>
         ${pill(448, 44, 134, 'Zellmembran', p.teal, p.bg, p.text)}
       </g>
       <!-- Nucleus -->
       <g ${partAttrs('kern', o.highlight)}>
         <circle class="ps-pulse" cx="290" cy="166" r="44" fill="${p.violetNode}" stroke="${p.violet}" stroke-width="3"/>
         <circle cx="296" cy="162" r="16" fill="${p.violet}"/>
-        <line x1="246" y1="154" x2="156" y2="80" stroke="${p.violet}" stroke-width="1.8"/>
+        <line x1="253" y1="144" x2="156" y2="80" stroke="${p.violet}" stroke-width="1.8"/>
+        <circle cx="253" cy="144" r="3.5" fill="${p.violet}" stroke="${p.bg}" stroke-width="1.2"/>
         ${pill(16, 68, 142, 'Zellkern (DNA)', p.violet, p.bg, p.text)}
       </g>
       <!-- ER + Ribosomes -->
       <g ${partAttrs('er', o.highlight)}>
         <path d="M 244 134 C 228 148 228 188 248 206 C 236 218 214 196 218 164 C 220 138 234 124 244 134 Z" fill="${p.blueNode}" stroke="${p.blue}" stroke-width="2"/>
         <circle cx="222" cy="154" r="3" fill="${p.blue}"/><circle cx="220" cy="174" r="3" fill="${p.blue}"/><circle cx="232" cy="194" r="3" fill="${p.blue}"/>
-        <line x1="216" y1="176" x2="158" y2="176" stroke="${p.blue}" stroke-width="1.8"/>
+        <line x1="222" y1="176" x2="158" y2="176" stroke="${p.blue}" stroke-width="1.8"/>
+        <circle cx="222" cy="176" r="3.5" fill="${p.blue}" stroke="${p.bg}" stroke-width="1.2"/>
         ${pill(16, 165, 142, 'ER & Ribosomen', p.blue, p.bg, p.text)}
       </g>
       <!-- Mitochondria -->
@@ -586,6 +589,7 @@ export const VISUAL_PRESETS: VisualPreset[] = [
           <path d="M 256 246 Q 262 238 268 246 T 280 246 T 292 246" fill="none" stroke="${p.onAccent}" stroke-width="2"/>
         </g></g>
         <line x1="392" y1="138" x2="448" y2="164" stroke="${p.amber}" stroke-width="1.8"/>
+        <circle cx="392" cy="138" r="3.5" fill="${p.amber}" stroke="${p.bg}" stroke-width="1.2"/>
         ${pill(448, 153, 134, 'Mitochondrien', p.amber, p.bg, p.text)}
       </g>
       <!-- Golgi -->
@@ -593,6 +597,7 @@ export const VISUAL_PRESETS: VisualPreset[] = [
         <path d="M 332 214 Q 364 202 390 218 M 336 226 Q 364 216 388 230 M 342 238 Q 364 230 384 242" fill="none" stroke="${p.berry}" stroke-width="5" stroke-linecap="round"/>
         <circle class="ps-float" cx="404" cy="222" r="5" fill="${p.berry}"/>
         <line x1="388" y1="234" x2="448" y2="262" stroke="${p.berry}" stroke-width="1.8"/>
+        <circle cx="388" cy="234" r="3.5" fill="${p.berry}" stroke="${p.bg}" stroke-width="1.2"/>
         ${pill(448, 251, 134, 'Golgi-Apparat', p.berry, p.bg, p.text)}
       </g>
     `,
@@ -1637,10 +1642,26 @@ export const VISUAL_PRESETS: VisualPreset[] = [
             <line x1="384" y1="176" x2="${sys ? 314 : 356}" y2="${sys ? 176 : 194}" stroke="${p.amber}" stroke-width="4.5" stroke-linecap="round"/>
           </g>
         </g>
-        <g ${partAttrs('rechter_teil', o.highlight)}>${pill(18, 64, 152, 'O₂-arm → Lunge', p.blue, p.bg, p.text)}</g>
-        <g ${partAttrs('linker_teil', o.highlight)}>${pill(430, 64, 152, 'O₂-reich → Körper', p.berry, p.bg, p.text)}</g>
-        <g ${partAttrs('klappen', o.highlight)}>${pill(18, 170, 152, sys ? 'Klappen: ZU' : 'Klappen: OFFEN', p.amber, p.bg, p.text)}</g>
-        <g ${partAttrs('scheidewand', o.highlight)}>${pill(430, 260, 152, 'Herzscheidewand', p.text, p.bg, p.text)}</g>
+        <g ${partAttrs('rechter_teil', o.highlight)}>
+          <line x1="170" y1="75" x2="216" y2="110" stroke="${p.blue}" stroke-width="1.8"/>
+          <circle cx="216" cy="110" r="3.5" fill="${p.blue}" stroke="${p.bg}" stroke-width="1.2"/>
+          ${pill(18, 64, 152, 'O₂-arm → Lunge', p.blue, p.bg, p.text)}
+        </g>
+        <g ${partAttrs('linker_teil', o.highlight)}>
+          <line x1="430" y1="75" x2="384" y2="110" stroke="${p.berry}" stroke-width="1.8"/>
+          <circle cx="384" cy="110" r="3.5" fill="${p.berry}" stroke="${p.bg}" stroke-width="1.2"/>
+          ${pill(430, 64, 152, 'O₂-reich → Körper', p.berry, p.bg, p.text)}
+        </g>
+        <g ${partAttrs('klappen', o.highlight)}>
+          <line x1="170" y1="181" x2="216" y2="176" stroke="${p.amber}" stroke-width="1.8"/>
+          <circle cx="216" cy="176" r="3.5" fill="${p.amber}" stroke="${p.bg}" stroke-width="1.2"/>
+          ${pill(18, 170, 152, sys ? 'Klappen: ZU' : 'Klappen: OFFEN', p.amber, p.bg, p.text)}
+        </g>
+        <g ${partAttrs('scheidewand', o.highlight)}>
+          <line x1="430" y1="271" x2="305" y2="271" stroke="${p.text}" stroke-width="1.8"/>
+          <circle cx="305" cy="271" r="3.5" fill="${p.text}" stroke="${p.bg}" stroke-width="1.2"/>
+          ${pill(430, 260, 152, 'Herzscheidewand', p.text, p.bg, p.text)}
+        </g>
       `;
     },
   },
@@ -1669,37 +1690,44 @@ export const VISUAL_PRESETS: VisualPreset[] = [
       <g ${partAttrs('frontal', o.highlight)}>
         <path d="M162 178 C154 114 202 68 274 68 L286 174 Z" fill="${p.blueNode}" stroke="${p.blue}" stroke-width="2.4"/>
         <circle class="ps-pulse" cx="226" cy="122" r="7" fill="${p.blue}"/>
+        <line x1="150" y1="73" x2="218" y2="120" stroke="${p.blue}" stroke-width="1.8"/>
         ${pill(16, 62, 134, 'Stirnlappen', p.blue, p.bg, p.text)}
       </g>
       <!-- Parietal lobe -->
       <g ${partAttrs('parietal', o.highlight)}>
         <path d="M274 68 C338 66 388 92 406 138 L286 174 Z" fill="${p.tealNode}" stroke="${p.teal}" stroke-width="2.4"/>
         <circle class="ps-pulse" style="animation-delay:0.35s" cx="336" cy="112" r="7" fill="${p.teal}"/>
+        <line x1="440" y1="63" x2="342" y2="110" stroke="${p.teal}" stroke-width="1.8"/>
         ${pill(440, 52, 140, 'Scheitellappen', p.teal, p.bg, p.text)}
       </g>
       <!-- Occipital lobe -->
       <g ${partAttrs('okzipital', o.highlight)}>
         <path d="M406 138 C430 168 424 212 384 226 L342 184 Z" fill="${p.amberNode}" stroke="${p.amber}" stroke-width="2.4"/>
         <circle class="ps-pulse" style="animation-delay:0.7s" cx="390" cy="184" r="6.5" fill="${p.amber}"/>
+        <line x1="440" y1="163" x2="394" y2="184" stroke="${p.amber}" stroke-width="1.8"/>
         ${pill(440, 152, 144, 'Hinterhaupt (Sehen)', p.amber, p.bg, p.text)}
       </g>
       <!-- Temporal lobe -->
       <g ${partAttrs('temporal', o.highlight)}>
         <path d="M168 178 L342 184 L360 226 C296 238 206 230 168 178 Z" fill="${p.violetSoft}" stroke="${p.violet}" stroke-width="2.4"/>
         <circle class="ps-pulse" style="animation-delay:1.0s" cx="268" cy="204" r="6.5" fill="${p.violet}"/>
+        <line x1="154" y1="217" x2="258" y2="204" stroke="${p.violet}" stroke-width="1.8"/>
         ${pill(16, 206, 138, 'Schläfenlappen', p.violet, p.bg, p.text)}
       </g>
       <!-- Cerebellum -->
       <g ${partAttrs('kleinhirn', o.highlight)}>
         <ellipse cx="362" cy="252" rx="44" ry="26" fill="${p.berryNode}" stroke="${p.berry}" stroke-width="2.4"/>
         <path d="M326 248 Q362 238 398 248 M330 258 Q362 248 394 258" fill="none" stroke="${p.berry}" stroke-width="1.5"/>
+        <line x1="436" y1="255" x2="398" y2="252" stroke="${p.berry}" stroke-width="1.8"/>
+        <circle cx="398" cy="252" r="3.5" fill="${p.berry}" stroke="${p.bg}" stroke-width="1.2"/>
         ${pill(436, 244, 142, 'Kleinhirn', p.berry, p.bg, p.text)}
       </g>
       <!-- Brainstem -->
       <g ${partAttrs('hirnstamm', o.highlight)}>
         <path d="M292 228 L322 228 L330 304 L298 304 Z" fill="${p.amberSoft}" stroke="${p.amber}" stroke-width="2.2"/>
+        <line x1="164" y1="289" x2="306" y2="274" stroke="${p.amber}" stroke-width="1.8"/>
+        <circle cx="306" cy="274" r="3.5" fill="${p.amber}" stroke="${p.bg}" stroke-width="1.2"/>
         ${pill(16, 278, 148, 'Hirnstamm (Reflexe)', p.amber, p.bg, p.text)}
-        <line x1="164" y1="289" x2="296" y2="278" stroke="${p.amber}" stroke-width="1.4" stroke-dasharray="4 3"/>
       </g>
     `,
   },

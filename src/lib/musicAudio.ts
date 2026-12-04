@@ -3,10 +3,10 @@
  * - Real Yamaha C5 Grand Piano multi-samples (Salamander Grand Piano V3, 21 keys A1–C7, CC-BY-3.0)
  *   with automatic ±1-semitone pitch interpolation, stereo soundboard imaging & concert-hall convolution reverb
  * - Seamless physical-modeling fallback while samples warm up (zero latency on very first keypress)
- * - Selectable voices: 'grand' (Yamaha C5 Konzertflügel), 'rhodes' (E-Piano), 'warm' (Weicher Synth)
+ * - Selectable voices: 'grand' (Yamaha C5 Konzertflügel), 'rhodes' (E-Piano), 'warm' (Weicher Synth), plus Studio Pack ('guitar', 'strings')
  * - Sustain pedal support & crisp wooden metronome click
  */
-export type PianoVoice = 'grand' | 'rhodes' | 'warm';
+export type PianoVoice = 'grand' | 'rhodes' | 'warm' | 'guitar' | 'strings';
 
 export type PianoSampleKey = { note: string; midi: number };
 
@@ -266,16 +266,38 @@ export function playNote(midi: number, delay = 0, duration = 1.25, volume = 0.24
 
   const lp = a.createBiquadFilter();
   lp.type = 'lowpass';
-  const brightPeak = voice === 'grand' ? Math.min(9000, f0 * 9) : voice === 'rhodes' ? Math.min(5200, f0 * 6) : Math.min(3200, f0 * 4);
-  const brightTail = voice === 'grand' ? Math.min(2600, f0 * 2.8) : voice === 'rhodes' ? Math.min(1800, f0 * 2.2) : Math.min(1400, f0 * 1.8);
+  const brightPeak =
+    voice === 'grand'
+      ? Math.min(9000, f0 * 9)
+      : voice === 'guitar'
+        ? Math.min(6200, f0 * 7)
+        : voice === 'rhodes'
+          ? Math.min(5200, f0 * 6)
+          : voice === 'strings'
+            ? Math.min(2800, f0 * 3.2)
+            : Math.min(3200, f0 * 4);
+  const brightTail =
+    voice === 'grand'
+      ? Math.min(2600, f0 * 2.8)
+      : voice === 'guitar'
+        ? Math.min(1150, f0 * 1.9)
+        : voice === 'rhodes'
+          ? Math.min(1800, f0 * 2.2)
+          : voice === 'strings'
+            ? Math.min(2200, f0 * 2.6)
+            : Math.min(1400, f0 * 1.8);
   lp.frequency.setValueAtTime(brightPeak, t);
-  lp.frequency.exponentialRampToValueAtTime(Math.max(220, brightTail), t + Math.min(0.55, dur * 0.45));
-  lp.Q.value = voice === 'rhodes' ? 1.4 : 0.7;
+  lp.frequency.exponentialRampToValueAtTime(Math.max(220, brightTail), t + Math.min(0.65, dur * 0.5));
+  lp.Q.value = voice === 'rhodes' ? 1.4 : voice === 'guitar' ? 1.1 : 0.7;
 
   const out = a.createGain();
   out.gain.setValueAtTime(0.0001, t);
-  out.gain.linearRampToValueAtTime(volume, t + (voice === 'warm' ? 0.045 : 0.009));
-  out.gain.exponentialRampToValueAtTime(volume * (voice === 'rhodes' ? 0.48 : 0.36), t + 0.28);
+  const atk = voice === 'strings' ? 0.16 : voice === 'warm' ? 0.045 : voice === 'guitar' ? 0.004 : 0.009;
+  out.gain.linearRampToValueAtTime(volume, t + atk);
+  out.gain.exponentialRampToValueAtTime(
+    volume * (voice === 'strings' ? 0.72 : voice === 'guitar' ? 0.28 : voice === 'rhodes' ? 0.48 : 0.36),
+    t + (voice === 'strings' ? Math.max(0.35, dur * 0.55) : 0.28),
+  );
   out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
   lp.connect(out);
@@ -298,11 +320,25 @@ export function playNote(midi: number, delay = 0, duration = 1.25, volume = 0.24
             ['sine', 7, 0, 0.07],
             ['triangle', 1, -2.5, 0.22],
           ]
-        : [
-            ['sawtooth', 1, -5, 0.42],
-            ['sawtooth', 1, 5, 0.42],
-            ['sine', 0.5, 0, 0.35],
-          ];
+        : voice === 'guitar'
+          ? [
+              ['triangle', 1, 0, 0.95],
+              ['sawtooth', 1, 1.5, 0.28],
+              ['sine', 2, -1.2, 0.36],
+              ['sine', 3, 1.8, 0.18],
+            ]
+          : voice === 'strings'
+            ? [
+                ['sawtooth', 1, -8, 0.32],
+                ['sawtooth', 1, 8, 0.32],
+                ['triangle', 1, 0, 0.35],
+                ['sawtooth', 2, 4, 0.12],
+              ]
+            : [
+                ['sawtooth', 1, -5, 0.42],
+                ['sawtooth', 1, 5, 0.42],
+                ['sine', 0.5, 0, 0.35],
+              ];
 
   for (const [type, mult, detune, amp] of partials) {
     const o = a.createOscillator();

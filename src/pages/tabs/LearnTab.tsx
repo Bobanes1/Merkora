@@ -53,6 +53,7 @@ import { useSwipe } from '../../components/useSwipe';
 import { htmlSpeech } from '../../lib/speechText';
 import { speak, stopSpeaking } from '../../lib/speech';
 import { CardEditor } from './CardsTab';
+import { ActionCardEmbed } from '../../components/ActionCardEmbed';
 
 /** Explanations already asked for in this session. */
 const explainMemo = new Map<string, string>();
@@ -115,6 +116,7 @@ export default function LearnTab({
   const [transferBusy, setTransferBusy] = useState(false);
   const [analogy, setAnalogy] = useState('');
   const [compareDone, setCompareDone] = useState(false);
+  const [actionRec, setActionRec] = useState<Rating | null>(null);
   const autoRead = useStore((s) => !!s.data.settings.speechAuto);
   // Pip's reactions: streaks, cards that finally sit, half time, last cards …
   const [run, setRun] = useState({ streak: 0, misses: 0, firstTry: 0, seen: new Set<string>() });
@@ -185,6 +187,7 @@ export default function LearnTab({
     setAnalogy('');
     setCompareDone(false);
     setSourceOpen(false);
+    setActionRec(null);
     setError('');
   };
 
@@ -755,6 +758,15 @@ export default function LearnTab({
         ) : (
           <CardContent text={flipped && clozeFrontFilled ? clozeFrontFilled : shownQuestion} html={card.html} look={lookOf(deck, card)} className="fc-front" />
         )}
+        {card.action && (
+          <ActionCardEmbed
+            action={card.action}
+            onRecommendRating={(r) => {
+              setActionRec(r);
+              setFlipped(true);
+            }}
+          />
+        )}
         {!flipped && card.hint && (
           <div className="fc-clue" onClick={(e) => e.stopPropagation()}>
             {showHint ? (
@@ -874,17 +886,20 @@ export default function LearnTab({
 
       {flipped ? (
         <div className="rate-row">
-          {RATINGS.map((r) => (
-            <button
-              type="button"
-              key={r.value}
-              className={`rate ${r.cls} ${grade && grade.score === r.value ? 'suggested' : ''}`}
-              onClick={() => rate(r.value)}
-            >
-              <b>{r.label}</b>
-              <small>{mode === 'due' ? preview(card.srs, r.value) : `Taste ${r.key}`}</small>
-            </button>
-          ))}
+          {RATINGS.map((r) => {
+            const isRec = (grade && grade.score === r.value) || actionRec === r.value;
+            return (
+              <button
+                type="button"
+                key={r.value}
+                className={`rate ${r.cls} ${isRec ? 'suggested' : ''}`}
+                onClick={() => rate(r.value)}
+              >
+                <b>{r.label}</b>
+                <small>{actionRec === r.value ? 'Praxis ✓' : mode === 'due' ? preview(card.srs, r.value) : `Taste ${r.key}`}</small>
+              </button>
+            );
+          })}
         </div>
       ) : (
         <div className="row-gap center">

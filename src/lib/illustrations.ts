@@ -789,3 +789,50 @@ export function illustrationMotion(icon?: string, subject?: string): Illustratio
   return 'idle';
 }
 
+/**
+ * Returns exact SVG canvas coordinates & palette tone (1=teal, 2=berry, 3=amber, 4=blue)
+ * inside a scaled callout motif when per-part anatomy is known (e.g. eukaryotic cell).
+ */
+export function calloutAnchorForPart(
+  icon: string | undefined,
+  subject: string | undefined,
+  partText: string,
+  isLeft: boolean,
+  artX: number,
+  artY: number,
+  artW: number,
+  artH: number,
+): { x: number; y: number; tone?: number } | null {
+  const match = resolveIllustration(icon, subject);
+  if (match?.kind !== 'art') return null;
+
+  const scale = Math.min(artW / 120, artH / 80);
+  const dx = artX + (artW - 120 * scale) / 2;
+  const dy = artY + (artH - 80 * scale) / 2;
+  const toWorld = (lx: number, ly: number, tone?: number) => ({
+    x: Math.round((dx + lx * scale) * 10) / 10,
+    y: Math.round((dy + ly * scale) * 10) / 10,
+    ...(tone !== undefined ? { tone } : {}),
+  });
+
+  const q = norm(partText);
+  if (match.key === 'zelle') {
+    if (q.includes('kern') || q.includes('nukleus') || q.includes('dna') || q.includes('erbgut')) {
+      return toWorld(isLeft ? 44 : 68, 39, 2); // Pink/berry nucleus
+    }
+    if (q.includes('mitochondr') || q.includes('atp') || q.includes('kraftwerk') || q.includes('energie')) {
+      return toWorld(isLeft ? 38 : 79, isLeft ? 51 : 33, 3); // Amber mitochondrion
+    }
+    if (q.includes('ribosom') || q.includes('protein')) {
+      return toWorld(isLeft ? 40 : 76, isLeft ? 28 : 52, 4); // Blue ribosome dot
+    }
+    if (q.includes('membran') || q.includes('huelle') || q.includes('wand')) {
+      return toWorld(isLeft ? 27 : 95, isLeft ? 42 : 46, 1); // Teal membrane
+    }
+    if (q.includes('zytoplasma') || q.includes('plasma') || q.includes('fluessigkeit') || q.includes('golgi')) {
+      return toWorld(isLeft ? 46 : 70, 56, 1);
+    }
+  }
+  return null;
+}
+

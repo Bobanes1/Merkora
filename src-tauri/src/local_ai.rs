@@ -1,0 +1,960 @@
+//! Merkora Local AI (desktop): downloads the official llama.cpp server binary + curated GGUF models
+//! on demand into Merkora's data folder, manages a lazy localhost OpenAI-compatible daemon with random
+//! session token and auto-sleep, and cleans up cleanly on app exit.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAiModelInfo {
+    pub id: String,
+    pub label: String,
+    pub tier: String,
+    pub size_mb: u32,
+    pub min_ram_gb: u32,
+    pub recommended: bool,
+    pub desc: String,
+    pub installed: bool,
+    pub partial_mb: u32,
+    pub custom: bool,
+    pub path: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAiHardware {
+    pub ram_gb: u32,
+    pub cpu_cores: u32,
+    pub gpu_backend: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAiStatus {
+    pub supported: bool,
+    pub engine_installed: bool,
+    pub running: bool,
+    pub active_model_id: Option<String>,
+    pub active_backend: Option<String>,
+    pub hardware: LocalAiHardware,
+    pub catalog: Vec<LocalAiModelInfo>,
+    pub disk_used_mb: u32,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAiProgress {
+    pub model_id: String,
+    pub stage: String,
+    pub progress: f64,
+    pub mb_done: u32,
+    pub mb_total: u32,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAiReady {
+    pub base_url: String,
+    pub token: String,
+    pub model_id: String,
+    pub backend: String,
+}
+
+struct CuratedModel {
+    id: &'static str,
+    label: &'static str,
+    tier: &'static str,
+    size_mb: u32,
+    min_ram_gb: u32,
+    recommended: bool,
+    desc: &'static str,
+    url: &'static str,
+}
+
+const CURATED_MODELS: &[CuratedModel] = &[
+    CuratedModel {
+        id: "qwen2.5-3b-q4",
+        label: "Qwen 2.5 · 3B Kompakt",
+        tier: "Kompakt",
+        size_mb: 2010,
+        min_ram_gb: 8,
+        recommended: true,
+        desc: "Schnell auf nahezu jedem Laptop – ideal für Karteikarten, Erklärungen, Quiz & Pip-Chat.",
+        url: "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+    },
+    CuratedModel {
+        id: "qwen2.5-7b-q4",
+        label: "Qwen 2.5 · 7B Standard",
+        tier: "Empfohlen",
+        size_mb: 4680,
+        min_ram_gb: 16,
+        recommended: false,
+        desc: "Starke Qualität für komplette Skill-Lernpfade, JSON-Diagramme, Fallstudien & Probeprüfungen.",
+        url: "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m.gguf",
+    },
+    CuratedModel {
+        id: "qwen2.5-14b-q4",
+        label: "Qwen 2.5 · 14B Profi",
+        tier: "Profi",
+        size_mb: 8990,
+        min_ram_gb: 24,
+        recommended: false,
+        desc: "Höchste Offline-Qualität für komplexe Analysen, Jura, Code & Uni-Niveau (GPU ≥ 10 GB VRAM empfohlen).",
+        url: "https://huggingface.co/Qwen/Qwen2.5-14B-Instruct-GGUF/resolve/main/qwen2.5-14b-instruct-q4_k_m.gguf",
+    },
+];
+
+#[derive(Serialize, Deserialize, Clone)]
+struct CustomModelEntry {
+    id: String,
+    label: String,
+    path: String,
+    size_mb: u32,
+}
+
+fn root_dir() -> PathBuf {
+    crate::storage::data_dir().join("local_ai")
+}
+
+fn engine_dir() -> PathBuf {
+    root_dir().join("bin")
+}
+
+fn models_dir() -> PathBuf {
+    root_dir().join("models")
+}
+
+fn custom_registry_path() -> PathBuf {
+    root_dir().join("custom_models.json")
+}
+
+fn load_custom_models() -> Vec<CustomModelEntry> {
+    let Ok(text) = std::fs::read_to_string(custom_registry_path()) else {
+        return Vec::new();
+    };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+fn save_custom_models(entries: &[CustomModelEntry]) -> Result<(), String> {
+    std::fs::create_dir_all(root_dir()).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(entries).map_err(|e| e.to_string())?;
+    std::fs::write(custom_registry_path(), json).map_err(|e| e.to_string())
+}
+
+fn find_server_bin(dir: &Path, depth: u32) -> Option<PathBuf> {
+    let exe = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
+    let direct = dir.join(exe);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    if depth >= 3 {
+        return None;
+    }
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    dirs.sort();
+    dirs.iter().find_map(|p| find_server_bin(p, depth + 1))
+}
+
+pub fn server_bin() -> Option<PathBuf> {
+    find_server_bin(&engine_dir(), 0)
+}
+
+fn detect_ram_gb() -> u32 {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct MemoryStatusEx {
+            dw_length: u32,
+            dw_memory_load: u32,
+            ull_total_phys: u64,
+            ull_avail_phys: u64,
+            ull_total_page_file: u64,
+            ull_avail_page_file: u64,
+            ull_total_virtual: u64,
+            ull_avail_virtual: u64,
+            ull_avail_extended_virtual: u64,
+        }
+        extern "system" {
+            fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut st = MemoryStatusEx {
+            dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            dw_memory_load: 0,
+            ull_total_phys: 0,
+            ull_avail_phys: 0,
+            ull_total_page_file: 0,
+            ull_avail_page_file: 0,
+            ull_total_virtual: 0,
+            ull_avail_virtual: 0,
+            ull_avail_extended_virtual: 0,
+        };
+        let ok = unsafe { GlobalMemoryStatusEx(&mut st) };
+        if ok != 0 && st.ull_total_phys > 0 {
+            return ((st.ull_total_phys as f64) / (1024.0 * 1024.0 * 1024.0)).round() as u32;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(info) = std::fs::read_to_string("/proc/meminfo") {
+            for line in info.lines() {
+                if let Some(rest) = line.strip_prefix("MemTotal:") {
+                    let kb: u64 = rest
+                        .split_whitespace()
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0);
+                    if kb > 0 {
+                        return ((kb as f64) / (1024.0 * 1024.0)).round() as u32;
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = std::process::Command::new("sysctl").args(["-n", "hw.memsize"]).output() {
+            if let Ok(s) = std::str::from_utf8(&out.stdout) {
+                if let Ok(bytes) = s.trim().parse::<u64>() {
+                    return ((bytes as f64) / (1024.0 * 1024.0 * 1024.0)).round() as u32;
+                }
+            }
+        }
+    }
+    16
+}
+
+fn detect_gpu_backend() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        if std::env::consts::ARCH == "aarch64" {
+            return "metal".into();
+        }
+    }
+    #[cfg(windows)]
+    {
+        let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+        if Path::new(&sys_root).join("System32").join("vulkan-1.dll").is_file() {
+            return "vulkan".into();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if Path::new("/usr/lib/x86_64-linux-gnu/libvulkan.so.1").is_file()
+            || Path::new("/usr/lib/libvulkan.so.1").is_file()
+        {
+            return "vulkan".into();
+        }
+    }
+    "cpu".into()
+}
+
+pub fn detect_hardware() -> LocalAiHardware {
+    let cpu_cores = std::thread::available_parallelism()
+        .map(|n| n.get() as u32)
+        .unwrap_or(4);
+    LocalAiHardware {
+        ram_gb: detect_ram_gb(),
+        cpu_cores,
+        gpu_backend: detect_gpu_backend(),
+    }
+}
+
+fn model_file_path(id: &str) -> Option<PathBuf> {
+    if CURATED_MODELS.iter().any(|m| m.id == id) {
+        let p = models_dir().join(format!("{id}.gguf"));
+        if p.is_file() {
+            return Some(p);
+        }
+        return None;
+    }
+    load_custom_models()
+        .into_iter()
+        .find(|c| c.id == id)
+        .map(|c| PathBuf::from(c.path))
+        .filter(|p| p.is_file())
+}
+
+fn dir_size_mb(dir: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut bytes = 0u64;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            bytes = bytes.saturating_add(dir_size_mb(&p) * 1024 * 1024);
+        } else if let Ok(m) = entry.metadata() {
+            bytes = bytes.saturating_add(m.len());
+        }
+    }
+    bytes / (1024 * 1024)
+}
+
+#[cfg(desktop)]
+struct DaemonState {
+    child: Option<std::process::Child>,
+    port: u16,
+    token: String,
+    model_id: String,
+    backend: String,
+    last_used: std::time::Instant,
+}
+
+#[cfg(desktop)]
+static DAEMON: once_cell::sync::Lazy<std::sync::Mutex<Option<DaemonState>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+
+static DOWNLOAD_CANCEL: AtomicBool = AtomicBool::new(false);
+
+#[cfg(desktop)]
+async fn sleep_ms(ms: u64) {
+    let dur = std::time::Duration::from_millis(ms);
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(dur)).await;
+}
+
+pub fn cancel_download() {
+    DOWNLOAD_CANCEL.store(true, Ordering::SeqCst);
+}
+
+pub fn status() -> LocalAiStatus {
+    let supported = cfg!(not(any(target_os = "android", target_os = "ios")));
+    let hardware = detect_hardware();
+    let mdir = models_dir();
+
+    let mut catalog: Vec<LocalAiModelInfo> = CURATED_MODELS
+        .iter()
+        .map(|m| {
+            let final_path = mdir.join(format!("{}.gguf", m.id));
+            let part_path = mdir.join(format!("{}.gguf.part", m.id));
+            let installed = final_path.is_file();
+            let partial_mb = part_path
+                .metadata()
+                .map(|mt| (mt.len() / (1024 * 1024)) as u32)
+                .unwrap_or(0);
+            LocalAiModelInfo {
+                id: m.id.into(),
+                label: m.label.into(),
+                tier: m.tier.into(),
+                size_mb: m.size_mb,
+                min_ram_gb: m.min_ram_gb,
+                recommended: m.recommended,
+                desc: m.desc.into(),
+                installed,
+                partial_mb: if installed { 0 } else { partial_mb },
+                custom: false,
+                path: installed.then(|| final_path.to_string_lossy().into_owned()),
+            }
+        })
+        .collect();
+
+    for c in load_custom_models() {
+        let p = Path::new(&c.path);
+        let installed = p.is_file();
+        catalog.push(LocalAiModelInfo {
+            id: c.id,
+            label: c.label,
+            tier: "Eigenes GGUF".into(),
+            size_mb: c.size_mb,
+            min_ram_gb: 8,
+            recommended: false,
+            desc: format!("Verknüpfte lokale GGUF-Datei: {}", c.path),
+            installed,
+            partial_mb: 0,
+            custom: true,
+            path: Some(c.path),
+        });
+    }
+
+    #[cfg(desktop)]
+    let (running, active_model_id, active_backend) = {
+        let mut guard = DAEMON.lock().unwrap();
+        let mut active: Option<(String, String)> = None;
+        if let Some(st) = guard.as_mut() {
+            let alive = st
+                .child
+                .as_mut()
+                .map(|ch| matches!(ch.try_wait(), Ok(None)))
+                .unwrap_or(false);
+            if alive {
+                active = Some((st.model_id.clone(), st.backend.clone()));
+            } else {
+                *guard = None;
+            }
+        }
+        match active {
+            Some((mid, bk)) => (true, Some(mid), Some(bk)),
+            None => (false, None, None),
+        }
+    };
+    #[cfg(mobile)]
+    let (running, active_model_id, active_backend) = (false, None, None);
+
+    LocalAiStatus {
+        supported,
+        engine_installed: server_bin().is_some(),
+        running,
+        active_model_id,
+        active_backend,
+        hardware,
+        catalog,
+        disk_used_mb: dir_size_mb(&root_dir()) as u32,
+    }
+}
+
+#[cfg(desktop)]
+static HTTP_CLIENT: once_cell::sync::Lazy<reqwest::Client> = once_cell::sync::Lazy::new(|| {
+    reqwest::Client::builder()
+        .user_agent(concat!("Merkora/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .no_gzip()
+        .build()
+        .expect("local ai http client")
+});
+
+#[cfg(desktop)]
+async fn download_with_cancel(
+    url: &str,
+    dest_part: &Path,
+    resume_existing: bool,
+    fallback_total: u64,
+    on_bytes: impl Fn(u64, u64),
+) -> Result<u64, String> {
+    use std::io::{Seek, SeekFrom, Write};
+    if let Some(parent) = dest_part.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut file = if resume_existing && dest_part.is_file() {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(dest_part)
+            .map_err(|e| e.to_string())?
+    } else {
+        std::fs::File::create(dest_part).map_err(|e| e.to_string())?
+    };
+
+    let mut got = if resume_existing {
+        file.metadata().map(|m| m.len()).unwrap_or(0)
+    } else {
+        0
+    };
+    file.seek(SeekFrom::Start(got)).map_err(|e| e.to_string())?;
+
+    let mut failures = 0u32;
+    let mut known_total = fallback_total;
+
+    loop {
+        if DOWNLOAD_CANCEL.load(Ordering::SeqCst) {
+            return Err("Download abgebrochen.".into());
+        }
+        let mut req = HTTP_CLIENT.get(url);
+        if got > 0 {
+            req = req.header(reqwest::header::RANGE, format!("bytes={got}-"));
+        }
+        let broke: String = 'attempt: {
+            let mut res = match req.send().await {
+                Ok(r) => r,
+                Err(e) => break 'attempt e.to_string(),
+            };
+            let st = res.status();
+            if got > 0 && st == reqwest::StatusCode::PARTIAL_CONTENT {
+                if let Some(cl) = res.content_length() {
+                    known_total = got.saturating_add(cl);
+                }
+            } else if st == reqwest::StatusCode::RANGE_NOT_SATISFIABLE && got > 0 {
+                // Already downloaded completely
+                let _ = file.flush();
+                return Ok(got);
+            } else if st.is_success() {
+                if let Some(cl) = res.content_length() {
+                    known_total = cl;
+                }
+                if got > 0 {
+                    file.set_len(0).map_err(|e| e.to_string())?;
+                    file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+                    got = 0;
+                }
+            } else {
+                return Err(format!("Server meldet Status {st}"));
+            }
+            let mut last_report = got;
+            loop {
+                if DOWNLOAD_CANCEL.load(Ordering::SeqCst) {
+                    let _ = file.flush();
+                    return Err("Download abgebrochen.".into());
+                }
+                match res.chunk().await {
+                    Ok(Some(chunk)) => {
+                        if let Err(e) = file.write_all(&chunk) {
+                            return Err(format!("Konnte nicht speichern: {e}"));
+                        }
+                        got = got.saturating_add(chunk.len() as u64);
+                        if got.saturating_sub(last_report) >= 256 * 1024 || got == known_total {
+                            last_report = got;
+                            on_bytes(got, known_total);
+                        }
+                    }
+                    Ok(None) => {
+                        let _ = file.flush();
+                        on_bytes(got, known_total.max(got));
+                        return Ok(got);
+                    }
+                    Err(e) => break 'attempt e.to_string(),
+                }
+            }
+        };
+
+        failures += 1;
+        if failures >= 5 {
+            return Err(format!("Verbindung abgebrochen: {broke}"));
+        }
+        sleep_ms(800).await;
+    }
+}
+
+#[cfg(desktop)]
+#[derive(Deserialize)]
+struct GhRelease {
+    assets: Vec<GhAsset>,
+}
+
+#[cfg(desktop)]
+#[derive(Deserialize)]
+struct GhAsset {
+    name: String,
+    browser_download_url: String,
+    size: u64,
+}
+
+#[cfg(desktop)]
+fn pick_engine_asset<'a>(assets: &'a [GhAsset], gpu_backend: &str) -> Result<&'a GhAsset, String> {
+    let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
+    let candidates: Vec<&str> = match (os, arch) {
+        ("windows", "x86_64") => {
+            if gpu_backend == "vulkan" {
+                vec!["bin-win-vulkan-x64.zip", "bin-win-cpu-x64.zip", "bin-win-avx2-x64.zip"]
+            } else {
+                vec!["bin-win-cpu-x64.zip", "bin-win-avx2-x64.zip", "bin-win-vulkan-x64.zip"]
+            }
+        }
+        ("macos", "aarch64") => vec!["bin-macos-arm64.tar.gz", "bin-macos-arm64.zip"],
+        ("macos", "x86_64") => vec!["bin-macos-x64.tar.gz", "bin-macos-x64.zip"],
+        ("linux", "x86_64") => {
+            if gpu_backend == "vulkan" {
+                vec!["bin-ubuntu-vulkan-x64.tar.gz", "bin-ubuntu-x64.tar.gz", "bin-ubuntu-vulkan-x64.zip", "bin-ubuntu-x64.zip"]
+            } else {
+                vec!["bin-ubuntu-x64.tar.gz", "bin-ubuntu-x64.zip"]
+            }
+        }
+        _ => return Err("Lokale KI wird für dieses Betriebssystem/Prozessor aktuell nicht unterstützt.".into()),
+    };
+
+    for suffix in candidates {
+        if let Some(a) = assets
+            .iter()
+            .find(|a| a.name.ends_with(suffix) && a.browser_download_url.starts_with("https://github.com/ggml-org/llama.cpp/releases/download/"))
+        {
+            return Ok(a);
+        }
+    }
+    Err("Kein passendes llama.cpp Release-Paket für dieses System gefunden.".into())
+}
+
+#[cfg(desktop)]
+async fn ensure_engine(model_id: &str, on_progress: &impl Fn(LocalAiProgress)) -> Result<(), String> {
+    if server_bin().is_some() {
+        return Ok(());
+    }
+    let hw = detect_hardware();
+    on_progress(LocalAiProgress {
+        model_id: model_id.into(),
+        stage: "engine".into(),
+        progress: 0.01,
+        mb_done: 0,
+        mb_total: 40,
+    });
+
+    let rel_text = HTTP_CLIENT
+        .get("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest")
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Konnte llama.cpp Release nicht abfragen: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("GitHub Release-Abfrage fehlgeschlagen: {e}"))?
+        .text()
+        .await
+        .map_err(|e| format!("GitHub Release konnte nicht gelesen werden: {e}"))?;
+    let rel: GhRelease = serde_json::from_str(&rel_text)
+        .map_err(|e| format!("Ungültige GitHub Release-Antwort: {e}"))?;
+
+    let asset = pick_engine_asset(&rel.assets, &hw.gpu_backend)?;
+    let root = root_dir();
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let archive = root.join(format!("download-{}", asset.name));
+
+    let approx = asset.size.max(25 * 1024 * 1024);
+    download_with_cancel(&asset.browser_download_url, &archive, false, approx, |got, tot| {
+        let t = tot.max(approx);
+        on_bytes_progress(model_id, "engine", got, t, 0.0, 0.22, on_progress);
+    })
+    .await
+    .map_err(|e| {
+        let _ = std::fs::remove_file(&archive);
+        e
+    })?;
+
+    on_progress(LocalAiProgress {
+        model_id: model_id.into(),
+        stage: "unpack".into(),
+        progress: 0.23,
+        mb_done: (approx / (1024 * 1024)) as u32,
+        mb_total: (approx / (1024 * 1024)) as u32,
+    });
+
+    let name = asset.name.clone();
+    let dest = engine_dir();
+    let fresh = root.join("bin-new");
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let _ = std::fs::remove_dir_all(&fresh);
+        let r = crate::java_setup::unpack(&archive, &name, &fresh);
+        let _ = std::fs::remove_file(&archive);
+        r?;
+        let Some(_exe) = find_server_bin(&fresh, 0) else {
+            let _ = std::fs::remove_dir_all(&fresh);
+            return Err("In der geladenen Engine wurde llama-server nicht gefunden.".into());
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(meta) = std::fs::metadata(&_exe) {
+                let mut perms = meta.permissions();
+                perms.set_mode(0o755);
+                let _ = std::fs::set_permissions(&exe, perms);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dest);
+        std::fs::rename(&fresh, &dest).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    Ok(())
+}
+
+#[cfg(desktop)]
+fn on_bytes_progress(
+    model_id: &str,
+    stage: &str,
+    got: u64,
+    total: u64,
+    base: f64,
+    span: f64,
+    cb: &impl Fn(LocalAiProgress),
+) {
+    let frac = if total > 0 { (got as f64 / total as f64).clamp(0.0, 1.0) } else { 0.0 };
+    cb(LocalAiProgress {
+        model_id: model_id.into(),
+        stage: stage.into(),
+        progress: (base + frac * span).clamp(0.0, 1.0),
+        mb_done: (got / (1024 * 1024)) as u32,
+        mb_total: (total / (1024 * 1024)) as u32,
+    });
+}
+
+#[cfg(desktop)]
+pub async fn install_model(model_id: &str, on_progress: impl Fn(LocalAiProgress)) -> Result<LocalAiStatus, String> {
+    let model = CURATED_MODELS
+        .iter()
+        .find(|m| m.id == model_id)
+        .ok_or_else(|| format!("Unbekanntes Modell: {model_id}"))?;
+
+    DOWNLOAD_CANCEL.store(false, Ordering::SeqCst);
+
+    let need_engine = server_bin().is_none();
+    if need_engine {
+        ensure_engine(model_id, &on_progress).await?;
+    }
+
+    let base_p = if need_engine { 0.25 } else { 0.0 };
+    let span_p = 1.0 - base_p;
+    let mdir = models_dir();
+    std::fs::create_dir_all(&mdir).map_err(|e| e.to_string())?;
+    let part = mdir.join(format!("{}.gguf.part", model.id));
+    let final_path = mdir.join(format!("{}.gguf", model.id));
+    let approx_bytes = u64::from(model.size_mb) * 1024 * 1024;
+
+    if !final_path.is_file() {
+        download_with_cancel(model.url, &part, true, approx_bytes, |got, tot| {
+            on_bytes_progress(model.id, "model", got, tot.max(approx_bytes), base_p, span_p, &on_progress);
+        })
+        .await?;
+
+        std::fs::rename(&part, &final_path).map_err(|e| format!("Konnte Modell nicht abschließen: {e}"))?;
+    }
+
+    on_progress(LocalAiProgress {
+        model_id: model.id.into(),
+        stage: "done".into(),
+        progress: 1.0,
+        mb_done: model.size_mb,
+        mb_total: model.size_mb,
+    });
+
+    Ok(status())
+}
+
+#[cfg(desktop)]
+pub fn import_custom_gguf(raw_path: &str) -> Result<LocalAiStatus, String> {
+    let path = Path::new(raw_path.trim());
+    if !path.is_file() {
+        return Err("Die ausgewählte .gguf-Datei existiert nicht.".into());
+    }
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ext != "gguf" {
+        return Err("Bitte wähle eine gültige .gguf-Modelldatei aus.".into());
+    }
+    let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let canon_str = canon.to_string_lossy().into_owned();
+    let size_mb = path
+        .metadata()
+        .map(|m| (m.len() / (1024 * 1024)) as u32)
+        .unwrap_or(0);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Eigenes Modell")
+        .to_string();
+
+    let mut list = load_custom_models();
+    if !list.iter().any(|x| x.path == canon_str) {
+        let id = format!("custom-{}", uuid::Uuid::new_v4().simple().to_string().chars().take(8).collect::<String>());
+        list.push(CustomModelEntry {
+            id,
+            label: stem,
+            path: canon_str,
+            size_mb,
+        });
+        save_custom_models(&list)?;
+    }
+    Ok(status())
+}
+
+#[cfg(desktop)]
+pub fn remove_model(model_id: &str) -> Result<LocalAiStatus, String> {
+    {
+        let active = DAEMON.lock().unwrap().as_ref().map(|d| d.model_id == model_id).unwrap_or(false);
+        if active {
+            stop_server();
+        }
+    }
+    if CURATED_MODELS.iter().any(|m| m.id == model_id) {
+        let p = models_dir().join(format!("{model_id}.gguf"));
+        let part = models_dir().join(format!("{model_id}.gguf.part"));
+        let _ = std::fs::remove_file(p);
+        let _ = std::fs::remove_file(part);
+    } else {
+        let mut list = load_custom_models();
+        list.retain(|c| c.id != model_id);
+        save_custom_models(&list)?;
+    }
+    Ok(status())
+}
+
+#[cfg(desktop)]
+pub fn uninstall_all() -> Result<LocalAiStatus, String> {
+    cancel_download();
+    stop_server();
+    let r = root_dir();
+    if r.exists() {
+        std::fs::remove_dir_all(&r).map_err(|e| format!("Konnte Lokale KI nicht entfernen: {e}"))?;
+    }
+    Ok(status())
+}
+
+#[cfg(desktop)]
+pub fn stop_server() {
+    let mut guard = DAEMON.lock().unwrap();
+    if let Some(mut st) = guard.take() {
+        if let Some(mut ch) = st.child.take() {
+            let _ = ch.kill();
+            let _ = ch.wait();
+        }
+    }
+}
+
+pub fn shutdown() {
+    #[cfg(desktop)]
+    {
+        cancel_download();
+        stop_server();
+    }
+}
+
+#[cfg(desktop)]
+fn spawn_llama_process(bin: &Path, model_path: &Path, port: u16, token: &str, use_gpu: bool) -> Result<std::process::Child, String> {
+    let mut cmd = std::process::Command::new(bin);
+    cmd.arg("--model")
+        .arg(model_path)
+        .arg("--host")
+        .arg("127.0.0.1")
+        .arg("--port")
+        .arg(port.to_string())
+        .arg("--api-key")
+        .arg(token)
+        .arg("--ctx-size")
+        .arg("8192")
+        .arg("-ngl")
+        .arg(if use_gpu { "99" } else { "0" })
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    cmd.spawn().map_err(|e| format!("Konnte llama-server nicht starten: {e}"))
+}
+
+#[cfg(desktop)]
+pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, String> {
+    let model_id = if !requested_model_id.trim().is_empty() && model_file_path(requested_model_id).is_some() {
+        requested_model_id.trim().to_string()
+    } else {
+        status()
+            .catalog
+            .into_iter()
+            .find(|m| m.installed)
+            .map(|m| m.id)
+            .ok_or_else(|| "Kein lokales KI-Modell installiert. Lade zuerst ein Modell unter Einstellungen › Pakete & Lokale KI.".to_string())?
+    };
+
+    // Fast path: already running with the requested model
+    {
+        let mut guard = DAEMON.lock().unwrap();
+        if let Some(st) = guard.as_mut() {
+            let alive = st
+                .child
+                .as_mut()
+                .map(|c| matches!(c.try_wait(), Ok(None)))
+                .unwrap_or(false);
+            if alive && st.model_id == model_id {
+                st.last_used = std::time::Instant::now();
+                return Ok(LocalAiReady {
+                    base_url: format!("http://127.0.0.1:{}/v1", st.port),
+                    token: st.token.clone(),
+                    model_id: st.model_id.clone(),
+                    backend: st.backend.clone(),
+                });
+            }
+        }
+    }
+
+    // Stop any previous daemon before loading another model
+    stop_server();
+
+    let bin = server_bin().ok_or_else(|| "Die lokale KI-Engine fehlt. Lade ein Modell neu herunter.".to_string())?;
+    let model_path = model_file_path(&model_id)
+        .ok_or_else(|| format!("Modelldatei für „{model_id}“ wurde nicht gefunden."))?;
+
+    let hw = detect_hardware();
+    let try_gpu_first = hw.gpu_backend != "cpu";
+    let attempts: &[(&str, bool)] = if try_gpu_first {
+        &[(hw.gpu_backend.as_str(), true), ("cpu", false)]
+    } else {
+        &[("cpu", false)]
+    };
+
+    let mut last_err = String::new();
+
+    for &(backend_name, use_gpu) in attempts {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .map_err(|e| e.to_string())?
+            .local_addr()
+            .map_err(|e| e.to_string())?
+            .port();
+        let token = uuid::Uuid::new_v4().to_string();
+        let mut child = spawn_llama_process(&bin, &model_path, port, &token, use_gpu)?;
+
+        let health_url = format!("http://127.0.0.1:{port}/health");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        let mut ready = false;
+
+        while std::time::Instant::now() < deadline {
+            if let Ok(Some(ex)) = child.try_wait() {
+                last_err = format!("Server beendete sich mit Code {ex} ({backend_name})");
+                break;
+            }
+            if let Ok(res) = HTTP_CLIENT.get(&health_url).send().await {
+                if res.status().is_success() {
+                    ready = true;
+                    break;
+                }
+            }
+            sleep_ms(300).await;
+        }
+
+        if ready {
+            {
+                let mut guard = DAEMON.lock().unwrap();
+                *guard = Some(DaemonState {
+                    child: Some(child),
+                    port,
+                    token: token.clone(),
+                    model_id: model_id.clone(),
+                    backend: backend_name.to_string(),
+                    last_used: std::time::Instant::now(),
+                });
+            }
+            // Spawn idle watchdog (10 min auto-sleep to free RAM)
+            let watch_port = port;
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    sleep_ms(60_000).await;
+                    let should_stop = {
+                        let guard = DAEMON.lock().unwrap();
+                        match guard.as_ref() {
+                            Some(st) if st.port == watch_port => {
+                                st.last_used.elapsed() >= std::time::Duration::from_secs(600)
+                            }
+                            _ => return,
+                        }
+                    };
+                    if should_stop {
+                        stop_server();
+                        return;
+                    }
+                }
+            });
+
+            return Ok(LocalAiReady {
+                base_url: format!("http://127.0.0.1:{port}/v1"),
+                token,
+                model_id,
+                backend: backend_name.to_string(),
+            });
+        }
+
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    Err(if last_err.is_empty() {
+        "Lokaler KI-Server hat nicht rechtzeitig geantwortet.".into()
+    } else {
+        last_err
+    })
+}

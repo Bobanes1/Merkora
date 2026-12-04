@@ -2519,6 +2519,22 @@ console.log('Bildhafte Erklärgrafiken (forces, scene, callout, illustration)');
   ok(callout?.type === 'callout' && callout.parts.length === 4 && D.diagramLabels(callout).length === 4, 'callout: Teile & 4 Quiz-Labels');
   checkClean(D.layoutDiagram(callout), 'callout 4 Teile');
 
+  const ILLU = await import('../src/lib/illustrations');
+  const nucAnchor = ILLU.calloutAnchorForPart('zelle', 'Tierzelle', 'Zellkern', true, 218, 30, 164, 112);
+  const mitoAnchor = ILLU.calloutAnchorForPart('zelle', 'Tierzelle', 'Mitochondrien', false, 218, 30, 164, 112);
+  const SS_BIO = await import('../src/lib/starterSkills');
+  const bioSkill = SS_BIO.STARTER_SKILLS.find((m) => m.id === 'starter-biology')!.build(1);
+  const bioFig = bioSkill.stages[0].lessons[0].set.figures?.[0]?.diagram;
+  ok(
+    !!nucAnchor &&
+      nucAnchor.tone === 2 &&
+      !!mitoAnchor &&
+      mitoAnchor.tone === 3 &&
+      bioFig?.type === 'preset' &&
+      bioFig.preset === 'zelle',
+    'Zelle: Organellen-Anker treffen Kern (pink)/Mitochondrien (gelb) & Biologie-Starter nutzt präzises Zell-Preset',
+  );
+
   const ill = D.parseDiagram({
     type: 'svg',
     title: 'Tragfläche',
@@ -3624,14 +3640,17 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const uniqueIds = new Set(TC.TOOL_CATALOG.map((t) => t.id));
   const validGroups = new Set(TC.TOOL_GROUPS.map((g) => g.id));
   ok(
-    TC.TOOL_CATALOG.length === 27 &&
-      uniqueIds.size === 27 &&
+    TC.TOOL_CATALOG.length === 30 &&
+      uniqueIds.size === 30 &&
       !uniqueIds.has('homework' as never) &&
       !uniqueIds.has('rsvp' as never) &&
       !uniqueIds.has('algo' as never) &&
       uniqueIds.has('labs') &&
+      uniqueIds.has('missions') &&
+      uniqueIds.has('cases') &&
       uniqueIds.has('focus') &&
       uniqueIds.has('trading') &&
+      uniqueIds.has('linux') &&
       uniqueIds.has('timetable') &&
       uniqueIds.has('pdftools') &&
       uniqueIds.has('physics') &&
@@ -3640,7 +3659,7 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       uniqueIds.has('diagrams') &&
       uniqueIds.has('languages') &&
       TC.TOOL_CATALOG.every((t) => validGroups.has(t.group) && t.label.trim().length > 0 && t.desc.trim().length > 0),
-    'Tools-Katalog: alle 27 Werkzeuge (Algo-Labor in Mathe-Labore fusioniert, ohne RSVP & Hausaufgaben) eindeutig mit gültiger Kategorie, Titel & Beschreibung',
+    'Tools-Katalog: alle 30 Werkzeuge (inkl. Linux-Terminal, Praxis-Missionen & Fall-Studio) eindeutig mit gültiger Kategorie, Titel & Beschreibung',
   );
   ok(
     TC.resolveToolTab(null) === 'hub' &&
@@ -3663,9 +3682,9 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       algoHits[0].id === 'labs' &&
       algoLabelHits.length === 1 &&
       algoLabelHits[0].id === 'labs' &&
-      stemHits.length === 9 &&
+      stemHits.length === 11 &&
       stemHits.every((t) => t.group === 'stem'),
-    'Tools-Filter: Suche nach Keywords (logisim, dijkstra -> labs) und Kategorie-Filter (stem = 9) arbeiten exakt',
+    'Tools-Filter: Suche nach Keywords (logisim, dijkstra -> labs) und Kategorie-Filter (stem = 11) arbeiten exakt',
   );
   const rec = TC.pushRecentTool(['code', 'todos', 'pomodoro', 'notes'], 'todos', 4);
   ok(
@@ -5487,6 +5506,319 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
       routerStopped &&
       !reachedPc3,
     'Virtueller Netzwerk-Baukasten: HTTPS+DNS, Firewall-Block auf SSH, Kabelbruch-Drop & Router-Broadcast-Isolation korrekt',
+  );
+
+  // Paket A: Adaptive Learner Blueprints
+  const BP = await import('../src/lib/learnerBlueprints');
+  const bpLang = BP.composeBlueprint('uni', ['med_bio', 'lang'], 'all');
+  const bpDefSchool = BP.defaultDomainsForProfile('school', 'school');
+  ok(
+    BP.LEARNER_DOMAINS.length === 8 &&
+      bpDefSchool.includes('school') &&
+      bpLang.domains.length === 2 &&
+      bpLang.featuredTools.includes('cases') &&
+      bpLang.featuredTools.includes('languages') &&
+      new Set(bpLang.featuredTools).size === bpLang.featuredTools.length,
+    'Adaptive Nutzer-Blueprints: alle 8 Schwerpunkte & Feature-Tool-Komposition dedupliziert',
+  );
+
+  // Paket B: Universal Lab Missions (18 offline missions across 6 engines)
+  const LM = await import('../src/lib/labMissions');
+  const netM = LM.LAB_MISSIONS.find((m): m is Extract<typeof m, { kind: 'network' }> => m.id === 'm-net-https-ssh')!;
+  const netInit = LM.createMissionNetworkState(netM);
+  const netFail = LM.verifyNetworkMission(netM, netInit.nodes, netInit.links);
+  const netFixedNodes = netInit.nodes.map((n) => (n.kind === 'firewall' ? { ...n, blockedPorts: [22] } : n));
+  const netPass = LM.verifyNetworkMission(netM, netFixedNodes, netInit.links);
+
+  const phyM = LM.LAB_MISSIONS.find((m): m is Extract<typeof m, { kind: 'physics' }> => m.id === 'm-phy-moon-shot')!;
+  const phyPass = LM.verifyPhysicsMission(phyM, { v0: 7.5, angleDeg: 45 });
+
+  const chemM = LM.LAB_MISSIONS.find((m): m is Extract<typeof m, { kind: 'chemistry' }> => m.id === 'm-chem-rust')!;
+  const chemPass = LM.verifyChemistryMission(chemM, { coeffs: [4, 3, 2] });
+  const titrM = LM.LAB_MISSIONS.find((m): m is Extract<typeof m, { kind: 'chemistry' }> => m.id === 'm-chem-titration')!;
+  const titrPass = LM.verifyChemistryMission(titrM, { baseVolumeMl: 25 });
+
+  const logicM = LM.LAB_MISSIONS.find((m): m is Extract<typeof m, { kind: 'logic' }> => m.id === 'm-log-halfadder')!;
+  const logicPass = LM.verifyLogicMission(logicM, ['XOR', 'AND']);
+
+  const m3d = LM.LAB_MISSIONS.find((m): m is Extract<typeof m, { kind: 'model3d' }> => m.kind === 'model3d')!;
+  const m3dPass = LM.verifyModel3DMission(m3d, m3d.targetHotspotIds, 0.5);
+
+  const musM = LM.LAB_MISSIONS.find((m): m is Extract<typeof m, { kind: 'music' }> => m.id === 'm-mus-cmaj')!;
+  const musPass = LM.verifyMusicMission(musM, ['C4', 'E4', 'G4']);
+  ok(
+    LM.LAB_MISSIONS.length === 18 &&
+      !netFail.passed &&
+      netPass.passed &&
+      phyPass.passed &&
+      chemPass.passed &&
+      titrPass.passed &&
+      logicPass.passed &&
+      m3dPass.passed &&
+      musPass.passed &&
+      !!LM.pickDailyMission(['cs', 'music_art'], 42),
+    'Universal Lab Missions: alle 18 Offline-Missionen über alle 6 Labor-Engines verifizierbar',
+  );
+
+  // Paket C: Fall-, Diagnose- & Entscheidungs-Studio
+  const CS = await import('../src/lib/caseSim');
+  const medC = CS.OFFLINE_CASES.find((c): c is CS.MedicalCase => c.domain === 'medicine')!;
+  const medPass = CS.evaluateMedicalCase(
+    medC,
+    medC.actions.filter((a) => a.relevant).map((a) => a.id),
+    medC.correctDiagnosis,
+    medC.correctTherapy,
+  );
+  const lawC = CS.OFFLINE_CASES.find((c): c is CS.LawCase => c.domain === 'law')!;
+  const lawPass = CS.evaluateLawCase(
+    lawC,
+    lawC.correctSteps,
+    lawC.questions.map((q) => q.correct),
+  );
+  const econCl = CS.OFFLINE_CASES.find((c): c is Extract<CS.EconCase, { mode: 'clauses' }> => c.domain === 'econ' && c.mode === 'clauses')!;
+  const econClPass = CS.evaluateContractClauses(
+    econCl,
+    econCl.clauses.filter((cl) => cl.trap).map((cl) => cl.id),
+  );
+  const econMg = CS.OFFLINE_CASES.find((c): c is Extract<CS.EconCase, { mode: 'management' }> => c.domain === 'econ' && c.mode === 'management')!;
+  const econMgEval = CS.evaluateManagementScenario(econMg, [1, 1, 1]);
+  ok(
+    CS.OFFLINE_CASES.length === 9 &&
+      medPass.passed &&
+      lawPass.passed &&
+      econClPass.passed &&
+      typeof econMgEval.kpis.budget === 'number' &&
+      !!CS.pickDailyCase(['med_bio', 'law_soc'], 7),
+    'Fall- & Entscheidungs-Studio: Medizin, Jura-Gutachtenstil, Vertragsfallen & Management-KPIs ausgewertet',
+  );
+
+  // Paket D: Sprachen-Studio Alltags-Dialoge
+  const LD = await import('../src/lib/languageDialogs');
+  const enCafe = LD.LANGUAGE_DIALOGS.find((d) => d.lang === 'en')!;
+  const frCafe = LD.LANGUAGE_DIALOGS.find((d) => d.lang === 'fr')!;
+  const evEnOk = LD.evaluateDialogTurn(enCafe.turns[0].sampleAnswer, enCafe.turns[0]);
+  const evFrAccentFree = LD.evaluateDialogTurn('Bonjour, je voudrais un cafe, sil vous plait', frCafe.turns[0]);
+  const evEmpty = LD.evaluateDialogTurn('', enCafe.turns[0]);
+  ok(
+    LD.LANGUAGE_DIALOGS.length === 8 &&
+      evEnOk.tier === 'perfect' &&
+      evFrAccentFree.tier !== 'retry' &&
+      evEmpty.tier === 'retry',
+    'Sprachen-Studio Dialoge: 8 Alltags-Rollenspiele inkl. akzenttoleranter Spracherkennungs-Auswertung',
+  );
+
+  // Paket E: Creative Skill Prompts, Rotating Lesson Arcs & Lesson Lab Mission Bridge
+  const PR2 = await import('../src/lib/practice');
+  const SK2 = await import('../src/lib/skills');
+  const mockSkill2: import('../src/lib/skills').Skill = {
+    id: 'sk-creative',
+    title: 'IT-Sicherheit im Betrieb',
+    topic: 'Firewall & HTTPS Praxis',
+    domain: 'general',
+    levels: ['Einsteiger', 'Praktisch', 'Profi'],
+    targetLevel: 1,
+    status: 'active',
+    plan: {},
+    stages: [
+      {
+        id: 'st-1',
+        name: 'Basis',
+        goal: 'Sichere Dienste',
+        lessons: [
+          { id: 'l-0', title: 'Ports & HTTPS', goal: 'Dienste absichern' },
+          { id: 'l-1', title: 'Angriffsszenarien', goal: 'Fehler erkennen' },
+        ],
+      },
+    ],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const arc0 = SK2.lessonVariety(mockSkill2, 0, 0, 0);
+  const arc1 = SK2.lessonVariety(mockSkill2, 0, 1, 1);
+  const plP = SK2.placementPrompt(mockSkill2);
+  const lsP = SK2.lessonPrompt(mockSkill2, mockSkill2.stages[0], mockSkill2.stages[0].lessons[0]);
+  const stP = SK2.stageTestPrompt(mockSkill2, mockSkill2.stages[0]);
+  ok(
+    PR2.setFrame('general').includes(PR2.CREATIVE_TASK_RULE) &&
+      plP.system.includes(PR2.CREATIVE_TASK_RULE) &&
+      lsP.system.includes(PR2.CREATIVE_TASK_RULE) &&
+      stP.system.includes(PR2.CREATIVE_TASK_RULE) &&
+      arc0.arcName !== arc1.arcName &&
+      LM.matchLabMissionForTopic('Firewall HTTPS Port 443')?.id === 'm-net-https-ssh' &&
+      LM.matchLabMissionForTopic('Mond-Ballistik Wurf')?.id === 'm-phy-moon-shot' &&
+      LM.matchLabMissionForTopic('Titration Neutralpunkt pH')?.id === 'm-chem-titration' &&
+      LM.matchLabMissionForTopic('Herz Aorta Anatomie')?.id === 'm-3d-heart' &&
+      LM.matchLabMissionForTopic('Halbaddierer Carry Sum')?.id === 'm-log-halfadder' &&
+      LM.matchLabMissionForTopic('C-Dur Dreiklang Klavier')?.id === 'm-mus-cmaj' &&
+      LM.matchLabMissionForTopic('Römische Rechtsgeschichte') === null,
+    'Skills-Kreativität & Praxis-Brücke: Anti-Langeweile-Prompt, rotierende Lernbögen & 6-Fach-Mission-Matcher aktiv',
+  );
+
+  // Paket F: Living Lessons (5 Lektions-Formate, Signatur-Gedächtnis, Mission-Briefing & Boss-Finale)
+  const parsedLiving = PR2.parsePractice(
+    {
+      kind: 'general',
+      topic: 'Firewall-Härtung',
+      format: 'detective',
+      mission: {
+        title: 'Ausfall im Nachtbetrieb',
+        role: 'IT-Admin',
+        setting: 'Rechenzentrum München nach Fehlkonfiguration',
+        goal: 'Port 443 wieder öffnen und SSH absichern',
+      },
+      bossIndex: 1,
+      problems: [
+        { type: 'order', prompt: 'Schritte ordnen', items: ['Log lesen', 'Regel prüfen', 'Port testen'] },
+        { type: 'calc', problem: 'Welcher Port trägt HTTPS?', answer: { type: 'number', value: '443' }, hints: [], steps: [] },
+      ],
+    },
+    'set-living-1',
+    1000,
+  );
+  const badLiving = PR2.parsePractice(
+    {
+      kind: 'general',
+      topic: 'X',
+      format: 'invalid-fmt',
+      bossIndex: 99,
+      problems: [{ type: 'calc', problem: '1+1', answer: { type: 'number', value: '2' }, hints: [], steps: [] }],
+    },
+    'set-living-2',
+    1000,
+  );
+  const memSkill: import('../src/lib/skills').Skill = {
+    ...mockSkill2,
+    stages: [
+      {
+        id: 'st-mem',
+        name: 'Basis',
+        goal: 'Praxis',
+        lessons: [
+          { id: 'l-a', title: 'L1', goal: 'G1', set: parsedLiving! },
+          {
+            id: 'l-b',
+            title: 'L2',
+            goal: 'G2',
+            set: { ...parsedLiving!, id: 'set-living-b', format: 'story', mission: { title: 'Tag 2', role: 'Dev', setting: 'Krankenhaus-IT bei Visite', goal: 'WLAN stabilisieren' } },
+          },
+          { id: 'l-c', title: 'L3', goal: 'G3' },
+        ],
+      },
+    ],
+  };
+  const vMem = SK2.lessonVariety(memSkill, 0, 2, 2);
+  const lsLiving = SK2.lessonPrompt(memSkill, memSkill.stages[0], memSkill.stages[0].lessons[2]);
+  ok(
+    !!parsedLiving &&
+      parsedLiving.format === 'detective' &&
+      parsedLiving.mission?.title === 'Ausfall im Nachtbetrieb' &&
+      parsedLiving.bossIndex === 1 &&
+      !!badLiving &&
+      !badLiving.format &&
+      !badLiving.mission &&
+      badLiving.bossIndex === undefined &&
+      vMem.style !== 'discovery' &&
+      vMem.format !== 'detective' &&
+      vMem.format !== 'story' &&
+      vMem.recentSettings.length === 2 &&
+      lsLiving.system.includes('"mission"') &&
+      lsLiving.system.includes('"bossIndex"') &&
+      lsLiving.system.includes('Rechenzentrum München'),
+    'Living Lessons: Formate, Missions-Akte, Boss-Finale & Signatur-Gedächtnis verhindern Wiederholungen exakt',
+  );
+
+  // Paket G: Kurze Lern-Tipps für die Skill-Ladekarte
+  const LT = await import('../src/lib/learningTips');
+  const uniqueTipTitles = new Set(LT.LEARNING_TIPS.map((t) => t.title));
+  ok(
+    LT.LEARNING_TIPS.length >= 12 &&
+      uniqueTipTitles.size === LT.LEARNING_TIPS.length &&
+      LT.LEARNING_TIPS.every((t) => t.tag.trim().length > 0 && t.text.trim().length > 15) &&
+      LT.pickTipIndex(-5) >= 0 &&
+      LT.pickTipIndex(-5) < LT.LEARNING_TIPS.length &&
+      LT.pickTipIndex(3, 0) === 0,
+    'Lerntipps während Ladezeit: alle 14 Tipps eindeutig, gehaltvoll & sicher indiziert',
+  );
+
+  // Add-on Hub & Phasen 1-5 (Lokale KI-Helpers, Pack-Store, Fach-Packs, Gesetze/Wörterbuch, 3D-Atlas Pro, Linux-Sandbox)
+  const AD = await import('../src/lib/addons');
+  const AU = await import('../src/lib/aiUsage');
+  const CP = await import('../src/lib/contentPacks');
+  const RP = await import('../src/lib/referencePacks');
+  const LX = await import('../src/lib/linuxSim');
+
+  ok(
+    AD.assessModelCompat(6, 16, 'vulkan').level === 'ideal' &&
+      AD.assessModelCompat(6, 4, 'cpu').level === 'unsupported' &&
+      AD.formatSizeMb(4800) === '4,7 GB' &&
+      AD.ADDON_PACKS.length === 10 &&
+      new Set(AD.ADDON_PACKS.map((p) => p.id)).size === 10 &&
+      AU.approxPricePer1M('local', 'qwen2.5-7b-q4')[0] === 0,
+    'Add-on Hub Phase 1: Hardware-Ampel, Speicher-Formatierung, 10 eindeutige Pakete & 0 € Lokale-KI-Kosten',
+  );
+
+  AD.installPack('pack-med-pro');
+  AD.installPack('pack-law-dach');
+  AD.installPack('pack-cyber-it');
+  AD.installPack('pack-lang-travel');
+  const installedList = AD.loadInstalledPackIds();
+  const extraCases = CP.getExtraCases(installedList);
+  const extraMissions = CP.getExtraMissions(installedList);
+  const extraDialogs = CP.getExtraDialogs(installedList);
+  ok(
+    installedList.includes('pack-med-pro') &&
+      extraCases.length === 6 &&
+      extraMissions.length === 3 &&
+      extraDialogs.length === 4 &&
+      AD.totalInstalledPacksMb(installedList) > 10 &&
+      AD.uninstallPack('pack-med-pro').length === 3,
+    'Inhalts-Packs Phase 2: Installation, Deinstallation & Expansion von Fällen (+6), Missionen (+3) und Dialogen (+4)',
+  );
+
+  const CS2 = await import('../src/lib/caseSim');
+  const medPackCase = CP.PACK_CASES['pack-med-pro']?.[0];
+  const lawPackCase = CP.PACK_CASES['pack-law-dach']?.[0];
+  ok(
+    !!medPackCase &&
+      medPackCase.domain === 'medicine' &&
+      CS2.evaluateMedicalCase(medPackCase, ['a-skin', 'a-allergy', 'a-ausc'], 0, 0).passed &&
+      !!lawPackCase &&
+      lawPackCase.domain === 'law' &&
+      CS2.evaluateLawCase(lawPackCase, lawPackCase.correctSteps, [0, 0]).passed,
+    'Inhalts-Packs Evaluation: Medizin-Anaphylaxie & Jura-Irrtumsanfechtung lassen sich exakt lösen',
+  );
+
+  ok(
+    RP.searchLawNorms('119', 'DE').some((n) => n.id === 'bgb-119') &&
+      RP.searchLawNorms('Nachfrist', 'CH').some((n) => n.id === 'or-107') &&
+      RP.searchLawNorms('', 'AT').some((n) => n.code === 'ABGB') &&
+      RP.searchDictionary('hypothesis', 'en').some((d) => d.id === 'd-01') &&
+      RP.searchDictionary('Apotheke', 'fr').some((d) => d.fr.includes('pharmacie')),
+    'Referenz-Packs Phase 3: DE/CH/AT-Gesetzessuche (BGB, OR, ABGB) & 5-Sprachen-Wörterbuch exakt',
+  );
+
+  const M3D = await import('../src/lib/models3d');
+  ok(
+    M3D.PACK_3D_MODELS.length === 3 &&
+      M3D.PACK_3D_MODELS.every((m) => {
+        const sc = m.build(0.5);
+        return sc.primitives.length > 5 && sc.hotspots.length >= 3;
+      }),
+    '3D-Atlas Pro Phase 4: Niere, Auge & animiertes Planetengetriebe erzeugen vollständige 3D-Szenen & Hotspots',
+  );
+
+  let lxState = LX.createInitialLinuxState();
+  lxState = LX.execLinuxCommand(lxState, 'grep Failed logs/auth.log > ~/report.txt').state;
+  lxState = LX.execLinuxCommand(lxState, 'chmod +x scripts/deploy.sh').state;
+  lxState = LX.execLinuxCommand(lxState, 'mkdir backup').state;
+  lxState = LX.execLinuxCommand(lxState, 'cp .env backup/.env.bak').state;
+  lxState = LX.execLinuxCommand(lxState, 'grep " 50" logs/access.log > ~/errors.txt').state;
+  lxState = LX.execLinuxCommand(lxState, 'mkdir -p ~/projects/api').state;
+  lxState = LX.execLinuxCommand(lxState, 'echo \'{"port":8080}\' > ~/projects/api/config.json').state;
+  const pipeWc = LX.execLinuxCommand(lxState, 'cat ~/errors.txt | wc -l');
+  ok(
+    pipeWc.output.trim() === '2' && LX.LINUX_CHALLENGES.every((c) => c.verify(lxState).ok),
+    'Linux-Sandbox Phase 5: Virtuelles Dateisystem, Pipes, Redirection, chmod & alle 5 Praxis-Challenges bestehen',
   );
 }
 

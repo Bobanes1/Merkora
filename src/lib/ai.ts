@@ -1,4 +1,4 @@
-import { netFetch } from './desktop';
+import { localAiEnsureReady, localAiStatus, netFetch } from './desktop';
 import { recordAiUsage } from './aiUsage';
 import { SLIDE_IMAGE_RULE } from './slideImages';
 import { cardBackText, sideText } from './content';
@@ -89,6 +89,20 @@ export const PROVIDERS: Record<
       'Als Key reicht bei lokalen Servern meist ein beliebiger Text.',
     ],
   },
+  local: {
+    label: 'Merkora Lokal (Offline & 0 €)',
+    short: 'Lokal',
+    defaultModel: 'qwen2.5-3b-q4',
+    models: ['qwen2.5-3b-q4', 'qwen2.5-7b-q4', 'qwen2.5-14b-q4'],
+    keyUrl: '',
+    keyHint: 'kein API-Key nötig (läuft lokal auf deinem Gerät)',
+    baseUrl: 'http://127.0.0.1',
+    steps: [
+      'Lade unten unter „Pakete & Lokale KI“ mit 1 Klick ein Modell herunter (Desktop-App).',
+      'Merkora startet die KI-Engine nur dann im Hintergrund, wenn du wirklich etwas generierst.',
+      'Danach lernst du 100 % offline, privat und komplett kostenlos.',
+    ],
+  },
 };
 
 export class AiError extends Error {}
@@ -124,7 +138,7 @@ export function aiConfig(purpose: Purpose = 'gen') {
 /** Whether AI features can be used right now: an own API key (or a local server) is required. */
 export const aiReady = (s: Snap = getState(), purpose: Purpose = 'gen') => {
   const c = rawConfig(purpose, s);
-  return !!c.key || c.provider === 'custom';
+  return !!c.key || c.provider === 'custom' || c.provider === 'local';
 };
 export const hasKey = (purpose: Purpose = 'gen') => aiReady(getState(), purpose);
 type Opts = { system?: string; maxTokens?: number; json?: boolean; signal?: AbortSignal; purpose?: Purpose };
@@ -286,6 +300,7 @@ export function supportsImages(c: { provider: string; model: string } = aiConfig
   if (c.provider === 'anthropic' || c.provider === 'gemini') return true;
   if (c.provider === 'openai') return /gpt-4o|gpt-4\.1|gpt-5|^o\d|chatgpt-4o/.test(m) && !/audio|realtime|search/.test(m);
   if (c.provider === 'custom') return customVision;
+  if (c.provider === 'local') return false;
   const known = knownVision()[c.model];
   if (known !== undefined) return known;
   return /(^|[-/:._])vl([-/:._]|$)|vision|gpt-4o|gpt-4\.1|gpt-5|claude|gemini|gemma-3|llama-4|pixtral|grok-4|qwen.*vl/.test(m);
@@ -358,9 +373,35 @@ export function wasCut(kind: ApiKind, j: unknown): boolean {
 async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ text: string; cut: boolean }> {
   const purpose = opts.purpose ?? 'gen';
   const cfg = aiConfig(purpose);
-  if (!cfg.key && cfg.provider !== 'custom') throw new AiError('Kein API-Key hinterlegt. Trage ihn in den Einstellungen ein.');
+  if (!cfg.key && cfg.provider !== 'custom' && cfg.provider !== 'local') throw new AiError('Kein API-Key hinterlegt. Trage ihn in den Einstellungen ein.');
   const maxTokens = opts.maxTokens ?? 4000;
   try {
+    if (cfg.provider === 'local') {
+      const ready = await localAiEnsureReady(cfg.model);
+      const res = await netFetch(`${ready.baseUrl}/chat/completions`, {
+        method: 'POST',
+        signal: opts.signal,
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${ready.token}`,
+        },
+        body: JSON.stringify({
+          model: ready.modelId,
+          messages: [
+            ...(opts.system ? [{ role: 'system', content: systemFor('openai', ready.modelId, opts.system) }] : []),
+            ...providerMessages('openai', messages),
+          ],
+          max_tokens: maxTokens,
+          temperature: opts.json ? 0.3 : 0.6,
+          ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+        }),
+      });
+      if (!res.ok) await fail(res);
+      const j = await res.json();
+      const content = j.choices?.[0]?.message?.content;
+      const text = Array.isArray(content) ? content.map((c: { text?: string }) => c?.text ?? '').join('') : String(content ?? '');
+      return { text, cut: wasCut('openai', j) };
+    }
     if (cfg.provider === 'anthropic') {
       const res = await netFetch(`${cfg.baseUrl}/messages`, {
         method: 'POST',
@@ -1078,7 +1119,7 @@ export async function transcribeAudio(file: Blob, fileName: string): Promise<str
   if (!cfg.key && cfg.provider !== 'custom') {
     throw new AiError('Für Audio-Transkription wird ein OpenAI- oder eigener Whisper-kompatibler API-Key benötigt.');
   }
-  if (cfg.provider === 'gemini' || cfg.provider === 'anthropic' || cfg.provider === 'openrouter') {
+  if (cfg.provider === 'gemini' || cfg.provider === 'anthropic' || cfg.provider === 'openrouter' || cfg.provider === 'local') {
     throw new AiError('Direkte Whisper-Transkription wird über OpenAI oder einen lokalen Whisper-Server („Eigener Server“) unterstützt. Nutze sonst das kostenlose Live-Diktat.');
   }
   const form = new FormData();
@@ -1109,6 +1150,14 @@ export async function listModels(purpose: Purpose = 'gen'): Promise<string[]> {
       return ((await res.json()).models || [])
         .filter((m: { supportedGenerationMethods?: string[] }) => m.supportedGenerationMethods?.includes('generateContent'))
         .map((m: { name: string }) => m.name.replace(/^models\//, ''));
+    }
+    if (cfg.provider === 'local') {
+      const st = await localAiStatus();
+      if (st) {
+        const installed = st.catalog.filter((m) => m.installed).map((m) => m.id);
+        return installed.length ? installed : st.catalog.map((m) => m.id);
+      }
+      return PROVIDERS.local.models;
     }
     if (cfg.provider === 'custom') {
       const ol = await detectOllama(cfg.baseUrl);

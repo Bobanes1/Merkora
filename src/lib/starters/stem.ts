@@ -70,14 +70,19 @@ export function buildPhysicsSkill(now: number): Skill {
           ],
           figures: [
             {
-              caption: 'Auf einen geworfenen Ball wirkt im Flug ohne Luftreibung allein die Gewichtskraft nach unten.',
+              caption: 'Horizontal gleichförmig, vertikal beschleunigt – beide Richtungen wirken unabhängig (Superposition).',
               diagram: {
-                type: 'forces',
-                title: 'Kräfte während des freien Flugs',
-                subject: 'Ball',
-                vectors: [
-                  { dir: 'down', label: 'Gewichtskraft F_G', note: 'zieht y-Tempo nach unten', size: 'l' },
-                  { dir: 'right', label: 'Trägheit (v_x)', note: 'waagrechte Bewegung bleibt', size: 'm' },
+                type: 'compare',
+                title: 'x- und y-Richtung im freien Flug (ohne Luftreibung)',
+                columns: [
+                  {
+                    title: 'Waagrecht (x-Richtung)',
+                    items: ['Keine Kraft wirkt (F_x = 0)', 'Trägheit hält Tempo v_x konstant', 'Strecke: s_x = v_x · t'],
+                  },
+                  {
+                    title: 'Senkrecht (y-Richtung)',
+                    items: ['Allein Gewichtskraft F_G nach unten', 'Konstante Fallbeschleunigung g = 9,81 m/s²', 'Fallweg: s_y = ½ · g · t²'],
+                  },
                 ],
               },
             },
@@ -1274,17 +1279,11 @@ export function buildBiologySkill(now: number): Skill {
           ],
           figures: [
             {
-              caption: 'Die vier wichtigsten Funktionseinheiten einer tierischen Eukaryoten-Zelle.',
+              caption: 'Die wichtigsten Funktionseinheiten einer tierischen Eukaryoten-Zelle – klicke auf ein Organell für Details.',
               diagram: {
-                type: 'callout',
+                type: 'preset',
+                preset: 'zelle',
                 title: 'Zellorganellen im Überblick',
-                subject: 'Eukaryotische Zelle',
-                parts: [
-                  { side: 'left', label: 'Zellkern', note: 'speichert DNA & steuert' },
-                  { side: 'left', label: 'Ribosomen', note: 'bauen Proteine nach mRNA' },
-                  { side: 'right', label: 'Mitochondrien', note: 'erzeugen ATP (Energie)' },
-                  { side: 'right', label: 'Zellmembran', note: 'regelt Stoffaustausch' },
-                ],
               },
             },
           ],

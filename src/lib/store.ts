@@ -21,8 +21,14 @@ import type { PdfAnnotationDoc } from './pdfAnnotations';
 import type { CourseNote } from './courseNotes';
 import type { FocusProfileId } from './focusProfiles';
 import type { UiLang } from './i18n';
+import type { LearnerDomain } from './learnerBlueprints';
 
-export type Provider = 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom';
+export type Provider = 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom' | 'local';
+
+/** Interactive hands-on practice module attached to a flashcard (FSRS Action-Card). */
+export type CardAction =
+  | { type: 'mission'; missionId: string }
+  | { type: 'case'; caseId: string };
 
 /** Link back to the exact PDF/script page & excerpt where a card came from. */
 export type CardSourceRef = {
@@ -81,6 +87,8 @@ export type Card = {
   transferQ?: CardTransferQ;
   /** Timestamp when a mock exam / skill mistake flagged this card for priority retesting. */
   retestBoostAt?: number;
+  /** Optional interactive FSRS Action-Card simulator/mission embedded into the card. */
+  action?: CardAction;
 };
 export type QuizQuestion = { question: string; options: string[]; answer: number; explanation: string };
 export type MockQuestion = {
@@ -307,6 +315,14 @@ export type Settings = {
   profile?: UserProfile;
   /** Tools Hub visibility preset ('all' | 'school' | 'uni_stem' | 'languages' | 'minimal'). */
   focusProfile?: FocusProfileId;
+  /** Selected learner subject domains powering the adaptive Dashboard Cockpit & mission recommendations. */
+  learnerDomains?: LearnerDomain[];
+  /** Hides the entire Dashboard Lern-Cockpit when true. */
+  cockpitHidden?: boolean;
+  /** Hides the daily Praxis-Mission & Fall-Challenge cards inside the Cockpit. */
+  cockpitHideChallenges?: boolean;
+  /** Hides the recommended tool/skill quick-launch chips inside the Cockpit. */
+  cockpitHideTools?: boolean;
   /** Per-tool IDs manually hidden in the Tools Hub directory. */
   hiddenTools?: string[];
   /** UI language ('de' | 'en' | 'fr'). */
@@ -1023,7 +1039,7 @@ export function mergeDecks(sourceDeckId: string, targetDeckId: string): number {
   deleteDeck(sourceDeckId);
   return moved;
 }
-export type NewCard = { front: string; back: string; hint?: string; suspended?: boolean; html?: boolean; styleId?: string; cardClass?: string; tags?: string[]; marked?: boolean; srs?: Srs; run?: string; sourceRef?: CardSourceRef };
+export type NewCard = { front: string; back: string; hint?: string; suspended?: boolean; html?: boolean; styleId?: string; cardClass?: string; tags?: string[]; marked?: boolean; srs?: Srs; run?: string; sourceRef?: CardSourceRef; action?: CardAction };
 export function addCards(deckId: string, pairs: NewCard[]) {
   const now = Date.now();
   const cards: Card[] = pairs.map((p) => ({
@@ -1039,6 +1055,7 @@ export function addCards(deckId: string, pairs: NewCard[]) {
     ...(p.marked ? { marked: true } : {}),
     ...(p.run ? { run: p.run } : {}),
     ...(p.sourceRef ? { sourceRef: p.sourceRef } : {}),
+    ...(p.action ? { action: p.action } : {}),
     createdAt: now,
     srs: p.srs ?? newSrs(now),
   }));

@@ -22,12 +22,15 @@ export type ToolId =
   | 'network'
   | 'calc'
   | 'labs'
+  | 'missions'
   | 'physics'
   | 'chemistry'
   | 'periodic'
   | 'trading'
   | 'piano'
-  | 'languages';
+  | 'languages'
+  | 'cases'
+  | 'linux';
 
 export type ToolsRouteTab = 'hub' | ToolId;
 
@@ -168,6 +171,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: 'simulation graphen statistik funktionen mathe algorithmen algo-labor sortieren quicksort mergesort dijkstra bfs dfs baum datenstrukturen',
   },
   {
+    id: 'missions',
+    group: 'stem',
+    label: 'Praxis-Missionen',
+    desc: '18 interaktive Offline-Challenges aus Netzwerk, Physik, Chemie, 3D, Logik & Musik.',
+    keywords: 'praxis missionen labor challenge physik netzwerk chemie logik 3d musik interaktiv',
+  },
+  {
     id: 'physics',
     group: 'stem',
     label: 'Physik-Labor',
@@ -194,6 +204,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     label: 'Börsen-Simulator',
     desc: 'Aktienmarkt lernen & mit virtuellem Geld an echten Börsenkursen (TradingView) oder im Offline-Trainingsmarkt handeln.',
     keywords: 'trading aktien börse tradingview etf depot simulator finanzen kurse chart paper',
+  },
+  {
+    id: 'linux',
+    group: 'stem',
+    label: 'Linux-Terminal',
+    desc: 'Interaktive Bash-Sandbox mit virtuellem Dateisystem, Pipes, grep & 5 IT-Challenges.',
+    keywords: 'linux bash terminal shell cli grep chmod devops cybersecurity sandbox',
   },
   {
     id: 'whiteboard',
@@ -241,8 +258,15 @@ export const TOOL_CATALOG: ToolMeta[] = [
     id: 'languages',
     group: 'creative',
     label: 'Sprachen-Studio',
-    desc: 'Offline-Konjugationen (EN/FR/ES/IT/LA), Artikel-Drills, Hören & Satzlücken.',
-    keywords: 'sprachen vokabeln konjugation verben artikel genus grammatik französisch englisch spanisch latein italienisch',
+    desc: 'Offline-Konjugationen (EN/FR/ES/IT/LA), Artikel-Drills, Hören, Satzlücken & Alltags-Dialoge.',
+    keywords: 'sprachen vokabeln konjugation verben artikel genus grammatik französisch englisch spanisch latein italienisch dialog sprechen',
+  },
+  {
+    id: 'cases',
+    group: 'creative',
+    label: 'Fall- & Entscheidungs-Studio',
+    desc: 'Praxisfälle für Medizin & Erste Hilfe, Jura-Gutachtenstil, Vertragsfallen & Management-KPIs.',
+    keywords: 'medizin diagnose erste hilfe jura gutachtenstil wirtschaft vertrag management kpi fallstudie',
   },
 ];
 

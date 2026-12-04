@@ -18,9 +18,11 @@ import { SyncPanel } from '../components/SyncPanel';
 import { ApkUpdatePanel } from '../components/ApkUpdate';
 import { JavaSetup } from '../components/JavaSetup';
 import { BackupsPanel, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SnapshotsPanel, StreakProtectionPanel, SlideFigureSettings } from '../components/SettingsExtras';
+import { AddonsManager } from '../components/AddonsManager';
 
 const AREAS = [
   { id: 'ki', label: 'KI', icon: IconSparkle, color: 'nav-c3' },
+  { id: 'addons', label: 'Add-ons', icon: IconDownload, color: 'nav-c1' },
   { id: 'lernen', label: 'Lernen', icon: IconCards, color: 'nav-c2' },
   { id: 'darstellung', label: 'Darstellung', icon: IconMoon, color: 'nav-c6' },
   { id: 'daten', label: 'Daten & Sync', icon: IconRefresh, color: 'nav-c5' },
@@ -252,29 +254,40 @@ export default function Settings() {
             </datalist>
           </div>
         </div>
-        <label className="field-label" htmlFor="s-key">
-          API-Key
-        </label>
-        <div className="input-row">
-          <div className="input-wrap grow">
-            <input
-              id="s-key"
-              className="input"
-              type={show ? 'text' : 'password'}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={`Dein Key (${info.keyHint})`}
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-            />
-            <button type="button" className="eye" aria-label={show ? 'Key verbergen' : 'Key anzeigen'} onClick={() => setShow(!show)}>
-              {show ? <IconEyeOff size={18} /> : <IconEye size={18} />}
+        {settings.provider === 'local' ? (
+          <div className="lai-web-box" style={{ marginTop: 10 }}>
+            <b>Lokale KI aktiv (kein API-Key nötig):</b> Modelle lädst und verwaltest du direkt unter{' '}
+            <button type="button" className="link-btn" onClick={() => setTab('addons')}>
+              Add-ons &amp; Lokale KI →
             </button>
           </div>
-          <button type="button" className="btn outline" onClick={saveKey}>
-            Speichern
-          </button>
-        </div>
+        ) : (
+          <>
+            <label className="field-label" htmlFor="s-key">
+              API-Key
+            </label>
+            <div className="input-row">
+              <div className="input-wrap grow">
+                <input
+                  id="s-key"
+                  className="input"
+                  type={show ? 'text' : 'password'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={`Dein Key (${info.keyHint})`}
+                  value={key}
+                  onChange={(e) => setKey(e.target.value)}
+                />
+                <button type="button" className="eye" aria-label={show ? 'Key verbergen' : 'Key anzeigen'} onClick={() => setShow(!show)}>
+                  {show ? <IconEyeOff size={18} /> : <IconEye size={18} />}
+                </button>
+              </div>
+              <button type="button" className="btn outline" onClick={saveKey}>
+                Speichern
+              </button>
+            </div>
+          </>
+        )}
         {(settings.provider === 'custom' || settings.provider === 'openrouter') && (
           <>
             <label className="field-label" htmlFor="s-base">
@@ -378,6 +391,11 @@ export default function Settings() {
       {SECOND_MODEL && <ChatModelPanel />}
       </div>
 
+      <div id="addons" className="settings-area">
+      <h2 className="settings-area-title">Add-ons</h2>
+      <AddonsManager onOpenAiTab={() => setTab('ki')} />
+      </div>
+
       <div id="lernen" className="settings-area">
       <h2 className="settings-area-title">Lernen</h2>
       <LearningPanel />
@@ -463,6 +481,37 @@ export default function Settings() {
               })}
             </div>
           </details>
+          <div style={{ marginTop: 12, display: 'grid', gap: 6 }}>
+            <span className="field-label">Startseiten-Cockpit</span>
+            <label className="check-row small">
+              <input
+                type="checkbox"
+                checked={!settings.cockpitHidden}
+                onChange={(e) => setSettings({ cockpitHidden: !e.target.checked })}
+              />
+              <span>Lern-Cockpit auf der Startseite anzeigen</span>
+            </label>
+            {!settings.cockpitHidden && (
+              <>
+                <label className="check-row small">
+                  <input
+                    type="checkbox"
+                    checked={!settings.cockpitHideChallenges}
+                    onChange={(e) => setSettings({ cockpitHideChallenges: !e.target.checked })}
+                  />
+                  <span>Tages-Mission &amp; Fall-Challenge im Cockpit anzeigen</span>
+                </label>
+                <label className="check-row small">
+                  <input
+                    type="checkbox"
+                    checked={!settings.cockpitHideTools}
+                    onChange={(e) => setSettings({ cockpitHideTools: !e.target.checked })}
+                  />
+                  <span>Werkzeug-Schnellstart im Cockpit anzeigen</span>
+                </label>
+              </>
+            )}
+          </div>
         </div>
       </section>
       <section className="panel">

@@ -91,8 +91,54 @@ export type Bite = {
   check?: BiteCheck;
 };
 
-/** Lesson flow style: classic (bites → example → practice), discovery (try hook first → bites → practice), or sprint (brief overview → practice). */
+/** Lesson flow style: classic (bites → example → practice) or sprint (brief overview → practice). Legacy discovery tolerated on old data. */
 export type LessonStyle = 'classic' | 'discovery' | 'sprint';
+
+/** Visually and dramaturgically distinct lesson archetypes rotated across consecutive lessons. */
+export type LessonFormat = 'story' | 'detective' | 'workshop' | 'deepdive' | 'sprint';
+
+export const LESSON_FORMAT_META: Record<
+  LessonFormat,
+  { label: string; tagline: string; doneTitle: string; colorVar: string }
+> = {
+  story: {
+    label: 'Praxis-Geschichte',
+    tagline: 'Durchgehender roter Faden vom Einstieg bis zum Finale',
+    doneTitle: 'Mission erfüllt!',
+    colorVar: 'var(--c4)',
+  },
+  detective: {
+    label: 'Fallakte & Fehlersuche',
+    tagline: 'Erst verstehen, dann Spuren & Fehler gezielt aufklären',
+    doneTitle: 'Fall aufgeklärt!',
+    colorVar: 'var(--c2)',
+  },
+  workshop: {
+    label: 'Praxis-Werkstatt',
+    tagline: 'Kernprinzip verstehen und direkt praktisch anwenden',
+    doneTitle: 'Werkstatt-Meister!',
+    colorVar: 'var(--c1)',
+  },
+  deepdive: {
+    label: 'Aha-Check & Mythen',
+    tagline: 'Typische Irrtümer durchschauen und sicher abgrenzen',
+    doneTitle: 'Mythen geknackt!',
+    colorVar: 'var(--c6)',
+  },
+  sprint: {
+    label: 'Praxis-Sprint',
+    tagline: 'Kompakte Übersicht und zügiger Transfer-Parcours',
+    doneTitle: 'Sprint bestanden!',
+    colorVar: 'var(--c5)',
+  },
+};
+
+export type LessonMission = {
+  title: string;
+  role: string;
+  setting: string;
+  goal: string;
+};
 
 export type PracticeSet = {
   id: string;
@@ -116,6 +162,12 @@ export type PracticeSet = {
   bites?: Bite[];
   /** Lesson flow style for guided skill lessons (default: classic). */
   style?: LessonStyle;
+  /** Visual & narrative lesson format rotated across consecutive lessons. */
+  format?: LessonFormat;
+  /** Connected storyline/case mission weaving explanation, example & tasks together. */
+  mission?: LessonMission;
+  /** Index of the culminating Boss-Challenge task inside `tasks`. */
+  bossIndex?: number;
   /** Opening try-it-first hook for `discovery` lessons (a short intuition check before the explanation). */
   hook?: Bite;
   /** Where a guided lesson stands: try-first hook, understanding (bites), the example, or practising; and the bite last seen. */
@@ -360,6 +412,23 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
   const figures = parseFigures(r.figures);
   const bites = parseBites(r.bites, figures.length);
   const style: LessonStyle | undefined = r.style === 'discovery' || r.style === 'sprint' || r.style === 'classic' ? r.style : undefined;
+  const rawFmt = typeof r.format === 'string' ? r.format.trim().toLowerCase() : '';
+  const format: LessonFormat | undefined =
+    rawFmt === 'story' || rawFmt === 'detective' || rawFmt === 'workshop' || rawFmt === 'deepdive' || rawFmt === 'sprint'
+      ? rawFmt
+      : undefined;
+  const rawMission = r.mission && typeof r.mission === 'object' ? (r.mission as Record<string, unknown>) : null;
+  const mission: LessonMission | undefined =
+    rawMission && s(rawMission.title, 120) && s(rawMission.setting, 240) && s(rawMission.goal, 240)
+      ? {
+          title: s(rawMission.title, 120),
+          role: s(rawMission.role, 80) || 'Praxis-Rolle',
+          setting: s(rawMission.setting, 240),
+          goal: s(rawMission.goal, 240),
+        }
+      : undefined;
+  const bossRaw = typeof r.bossIndex === 'number' ? Math.round(r.bossIndex) : NaN;
+  const bossIndex = Number.isInteger(bossRaw) && bossRaw >= 0 && bossRaw < tasks.length ? bossRaw : undefined;
   const hook = parseHook(r.hook, figures.length);
   const visuals = { ...(score ? { score } : {}), ...(program ? { program } : {}), ...(sketch ? { sketch } : {}), ...(syntax.length ? { syntax } : {}), ...(tables.length ? { tables } : {}) };
   const topic = s(r.topic, 80) || 'Übung';
@@ -385,6 +454,9 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
     ...(figures.length ? { figures } : {}),
     ...(bites.length ? { bites } : {}),
     ...(style ? { style } : {}),
+    ...(format ? { format } : {}),
+    ...(mission ? { mission } : {}),
+    ...(bossIndex !== undefined ? { bossIndex } : {}),
     ...(hook ? { hook } : {}),
     ...(example?.problem ? { example } : {}),
     labs,
@@ -661,8 +733,14 @@ export const VISUAL_RULES: Record<Domain, string> = {
 };
 VISUAL_RULES.general = VISUAL_RULES.math.replace('Wo eine Formel', 'Wo eine Formel (Physik, Wirtschaft, Alltag)');
 
+export const CREATIVE_TASK_RULE = `KREATIVITÄT & ANTI-LANGEWEILE (Pflicht für jede Aufgabe!):
+- KEINE trockenen Lehrbuch- oder Definitionsfragen („Was ist X?“, „Welche Aussage zu Y stimmt?“, „Nenne Vorteile“)!
+- Konkrete Mini-Szenarien: Jede Aufgabe spielt in einer ANDEREN greifbaren Praxis-Situation (z. B. Bug im Logfile/Code, Notfall/Befund, Streitfall im Alltag, Kunden-Einwand, Fehlrechnung eines Kollegen, Labor-Messung, Entscheidung unter Zeitdruck) mit wechselnden Rollen/Namen/Zahlen.
+- Echte Format-Abwechslung: Nutze bei 4–5 Aufgaben mindestens 4 VERSCHIEDENE aktive Aufgabentypen und niemals denselben Typ zweimal direkt hintereinander. Höchstens 1× klassische Mehrfachauswahl ("multi") oder reines "choice" im gesamten Set – bevorzuge "scenario", "spotError", "order", "label", "roleplay", "explain", "case", "sheet", "code", "music" und "cloze".`;
+
 export function setFrame(kind: PracticeKind, exclude: string[] = []) {
   return `${PLAIN_RULE}
+${CREATIVE_TASK_RULE}
 ${kind === 'auto' ? '' : VISUAL_RULES[kind]}
 Format: {"kind":"${kind === 'auto' ? 'math|java|law|music|language|general' : kind}","topic":"…","intro":"- Stichpunkt 1\\n- Stichpunkt 2 …","example":{"problem":"…","steps":["Schritt 1 …","Schritt 2 …"],"answer":"…","code":"(nur bei Programmieren)"},"problems":[…],"labs":[…]}
 ${taskRules(kind, exclude)}

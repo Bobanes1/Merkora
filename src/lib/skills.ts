@@ -5,7 +5,7 @@
  * Pure – tested in scripts/test-srs.mts. Running the AI requests: lib/skillRun.ts.
  */
 import { FORMULA_RULE, LANG_RULE, type Prompt } from './ai';
-import { cleanSolve, FIGURE_RULE, problemCount, setFrame, settledCount, solvedCount, taskList, toDomain, type Domain, type LessonStyle, type PracticeSet, type ProblemProgress, type Task } from './practice';
+import { cleanSolve, FIGURE_RULE, LESSON_FORMAT_META, problemCount, setFrame, settledCount, solvedCount, taskList, toDomain, type Domain, type LessonFormat, type LessonStyle, type PracticeSet, type ProblemProgress, type Task } from './practice';
 import { DAY, dayKey, startOfDay } from './util';
 import { spreadClip } from './sample';
 import type { DeckFile } from './store';
@@ -213,9 +213,9 @@ const JSON_ONLY = 'Antworte ausschließlich mit gültigem JSON, ohne Erklärtext
 export function placementPrompt(skill: Skill): Prompt {
   return {
     system: `Du erstellst einen kurzen Einstufungstest, um herauszufinden, was jemand bei einem Skill schon kann. ${kindRule(skill)}
-Erstelle 5 kurze Aufgaben, die von der niedrigsten bis zur höchsten Niveaustufe ansteigen (je Aufgabe ein typisches Teilgebiet). Keine Erklärung nötig ("intro" 1 Satz, kein "example"). ${JSON_ONLY}`,
+Erstelle 5 abwechslungsreiche, praxisnahe Aufgaben von der niedrigsten bis zur höchsten Niveaustufe in möglichst 5 VERSCHIEDENEN aktiven Formaten (z. B. Fehlersuche "spotError", Ablauf ordnen "order", Mini-Szenario "scenario", Lücke/Code/Rechnen und Fall/Begriffs-Check) – jede Aufgabe in einer konkreten Mini-Situation statt trockener Wissensabfrage. Keine Erklärung nötig ("intro" 1 Satz, kein "example"). ${JSON_ONLY}`,
     user: context(skill),
-    maxTokens: 4000,
+    maxTokens: 4200,
     json: true,
   };
 }
@@ -432,27 +432,86 @@ export function lessonStyleOf(skill: Skill, stageIndex: number, lessonIndex: num
   return 'classic';
 }
 
+const CREATIVE_ARCS = [
+  {
+    name: 'Detektiv-Mix',
+    flow: 'Erst einen Fehler oder Widerspruch im Ablauf aufspüren ("spotError"), dann Struktur/Kontext selbst zusammensetzen ("order"/"cloze"), danach eine Entscheidung im Mini-Szenario treffen und als Finale ein eigener Transfer-Check.',
+  },
+  {
+    name: 'Werkstatt-Fokus',
+    flow: 'Mit direkter aktiver Anwendung starten ("code"/"sheet"/"calc"/"music"), über ein Schaubild oder Gegenüberstellung vertiefen ("label"/"order") und mit einer kniffligen Alltagsfalle abschließen.',
+  },
+  {
+    name: 'Entscheidungs-Labor',
+    flow: 'Mitten in einer realen Konsequenz-Entscheidung starten ("scenario"/"roleplay"), die zugrundeliegende Regel per Lücke oder Check festklopfen und am Ende in eigenen Worten einem Laien erklären ("explain").',
+  },
+  {
+    name: 'Transfer-Studio',
+    flow: 'Praxis-Fall oder Beratungssituation anpacken ("case"/"scenario"), eine fehlerhafte fremde Lösung prüfen ("spotError"), sauber ordnen und als Abschluss auf ein neues Beispiel übertragen.',
+  },
+];
+
+const NON_SPRINT_FORMATS: Exclude<LessonFormat, 'sprint'>[] = ['story', 'detective', 'workshop', 'deepdive'];
+
+const FORMAT_GUIDE: Record<LessonFormat, string> = {
+  story:
+    'Erfinde eine greifbare Alltags-/Berufsgeschichte als roten Faden („mission“). Theorie erklärt das Werkzeug für genau diese Lage, und die Aufgaben führen die Geschichte Schritt für Schritt zum Ziel.',
+  detective:
+    'Eröffne in „mission“ mit einer konkreten Fallakte / einem Störungsbild (z. B. Fehlermeldung, Konflikt, klinischer/rechtlicher Fall). Erkläre in den „bites“ zuerst gezielt die Methode zur Aufklärung und lasse die Aufgaben den Fall lösen.',
+  workshop:
+    'Gestalte die Lektion als Bau- & Experimentier-Werkstatt: erkläre zuerst den Kernmechanismus mit einer klaren Grafik, und lass den Lernenden dann direkt an konkreten Beispielen tüfteln, vergleichen und konstruieren.',
+  deepdive:
+    'Räume gezielt mit typischen Irrtümern & Stolperfallen auf: stelle in der Erklärung echte Fehlannahmen der Praxis gegenüber („Viele glauben X – tatsächlich passiert Y, weil …“) und prüfe genau diese Abgrenzung in den Aufgaben.',
+  sprint:
+    'Kompakter Praxis-Sprint mit klarem Überblick in 3 Abschnitten und zügig ansteigenden Transfer-Aufgaben entlang derselben „mission“.',
+};
+
 export type LessonVariety = {
   style: LessonStyle;
+  format: LessonFormat;
+  arcName: string;
+  recentSettings: string[];
   preferredOpeners: string[];
   overused: string[];
   avoidClassify: boolean;
   styleRule: string;
   taskRule: string;
+  formatRule: string;
 };
 
 /**
- * Plans task-type variety and lesson flow from the skill's domain, position, and the last 2 generated lessons.
+ * Plans task-type variety, cross-lesson format signature, and connected mission framing
+ * from the skill's domain, position, and up to 3 recent lessons.
  * Pure – tested in scripts/test-srs.mts.
  */
 export function lessonVariety(skill: Skill, stageIndex: number, lessonIndex: number, inStageIndex: number): LessonVariety {
   const style = lessonStyleOf(skill, stageIndex, lessonIndex, inStageIndex);
+  const arc = CREATIVE_ARCS[Math.abs(lessonIndex) % CREATIVE_ARCS.length];
   const all = skill.stages.flatMap((st) => st.lessons);
-  const recentSets = all
+  const prevSets = all
     .slice(0, Math.max(0, lessonIndex))
     .map((l) => l.set)
-    .filter((x): x is PracticeSet => !!x)
-    .slice(-2);
+    .filter((x): x is PracticeSet => !!x);
+  const recentSets = prevSets.slice(-2);
+  const lastThree = prevSets.slice(-3);
+  const recentFormats = new Set<LessonFormat>(
+    lastThree.map((s) => s.format).filter((f): f is LessonFormat => !!f),
+  );
+  const lastFormat = prevSets[prevSets.length - 1]?.format;
+  const recentSettings = lastThree
+    .map((s) => s.mission?.setting?.trim())
+    .filter((x): x is string => !!x);
+
+  let format: LessonFormat = 'sprint';
+  if (style !== 'sprint') {
+    const start = Math.abs(lessonIndex) % NON_SPRINT_FORMATS.length;
+    const rotatedFmt = [...NON_SPRINT_FORMATS.slice(start), ...NON_SPRINT_FORMATS.slice(0, start)];
+    format =
+      rotatedFmt.find((f) => !recentFormats.has(f)) ??
+      rotatedFmt.find((f) => f !== lastFormat) ??
+      rotatedFmt[0];
+  }
+
   const recentOpeners = new Set<string>(recentSets.map((s) => taskList(s)[0]?.type).filter((x): x is NonNullable<typeof x> => !!x));
   const counts = new Map<string, number>();
   for (const s of recentSets) {
@@ -483,7 +542,8 @@ export function lessonVariety(skill: Skill, stageIndex: number, lessonIndex: num
         : `LEKTIONS-STIL: "style": "classic" (3–4 gut merkbare Theorie-Häppchen → anschauliches Beispiel → gestuftes Üben, immer erst Theorie). Gib "style": "classic" an (KEIN "hook").`;
 
   const parts = [
-    `ABWECHSLUNG BEI DEN AUFGABEN (${skill.domain}):`,
+    `ABWECHSLUNG & KREATIVITÄT BEI DEN AUFGABEN (${skill.domain} · Bogen „${arc.name}“):`,
+    `- Dramaturgie dieser Lektion (${arc.name}): ${arc.flow}`,
     `- ${TOPIC_FIT_HINT[skill.domain]}`,
     `- Starte Aufgabe 1 NICHT mit "classify"${skill.mini ? ', NICHT mit einer bloßen Wissens-Auswahl ("choice")' : ''} und NICHT mit einer blinden Schätzfrage ("estimate"). Gute Einstiegs-Typen für Aufgabe 1 diesmal: ${preferredOpeners.map((t) => `"${t}"`).join(', ')} – wähle den, der inhaltlich am besten zum Erklärten passt.`,
     avoidClassify
@@ -493,7 +553,27 @@ export function lessonVariety(skill: Skill, stageIndex: number, lessonIndex: num
   if (overused.length) {
     parts.push(`- Zuletzt schon häufig dran: ${overused.map((t) => `"${t}"`).join(', ')} – setze diesmal bevorzugt andere Typen aus der Liste ein.`);
   }
-  return { style, preferredOpeners, overused, avoidClassify, styleRule, taskRule: parts.join('\n') };
+
+  const fmtMeta = LESSON_FORMAT_META[format];
+  const avoidSettingsNote = recentSettings.length
+    ? `\n- KEIN Déjà-vu: Diese Schauplätze kamen zuletzt schon vor – wähle eine SPÜRBAR ANDERE Welt & Situation: ${recentSettings.map((x) => `„${x}“`).join(', ')}.`
+    : '';
+  const formatRule = `LEKTIONS-SIGNATUR & ROTER FADEN ("format": "${format}" · ${fmtMeta.label}):
+- ${FORMAT_GUIDE[format]}
+- Pflichtfeld "format": "${format}" und "mission": {"title":"knackiger Missions-Titel (max. 7 Wörter)","role":"in welcher Rolle du handelst (z. B. IT-Administrator, Assistenzarzt, Gründerin)","setting":"konkreter Schauplatz & Ausgangslage (1–2 Sätze)","goal":"was am Ende der Lektion konkret gelöst/erreicht ist"} – Beispiel und Aufgaben greifen genau diese "mission" als roten Faden auf.${avoidSettingsNote}`;
+
+  return {
+    style,
+    format,
+    arcName: arc.name,
+    recentSettings,
+    preferredOpeners,
+    overused,
+    avoidClassify,
+    styleRule,
+    taskRule: parts.join('\n'),
+    formatRule,
+  };
 }
 
 /** Richer theory input + stronger task start (level 2 → 3 instead of trivial warm-up) for mini skills. */
@@ -535,13 +615,15 @@ export function lessonPrompt(skill: Skill, stage: Stage, lesson: Lesson, count =
     system: `Du bist ein geduldiger Tutor. Du erstellst eine Lektion mit idealer Balance aus klarer Theorie und eigenem Tun: zuerst eine gut merkbare, bildhafte Erklärung (genug Substanz zum echten Verstehen, aber nie überladen), dann ein konkretes durchgespieltes Beispiel, dann ${count} Aufgaben, die man selbst löst (${taskArc}). ${kindRule(skill)}
 ${BITE_RULE}
 ${BITE_DOMAIN_HINT[skill.domain]}
+${variety.formatRule}
 ${variety.styleRule}
 ${variety.taskRule}
 ${skill.mini ? miniLessonRule(variety.style) : paceOf(skill) === 'fast' ? FAST_RULE : paceOf(skill) === 'gentle' ? GENTLE_RULE + '\n' + beginnerRule(skill, stageIndex, i) : beginnerRule(skill, stageIndex, i)}
 ${FIGURE_RULE}
 ${presetPromptHint(skill.domain, `${skill.title} ${stage.name} ${lesson.title} ${lesson.goal}`)}
+BOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} und gestalte die letzte Aufgabe als spannendes Synthese-Finale ("level": 3), das genau das Ziel aus "mission.goal" abschließt.
 NUR ERKLÄRTES ABFRAGEN (streng!): Jede einzelne Aufgabe darf AUSSCHLIESSLICH Begriffe, Abkürzungen (z. B. IPv4, DNS, Fachkürzel), Zahlen, Regeln und Zusammenhänge abfragen, die vorher ausdrücklich in deinen "bites" oder im "example" erklärt wurden (oder nachweislich aus einer früheren Lektion bekannt sind). Keine Fakten- oder Schätzfragen zu Zahlen oder Begriffen, die nicht im Text standen – die Person soll Gelerntes anwenden, niemals blind raten!
-REIHENFOLGE IM JSON: zuerst "kind", "topic", "style", "intro", "bites" (die vollständige Erklärung), "example", "figures" (und ggf. Fach-Visuals/"labs"), und ERST DANACH "problems" – schreibe die Aufgaben erst, wenn deine gesamte Erklärung feststeht, und prüfe bei jeder Aufgabe, ob wirklich jeder abgefragte Begriff vorher in "bites" erklärt wurde. Halte Texte knapp und klar.
+REIHENFOLGE IM JSON: zuerst "kind", "topic", "style", "format", "mission", "bossIndex", "intro", "bites" (die vollständige Erklärung), "example", "figures" (und ggf. Fach-Visuals/"labs"), und ERST DANACH "problems" – schreibe die Aufgaben erst, wenn deine gesamte Erklärung feststeht, und prüfe bei jeder Aufgabe, ob wirklich jeder abgefragte Begriff vorher in "bites" erklärt wurde. Halte Texte knapp und klar.
 ${JSON_ONLY}`,
     user: `${context(skill)}\n\nSTUFE: ${stage.name} – ${stage.goal}\nLEKTION ${i + 1} von ${all.length}: ${lesson.title} – Ziel: ${lesson.goal}${before.length ? `\nVorher gelernt: ${before.slice(-8).join('; ')}` : ''}`,
     maxTokens: Math.min(16000, (skill.mini ? 9500 : 8500) + count * (skill.domain === 'java' || skill.domain === 'law' ? 900 : 700)),
@@ -551,8 +633,8 @@ ${JSON_ONLY}`,
 
 export function stageTestPrompt(skill: Skill, stage: Stage): Prompt {
   return {
-    system: `Du erstellst einen Stufentest: gemischte Aufgaben quer durch alle Lektionen dieser Stufe, so dass man zeigt, dass man die Stufe beherrscht. ${kindRule(skill)}
-Keine Erklärung nötig ("intro" 1 Satz, kein "example"). 8 Aufgaben. ${JSON_ONLY}`,
+    system: `Du erstellst einen Stufentest: gemischte, praxisnahe Transfer-Aufgaben quer durch alle Lektionen dieser Stufe, sodass man zeigt, dass man die Stufe wirklich anwenden kann. ${kindRule(skill)}
+Mische in den 8 Aufgaben mindestens 5 verschiedene Formate (z. B. "scenario", "spotError", "order", "case"/"explain", "cloze"/"calc"/"code") mit jeweils frischem Praxis-Kontext statt trockenem Abfragen. Keine Erklärung nötig ("intro" 1 Satz, kein "example"). 8 Aufgaben. ${JSON_ONLY}`,
     user: `${context(skill)}\n\nSTUFE: ${stage.name} – ${stage.goal}\nLektionen: ${stage.lessons.map((l) => `${l.title} (${l.goal})`).join('; ')}`,
     maxTokens: 9000,
     json: true,
@@ -562,7 +644,7 @@ Keine Erklärung nötig ("intro" 1 Satz, kein "example"). 8 Aufgaben. ${JSON_ONL
 export function reviewPrompt(skill: Skill, focus?: Lesson[], count?: number): Prompt {
   if (focus?.length)
     return {
-      system: `Du erstellst ein Schwachstellen-Training: Aufgaben nur zu den Themen, bei denen die Person noch unsicher ist. Beginne mit einer etwas leichteren Aufgabe, steigere dann, und decke jedes Thema ab. ${kindRule(skill)}
+      system: `Du erstellst ein Schwachstellen-Training: Aufgaben nur zu den Themen, bei denen die Person noch unsicher ist. Beginne mit einer etwas leichteren Aufgabe, steigere dann, und wähle für jedes Thema einen ANDEREN Blickwinkel & Aufgabentyp ("spotError", "scenario", "order", "cloze", "explain" …), damit sich nichts wiederholt. ${kindRule(skill)}
 Kein "example". ${count ?? 6} Aufgaben. ${JSON_ONLY}`,
       user: `${context(skill)}
 
@@ -572,7 +654,7 @@ UNSICHERE THEMEN: ${focus.map((l) => `${l.title} (${l.goal})`).join('; ')}`,
     };
   const done = skill.stages.flatMap((st) => st.lessons).filter(lessonDone);
   return {
-    system: `Du erstellst eine gemischte Wiederholung: Aufgaben quer durch bereits gelernte Lektionen, damit nichts vergessen wird (verteiltes Üben). ${kindRule(skill)}
+    system: `Du erstellst eine gemischte Wiederholung: frische Aufgaben quer durch bereits gelernte Lektionen in neuen Mini-Szenarien und mindestens 4–5 unterschiedlichen Aufgabentypen, damit nichts vergessen wird (verteiltes Üben). ${kindRule(skill)}
 Kein "example". ${count ?? 8} Aufgaben. ${JSON_ONLY}`,
     user: `${context(skill)}\n\nGELERNTE LEKTIONEN: ${done.map((l) => `${l.title} (${l.goal})`).join('; ')}`,
     maxTokens: 9000,

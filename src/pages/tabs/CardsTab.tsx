@@ -57,9 +57,12 @@ import {
   toggleSuspendCard,
   updateCard,
   type Card,
+  type CardAction,
   type Deck,
 } from '../../lib/store';
 import { formatDue } from '../../lib/util';
+import { LAB_MISSIONS, MISSION_KIND_META } from '../../lib/labMissions';
+import { CASE_DOMAIN_META, OFFLINE_CASES } from '../../lib/caseSim';
 
 const STATUS_CHIPS: { id: CardStatusFilter; label: string }[] = [
   { id: 'all', label: 'Alle' },
@@ -97,17 +100,30 @@ export function CardEditor({
   const [empty, setEmpty] = useState({ front: !card, back: !card });
   const [round, setRound] = useState(0);
   const [tagText, setTagText] = useState((card?.tags ?? []).join(' '));
+  const [actionVal, setActionVal] = useState(() =>
+    card?.action?.type === 'mission'
+      ? `m:${card.action.missionId}`
+      : card?.action?.type === 'case'
+        ? `c:${card.action.caseId}`
+        : '',
+  );
   const ok = !empty.front && !empty.back;
   const save = (again: boolean) => {
     if (!ok) return;
     const tags = parseTags(tagText);
     const cleanHint = hint.trim() || undefined;
-    if (card) updateCard(deck.id, card.id, { front, back, hint: cleanHint, html: true, tags: tags.length ? tags : undefined });
-    else addCards(deck.id, [{ front, back, hint: cleanHint, html: true, tags }]);
+    const action: CardAction | undefined = actionVal.startsWith('m:')
+      ? { type: 'mission', missionId: actionVal.slice(2) }
+      : actionVal.startsWith('c:')
+        ? { type: 'case', caseId: actionVal.slice(2) }
+        : undefined;
+    if (card) updateCard(deck.id, card.id, { front, back, hint: cleanHint, html: true, tags: tags.length ? tags : undefined, action });
+    else addCards(deck.id, [{ front, back, hint: cleanHint, html: true, tags, action }]);
     if (again) {
       setFront('');
       setBack('');
       setHint('');
+      setActionVal('');
       setEmpty({ front: true, back: true });
       setRound((r) => r + 1);
     } else onClose();
@@ -229,6 +245,31 @@ export function CardEditor({
           <option key={t} value={t} />
         ))}
       </datalist>
+      <label className="field-label" htmlFor="card-action">
+        Praxis-Aufgabe anhängen (Action-Card, optional)
+      </label>
+      <select
+        id="card-action"
+        className="input"
+        value={actionVal}
+        onChange={(e) => setActionVal(e.target.value)}
+      >
+        <option value="">Keine interaktive Praxis-Aufgabe</option>
+        <optgroup label="Labor-Missionen (Netzwerk, Physik, Chemie, 3D, Logik, Musik)">
+          {LAB_MISSIONS.map((m) => (
+            <option key={m.id} value={`m:${m.id}`}>
+              {MISSION_KIND_META[m.kind].label} · {m.title}
+            </option>
+          ))}
+        </optgroup>
+        <optgroup label="Fall- &amp; Entscheidungs-Challenges (Medizin, Jura, Wirtschaft)">
+          {OFFLINE_CASES.map((c) => (
+            <option key={c.id} value={`c:${c.id}`}>
+              {CASE_DOMAIN_META[c.domain].label} · {c.title}
+            </option>
+          ))}
+        </optgroup>
+      </select>
     </>
   );
   if (embed) return <>{body}{embed.footerEl && createPortal(footer, embed.footerEl)}</>;

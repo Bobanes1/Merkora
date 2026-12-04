@@ -5,6 +5,7 @@ import { IconCheck, IconEye, IconEyeOff, IconSparkle } from '../components/Icons
 import { Mascot } from '../components/Mascot';
 import { detectOllama, PROVIDERS, testConnection } from '../lib/ai';
 import { UI_LANGS, detectSystemLang, useT, type UiLang } from '../lib/i18n';
+import { LEARNER_DOMAINS, type LearnerDomain } from '../lib/learnerBlueprints';
 import { installStarterSkill } from '../lib/starterSkills';
 import { addCards, addCourse, addDeck, addSkill, getState, setApiKey, setPrivacy, setSettings, useStore, type Provider, type UserProfile } from '../lib/store';
 
@@ -67,6 +68,7 @@ export default function Setup() {
   const privacy = useStore((s) => s.privacy);
   const [step, setStep] = useState<1 | 2>(() => (new URLSearchParams(location.search).get('stay') !== null ? 2 : 1));
   const [profile, setProfile] = useState<UserProfile>(settings.profile ?? 'uni');
+  const [domains, setDomains] = useState<LearnerDomain[]>(settings.learnerDomains ?? []);
   const [withStarter, setWithStarter] = useState(() => getState().data.decks.length === 0);
   const [provider, setProvider] = useState<Provider>(settings.provider);
   const [model, setModel] = useState(settings.model);
@@ -92,10 +94,14 @@ export default function Setup() {
     }
   }, []);
 
-  const mappedFocus = profile === 'school' ? 'school' : 'all';
+  const mappedFocus = profile === 'school' ? 'school' : domains.includes('lang') && !domains.includes('cs') ? 'languages' : domains.includes('cs') || domains.includes('stem_nat') ? 'uni_stem' : 'all';
+
+  const toggleDomain = (id: LearnerDomain) => {
+    setDomains((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length < 3 ? [...cur, id] : [...cur.slice(1), id]));
+  };
 
   const finishOffline = () => {
-    setSettings({ setupDone: true, profile, focusProfile: mappedFocus });
+    setSettings({ setupDone: true, profile, focusProfile: mappedFocus, ...(domains.length ? { learnerDomains: domains } : {}) });
     if (withStarter) seedStarterPack();
     navigate('/dashboard');
   };
@@ -105,6 +111,7 @@ export default function Setup() {
       provider,
       profile,
       focusProfile: mappedFocus,
+      ...(domains.length ? { learnerDomains: domains } : {}),
       setupDone: true,
       model: model.trim() || (provider === settings.provider ? settings.model : ''),
       baseUrl: baseUrl.trim(),
@@ -119,7 +126,7 @@ export default function Setup() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!key.trim() && provider !== 'custom') {
+    if (!key.trim() && provider !== 'custom' && provider !== 'local') {
       setError('Bitte füge deinen API-Key ein – oder starte einfach ohne KI.');
       return;
     }
@@ -218,6 +225,26 @@ export default function Setup() {
                 <small>{p.sub}</small>
               </button>
             ))}
+          </div>
+
+          <span className="field-label" style={{ marginTop: 12 }}>Deine Schwerpunkte (optional · bis zu 3 wählen)</span>
+          <div className="setup-domain-grid" role="group" aria-label="Lernbereiche">
+            {LEARNER_DOMAINS.map((dom) => {
+              const on = domains.includes(dom.id);
+              return (
+                <button
+                  key={dom.id}
+                  type="button"
+                  aria-pressed={on}
+                  className={`setup-domain-pill${on ? ' on' : ''}`}
+                  style={{ '--dom-c': dom.colorVar } as React.CSSProperties}
+                  onClick={() => toggleDomain(dom.id)}
+                >
+                  <i className="setup-dom-dot" />
+                  <span>{dom.short}</span>
+                </button>
+              );
+            })}
           </div>
 
           <label className="check-row" style={{ marginTop: 12 }}>

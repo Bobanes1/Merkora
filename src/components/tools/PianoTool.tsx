@@ -1,18 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPianoVoice, getSustain, playClick, playNote, preloadPianoSamples, setPianoVoice, setSustain, type PianoVoice } from '../../lib/musicAudio';
+import { useInstalledPacks } from '../../lib/packHooks';
 import { MUSIC_PATTERNS, patternMidis, PIANO_ROOTS } from '../../lib/pianoTheory';
 import { Piano } from '../practice/MusicTask';
 import { IconPause, IconPlay } from '../Icons';
 
 const BEATS_PER_BAR = [2, 3, 4, 6];
-const VOICES: { id: PianoVoice; label: string }[] = [
+const BASE_VOICES: { id: PianoVoice; label: string }[] = [
   { id: 'grand', label: 'Flügel (Yamaha C5)' },
   { id: 'rhodes', label: 'E-Piano' },
   { id: 'warm', label: 'Warm Synth' },
 ];
+const PACK_VOICES: { id: PianoVoice; label: string }[] = [
+  { id: 'guitar', label: 'Akustik-Gitarre' },
+  { id: 'strings', label: 'Streicher' },
+];
 
-/** Studio Piano & Metronome tool with real Yamaha C5 samples, Rhodes/Synth voices, sustain pedal, scale/chord highlighting & woodblock metronome. */
+/** Studio Piano & Metronome tool with real Yamaha C5 samples, Rhodes/Synth voices, Studio Pack voices, sustain pedal & metronome. */
 export function PianoTool() {
+  const installedPacks = useInstalledPacks();
+  const hasStudioSounds = installedPacks.includes('pack-studio-sounds');
+  const voices = useMemo(() => (hasStudioSounds ? [...BASE_VOICES, ...PACK_VOICES] : BASE_VOICES), [hasStudioSounds]);
   const [rootPc, setRootPc] = useState(0); // C
   const [patternId, setPatternId] = useState<string>('');
   const [voice, setVoiceState] = useState<PianoVoice>(getPianoVoice);
@@ -26,6 +34,13 @@ export function PianoTool() {
   useEffect(() => {
     preloadPianoSamples();
   }, []);
+
+  useEffect(() => {
+    if (!hasStudioSounds && (voice === 'guitar' || voice === 'strings')) {
+      setPianoVoice('grand');
+      setVoiceState('grand');
+    }
+  }, [hasStudioSounds, voice]);
 
   const chooseVoice = (v: PianoVoice) => {
     setPianoVoice(v);
@@ -85,7 +100,7 @@ export function PianoTool() {
         </div>
         <div className="row-gap" style={{ flexWrap: 'wrap' }}>
           <div className="seg compact" role="radiogroup" aria-label="Klangfarbe">
-            {VOICES.map((v) => (
+            {voices.map((v) => (
               <button key={v.id} type="button" role="radio" aria-checked={voice === v.id} className={voice === v.id ? 'on' : ''} onClick={() => chooseVoice(v.id)}>
                 {v.label}
               </button>

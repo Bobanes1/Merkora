@@ -8,6 +8,7 @@ import { SpeakButton } from './SpeakButton';
 import { usePhone } from '../lib/phone';
 import { PhoneFullscreen } from '../pages/tabs/LearnTab';
 import { CardEditor } from '../pages/tabs/CardsTab';
+import { ActionCardEmbed } from './ActionCardEmbed';
 import { MarkButton } from './MarkButton';
 import { DrawPad } from './DrawPad';
 import { Confetti, Mascot, praise, type Mood } from './Mascot';
@@ -81,6 +82,7 @@ export function StudySession({
   const [typeMode, setTypeMode] = useState(false);
   const [typed, setTyped] = useState('');
   const [grade, setGrade] = useState<{ score: Rating; verdict: string; feedback: string } | null>(null);
+  const [actionRec, setActionRec] = useState<Rating | null>(null);
   const [explain, setExplain] = useState('');
   const [analogy, setAnalogy] = useState('');
   const [busy, setBusy] = useState<'' | 'grade' | 'explain' | 'analogy'>('');
@@ -104,6 +106,7 @@ export function StudySession({
     setShowHint(false);
     setTyped('');
     setGrade(null);
+    setActionRec(null);
     setExplain('');
     setAnalogy('');
     setError('');
@@ -389,6 +392,15 @@ export function StudySession({
           Frage <SpeakButton text={say(displayQ)} label="Frage vorlesen" className="icon-btn fc-speak" />
         </small>
         <CardContent text={displayQ} html={card.html || qHasCloze} look={look} className="fc-front" />
+        {card.action && (
+          <ActionCardEmbed
+            action={card.action}
+            onRecommendRating={(r) => {
+              setActionRec(r);
+              setFlipped(true);
+            }}
+          />
+        )}
         {card.hint && !flipped && (
           <div className="fc-clue" onClick={(e) => e.stopPropagation()}>
             {showHint ? (
@@ -482,12 +494,15 @@ export function StudySession({
       {flipped ? (
         <>
           <div className="rate-row">
-            {RATINGS.map((r) => (
-              <button type="button" key={r.value} className={`rate ${r.cls} ${grade && grade.score === r.value ? 'suggested' : ''}`} onClick={() => rate(r.value)}>
-                <b>{r.label}</b>
-                <small>{preview(r.value)}</small>
-              </button>
-            ))}
+            {RATINGS.map((r) => {
+              const isRec = (grade && grade.score === r.value) || actionRec === r.value;
+              return (
+                <button type="button" key={r.value} className={`rate ${r.cls} ${isRec ? 'suggested' : ''}`} onClick={() => rate(r.value)}>
+                  <b>{r.label}</b>
+                  <small>{actionRec === r.value ? 'Praxis ✓' : preview(r.value)}</small>
+                </button>
+              );
+            })}
           </div>
           {hasKey('chat') && (
             <div className="row-gap center">

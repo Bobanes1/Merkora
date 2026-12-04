@@ -44,10 +44,12 @@ export const TOOL_ICONS: Record<ToolId, ToolIconComponent> = {
   network: IconMindmap,
   calc: IconTarget,
   labs: IconChart,
+  missions: IconSparkle,
   physics: IconTrend,
   chemistry: IconSparkle,
   periodic: IconGrid,
   trading: IconTrend,
+  cases: IconChecklist,
   whiteboard: IconEdit,
   visuals: IconImage,
   models3d: IconMindmap,
@@ -55,4 +57,5 @@ export const TOOL_ICONS: Record<ToolId, ToolIconComponent> = {
   timeline: IconPath,
   diagrams: IconMindmap,
   languages: IconChat,
+  linux: IconCode,
 };

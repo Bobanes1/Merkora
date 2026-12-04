@@ -5,6 +5,7 @@
  */
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import type { AnkiProgress } from './srs';
+import type { LocalAiProgress, LocalAiReady, LocalAiStatus } from './addons';
 
 export const inTauri = typeof window !== 'undefined' && isTauri();
 /** The Merkora app on an Android phone (same core, no tray, autostart or in-app updates). */
@@ -378,4 +379,45 @@ export const syncFolderMediaPut = (dir: string, id: string, dataB64: string) =>
   invoke<void>('sync_folder_media_put', { dir, id, dataB64 });
 export const syncFolderMediaGet = (dir: string, id: string) =>
   invoke<string | null>('sync_folder_media_get', { dir, id });
+
+// ---------- Local AI (desktop only: llama.cpp server + GGUF models) ----------
+export async function localAiStatus(): Promise<LocalAiStatus | null> {
+  if (!inTauri || isAndroid) return null;
+  try {
+    return await invoke<LocalAiStatus>('local_ai_status');
+  } catch {
+    return null;
+  }
+}
+
+export async function localAiInstall(modelId: string, onProgress?: (p: LocalAiProgress) => void): Promise<LocalAiStatus> {
+  const unlisten = onProgress
+    ? await (await import('@tauri-apps/api/event')).listen<LocalAiProgress>('local-ai-progress', (e) => onProgress(e.payload))
+    : undefined;
+  try {
+    return await invoke<LocalAiStatus>('local_ai_install', { modelId });
+  } finally {
+    unlisten?.();
+  }
+}
+
+export const localAiCancel = () =>
+  isDesktop && !isAndroid ? invoke<void>('local_ai_cancel').catch(() => undefined) : Promise.resolve();
+export const localAiRemove = (modelId: string) => invoke<LocalAiStatus>('local_ai_remove', { modelId });
+export const localAiUninstallAll = () => invoke<LocalAiStatus>('local_ai_uninstall_all');
+export const localAiImportGguf = (path: string) => invoke<LocalAiStatus>('local_ai_import_gguf', { path });
+export const localAiEnsureReady = (modelId: string) => invoke<LocalAiReady>('local_ai_ensure_ready', { modelId });
+export const localAiStop = () =>
+  isDesktop && !isAndroid ? invoke<void>('local_ai_stop').catch(() => undefined) : Promise.resolve();
+
+export async function pickLocalGgufFile(): Promise<string | null> {
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const r = await open({
+    directory: false,
+    multiple: false,
+    title: 'Vorhandene .gguf-Modelldatei verknüpfen',
+    filters: [{ name: 'GGUF Modell', extensions: ['gguf'] }],
+  });
+  return typeof r === 'string' ? r : null;
+}
 

@@ -4,7 +4,14 @@
  * Pure (no DOM) – tested in scripts/test-srs.mts.
  */
 import { ICON_NAMES, ICONS } from './diagramIcons';
-import { ILLUSTRATION_NAMES, illustrationMotion, matchIllustration, renderIllustration, type IllustrationPalette } from './illustrations';
+import {
+  calloutAnchorForPart,
+  ILLUSTRATION_NAMES,
+  illustrationMotion,
+  matchIllustration,
+  renderIllustration,
+  type IllustrationPalette,
+} from './illustrations';
 import { compileExpr, sampleCurve } from './plotExpr';
 import { resolveVisualPreset, type PresetPalette, type VisualPreset } from './visualPresets';
 
@@ -1979,14 +1986,25 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const blockH = Math.max(138, rows * stepH);
     const artW = 164, artH = 112;
     const cx = W / 2, cy = y + blockH / 2;
-    art.push({ icon: d.icon, subject: d.subject, x: cx - artW / 2, y: cy - artH / 2 - 6, w: artW, h: artH, tone: 1 });
+    const artX = cx - artW / 2, artY = cy - artH / 2 - 6;
+    art.push({ icon: d.icon, subject: d.subject, x: artX, y: artY, w: artW, h: artH, tone: 1 });
     const sl = wrap(d.subject, 170, 13);
     boxes.push({ x: cx - 85, y: cy + artH / 2 - 2, w: 170, h: sl.length * 17, lines: sl, kind: 'bold', fs: 13 });
     let maxY = cy + artH / 2 + sl.length * 17 + 8;
     const placeCol = (col: CalloutPart[], isLeft: boolean, toneStart: number) => {
       const colStep = blockH / Math.max(1, col.length);
       col.forEach((part, idx) => {
-        const tone = semanticTone(`${part.label} ${part.note ?? ''}`, toneStart + idx);
+        const exact = calloutAnchorForPart(
+          d.icon,
+          d.subject,
+          `${part.label} ${part.note ?? ''}`,
+          isLeft,
+          artX,
+          artY,
+          artW,
+          artH,
+        );
+        const tone = exact?.tone ?? semanticTone(`${part.label} ${part.note ?? ''}`, toneStart + idx);
         const py = y + idx * colStep + colStep / 2;
         const pl = wrap(part.label, bw - 18, 14);
         const bh = pl.length * 18 + 14;
@@ -2001,8 +2019,10 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
         }
         maxY = Math.max(maxY, bottom);
         const midY = by + bh / 2;
-        const anchorY = cy - artH * 0.34 + (col.length > 1 ? (idx / (col.length - 1)) * (artH * 0.68) : artH * 0.34);
-        const anchorX = isLeft ? cx - artW * 0.42 : cx + artW * 0.42;
+        const anchorY =
+          exact?.y ??
+          (cy - artH * 0.28 + (col.length > 1 ? (idx / (col.length - 1)) * (artH * 0.56) : artH * 0.28));
+        const anchorX = exact?.x ?? (isLeft ? cx - artW * 0.27 : cx + artW * 0.27);
         const elbowX = isLeft ? bx + bw + 18 : bx - 18;
         const boxEdgeX = isLeft ? bx + bw + 2 : bx - 2;
         lines.push({ pts: [[anchorX, anchorY], [elbowX, midY], [boxEdgeX, midY]], tone, width: 2.2, dotStart: true });

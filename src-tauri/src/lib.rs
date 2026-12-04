@@ -4,6 +4,7 @@ mod anki;
 mod export;
 mod java_setup;
 mod lan_sync;
+mod local_ai;
 mod server;
 mod storage;
 mod tts_setup;
@@ -1178,6 +1179,14 @@ pub fn run() {
             tts_uninstall_all,
             tts_speak,
             tts_cancel,
+            local_ai_status,
+            local_ai_install,
+            local_ai_cancel,
+            local_ai_remove,
+            local_ai_uninstall_all,
+            local_ai_import_gguf,
+            local_ai_ensure_ready,
+            local_ai_stop,
             scan_local_folder,
             read_local_file,
             open_local_path,
@@ -1280,6 +1289,7 @@ pub fn run() {
             hand_over(_handle, files);
         }
         if let tauri::RunEvent::Exit = _event {
+            local_ai::shutdown();
             storage::flush_types();
         }
     });
@@ -1437,6 +1447,105 @@ fn tts_cancel() {
     #[cfg(desktop)]
     {
         tts_setup::cancel_pending();
+    }
+}
+
+// ---------- local AI (desktop): llama.cpp server + GGUF models ----------
+static LOCAL_AI_INSTALLING: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+fn local_ai_status() -> local_ai::LocalAiStatus {
+    local_ai::status()
+}
+
+#[tauri::command]
+async fn local_ai_install(app: AppHandle, model_id: String) -> Result<local_ai::LocalAiStatus, String> {
+    #[cfg(mobile)]
+    {
+        let _ = (app, model_id);
+        Err("Lokale KI benötigt die Merkora Desktop-App (Windows, macOS oder Linux).".into())
+    }
+    #[cfg(desktop)]
+    {
+        if LOCAL_AI_INSTALLING.swap(true, Ordering::SeqCst) {
+            return Err("Es wird bereits ein lokales KI-Modell heruntergeladen.".into());
+        }
+        let res = local_ai::install_model(&model_id, |p| {
+            let _ = app.emit("local-ai-progress", p);
+        })
+        .await;
+        LOCAL_AI_INSTALLING.store(false, Ordering::SeqCst);
+        res
+    }
+}
+
+#[tauri::command]
+fn local_ai_cancel() {
+    local_ai::cancel_download();
+}
+
+#[tauri::command]
+async fn local_ai_remove(model_id: String) -> Result<local_ai::LocalAiStatus, String> {
+    #[cfg(mobile)]
+    {
+        let _ = model_id;
+        Ok(local_ai::status())
+    }
+    #[cfg(desktop)]
+    {
+        tauri::async_runtime::spawn_blocking(move || local_ai::remove_model(&model_id))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+}
+
+#[tauri::command]
+async fn local_ai_uninstall_all() -> Result<local_ai::LocalAiStatus, String> {
+    #[cfg(mobile)]
+    {
+        Ok(local_ai::status())
+    }
+    #[cfg(desktop)]
+    {
+        tauri::async_runtime::spawn_blocking(local_ai::uninstall_all)
+            .await
+            .map_err(|e| e.to_string())?
+    }
+}
+
+#[tauri::command]
+async fn local_ai_import_gguf(path: String) -> Result<local_ai::LocalAiStatus, String> {
+    #[cfg(mobile)]
+    {
+        let _ = path;
+        Err("Eigene .gguf-Modelle werden nur auf dem Desktop unterstützt.".into())
+    }
+    #[cfg(desktop)]
+    {
+        tauri::async_runtime::spawn_blocking(move || local_ai::import_custom_gguf(&path))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+}
+
+#[tauri::command]
+async fn local_ai_ensure_ready(model_id: String) -> Result<local_ai::LocalAiReady, String> {
+    #[cfg(mobile)]
+    {
+        let _ = model_id;
+        Err("Lokale KI benötigt die Merkora Desktop-App.".into())
+    }
+    #[cfg(desktop)]
+    {
+        local_ai::ensure_ready(&model_id).await
+    }
+}
+
+#[tauri::command]
+fn local_ai_stop() {
+    #[cfg(desktop)]
+    {
+        local_ai::stop_server();
     }
 }
 

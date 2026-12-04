@@ -77,7 +77,15 @@
     "allow-sync-folder-write",
     "allow-sync-folder-media-list",
     "allow-sync-folder-media-put",
-    "allow-sync-folder-media-get"
+    "allow-sync-folder-media-get",
+    "allow-local-ai-status",
+    "allow-local-ai-install",
+    "allow-local-ai-cancel",
+    "allow-local-ai-remove",
+    "allow-local-ai-uninstall-all",
+    "allow-local-ai-import-gguf",
+    "allow-local-ai-ensure-ready",
+    "allow-local-ai-stop"
   ],
   "platforms": [
     "windows",

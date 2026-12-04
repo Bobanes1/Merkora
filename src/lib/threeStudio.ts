@@ -1162,11 +1162,18 @@ export class ThreeStudioEngine {
     this.scene.add(this.root);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableRotate = true;
+    this.controls.enableZoom = true;
+    this.controls.enablePan = true;
+    this.controls.rotateSpeed = 0.85;
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 2.4;
     this.controls.maxDistance = 9.5;
     this.controls.autoRotateSpeed = 0.85;
+    this.controls.addEventListener('start', () => {
+      this.targetCameraLook = null;
+    });
 
     const tick = (nowMs: number) => {
       this.raf = requestAnimationFrame(tick);
@@ -1216,7 +1223,7 @@ export class ThreeStudioEngine {
     const dist = 5.4;
     const rx = defaultRot[0];
     const ry = defaultRot[1];
-    this.targetCameraLook = new THREE.Vector3(0, 0, 0);
+    this.targetCameraLook = null;
     this.controls.target.set(0, 0, 0);
     this.camera.position.set(
       Math.sin(ry) * Math.cos(rx) * dist,

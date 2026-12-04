@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { PALETTES, renderDiagram } from '../../lib/diagram';
 import { useResolvedTheme } from '../../lib/theme';
@@ -12,6 +12,7 @@ import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconPause, IconP
 import { useLearnFocus } from '../../lib/learnFocus';
 import { Lab } from '../labs/Labs';
 import { matchChemistryLabForTopic } from '../../lib/chemistryLab';
+import { matchLabMissionForTopic, MISSION_KIND_META } from '../../lib/labMissions';
 import { matchLogicPresetForTopic } from '../../lib/logicSim';
 import { matchModel3DForTopic } from '../../lib/models3d';
 import { matchPhysicsLabForTopic } from '../../lib/physicsSim';
@@ -23,13 +24,34 @@ import { biteSpeechParts } from '../../lib/speechText';
 import { gapCheckPrompt, parseGapCheck } from '../../lib/tasks';
 import { openExternal } from '../../lib/desktop';
 import { buildHarness, harnessOffset, localJava, mapErrors, parseResults, runJavaLocal, runJavaOnline, type RunResult, type TestResult } from '../../lib/javaRun';
-import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, nextOpen, parseHarder, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, parseSimplerBite, simplerBitePrompt, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeSet, type ProblemProgress } from '../../lib/practice';
+import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, LESSON_FORMAT_META, nextOpen, parseHarder, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, parseSimplerBite, simplerBitePrompt, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeSet, type ProblemProgress } from '../../lib/practice';
 import { setSettings, useStore } from '../../lib/store';
 import { CaseTaskView, ClassifyTaskView, ClozeTaskView, MultiTaskView, OrderTaskView } from './ActiveTasks';
 import { MusicTaskView } from './MusicTask';
 import { WebCodeTask } from './WebCodeTask';
 import { BuildFigure, ProgramView, ScoreView, SketchView, SyntaxView, TablesView } from './Visuals';
 import { EstimateTaskView, LabelTaskView, RoleplayTaskView, ExplainTaskView, ScenarioTaskView, SheetTaskView, SpotErrorTaskView } from './MoreTasks';
+
+const LazyLabMissionRunner = lazy(() => import('../LabMissionRunner').then((m) => ({ default: m.LabMissionRunner })));
+
+type TaskArchetypeMeta = { badge: string; hint: string; colorVar: string };
+const TASK_ARCHETYPE: Record<string, TaskArchetypeMeta> = {
+  scenario: { badge: 'Entscheidungs-Szenario', hint: 'Triff eine Entscheidung und erlebe die Folgen', colorVar: 'var(--c4)' },
+  spotError: { badge: 'Fehler-Detektiv', hint: 'Finde den Denkfehler und korrigiere ihn', colorVar: 'var(--c2)' },
+  roleplay: { badge: 'Dialog & Rollenspiel', hint: 'Führe das Gespräch im Kontext zum Ziel', colorVar: 'var(--c5)' },
+  case: { badge: 'Praxis-Fall', hint: 'Prüfe den Fall strukturiert und begründet', colorVar: 'var(--c1)' },
+  explain: { badge: 'Feynman-Check', hint: 'Erkläre das Konzept verständlich in eigenen Worten', colorVar: 'var(--c6)' },
+  order: { badge: 'Ablauf & Struktur', hint: 'Bringe alle Schritte in die logische Reihenfolge', colorVar: 'var(--c3)' },
+  label: { badge: 'Grafik-Challenge', hint: 'Ordne die Begriffe direkt am Schaubild zu', colorVar: 'var(--c1)' },
+  sheet: { badge: 'Tabellen-Labor', hint: 'Rechne live mit Zellbezügen und Formeln', colorVar: 'var(--c5)' },
+  cloze: { badge: 'Begriffs-Lücke', hint: 'Setze die passenden Fachbegriffe im Kontext ein', colorVar: 'var(--c3)' },
+  code: { badge: 'Code-Werkstatt', hint: 'Schreibe echten Code und teste gegen Live-Tests', colorVar: 'var(--c1)' },
+  music: { badge: 'Musik-Studio', hint: 'Höre, spiele auf der Klaviatur oder klopfe den Takt', colorVar: 'var(--c6)' },
+  estimate: { badge: 'Schätz-Duell', hint: 'Ordne die Größenordnung mit dem Regler ein', colorVar: 'var(--c4)' },
+  classify: { badge: 'Zuordnung', hint: 'Sortiere die Beispiele sauber nach Kategorien', colorVar: 'var(--c3)' },
+  multi: { badge: 'Mehrfach-Check', hint: 'Prüfe jede Aussage genau auf Stimmigkeit', colorVar: 'var(--c2)' },
+  calc: { badge: 'Anwendungs-Aufgabe', hint: 'Wende das Gelernte konkret Schritt für Schritt an', colorVar: 'var(--c1)' },
+};
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -147,7 +169,33 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
   };
   const [focusOn, setFocus] = useLearnFocus((g && phase === 'practice') || (!guided && !!focus));
   const [sheet, setSheet] = useState(false);
+  const [missionOpen, setMissionOpen] = useState(false);
+  const matchedMission = matchLabMissionForTopic(set.topic);
   const t = tasks[i];
+  const arch = t ? TASK_ARCHETYPE[t.type] ?? { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' } : null;
+  const fmt = set.format ?? (isSprint ? 'sprint' : undefined);
+  const fmtMeta = fmt ? LESSON_FORMAT_META[fmt] : null;
+  const bossIdx = typeof set.bossIndex === 'number' && set.bossIndex < n ? set.bossIndex : guided && n >= 4 ? n - 1 : -1;
+  const isBoss = i === bossIdx;
+  // Track newly solved tasks to trigger floating +XP combo popups & station spark bursts
+  const [xpPop, setXpPop] = useState<{ id: number; xp: number; combo: number; boss: boolean } | null>(null);
+  const [burstIdx, setBurstIdx] = useState<number | null>(null);
+  const prevDoneRef = useRef(done);
+  const comboRef = useRef(0);
+  useEffect(() => {
+    if (done > prevDoneRef.current) {
+      comboRef.current += 1;
+      const bossSolved = bossIdx >= 0 && !!set.progress[bossIdx]?.solved && prevDoneRef.current < n && done === n;
+      const xp = bossSolved ? 15 : comboRef.current >= 3 ? 10 : 5;
+      setXpPop({ id: Date.now(), xp, combo: comboRef.current, boss: bossSolved });
+      setBurstIdx(i);
+      const tmr = window.setTimeout(() => setBurstIdx((cur) => (cur === i ? null : cur)), 900);
+      prevDoneRef.current = done;
+      return () => window.clearTimeout(tmr);
+    }
+    prevDoneRef.current = done;
+    return undefined;
+  }, [done, bossIdx, i, n, set.progress]);
   // „Weiter“: to the next task still open (passing solved and skipped ones); when none is left the lesson is through
   const settled = settledCount(set);
   const goNext = () => {
@@ -200,29 +248,38 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
   );
 
   const taskBox = (
-    <section className="panel practice-tasks">
+    <section
+      className={`panel practice-tasks${arch ? ' has-archetype' : ''}${isBoss ? ' is-boss' : ''}`}
+      style={arch ? ({ '--tk-c': isBoss ? 'var(--c4)' : arch.colorVar } as CSSProperties) : undefined}
+    >
       <div className="practice-nav task-path" role="tablist" aria-label="Aufgaben">
         <div className="task-stations" style={{ ['--fill' as string]: `${n > 1 ? (Math.max(0, lastSolved(set, n)) / (n - 1)) * 100 : 0}%` }}>
           {Array.from({ length: total }, (_, k) => {
             const p = set.progress[k];
             const helped = !!p && (p.hints > 0 || !!p.shown || !!p.dunno || !!p.guessed || p.tries > 1);
             const skipped = (!!p?.dunno || !!p?.shown) && !p?.solved;
+            const bossStation = k === bossIdx;
             return (
               <button
                 key={k}
                 type="button"
                 role="tab"
                 aria-selected={k === i}
-                className={(k === i ? 'on ' : '') + (p?.solved ? (helped ? 'done helped' : 'done') : skipped ? 'skipped' : '') + (p?.extra ? ' extra' : '') + (p?.bonus ? ' bonus' : '')}
-                title={p?.solved ? (p.guessed ? 'gelöst (als geraten markiert)' : helped ? 'gelöst mit Hilfe' : 'gelöst ohne Hilfe') : skipped ? 'übersprungen – Lösung angesehen' : `Aufgabe ${k + 1}`}
+                className={(k === i ? 'on ' : '') + (p?.solved ? (helped ? 'done helped' : 'done') : skipped ? 'skipped' : '') + (p?.extra ? ' extra' : '') + (p?.bonus ? ' bonus' : '') + (bossStation ? ' boss' : '') + (burstIdx === k ? ' just-solved' : '')}
+                title={bossStation ? 'Finale Challenge' : p?.solved ? (p.guessed ? 'gelöst (als geraten markiert)' : helped ? 'gelöst mit Hilfe' : 'gelöst ohne Hilfe') : skipped ? 'übersprungen – Lösung angesehen' : `Aufgabe ${k + 1}`}
                 onClick={() => setI(k)}
               >
-                {p?.solved ? <IconCheck size={13} /> : skipped ? '?' : k + 1}
+                {p?.solved ? <IconCheck size={13} /> : skipped ? '?' : bossStation ? <IconStar size={12} /> : k + 1}
               </button>
             );
           })}
         </div>
-        <span className="muted small grow right">
+        <span className="muted small grow right" style={{ position: 'relative' }}>
+          {xpPop && (
+            <span key={xpPop.id} className={`xp-float-pop${xpPop.boss ? ' boss' : ''}`} aria-hidden="true">
+              +{xpPop.xp} XP{xpPop.boss ? ' · ★ Finale!' : xpPop.combo >= 3 ? ` · ${xpPop.combo}× Serie` : ''}
+            </span>
+          )}
           {t?.level ? (
             <span className={`task-level lv-${t.level}`} title={`Schwierigkeit: ${LEVEL_NAME[t.level]}`}>
               <i />
@@ -234,12 +291,20 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
         </span>
         {!guided && focus && focusTools}
       </div>
+      {(arch || isBoss) && (
+        <div className="task-archetype-bar">
+          {isBoss && <span className="task-boss-pill">★ Finale Challenge</span>}
+          {arch && <span className="task-archetype-pill">{arch.badge}</span>}
+          <small className="muted">{isBoss ? 'Synthese-Aufgabe zum Abschluss der Mission' : arch?.hint}</small>
+        </div>
+      )}
       {set.progress[i]?.fixed && (
         <small className="task-fixed" title="Pip hat in dieser Aufgabe vor dem Lösen einen Fehler gefunden und ihn korrigiert">
           <IconCheck size={11} /> Von Pip geprüft und korrigiert
         </small>
       )}
-      {t?.type === 'calc' && <CalcTask key={set.id + i} ctx={ctx} p={t} />}
+      <div key={`${set.id}-${i}`} className="task-stage-body">
+        {t?.type === 'calc' && <CalcTask key={set.id + i} ctx={ctx} p={t} />}
         {t?.type === 'code' && (t.lang && t.lang !== 'java' ? <WebCodeTask key={set.id + i} ctx={ctx} p={t} /> : <CodeTask key={set.id + i} ctx={ctx} p={t} />)}
         {t?.type === 'order' && <OrderTaskView key={set.id + i} ctx={ctx} task={t} />}
         {t?.type === 'classify' && <ClassifyTaskView key={set.id + i} ctx={ctx} task={t} />}
@@ -254,12 +319,48 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
         {t?.type === 'roleplay' && <RoleplayTaskView key={set.id + i} ctx={ctx} task={t} />}
         {t?.type === 'explain' && <ExplainTaskView key={set.id + i} ctx={ctx} task={t} />}
         {t?.type === 'spotError' && <SpotErrorTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {settled === n && (onDone ?? <p className="form-ok">{done === n ? 'Alle Aufgaben gelöst – stark!' : 'Alle Aufgaben durch.'}</p>)}
-        {settled === n && startDone < n && <Confetti count={50} />}
+      </div>
+      {settled === n && (onDone ?? <p className="form-ok">{done === n ? 'Alle Aufgaben gelöst – stark!' : 'Alle Aufgaben durch.'}</p>)}
+      {settled === n && startDone < n && <Confetti count={50} />}
     </section>
   );
 
-  const labs = effectiveLabs.map((l, k) => <Lab key={k} spec={l} />);
+  const labs = (
+    <>
+      {effectiveLabs.map((l, k) => <Lab key={k} spec={l} />)}
+      {matchedMission && (
+        <section
+          className="panel lesson-mission-box"
+          style={{ '--lm-c': MISSION_KIND_META[matchedMission.kind].colorVar } as CSSProperties}
+        >
+          <div className="lesson-mission-head">
+            <div className="min0">
+              <span className="lesson-mission-tag">
+                Praxis-Mission · {MISSION_KIND_META[matchedMission.kind].label}
+              </span>
+              <b>{matchedMission.title}</b>
+              <small className="muted">{matchedMission.brief}</small>
+            </div>
+            <button
+              type="button"
+              className="btn outline sm"
+              onClick={() => setMissionOpen((v) => !v)}
+              aria-expanded={missionOpen}
+            >
+              {missionOpen ? 'Schließen' : 'Selbst ausprobieren (+25 XP)'}
+            </button>
+          </div>
+          {missionOpen && (
+            <div className="lesson-mission-body">
+              <Suspense fallback={<div className="small muted">Lade Praxis-Labor…</div>}>
+                <LazyLabMissionRunner spec={matchedMission} compact />
+              </Suspense>
+            </div>
+          )}
+        </section>
+      )}
+    </>
+  );
 
   if (!g)
     return (
@@ -283,16 +384,39 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
   const after = (p: Phase) => order[order.indexOf(p) + 1] ?? 'practice';
   return (
     <>
-      <section className={'panel guided-head' + (phase === 'practice' ? ' slim' : '')}>
+      <section
+        className={'panel guided-head' + (phase === 'practice' ? ' slim' : '') + (fmt ? ' lesson-fmt-' + fmt : '')}
+        style={fmtMeta ? ({ '--fmt-c': fmtMeta.colorVar } as CSSProperties) : undefined}
+      >
         {head}
         {phase !== 'practice' && (
           <>
             <div className="guided-badges">
               <span className={'badge ' + set.kind}>{DOMAIN_LABEL[set.kind] ?? 'Übung'}</span>
-              {isSprint && <span className="style-pill">Praxis-Sprint</span>}
+              {fmtMeta && <span className="format-pill">{fmtMeta.label}</span>}
+              {isSprint && !set.format && <span className="style-pill">Praxis-Sprint</span>}
             </div>
             <h2>{set.topic}</h2>
+            {set.mission && (
+              <div className="lesson-mission-brief">
+                <div className="lmb-top">
+                  <span className="lmb-role">{set.mission.role}</span>
+                  <b>{set.mission.title}</b>
+                </div>
+                <p className="lmb-setting">{set.mission.setting}</p>
+                <div className="lmb-goal">
+                  <b>Ziel:</b> {set.mission.goal}
+                </div>
+              </div>
+            )}
           </>
+        )}
+        {phase === 'practice' && set.mission && (
+          <div className="lesson-mission-brief compact">
+            <span className="lmb-role">{set.mission.role}</span>
+            <b>{set.mission.title}</b>
+            <span className="muted small">· Ziel: {set.mission.goal}</span>
+          </div>
         )}
         <div className="phase-row">
           <ol className="phase-steps" aria-label="Ablauf der Lektion">

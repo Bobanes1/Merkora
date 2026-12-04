@@ -21,7 +21,7 @@ const RETENTION_MS = 90 * 86_400_000;
 
 /** Approximate USD price per 1M tokens [input, output] as sensible defaults when exact pricing isn't configured. */
 export function approxPricePer1M(provider: string, model: string): [number, number] {
-  if (provider === 'custom' || /:free$/i.test(model)) return [0, 0];
+  if (provider === 'custom' || provider === 'local' || /:free$/i.test(model)) return [0, 0];
   const m = model.toLowerCase();
   if (/haiku/.test(m)) return [0.8, 4];
   if (/opus/.test(m)) return [15, 75];

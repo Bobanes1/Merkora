@@ -50,6 +50,9 @@ const ChemistryLabTool = lazy(() => import('../components/tools/ChemistryLabTool
 const TimelineStudioTool = lazy(() => import('../components/tools/TimelineStudioTool').then((m) => ({ default: m.TimelineStudioTool })));
 const DiagramStudioTool = lazy(() => import('../components/tools/DiagramStudioTool').then((m) => ({ default: m.DiagramStudioTool })));
 const LanguageStudioTool = lazy(() => import('../components/tools/LanguageStudioTool').then((m) => ({ default: m.LanguageStudioTool })));
+const MissionsTool = lazy(() => import('../components/tools/MissionsTool').then((m) => ({ default: m.MissionsTool })));
+const CaseStudioTool = lazy(() => import('../components/tools/CaseStudioTool').then((m) => ({ default: m.CaseStudioTool })));
+const LinuxSandboxTool = lazy(() => import('../components/tools/LinuxSandboxTool').then((m) => ({ default: m.LinuxSandboxTool })));
 
 const RECENT_KEY = 'merkora.recentTools';
 
@@ -326,6 +329,12 @@ export default function Tools() {
       {tab === 'diagrams' && <DiagramStudioTool />}
 
       {tab === 'languages' && <LanguageStudioTool />}
+
+      {tab === 'missions' && <MissionsTool />}
+
+      {tab === 'cases' && <CaseStudioTool />}
+
+      {tab === 'linux' && <LinuxSandboxTool />}
       </Suspense>
     </div>
   );

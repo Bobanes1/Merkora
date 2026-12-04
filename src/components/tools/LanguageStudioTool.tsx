@@ -12,11 +12,21 @@ import {
 import { htmlToText } from '../../lib/content';
 import { speak } from '../../lib/speech';
 import { type SpeechLang } from '../../lib/speechLang';
+import { getExtraDialogs } from '../../lib/contentPacks';
+import {
+  evaluateDialogTurn,
+  LANGUAGE_DIALOGS,
+  type DialogTurnEvaluation,
+  type LanguageDialogScenario,
+} from '../../lib/languageDialogs';
+import { useInstalledPacks } from '../../lib/packHooks';
+import { useVoiceInput } from '../../lib/voiceInput';
 import { addXp, useData } from '../../lib/store';
 import { playUi } from '../../lib/uiSound';
 import {
   IconCheck,
   IconClose,
+  IconDoc,
   IconEye,
   IconEyeOff,
   IconFlame,
@@ -26,8 +36,11 @@ import {
   IconSpeaker,
   IconTrophy,
 } from '../Icons';
+import { ReferenceDrawer } from '../ReferenceDrawer';
 
-type StudioMode = 'verbs' | 'articles' | 'listen' | 'cloze';
+type StudioMode = 'verbs' | 'articles' | 'listen' | 'cloze' | 'dialog';
+type DialogLogItem = { who: 'partner' | 'user'; text: string; speaker?: string; eval?: DialogTurnEvaluation };
+type DialogLang = LanguageDialogScenario['lang'];
 type RewardGain = { id: number; xp: number; praise: string; note?: string; peeked?: boolean };
 
 const PRAISES = ['Perfekt!', 'Sitzt!', 'Genau richtig!', 'Stark!', 'Läuft!'];
@@ -67,6 +80,76 @@ export function LanguageStudioTool() {
   const [deckId, setDeckId] = useState(() => activeDecks[0]?.id ?? '');
   const selectedDeck = activeDecks.find((d) => d.id === deckId) ?? activeDecks[0];
   const [cardIdx, setCardIdx] = useState(0);
+
+  // Spoken Everyday Dialogs (Paket D + Add-on Packs)
+  const installedPacks = useInstalledPacks();
+  const hasDict = installedPacks.includes('pack-dict-core');
+  const [dictOpen, setDictOpen] = useState(false);
+  const allDialogs = useMemo(() => [...LANGUAGE_DIALOGS, ...getExtraDialogs(installedPacks)], [installedPacks]);
+  const [dlgLang, setDlgLang] = useState<DialogLang>('en');
+  const langDialogs = useMemo(() => allDialogs.filter((d) => d.lang === dlgLang), [allDialogs, dlgLang]);
+  const [dlgId, setDlgId] = useState(() => LANGUAGE_DIALOGS[0]?.id ?? '');
+  const activeDialog = useMemo(
+    () => langDialogs.find((d) => d.id === dlgId) ?? langDialogs[0],
+    [langDialogs, dlgId],
+  );
+  const [dlgTurnIdx, setDlgTurnIdx] = useState(0);
+  const [dlgInput, setDlgInput] = useState('');
+  const [dlgShowTr, setDlgShowTr] = useState(false);
+  const [dlgShowSample, setDlgShowSample] = useState(false);
+  const [dlgEval, setDlgEval] = useState<DialogTurnEvaluation | null>(null);
+  const [dlgLog, setDlgLog] = useState<DialogLogItem[]>([]);
+  const [dlgDone, setDlgDone] = useState(false);
+  const dlgTurn = activeDialog?.turns[dlgTurnIdx];
+
+  const voice = useVoiceInput({
+    lang: dlgLang as SpeechLang,
+    onFinal: (spoken) => {
+      setDlgInput((prev) => (prev ? `${prev} ${spoken}` : spoken));
+    },
+  });
+
+  const startDialogScenario = (scId: string) => {
+    voice.stop();
+    setDlgId(scId);
+    setDlgTurnIdx(0);
+    setDlgInput('');
+    setDlgShowTr(false);
+    setDlgShowSample(false);
+    setDlgEval(null);
+    setDlgLog([]);
+    setDlgDone(false);
+  };
+
+  const submitDialogReply = (replyText: string) => {
+    if (!dlgTurn || !activeDialog || !replyText.trim()) return;
+    voice.stop();
+    const res = evaluateDialogTurn(replyText, dlgTurn);
+    setDlgEval(res);
+    if (res.tier !== 'retry') {
+      setDlgLog((prev) => [
+        ...prev,
+        { who: 'partner', speaker: dlgTurn.speaker, text: dlgTurn.promptText },
+        { who: 'user', text: replyText.trim(), eval: res },
+      ]);
+      const isLast = dlgTurnIdx + 1 >= activeDialog.turns.length;
+      awardAnswer(true, {
+        almost: res.tier === 'good',
+        bonusXp: isLast ? 20 : 0,
+        bonusNote: isLast ? 'Alltags-Dialog komplett gemeistert! +20 XP' : undefined,
+      });
+      if (isLast) {
+        setDlgDone(true);
+      } else {
+        setDlgTurnIdx((i) => i + 1);
+        setDlgInput('');
+        setDlgShowTr(false);
+        setDlgShowSample(false);
+      }
+    } else {
+      playUi('wrong');
+    }
+  };
 
   const langVerbs = useMemo(() => VERB_BANK.filter((v) => v.lang === lang), [lang]);
   const verb = langVerbs[verbIdx % Math.max(1, langVerbs.length)];
@@ -254,6 +337,11 @@ export function LanguageStudioTool() {
               <IconTrophy size={13} /> {bestStreak}
             </span>
           )}
+          {hasDict && (
+            <button type="button" className="btn outline sm" onClick={() => setDictOpen(true)}>
+              <IconDoc size={13} /> Wörterbuch
+            </button>
+          )}
           <div className="seg compact" role="tablist" aria-label="Sprach-Modus">
             {(
               [
@@ -261,6 +349,7 @@ export function LanguageStudioTool() {
                 ['articles', 'Artikel'],
                 ['listen', 'Hören'],
                 ['cloze', 'Satzlücken'],
+                ['dialog', 'Sprechen & Dialog'],
               ] as [StudioMode, string][]
             ).map(([id, label]) => (
               <button
@@ -710,6 +799,160 @@ export function LanguageStudioTool() {
           )}
         </div>
       )}
+
+      {mode === 'dialog' && (
+        <div className="lang-dlg-wrap">
+          <div className="lang-dlg-bar">
+            <div className="chips" role="tablist" aria-label="Dialog-Sprache">
+              {(['en', 'fr', 'es', 'it'] as DialogLang[]).map((dl) => (
+                <button
+                  key={dl}
+                  type="button"
+                  className={`chip sm${dlgLang === dl ? ' on' : ''}`}
+                  onClick={() => {
+                    voice.stop();
+                    setDlgLang(dl);
+                    const first = allDialogs.find((d) => d.lang === dl);
+                    if (first) startDialogScenario(first.id);
+                  }}
+                >
+                  {DRILL_LANG_LABEL[dl]}
+                </button>
+              ))}
+            </div>
+            <div className="lang-dlg-scenarios">
+              {langDialogs.map((sc) => (
+                <button
+                  key={sc.id}
+                  type="button"
+                  className={`lang-dlg-sc ${activeDialog?.id === sc.id ? 'on' : ''}`}
+                  onClick={() => startDialogScenario(sc.id)}
+                >
+                  <span className="lang-dlg-lvl">{sc.level}</span>
+                  <b>{sc.title}</b>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeDialog && (
+            <div className="lang-dlg-stage">
+              <div className="lang-dlg-head">
+                <div>
+                  <b>{activeDialog.title}</b>
+                  <p className="small muted">{activeDialog.situation}</p>
+                </div>
+                <span className="lang-dlg-prog">
+                  {dlgDone ? `${activeDialog.turns.length}/${activeDialog.turns.length} ✓` : `Zug ${dlgTurnIdx + 1} / ${activeDialog.turns.length}`}
+                </span>
+              </div>
+
+              <div className="lang-dlg-chat">
+                {dlgLog.map((item, idx) => (
+                  <div key={idx} className={`lang-dlg-msg ${item.who}`}>
+                    <small>{item.who === 'partner' ? item.speaker : 'Du'}</small>
+                    <p>{item.text}</p>
+                    {item.eval && <span className={`lang-dlg-tier ${item.eval.tier}`}>{item.eval.feedback}</span>}
+                  </div>
+                ))}
+
+                {!dlgDone && dlgTurn && (
+                  <div className="lang-dlg-msg partner active">
+                    <div className="lang-dlg-msg-top">
+                      <small>{dlgTurn.speaker}</small>
+                      <div className="lang-dlg-msg-acts">
+                        <button
+                          type="button"
+                          className="btn outline sm"
+                          onClick={() => speak(dlgTurn.promptText, undefined, { lang: dlgLang as SpeechLang })}
+                        >
+                          <IconSpeaker size={13} /> Anhören
+                        </button>
+                        <button type="button" className="btn ghost sm" onClick={() => setDlgShowTr((v) => !v)}>
+                          {dlgShowTr ? <IconEyeOff size={13} /> : <IconEye size={13} />} Übersetzung
+                        </button>
+                      </div>
+                    </div>
+                    <p className="lang-dlg-prompt">{dlgTurn.promptText}</p>
+                    {dlgShowTr && <small className="lang-dlg-tr">{dlgTurn.translation}</small>}
+                    <div className="lang-dlg-goal">
+                      <b>Deine Aufgabe:</b> {dlgTurn.userGoal}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {dlgDone ? (
+                <div className="lang-dlg-complete">
+                  <div>
+                    <b>Dialog erfolgreich gemeistert!</b>
+                    <p className="small muted">Alle {activeDialog.turns.length} Gesprächszüge souverän beantwortet (+20 Bonus-XP).</p>
+                  </div>
+                  <button type="button" className="btn" onClick={() => startDialogScenario(activeDialog.id)}>
+                    <IconRefresh size={14} /> Nochmal üben
+                  </button>
+                </div>
+              ) : dlgTurn ? (
+                <div className="lang-dlg-compose">
+                  <div className="lang-dlg-chips">
+                    {dlgTurn.starterChips.map((chip) => (
+                      <button key={chip} type="button" className="lang-dlg-chip" onClick={() => setDlgInput(chip)}>
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+
+                  <form
+                    className="lang-dlg-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      submitDialogReply(dlgInput);
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className={`lang-dlg-mic ${voice.listening ? 'listening' : ''}`}
+                      disabled={!voice.supported}
+                      title={voice.supported ? 'Per Mikrofon einsprechen' : 'Spracheingabe in diesem Browser nicht verfügbar'}
+                      onClick={() => voice.toggle()}
+                    >
+                      {voice.listening ? '● Aufnahme…' : '🎙 Sprechen'}
+                    </button>
+                    <input
+                      className="input grow"
+                      placeholder={voice.listening ? (voice.interim || 'Ich höre zu…') : 'Antwort sprechen oder eintippen…'}
+                      value={dlgInput}
+                      onChange={(e) => setDlgInput(e.target.value)}
+                    />
+                    <button type="submit" className="btn" disabled={!dlgInput.trim()}>
+                      <IconCheck size={14} /> Senden
+                    </button>
+                  </form>
+
+                  {voice.error && <small className="muted">{voice.error}</small>}
+
+                  <div className="lang-dlg-helpers">
+                    <button type="button" className="btn ghost sm" onClick={() => setDlgShowSample((v) => !v)}>
+                      {dlgShowSample ? 'Musterantwort ausblenden' : 'Musterantwort zeigen'}
+                    </button>
+                    {dlgShowSample && <span className="small">Muster: <b>{dlgTurn.sampleAnswer}</b></span>}
+                  </div>
+
+                  {dlgEval && dlgEval.tier === 'retry' && (
+                    <div className="lang-feedback bad">
+                      <div className="lang-feedback-copy">
+                        <b>Noch nicht ganz</b>
+                        <p>{dlgEval.feedback}</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+      )}
+      {hasDict && <ReferenceDrawer open={dictOpen} initialTab="dict" onClose={() => setDictOpen(false)} />}
     </section>
   );
 }

@@ -56,6 +56,14 @@ const COMMANDS: &[&str] = &[
     "sync_folder_media_list",
     "sync_folder_media_put",
     "sync_folder_media_get",
+    "local_ai_status",
+    "local_ai_install",
+    "local_ai_cancel",
+    "local_ai_remove",
+    "local_ai_uninstall_all",
+    "local_ai_import_gguf",
+    "local_ai_ensure_ready",
+    "local_ai_stop",
 ];
 
 fn main() {

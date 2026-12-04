@@ -248,12 +248,16 @@ async function main() {
       '/tools?tab=pdftools',
       '/tools?tab=physics',
       '/tools?tab=chemistry',
+      '/tools?tab=missions',
+      '/tools?tab=cases',
       '/tools?tab=timeline',
       '/tools?tab=diagrams',
       '/tools?tab=languages',
+      '/tools?tab=linux',
       '/homework',
       '/stats',
       '/settings',
+      '/settings#addons',
     ];
     const viewports = [
       { name: 'desktop', width: 1440, height: 900, mobile: false },

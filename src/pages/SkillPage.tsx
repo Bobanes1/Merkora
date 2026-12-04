@@ -102,7 +102,7 @@ import {
   type Skill,
   type Stage,
 } from '../lib/skills';
-import { cleanSolve, DOMAIN_LABEL, problemCount, settledCount, solvedCount, type PracticeSet, type ProblemProgress } from '../lib/practice';
+import { cleanSolve, DOMAIN_LABEL, LESSON_FORMAT_META, problemCount, settledCount, solvedCount, type PracticeSet, type ProblemProgress } from '../lib/practice';
 import {
   addCards,
   addCourse,
@@ -426,32 +426,72 @@ function Planner({ skill }: { skill: Skill }) {
       {!questions.length && (q.busy || !q.error) && <Busy kind="questions" task={q} text="Pip überlegt sich Fragen zu deinem Ziel …" />}
       <Failed error={q.error} retry={() => void askQuestions(skill.id)} />
 
+      {questions.length > 0 && !skill.stages.length && (
+        <ol className="planner-stepper" aria-label="Schritte der Lernpfad-Planung">
+          {[
+            { n: 1, label: 'Ziel & Kontext' },
+            { n: 2, label: 'Einstufung' },
+            { n: 3, label: 'Lernpfad' },
+          ].map((st) => {
+            const activeIdx = testing ? 2 : pr.busy ? 3 : 1;
+            const cls = st.n < activeIdx ? 'done' : st.n === activeIdx ? 'on' : '';
+            return (
+              <li key={st.n} className={cls}>
+                <span className="planner-step-dot">{st.n < activeIdx ? <IconCheck size={11} /> : st.n}</span>
+                <span>{st.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
       {questions.length > 0 && !skill.stages.length && !testing && (
-        <section className="panel">
-          <h2>Ein paar Fragen</h2>
-          {questions.map((qq, k) => (
-            <Question key={k} skill={skill} index={k} />
-          ))}
-          <div className="plan-q">
-            <b>Bis zu welchem Niveau willst du kommen?</b>
-            <div className="chips">
-              {skill.levels.map((l, k) => (
-                <button key={l} type="button" className={'chip' + (skill.targetLevel === k ? ' on' : '')} onClick={() => updateSkill(skill.id, { targetLevel: k })}>
-                  {k + 1}. {l}
-                </button>
-              ))}
+        <section className={`panel planner-panel${pr.busy ? ' is-planning' : ''}`}>
+          {pr.busy ? (
+            <div className="planner-busy-view">
+              <div className="planner-target-summary">
+                <small className="muted">Ausgewähltes Zielniveau:</small>
+                <span className="planner-target-badge">
+                  {skill.targetLevel + 1}. {skill.levels[skill.targetLevel] ?? ''}
+                </span>
+              </div>
+              <Busy kind="proposal" task={pr} text="Pip plant deinen Lernpfad …" />
             </div>
-          </div>
-          <div className="row-gap">
-            <button type="button" className="btn primary" onClick={() => (setTesting(true), skill.plan.placement || void makePlacement(skill.id))} disabled={pl.busy || pr.busy}>
-              Kurzer Einstufungstest (empfohlen)
-            </button>
-            <button type="button" className="btn outline" onClick={() => void makeProposal(skill.id)} disabled={pr.busy}>
-              Ohne Test: Lernpfad vorschlagen
-            </button>
-          </div>
-          <p className="muted small">Der Einstufungstest (5 kurze Aufgaben) zeigt, was du schon kannst – das überspringst du dann im Lernpfad.</p>
-          {pr.busy && <Busy kind="proposal" task={pr} text="Pip plant deinen Lernpfad …" />}
+          ) : (
+            <>
+              <div className="planner-panel-head">
+                <h2>Ein paar Fragen</h2>
+                <small className="muted">Je genauer deine Antworten, desto individueller werden Aufgaben &amp; Tempo.</small>
+              </div>
+              <div className="planner-q-list">
+                {questions.map((qq, k) => (
+                  <Question key={k} skill={skill} index={k} />
+                ))}
+                <div className="plan-q plan-q-card plan-q-goal">
+                  <div className="plan-q-head">
+                    <span className="plan-q-num goal">Ziel</span>
+                    <b>Bis zu welchem Niveau willst du kommen?</b>
+                  </div>
+                  <div className="chips">
+                    {skill.levels.map((l, k) => (
+                      <button key={l} type="button" className={'chip' + (skill.targetLevel === k ? ' on' : '')} onClick={() => updateSkill(skill.id, { targetLevel: k })}>
+                        {k + 1}. {l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="planner-actions">
+                <button type="button" className="btn primary" onClick={() => (setTesting(true), skill.plan.placement || void makePlacement(skill.id))} disabled={pl.busy || pr.busy}>
+                  <IconSparkle size={15} /> Kurzer Einstufungstest (empfohlen)
+                </button>
+                <button type="button" className="btn outline" onClick={() => void makeProposal(skill.id)} disabled={pr.busy}>
+                  Ohne Test: Lernpfad vorschlagen
+                </button>
+              </div>
+              <p className="muted small planner-note">Der Einstufungstest (5 kurze Praxis-Aufgaben) zeigt, was du schon sicher kannst – Bekanntes überspringst du danach.</p>
+            </>
+          )}
           <Failed error={pr.error} retry={() => void makeProposal(skill.id)} />
         </section>
       )}
@@ -496,8 +536,11 @@ function Question({ skill, index }: { skill: Skill; index: number }) {
   const toggle = (o: string) => set(qq.multi ? (chosen.includes(o) ? chosen.filter((x) => x !== o) : [...chosen, o]).join(' · ') : chosen[0] === o ? '' : o);
   const own = chosen.find((c) => !qq.options.includes(c)) ?? '';
   return (
-    <div className="plan-q">
-      <b>{qq.q}</b>
+    <div className="plan-q plan-q-card">
+      <div className="plan-q-head">
+        <span className="plan-q-num">{String(index + 1).padStart(2, '0')}</span>
+        <b>{qq.q}</b>
+      </div>
       <div className="chips">
         {qq.options.map((o) => (
           <button key={o} type="button" className={'chip' + (chosen.includes(o) ? ' on' : '')} onClick={() => toggle(o)}>
@@ -1565,6 +1608,15 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
               onPath={() => onPath(lessonId)}
               onNext={() => after && onOpen(after.id)}
               onRetryMistakes={retryMistakes}
+              onSaveTakeaways={() => {
+                const bites = (lesson.set?.bites ?? []).filter((b) => !!b.takeaway?.trim());
+                if (!bites.length) return null;
+                let note = '';
+                for (const b of bites) {
+                  note = host.saveCard(`${lesson.title} – ${b.title || 'Merksatz'}`, b.takeaway!.trim());
+                }
+                return `${bites.length} Merksätze · ${note}`;
+              }}
             />
           }
         />
@@ -1589,13 +1641,16 @@ function LessonEnd({
   onPath,
   onNext,
   onRetryMistakes,
+  onSaveTakeaways,
 }: {
   lesson: Lesson;
   after?: Lesson;
   onPath: () => void;
   onNext: () => void;
   onRetryMistakes: () => void;
+  onSaveTakeaways?: () => string | null;
 }) {
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const progress = lesson.set?.progress ?? [];
   const clean = progress.filter((p) => !p.extra && cleanSolve(p)).length;
   const coreCount = progress.filter((p) => !p.extra).length;
@@ -1603,11 +1658,23 @@ function LessonEnd({
   const mistakeCount = progress.filter((p) => !p.extra && !cleanSolve(p)).length;
   // with „Weiß nicht“ you still finish the lesson and Pip moves on to the next level
   const full = mastered(lesson.set);
+  const fmtMeta = lesson.set?.format ? LESSON_FORMAT_META[lesson.set.format] : null;
+  const takeaways = (lesson.set?.bites ?? [])
+    .map((b) => b.takeaway?.trim())
+    .filter((t): t is string => !!t)
+    .slice(0, 4);
   return (
     <div className="lesson-end-card">
       <Mascot mood={full ? 'cheer' : 'happy'} size={76} />
-      <div className="grow">
-        <b className="lesson-end-title">{full ? 'Lektion geschafft!' : 'Lektion durchgearbeitet!'}</b>
+      <div className="grow min0">
+        {lesson.set?.mission && (
+          <div className="lesson-end-mission">
+            <span>{fmtMeta ? fmtMeta.label : 'Mission'}</span> · <b>{lesson.set.mission.title}</b>
+          </div>
+        )}
+        <b className="lesson-end-title">
+          {full ? (fmtMeta ? fmtMeta.doneTitle : 'Lektion geschafft!') : 'Lektion durchgearbeitet!'}
+        </b>
         <p className="lesson-end-clean">
           <IconCheck size={15} /> {clean} von {coreCount} sicher &amp; ohne Hilfe gelöst{skipped ? ` · ${skipped} übersprungen` : ''}
         </p>
@@ -1620,6 +1687,31 @@ function LessonEnd({
           <p className="lesson-end-goal">
             <b>Das kannst du jetzt:</b> {lesson.goal}
           </p>
+        )}
+        {takeaways.length > 0 && (
+          <div className="lesson-end-takeaways">
+            <div className="let-head">
+              <b>Merksätze zum Mitnehmen</b>
+              {onSaveTakeaways && (
+                <button
+                  type="button"
+                  className="btn outline sm"
+                  disabled={!!savedMsg}
+                  onClick={() => {
+                    const res = onSaveTakeaways();
+                    if (res) setSavedMsg(res);
+                  }}
+                >
+                  <IconCards size={13} /> {savedMsg ?? 'Als FSRS-Karten sichern'}
+                </button>
+              )}
+            </div>
+            <ul>
+              {takeaways.map((tk, idx) => (
+                <li key={idx}>{tk}</li>
+              ))}
+            </ul>
+          </div>
         )}
         <div className="row-gap">
           <button type="button" className="btn primary" data-primary onClick={onPath}>

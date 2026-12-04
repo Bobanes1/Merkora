@@ -1267,3 +1267,184 @@ export function matchModel3DForTopic(topic: string): { modelId: string; variantI
   }
   return null;
 }
+
+// ---------- Phase 4 Add-on Pack: 3D-Atlas Pro (Niere, Auge, Planetengetriebe) ----------
+
+function buildKidney(t: number): Model3DScene {
+  const primitives: Primitive3D[] = [];
+  // Bean-shaped renal cortex lobes
+  for (let i = 0; i < 11; i++) {
+    const a = -1.15 + (2.3 * i) / 10;
+    const x = Math.cos(a) * 0.95 - 0.15;
+    const y = Math.sin(a) * 1.28;
+    primitives.push({
+      kind: 'sphere',
+      pos: [x, y, 0],
+      r: 0.44 - Math.abs(i - 5) * 0.025,
+      color: '#b45309',
+      alpha: 0.88,
+      layer: 'cortex',
+      partId: 'cortex',
+    });
+  }
+  // Renal pyramids (medulla) radiating inward
+  for (let i = 0; i < 6; i++) {
+    const a = -0.9 + (1.8 * i) / 5;
+    const ox = Math.cos(a) * 0.72 - 0.12;
+    const oy = Math.sin(a) * 0.96;
+    const ix = Math.cos(a) * 0.25 - 0.32;
+    const iy = Math.sin(a) * 0.34;
+    primitives.push({
+      kind: 'bond',
+      a: [ox, oy, 0.06],
+      b: [ix, iy, 0.06],
+      radius: 0.14,
+      color: '#e11d48',
+      layer: 'medulla',
+      partId: 'medulla',
+    });
+  }
+  // Renal pelvis + ureter descending
+  primitives.push(
+    { kind: 'sphere', pos: [-0.42, 0, 0.12], r: 0.34, color: '#f59e0b', layer: 'pelvis', partId: 'pelvis' },
+    { kind: 'bond', a: [-0.48, -0.1, 0.12], b: [-0.72, -1.55, 0.15], radius: 0.09, color: '#fbbf24', layer: 'pelvis', partId: 'ureter' },
+  );
+  // Renal artery (red) & vein (blue) with subtle pulse
+  const pulse = 1 + Math.sin(t * 2.5) * 0.04;
+  primitives.push(
+    { kind: 'bond', a: [-1.45, 0.26, 0.18], b: [-0.48, 0.14, 0.15], radius: 0.07 * pulse, color: '#ef4444', layer: 'vessels', partId: 'artery' },
+    { kind: 'bond', a: [-1.45, -0.05, -0.06], b: [-0.48, -0.04, -0.04], radius: 0.08, color: '#3b82f6', layer: 'vessels', partId: 'vein' },
+  );
+  return {
+    primitives,
+    hotspots: [
+      { id: 'cortex', label: 'Nierenrinde (Cortex renalis)', note: 'Enthält über 1 Mio. Glomeruli – hier findet die Ultrafiltration des Primärharns statt.', pos: [0.8, 0.2, 0.1], color: '#d97706', layer: 'cortex' },
+      { id: 'medulla', label: 'Nierenmark & Pyramiden', note: 'Henle-Schleifen & Sammelrohre konzentrieren den Urin durch das Gegenstromprinzip.', pos: [0.22, 0.48, 0.15], color: '#e11d48', layer: 'medulla' },
+      { id: 'pelvis', label: 'Nierenbecken & Harnleiter', note: 'Sammelt den Endharn aus den Kelchen und leitet ihn zur Harnblase.', pos: [-0.45, -0.25, 0.2], color: '#f59e0b', layer: 'pelvis' },
+      { id: 'artery', label: 'Nierenarterie & -vene', note: 'Rund 20 % des Herzzeitvolumens fließen pro Minute durch die Nieren.', pos: [-1.05, 0.16, 0.2], color: '#ef4444', layer: 'vessels' },
+    ],
+    layerExplode: { cortex: [0.4, 0, 0], medulla: [0.15, 0, 0.3], pelvis: [-0.25, -0.1, 0.2], vessels: [-0.55, 0.15, -0.2] },
+  };
+}
+
+function buildEye(t: number): Model3DScene {
+  const primitives: Primitive3D[] = [];
+  // Outer sclera globe
+  primitives.push({ kind: 'sphere', pos: [0, 0, 0], r: 1.05, color: '#f8fafc', alpha: 0.36, layer: 'sclera', partId: 'sclera' });
+  // Inner vitreous body
+  primitives.push({ kind: 'sphere', pos: [0, 0, -0.04], r: 0.86, color: '#38bdf8', alpha: 0.25, layer: 'retina', partId: 'vitreous' });
+  // Retina crescent at back
+  for (let i = 0; i < 8; i++) {
+    const a = -0.85 + (1.7 * i) / 7;
+    primitives.push({
+      kind: 'sphere',
+      pos: [Math.sin(a) * 0.45, Math.sin(a * 0.7) * 0.42, -0.82],
+      r: 0.28,
+      color: '#fb7185',
+      alpha: 0.86,
+      layer: 'retina',
+      partId: 'retina',
+    });
+  }
+  // Optic nerve exiting rear
+  primitives.push({ kind: 'bond', a: [0.18, -0.1, -0.92], b: [0.35, -0.22, -1.65], radius: 0.14, color: '#facc15', layer: 'retina', partId: 'nerve' });
+  // Lens (subtle accommodation pulse) & Iris + Cornea
+  const lensScale = 1 + Math.sin(t * 1.4) * 0.08;
+  primitives.push(
+    { kind: 'sphere', pos: [0, 0, 0.62], r: 0.28 * lensScale, color: '#a5f3fc', alpha: 0.85, layer: 'optics', partId: 'lens' },
+    { kind: 'sphere', pos: [0, 0, 0.84], r: 0.38, color: '#0284c7', alpha: 0.9, layer: 'optics', partId: 'iris', ring: { rInner: 0.16, rOuter: 0.42, color: '#0ea5e9', tilt: 0 } },
+    { kind: 'sphere', pos: [0, 0, 0.88], r: 0.15, color: '#0f172a', layer: 'optics', partId: 'pupil' },
+    { kind: 'sphere', pos: [0, 0, 0.96], r: 0.46, color: '#e0f2fe', alpha: 0.3, layer: 'sclera', partId: 'cornea' },
+  );
+  return {
+    primitives,
+    hotspots: [
+      { id: 'cornea', label: 'Hornhaut & Iris', note: 'Die Hornhaut liefert ~2/3 der gesamten Brechkraft; die Iris regelt die Pupillenweite.', pos: [0, 0.1, 1.15], color: '#0ea5e9', layer: 'optics' },
+      { id: 'lens', label: 'Augenlinse (Akkommodation)', note: 'Verändert ihre Krümmung über den Ziliarmuskel für scharfes Nah- und Fernsehen.', pos: [0.18, -0.1, 0.65], color: '#22d3ee', layer: 'optics' },
+      { id: 'retina', label: 'Netzhaut (Retina) & Fovea', note: 'Stäbchen (Hell/Dunkel) und Zapfen (Rot/Grün/Blau) wandeln Licht in Aktionspotenziale um.', pos: [-0.2, 0.25, -0.82], color: '#fb7185', layer: 'retina' },
+      { id: 'nerve', label: 'Sehnerv (Nervus opticus)', note: 'Leitet Signale zur Sehrinde; an seiner Austrittsstelle liegt der Blinde Fleck.', pos: [0.3, -0.18, -1.4], color: '#facc15', layer: 'retina' },
+    ],
+    layerExplode: { optics: [0, 0, 0.7], sclera: [0, 0.3, 0], retina: [0, 0, -0.65] },
+  };
+}
+
+function buildGearbox(t: number): Model3DScene {
+  const primitives: Primitive3D[] = [];
+  const sunAngle = t * 1.6;
+  const carrierAngle = t * 0.55;
+  // Central sun gear
+  primitives.push({ kind: 'sphere', pos: [0, 0, 0], r: 0.44, color: '#f59e0b', layer: 'sun', partId: 'sun' });
+  for (let i = 0; i < 8; i++) {
+    const a = sunAngle + (Math.PI * 2 * i) / 8;
+    primitives.push({ kind: 'sphere', pos: [Math.cos(a) * 0.48, Math.sin(a) * 0.48, 0], r: 0.1, color: '#fbbf24', layer: 'sun', partId: 'sun-tooth' });
+  }
+  // 3 Planet gears orbiting sun
+  for (let p = 0; p < 3; p++) {
+    const oa = carrierAngle + (Math.PI * 2 * p) / 3;
+    const cx = Math.cos(oa) * 0.88;
+    const cy = Math.sin(oa) * 0.88;
+    primitives.push({ kind: 'sphere', pos: [cx, cy, 0], r: 0.28, color: '#38bdf8', layer: 'planets', partId: `planet-${p}` });
+    primitives.push({ kind: 'bond', a: [0, 0, 0.22], b: [cx, cy, 0.22], radius: 0.04, color: '#94a3b8', layer: 'planets', partId: `arm-${p}` });
+  }
+  // Outer ring gear
+  for (let i = 0; i < 16; i++) {
+    const a = (Math.PI * 2 * i) / 16;
+    const ax = Math.cos(a) * 1.38;
+    const ay = Math.sin(a) * 1.38;
+    const bx = Math.cos(a + 0.39) * 1.38;
+    const by = Math.sin(a + 0.39) * 1.38;
+    primitives.push({ kind: 'bond', a: [ax, ay, 0], b: [bx, by, 0], radius: 0.07, color: '#6366f1', layer: 'ring', partId: 'ring' });
+  }
+  return {
+    primitives,
+    hotspots: [
+      { id: 'sun', label: 'Sonnenrad (Antrieb)', note: 'Zentrales Zahnrad mit kleinem Durchmesser → treibt bei hoher Drehzahl die Planetenräder an.', pos: [0, 0.46, 0.1], color: '#f59e0b', layer: 'sun' },
+      { id: 'planets', label: 'Planetenräder & Steg', note: 'Verteilen das Drehmoment auf mehrere Zahneingriffe gleichzeitig (kompakte Bauweise!).', pos: [0.88, 0.1, 0.22], color: '#38bdf8', layer: 'planets' },
+      { id: 'ring', label: 'Hohlrad (Außenring)', note: 'Wird das Hohlrad festgehalten, entsteht eine hohe Untersetzung über den Planetenträger.', pos: [0, -1.38, 0], color: '#6366f1', layer: 'ring' },
+    ],
+    layerExplode: { sun: [0, 0, 0.5], planets: [0, 0, 0.1], ring: [0, 0, -0.5] },
+  };
+}
+
+export const PACK_3D_MODELS: Model3DDef[] = [
+  {
+    id: 'kidney',
+    title: 'Niere & Nephron (Pro)',
+    category: 'Biologie',
+    summary: 'Anatomie der Niere mit Nierenrinde, Markpyramiden, Nierenbecken, Harnleiter & Gefäßversorgung.',
+    defaultRot: [0.18, 0.35],
+    layers: [
+      { id: 'cortex', label: 'Rinde', color: '#d97706' },
+      { id: 'medulla', label: 'Mark', color: '#e11d48' },
+      { id: 'pelvis', label: 'Nierenbecken', color: '#f59e0b' },
+      { id: 'vessels', label: 'Gefäße', color: '#ef4444' },
+    ],
+    build: buildKidney,
+  },
+  {
+    id: 'eye',
+    title: 'Menschliches Auge (Pro)',
+    category: 'Biologie',
+    summary: 'Optischer Apparat des Auges mit Hornhaut, Iris, beweglicher Linse, Netzhaut und Sehnerv.',
+    defaultRot: [0.22, 0.85],
+    layers: [
+      { id: 'optics', label: 'Optik & Linse', color: '#0ea5e9' },
+      { id: 'sclera', label: 'Lederhaut', color: '#cbd5e1' },
+      { id: 'retina', label: 'Netzhaut & Nerv', color: '#fb7185' },
+    ],
+    build: buildEye,
+  },
+  {
+    id: 'gearbox',
+    title: 'Planetengetriebe (Pro)',
+    category: 'Physik',
+    summary: 'Animiertes Umlaufgetriebe mit Sonnenrad, 3 Planetenrädern auf dem Steg und äußerem Hohlrad.',
+    defaultRot: [0.3, 0.25],
+    layers: [
+      { id: 'sun', label: 'Sonnenrad', color: '#f59e0b' },
+      { id: 'planets', label: 'Planeten', color: '#38bdf8' },
+      { id: 'ring', label: 'Hohlrad', color: '#6366f1' },
+    ],
+    build: buildGearbox,
+  },
+];

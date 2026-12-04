@@ -961,9 +961,9 @@ function CourseView({
         <button
           type="button"
           className="cdeck-main"
-          title={selected === d.id ? 'Nochmal klicken zum Öffnen · ziehbar zum Sortieren' : 'Ziehbar in Ordner oder zum Sortieren'}
+          title={deck?.id === d.id ? 'Klicken zum Öffnen · ziehbar zum Sortieren' : 'Vorschau wählen · ziehbar in Ordner oder zum Sortieren'}
           onClick={() => {
-            if (phone || selected === d.id) return navigate(deckUrl(data, d));
+            if (phone || deck?.id === d.id) return navigate(deckUrl(data, d));
             setSelected(d.id);
           }}
         >

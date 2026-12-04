@@ -2,10 +2,12 @@ import { Suspense, lazy, useMemo, useRef, useState } from 'react';
 import type * as THREE from 'three';
 import {
   MODELS_3D,
+  PACK_3D_MODELS,
   type Hotspot3D,
   type Model3DCat,
   type Model3DDef,
 } from '../../lib/models3d';
+import { useInstalledPacks } from '../../lib/packHooks';
 import { IconPause, IconPlay, IconRefresh, IconUpload } from '../Icons';
 import type { Three3DViewportHandle } from './Three3DViewport';
 
@@ -37,11 +39,14 @@ export function Models3DTool() {
   const [quizFeedback, setQuizFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [quizScore, setQuizScore] = useState({ right: 0, total: 0 });
   const [webglReady, setWebglReady] = useState(true);
+  const installedPacks = useInstalledPacks();
+  const hasAtlasPro = installedPacks.includes('pack-3d-atlas');
+  const availableModels = useMemo(() => (hasAtlasPro ? [...MODELS_3D, ...PACK_3D_MODELS] : MODELS_3D), [hasAtlasPro]);
 
   const vpRef = useRef<Three3DViewportHandle>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const builtInModel = useMemo(() => MODELS_3D.find((m) => m.id === modelId) ?? MODELS_3D[0], [modelId]);
+  const builtInModel = useMemo(() => availableModels.find((m) => m.id === modelId) ?? availableModels[0], [availableModels, modelId]);
   const model: Model3DDef = useMemo(() => {
     if (customModel) {
       return {
@@ -57,7 +62,7 @@ export function Models3DTool() {
   }, [builtInModel, customModel]);
 
   const currentVariant = variantId && model.variants?.some((v) => v.id === variantId) ? variantId : model.variants?.[0]?.id;
-  const filteredModels = useMemo(() => MODELS_3D.filter((m) => cat === 'Alle' || m.category === cat), [cat]);
+  const filteredModels = useMemo(() => availableModels.filter((m) => cat === 'Alle' || m.category === cat), [availableModels, cat]);
   const hiddenSet = useMemo(() => new Set(hiddenLayers), [hiddenLayers]);
 
   const staticScene = useMemo(() => model.build(0, currentVariant), [model, currentVariant]);
@@ -88,7 +93,7 @@ export function Models3DTool() {
   };
 
   const selectModel = (id: string) => {
-    const next = MODELS_3D.find((m) => m.id === id);
+    const next = availableModels.find((m) => m.id === id);
     if (!next) return;
     setCustomModel(null);
     setCustomError('');
@@ -170,7 +175,7 @@ export function Models3DTool() {
         <div>
           <h2>Interaktive 3D-Modelle {webglReady && <span className="badge">Three.js PBR</span>}</h2>
           <p className="muted small">
-            {MODELS_3D.length} hochdetaillierte 3D-Modelle mit Querschnitt, Röntgen-Modus, 3D-Quiz &amp; .glb/.gltf/.stl/.obj/.pdb/.xyz-Import – 100 % offline.
+            {availableModels.length} hochdetaillierte 3D-Modelle mit Querschnitt, Röntgen-Modus, 3D-Quiz &amp; .glb/.gltf/.stl/.obj/.pdb/.xyz-Import – 100 % offline.
           </p>
         </div>
         <div className="row-gap" style={{ flexWrap: 'wrap' }}>
