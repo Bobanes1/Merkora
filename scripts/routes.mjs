@@ -10,6 +10,8 @@ const routes = [
   'settings',
   'clavea',
   'sketchcraft',
+  'keyflow',
+  'chesslab',
   'sync-callback',
   'library',
   'library/erster-workspace',

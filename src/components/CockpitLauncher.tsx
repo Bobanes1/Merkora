@@ -16,8 +16,9 @@ import { skillProgress } from '../lib/skills';
 import { dueCards, setSettings, useStore } from '../lib/store';
 import { TOOL_CATALOG, type ToolGroupId, type ToolId } from '../lib/toolsCatalog';
 import { notify } from '../lib/undo';
-import { IconCheck, IconClose, IconEdit, IconFolder, IconGrid, IconMusic, IconPlus, IconPractice, IconSearch, IconSparkle } from './Icons';
+import { IconCheck, IconClose, IconFolder, IconGrid, IconPractice, IconSearch, IconSparkle } from './Icons';
 import { Modal } from './Modal';
+import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './StudioLogos';
 import { TOOL_ICONS } from './tools/toolIcons';
 
 type ResolvedTile = {
@@ -29,6 +30,7 @@ type ResolvedTile = {
   to: string;
   accent: string;
   icon: ReactNode;
+  brandIcon?: boolean;
   keywords: string;
 };
 
@@ -126,7 +128,17 @@ export function CockpitLauncher() {
         meta: installed ? 'Studio' : 'Laden',
         to: installed ? app.route : '/settings#addons',
         accent: app.color,
-        icon: app.id === 'clavea' ? <IconMusic size={17} /> : <IconEdit size={17} />,
+        icon:
+          app.id === 'clavea' ? (
+            <ClaveaLogo size={36} />
+          ) : app.id === 'sketchcraft' ? (
+            <SketchcraftLogo size={36} />
+          ) : app.id === 'keyflow' ? (
+            <KeyflowLogo size={36} />
+          ) : (
+            <ChesslabLogo size={36} />
+          ),
+        brandIcon: true,
         keywords: `${app.label} ${app.subtitle} ${app.keywords}`,
       };
     }
@@ -209,28 +221,25 @@ export function CockpitLauncher() {
           </div>
         </div>
 
-        <div className="ck-grid">
-          {tiles.map((item) => (
-            <Link key={item.id} to={item.to} className="ck-tile" style={{ '--ck-c': item.accent } as CSSProperties}>
-              <span className="ck-ico" aria-hidden="true">
-                {item.icon}
-              </span>
-              <span className="ck-tile-body">
-                <b>{item.title}</b>
-                <small className={item.due ? 'ck-meta due' : 'ck-meta'}>{item.meta}</small>
-              </span>
-            </Link>
-          ))}
-          <button type="button" className="ck-tile ck-add" onClick={() => setEditOpen(true)}>
-            <span className="ck-ico" aria-hidden="true">
-              <IconPlus size={17} />
-            </span>
-            <span className="ck-tile-body">
-              <b>Anpassen</b>
-              <small className="ck-meta">{tiles.length ? 'Apps & Tools' : 'Kacheln wählen'}</small>
-            </span>
-          </button>
-        </div>
+        {tiles.length > 0 ? (
+          <div className="ck-grid">
+            {tiles.map((item) => (
+              <Link key={item.id} to={item.to} className="ck-tile" style={{ '--ck-c': item.accent } as CSSProperties}>
+                <span className={item.brandIcon ? 'ck-ico brand' : 'ck-ico'} aria-hidden="true">
+                  {item.icon}
+                </span>
+                <span className="ck-tile-body">
+                  <b>{item.title}</b>
+                  <small className={item.due ? 'ck-meta due' : 'ck-meta'}>{item.meta}</small>
+                </span>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="muted small" style={{ margin: '4px 0 0' }}>
+            Noch keine Kacheln ausgewählt – oben rechts auf „Anpassen“ klicken.
+          </p>
+        )}
       </section>
 
       {editOpen && (
@@ -308,7 +317,7 @@ function CockpitCustomizerModal({
             <div className="ck-active-list">
               {activeTiles.map((item, idx) => (
                 <div key={item.id} className="ck-active-item" style={{ '--ck-c': item.accent } as CSSProperties}>
-                  <span className="ck-mini-ico" aria-hidden="true">
+                  <span className={item.brandIcon ? 'ck-mini-ico brand' : 'ck-mini-ico'} aria-hidden="true">
                     {item.icon}
                   </span>
                   <span className="ck-active-name">{item.title}</span>
@@ -405,7 +414,7 @@ function CockpitCustomizerModal({
                   style={{ '--ck-c': item.accent } as CSSProperties}
                   onClick={() => onChange(toggleCockpitItem(activeIds, item.id))}
                 >
-                  <span className="ck-ico sm" aria-hidden="true">
+                  <span className={item.brandIcon ? 'ck-ico sm brand' : 'ck-ico sm'} aria-hidden="true">
                     {item.icon}
                   </span>
                   <span className="ck-tile-body">

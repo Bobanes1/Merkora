@@ -4,9 +4,13 @@ import {
   ADDON_CATEGORY_LABEL,
   ADDON_PACKS,
   assessModelCompat,
+  clearChesslabAssets,
   clearClaveaAssets,
+  clearKeyflowAssets,
   clearSketchcraftAssets,
+  downloadChesslabAssets,
   downloadClaveaAssets,
+  downloadKeyflowAssets,
   downloadSketchcraftAssets,
   formatSizeMb,
   installPack,
@@ -29,7 +33,6 @@ import {
   localAiStop,
   localAiUninstallAll,
   pickLocalGgufFile,
-  setFullscreen,
 } from '../lib/desktop';
 import { useInstalledPacks } from '../lib/packHooks';
 import { addCards, addCourse, addDeck, addWorkspace, isAndroid, setSettings, useStore } from '../lib/store';
@@ -37,6 +40,7 @@ import { notify } from '../lib/undo';
 import { IconCheck, IconDownload, IconSparkle, IconTrash, IconUpload } from './Icons';
 import { PhotoScannerModal } from './PhotoScannerModal';
 import { ReferenceDrawer } from './ReferenceDrawer';
+import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './StudioLogos';
 
 const CATEGORIES: ('all' | AddonCategory)[] = ['all', 'ai', 'content', 'reference', 'media', 'runtime'];
 
@@ -121,6 +125,18 @@ export function AddonsManager({ onOpenAiTab }: { onOpenAiTab?: () => void }) {
         .finally(() => setInstallingPackId(null));
       return;
     }
+    if (id === 'app-keyflow') {
+      void downloadKeyflowAssets()
+        .then(() => notify('Keyflow Studio heruntergeladen & einsatzbereit!'))
+        .finally(() => setInstallingPackId(null));
+      return;
+    }
+    if (id === 'app-chesslab') {
+      void downloadChesslabAssets()
+        .then(() => notify('ChessLab heruntergeladen & einsatzbereit!'))
+        .finally(() => setInstallingPackId(null));
+      return;
+    }
     window.setTimeout(() => {
       installPack(id);
       setInstallingPackId(null);
@@ -143,10 +159,7 @@ export function AddonsManager({ onOpenAiTab }: { onOpenAiTab?: () => void }) {
     if (p.targetRoute === '#open-ref-law') setRefTab('law');
     else if (p.targetRoute === '#open-ref-dict') setRefTab('dict');
     else if (p.targetRoute === '#open-ocr-scanner') setScannerOpen(true);
-    else if (p.targetRoute === '/clavea' || p.targetRoute === '/sketchcraft') {
-      void setFullscreen(true);
-      nav(p.targetRoute);
-    } else nav(p.targetRoute);
+    else nav(p.targetRoute);
   };
 
   const showLocalAi = cat === 'all' || cat === 'ai';
@@ -320,7 +333,22 @@ export function AddonsManager({ onOpenAiTab }: { onOpenAiTab?: () => void }) {
                 <span className="addon-pack-cat">{ADDON_CATEGORY_LABEL[p.category]}</span>
                 <span className="small muted">{formatSizeMb(p.sizeMb)}</span>
               </div>
-              <b>{p.title}</b>
+              {p.id === 'app-clavea' || p.id === 'app-sketchcraft' || p.id === 'app-keyflow' || p.id === 'app-chesslab' ? (
+                <div className="addon-pack-brand">
+                  {p.id === 'app-clavea' ? (
+                    <ClaveaLogo size={36} />
+                  ) : p.id === 'app-sketchcraft' ? (
+                    <SketchcraftLogo size={36} />
+                  ) : p.id === 'app-keyflow' ? (
+                    <KeyflowLogo size={36} />
+                  ) : (
+                    <ChesslabLogo size={36} />
+                  )}
+                  <b>{p.title}</b>
+                </div>
+              ) : (
+                <b>{p.title}</b>
+              )}
               <p className="muted small">{p.subtitle}</p>
               <div className="addon-pack-chips">
                 {p.highlights.map((h) => (
@@ -348,6 +376,10 @@ export function AddonsManager({ onOpenAiTab }: { onOpenAiTab?: () => void }) {
                           void clearClaveaAssets().then(() => notify('Clavea Studio & Audio-Cache entfernt'));
                         } else if (p.id === 'app-sketchcraft') {
                           void clearSketchcraftAssets().then(() => notify('Sketchcraft Studio entfernt'));
+                        } else if (p.id === 'app-keyflow') {
+                          void clearKeyflowAssets().then(() => notify('Keyflow Studio entfernt'));
+                        } else if (p.id === 'app-chesslab') {
+                          void clearChesslabAssets().then(() => notify('ChessLab entfernt'));
                         } else {
                           uninstallPack(p.id);
                           notify(`„${p.title}“ deaktiviert`);

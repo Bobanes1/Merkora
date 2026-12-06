@@ -18,7 +18,9 @@ export type AddonPackId =
   | 'pack-linux-sandbox'
   | 'pack-ocr-turbo'
   | 'app-clavea'
-  | 'app-sketchcraft';
+  | 'app-sketchcraft'
+  | 'app-keyflow'
+  | 'app-chesslab';
 
 export type AddonPackMeta = {
   id: AddonPackId;
@@ -306,7 +308,7 @@ export const ADDON_PACKS: AddonPackMeta[] = [
     highlights: ['USB/BT Web MIDI + Mikrofon', 'Falling Notes + Wait-Mode', 'Producer Quintenzirkel + .mid Export', 'Vollbild ohne Merkora'],
     sizeMb: 18.5,
     targetRoute: '/clavea',
-    targetLabel: 'Im Vollbild starten',
+    targetLabel: 'Öffnen',
   },
   {
     id: 'app-sketchcraft',
@@ -316,7 +318,27 @@ export const ADDON_PACKS: AddonPackMeta[] = [
     highlights: ['20 Lektionen + Auto-Weiter', '1/2/3-Punkt-Fluchtpunkt-Check', '3D-Licht & Schattenstudie', '3 Ebenen + PNG/SVG-Export'],
     sizeMb: 2.4,
     targetRoute: '/sketchcraft',
-    targetLabel: 'Im Vollbild starten',
+    targetLabel: 'Öffnen',
+  },
+  {
+    id: 'app-keyflow',
+    category: 'media',
+    title: 'Keyflow Studio · 10-Finger-Tippen & Code-Tastatur',
+    subtitle: '5-Stufen-Schreibkurs (QWERTZ/QWERTY), Live-Tastatur mit Fingerzonen, Speed-Tests, Code-Sprints & Fehler-Heatmap.',
+    highlights: ['20 Lektionen + Auto-Weiter', 'QWERTZ / QWERTY', 'Python/JS/SQL Code-Sprint', 'Tasten-Heatmap + Drill'],
+    sizeMb: 0.9,
+    targetRoute: '/keyflow',
+    targetLabel: 'Öffnen',
+  },
+  {
+    id: 'app-chesslab',
+    category: 'media',
+    title: 'ChessLab · Schach-Taktik, Eröffnungen & KI-Trainer',
+    subtitle: 'Eigenständige Schach-Akademie mit 5-Stufen-Taktikpfad, 16 bewerteten Puzzles, 6 Eröffnungen & 3-Stufen-Offline-KI.',
+    highlights: ['20 Taktik-/Matt-Lektionen', '16 Elo-Puzzles', '6 klassische Eröffnungen', 'Offline-Gegner (3 Stufen)'],
+    sizeMb: 1.4,
+    targetRoute: '/chesslab',
+    targetLabel: 'Öffnen',
   },
 ];
 
@@ -448,4 +470,36 @@ export async function downloadSketchcraftAssets(onProgress?: (pct: number) => vo
 /** Deactivates Sketchcraft Studio in the Merkora Add-on registry. */
 export async function clearSketchcraftAssets(): Promise<void> {
   uninstallPack('app-sketchcraft');
+}
+
+/** Pre-loads Keyflow Studio's lazy bundle and registers it as installed. */
+export async function downloadKeyflowAssets(onProgress?: (pct: number) => void): Promise<void> {
+  onProgress?.(0.2);
+  if (typeof window !== 'undefined') {
+    await import('../apps/keyflow/KeyflowApp');
+  }
+  onProgress?.(0.9);
+  installPack('app-keyflow');
+  onProgress?.(1);
+}
+
+/** Deactivates Keyflow Studio in the Merkora Add-on registry. */
+export async function clearKeyflowAssets(): Promise<void> {
+  uninstallPack('app-keyflow');
+}
+
+/** Pre-loads ChessLab's lazy bundle and registers it as installed. */
+export async function downloadChesslabAssets(onProgress?: (pct: number) => void): Promise<void> {
+  onProgress?.(0.2);
+  if (typeof window !== 'undefined') {
+    await import('../apps/chesslab/ChesslabApp');
+  }
+  onProgress?.(0.9);
+  installPack('app-chesslab');
+  onProgress?.(1);
+}
+
+/** Deactivates ChessLab in the Merkora Add-on registry. */
+export async function clearChesslabAssets(): Promise<void> {
+  uninstallPack('app-chesslab');
 }

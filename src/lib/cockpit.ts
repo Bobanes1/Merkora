@@ -12,7 +12,7 @@ export type CockpitItemKind = 'app' | 'tool' | 'course' | 'skill';
 export type CockpitItemId = string;
 
 export type ExtraAppMeta = {
-  id: 'clavea' | 'sketchcraft';
+  id: 'clavea' | 'sketchcraft' | 'keyflow' | 'chesslab';
   addonId: AddonPackId;
   label: string;
   subtitle: string;
@@ -39,6 +39,24 @@ export const EXTRA_APPS: ExtraAppMeta[] = [
     route: '/sketchcraft',
     color: '#f59e0b',
     keywords: 'zeichnen skizze perspektive licht gesture atelier sketchcraft',
+  },
+  {
+    id: 'keyflow',
+    addonId: 'app-keyflow',
+    label: 'Keyflow Studio',
+    subtitle: '10-Finger & Code-Tastatur',
+    route: '/keyflow',
+    color: '#10b981',
+    keywords: 'tippen tastatur 10-finger zehnfinger wpm code sprint keyflow',
+  },
+  {
+    id: 'chesslab',
+    addonId: 'app-chesslab',
+    label: 'ChessLab',
+    subtitle: 'Schach, Taktik & KI',
+    route: '/chesslab',
+    color: '#8b5cf6',
+    keywords: 'schach chess taktik eroeffnung puzzle endspiel matt chesslab',
   },
 ];
 

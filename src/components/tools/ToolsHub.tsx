@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  clearChesslabAssets,
   clearClaveaAssets,
+  clearKeyflowAssets,
   clearSketchcraftAssets,
+  downloadChesslabAssets,
   downloadClaveaAssets,
+  downloadKeyflowAssets,
   downloadSketchcraftAssets,
 } from '../../lib/addons';
 import { mixLabel, pauseAll, resumeAll, useAmbient } from '../../lib/ambient';
-import { setFullscreen } from '../../lib/desktop';
 import { FOCUS_PROFILES, getFocusProfileMeta, isToolVisible } from '../../lib/focusProfiles';
 import { useT, type I18nKey } from '../../lib/i18n';
 import { useInstalledPacks } from '../../lib/packHooks';
@@ -29,7 +32,6 @@ import {
   IconChecklist,
   IconCode,
   IconDownload,
-  IconEdit,
   IconGrid,
   IconHeadphones,
   IconMusic,
@@ -41,10 +43,13 @@ import {
   IconStarLine,
   IconTimer,
 } from '../Icons';
+import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from '../StudioLogos';
 import { TOOL_ICONS } from './toolIcons';
 
 const CLAVEA_KEYWORDS = 'clavea klavier piano midi keyboard producer musiktheorie akkorde quintenzirkel falling notes extra app';
 const SKETCHCRAFT_KEYWORDS = 'sketchcraft zeichnen malen kunst perspektive fluchtpunkt skizze stift atelier drawabox tablet extra app';
+const KEYFLOW_KEYWORDS = 'keyflow tippen zehnfinger 10-finger tastatur qwertz qwerty code sprint heatmap wpm extra app';
+const CHESSLAB_KEYWORDS = 'chesslab schach chess taktik eröffnung puzzle endspiel matt ki extra app';
 
 const GROUP_STYLE: Record<ToolGroupId, { icon: typeof IconGrid; color: string }> = {
   plan: { icon: IconCalendar, color: 'nav-c4' },
@@ -73,6 +78,10 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
   const [claveaBusyPct, setClaveaBusyPct] = useState<number | null>(null);
   const sketchInstalled = installedPacks.includes('app-sketchcraft');
   const [sketchBusyPct, setSketchBusyPct] = useState<number | null>(null);
+  const keyflowInstalled = installedPacks.includes('app-keyflow');
+  const [keyflowBusyPct, setKeyflowBusyPct] = useState<number | null>(null);
+  const chessInstalled = installedPacks.includes('app-chesslab');
+  const [chessBusyPct, setChessBusyPct] = useState<number | null>(null);
 
   const data = useStore((s) => s.data);
   const { t } = useT();
@@ -358,7 +367,9 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
         {filtered.length === 0 &&
           (!q ||
             (!CLAVEA_KEYWORDS.includes(q.toLowerCase()) &&
-              !SKETCHCRAFT_KEYWORDS.includes(q.toLowerCase()))) && (
+              !SKETCHCRAFT_KEYWORDS.includes(q.toLowerCase()) &&
+              !KEYFLOW_KEYWORDS.includes(q.toLowerCase()) &&
+              !CHESSLAB_KEYWORDS.includes(q.toLowerCase()))) && (
           <div className="panel tools-hub-empty">
             <p className="muted">Kein Werkzeug für „{query}“ gefunden.</p>
             <button type="button" className="btn outline sm" onClick={() => (setQuery(''), setGroupFilter('all'))}>
@@ -372,15 +383,17 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
         groupFilter === 'creative' ||
         (!!q &&
           (CLAVEA_KEYWORDS.includes(q.toLowerCase()) ||
-            SKETCHCRAFT_KEYWORDS.includes(q.toLowerCase())))) && (
+            SKETCHCRAFT_KEYWORDS.includes(q.toLowerCase()) ||
+            KEYFLOW_KEYWORDS.includes(q.toLowerCase()) ||
+            CHESSLAB_KEYWORDS.includes(q.toLowerCase())))) && (
         <section className="tools-hub-section extra-apps-section" aria-label="Extra-Apps">
           <div className="tools-hub-section-head">
             <h2>Extra-Apps (Optional herunterladbar)</h2>
             <span className="muted small">Eigenständig · Vollbild ohne Merkora</span>
           </div>
           <div className="extra-app-card">
-            <div className="extra-app-icon" aria-hidden="true">
-              <IconMusic size={24} />
+            <div className="extra-app-icon brand" aria-hidden="true">
+              <ClaveaLogo size={48} />
             </div>
             <div className="extra-app-body">
               <div className="extra-app-top">
@@ -405,15 +418,9 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                     <button
                       type="button"
                       className="btn sm"
-                      onClick={() => {
-                        void setFullscreen(true);
-                        nav('/clavea');
-                      }}
+                      onClick={() => nav('/clavea')}
                     >
-                      <IconPlay size={13} /> Im Vollbild starten
-                    </button>
-                    <button type="button" className="btn outline sm" onClick={() => nav('/clavea')}>
-                      Im Fenster öffnen
+                      <IconPlay size={13} /> Öffnen
                     </button>
                     <button
                       type="button"
@@ -443,8 +450,8 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
           </div>
 
           <div className="extra-app-card" style={{ marginTop: 12 }}>
-            <div className="extra-app-icon" aria-hidden="true">
-              <IconEdit size={24} />
+            <div className="extra-app-icon brand" aria-hidden="true">
+              <SketchcraftLogo size={48} />
             </div>
             <div className="extra-app-body">
               <div className="extra-app-top">
@@ -469,15 +476,9 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                     <button
                       type="button"
                       className="btn sm"
-                      onClick={() => {
-                        void setFullscreen(true);
-                        nav('/sketchcraft');
-                      }}
+                      onClick={() => nav('/sketchcraft')}
                     >
-                      <IconPlay size={13} /> Im Vollbild starten
-                    </button>
-                    <button type="button" className="btn outline sm" onClick={() => nav('/sketchcraft')}>
-                      Im Fenster öffnen
+                      <IconPlay size={13} /> Öffnen
                     </button>
                     <button
                       type="button"
@@ -500,6 +501,112 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                     }}
                   >
                     <IconDownload size={13} /> {sketchBusyPct !== null ? 'Wird geladen …' : 'Herunterladen & installieren (2,4 MB)'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="extra-app-card" style={{ marginTop: 12 }}>
+            <div className="extra-app-icon brand" aria-hidden="true">
+              <KeyflowLogo size={48} />
+            </div>
+            <div className="extra-app-body">
+              <div className="extra-app-top">
+                <b>Keyflow Studio · 10-Finger-Tippen &amp; Code-Tastatur</b>
+                <span className="pill small">{keyflowInstalled ? 'Installiert · 0,9 MB' : 'Optional · 0,9 MB'}</span>
+              </div>
+              <p className="muted small">
+                Eigenständige Schreib-Akademie für QWERTZ &amp; QWERTY: 5-Stufen-Lernpfad (20 Lektionen), Fingerzonen-Tastatur, 30–120s Speed-Tests, Python/JS/SQL Code-Sprints &amp; Tasten-Fehler-Heatmap.
+              </p>
+              {keyflowBusyPct !== null && (
+                <div className="lai-prog-box" style={{ marginTop: 4 }}>
+                  <div className="lai-prog-track">
+                    <div className="lai-prog-fill" style={{ width: `${Math.round(keyflowBusyPct * 100)}%` }} />
+                  </div>
+                  <small className="muted">Lade Keyflow Studio ({Math.round(keyflowBusyPct * 100)} %) …</small>
+                </div>
+              )}
+              <div className="extra-app-actions">
+                {keyflowInstalled ? (
+                  <>
+                    <button type="button" className="btn sm" onClick={() => nav('/keyflow')}>
+                      <IconPlay size={13} /> Öffnen
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void clearKeyflowAssets().then(() => notify('Keyflow Studio deinstalliert'))}
+                    >
+                      Deinstallieren
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn outline sm"
+                    disabled={keyflowBusyPct !== null}
+                    onClick={() => {
+                      setKeyflowBusyPct(0.2);
+                      void downloadKeyflowAssets((pct) => setKeyflowBusyPct(pct))
+                        .then(() => notify('Keyflow Studio installiert & offline bereit!'))
+                        .finally(() => setKeyflowBusyPct(null));
+                    }}
+                  >
+                    <IconDownload size={13} /> {keyflowBusyPct !== null ? 'Wird geladen …' : 'Herunterladen & installieren (0,9 MB)'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="extra-app-card" style={{ marginTop: 12 }}>
+            <div className="extra-app-icon brand" aria-hidden="true">
+              <ChesslabLogo size={48} />
+            </div>
+            <div className="extra-app-body">
+              <div className="extra-app-top">
+                <b>ChessLab · Schach-Taktik, Eröffnungen &amp; Offline-KI</b>
+                <span className="pill small">{chessInstalled ? 'Installiert · 1,4 MB' : 'Optional · 1,4 MB'}</span>
+              </div>
+              <p className="muted small">
+                Eigenständige Schach-Akademie mit 5-Stufen-Lernpfad (Mattmuster, Gabel, Fesselung, Endspiel), 16 Elo-Puzzles, 6 klassischen Eröffnungen &amp; 3-Stufen-Trainings-KI.
+              </p>
+              {chessBusyPct !== null && (
+                <div className="lai-prog-box" style={{ marginTop: 4 }}>
+                  <div className="lai-prog-track">
+                    <div className="lai-prog-fill" style={{ width: `${Math.round(chessBusyPct * 100)}%` }} />
+                  </div>
+                  <small className="muted">Lade ChessLab Engine ({Math.round(chessBusyPct * 100)} %) …</small>
+                </div>
+              )}
+              <div className="extra-app-actions">
+                {chessInstalled ? (
+                  <>
+                    <button type="button" className="btn sm" onClick={() => nav('/chesslab')}>
+                      <IconPlay size={13} /> Öffnen
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void clearChesslabAssets().then(() => notify('ChessLab deinstalliert'))}
+                    >
+                      Deinstallieren
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn outline sm"
+                    disabled={chessBusyPct !== null}
+                    onClick={() => {
+                      setChessBusyPct(0.2);
+                      void downloadChesslabAssets((pct) => setChessBusyPct(pct))
+                        .then(() => notify('ChessLab installiert & offline bereit!'))
+                        .finally(() => setChessBusyPct(null));
+                    }}
+                  >
+                    <IconDownload size={13} /> {chessBusyPct !== null ? 'Wird geladen …' : 'Herunterladen & installieren (1,4 MB)'}
                   </button>
                 )}
               </div>

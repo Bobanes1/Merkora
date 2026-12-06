@@ -5751,10 +5751,10 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
     AD.assessModelCompat(6, 16, 'vulkan').level === 'ideal' &&
       AD.assessModelCompat(6, 4, 'cpu').level === 'unsupported' &&
       AD.formatSizeMb(4800) === '4,7 GB' &&
-      AD.ADDON_PACKS.length === 12 &&
-      new Set(AD.ADDON_PACKS.map((p) => p.id)).size === 12 &&
+      AD.ADDON_PACKS.length === 14 &&
+      new Set(AD.ADDON_PACKS.map((p) => p.id)).size === 14 &&
       AU.approxPricePer1M('local', 'qwen2.5-7b-q4')[0] === 0,
-    'Add-on Hub Phase 1: Hardware-Ampel, Speicher-Formatierung, 12 eindeutige Pakete (inkl. Clavea & Sketchcraft) & 0 € Lokale-KI-Kosten',
+    'Add-on Hub Phase 1: Hardware-Ampel, Speicher-Formatierung, 14 eindeutige Pakete (inkl. 4 Extra-Apps) & 0 € Lokale-KI-Kosten',
   );
 
   AD.installPack('pack-med-pro');
@@ -6321,6 +6321,85 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
       tlHalf.length === 2 &&
       ST.sliceTimelapseStrokes([1, 2, 3], 1.4).length === 3,
     'Sketchcraft: mirrorLogicalX & sliceTimelapseStrokes arbeiten symmetrisch & sicher',
+  );
+
+  // Keyflow Studio (10-Finger-Tippen, QWERTZ/QWERTY, 5 Stufen / 20 Lektionen, WPM & Code)
+  const KF = await import('../src/apps/keyflow/keyflowEngine');
+  const stPerfect = KF.computeTypingStats('hallo welt', 'hallo welt', 12000, 0);
+  const stTypo = KF.computeTypingStats('abcde', 'abxde', 15000, 1);
+  const hitJ = KF.findKeyForChar('j', 'qwertz');
+  const hitY_de = KF.findKeyForChar('y', 'qwertz');
+  const hitY_us = KF.findKeyForChar('y', 'qwerty');
+  ok(
+    KF.KEYFLOW_STAGES.length === 5 &&
+      KF.KEYFLOW_LESSONS.length === 20 &&
+      KF.CODE_SNIPPETS.length === 12 &&
+      KF.SPEED_TEXTS.length >= 6 &&
+      stPerfect.completed &&
+      stPerfect.accuracyPct === 100 &&
+      stPerfect.netWpm > 0 &&
+      stTypo.accuracyPct < 100 &&
+      KF.scoreLessonStars(30, 98, 22, 90) === 3 &&
+      hitJ?.keySpec.finger === 'R2' &&
+      hitY_de?.keySpec.finger === 'L5' &&
+      hitY_us?.keySpec.finger === 'R2' &&
+      KF.buildWeaknessDrill(['ä', 'ü']).length >= 10,
+    'Keyflow Studio: 5 Stufen / 20 Lektionen, QWERTZ/QWERTY-Mapping & WPM/Genauigkeits-Scoring exakt',
+  );
+
+  // ChessLab (Vollständige Regeln, Rochade, En Passant, Umwandlung, AI & 100% Verifikation aller 42 Stellungen)
+  const CE = await import('../src/apps/chesslab/chessEngine');
+  const CC = await import('../src/apps/chesslab/chessContent');
+  const initPos = CE.parseFen(CE.INITIAL_FEN);
+  const initMoves = CE.getLegalMoves(initPos);
+  // Scholar's Mate check
+  let schPos = initPos;
+  for (const u of ['e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7']) {
+    const mv = CE.findLegalMove(schPos, u)!;
+    schPos = CE.applyMove(schPos, mv);
+  }
+  const epPos = CE.parseFen('rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2');
+  const epMove = CE.findLegalMove(epPos, 'e5d6');
+  const castlePos = CE.parseFen('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1');
+  const ooMove = CE.findLegalMove(castlePos, 'e1g1');
+  const aiPick = CE.chooseAiMove(initPos, 2);
+
+  let chessContentErrors = 0;
+  for (const item of [...CC.CHESS_LESSONS, ...CC.CHESS_PUZZLES]) {
+    let p = CE.parseFen(item.fen);
+    for (const uci of item.solution) {
+      const m = CE.findLegalMove(p, uci);
+      if (!m) {
+        chessContentErrors++;
+        break;
+      }
+      p = CE.applyMove(p, m);
+    }
+    if (item.expectMate && CE.getGameStatus(p) !== 'checkmate') chessContentErrors++;
+  }
+  for (const op of CC.CHESS_OPENINGS) {
+    let p = CE.parseFen(CE.INITIAL_FEN);
+    for (const st of op.moves) {
+      const m = CE.findLegalMove(p, st.uci);
+      if (!m) {
+        chessContentErrors++;
+        break;
+      }
+      p = CE.applyMove(p, m);
+    }
+  }
+  ok(
+    initMoves.length === 20 &&
+      CE.getGameStatus(schPos) === 'checkmate' &&
+      Boolean(epMove?.isEp) &&
+      ooMove?.castle === 'K' &&
+      aiPick !== null &&
+      CC.CHESS_STAGES.length === 5 &&
+      CC.CHESS_LESSONS.length === 20 &&
+      CC.CHESS_PUZZLES.length === 16 &&
+      CC.CHESS_OPENINGS.length === 6 &&
+      chessContentErrors === 0,
+    'ChessLab: 20 Eröffnungszüge, Rochade, En Passant, Schäfermatt, KI-Engine & alle 42 Taktik-/Eröffnungsstellungen valide',
   );
 }
 

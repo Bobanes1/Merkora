@@ -318,6 +318,8 @@ async function main() {
       '/settings#addons',
       '/clavea',
       '/sketchcraft',
+      '/keyflow',
+      '/chesslab',
     ];
     const viewports = [
       { name: 'desktop', width: 1440, height: 900, mobile: false },
@@ -392,6 +394,14 @@ async function main() {
               if (${JSON.stringify(route)} === '/sketchcraft') {
                 const topH = document.querySelector('.sc-topbar')?.getBoundingClientRect().height || 0;
                 if (topH > 110) extraIssue = 'sc-topbar-tall:' + Math.round(topH);
+              }
+              if (${JSON.stringify(route)} === '/keyflow') {
+                const topH = document.querySelector('.kf-topbar')?.getBoundingClientRect().height || 0;
+                if (topH > 115) extraIssue = 'kf-topbar-tall:' + Math.round(topH);
+              }
+              if (${JSON.stringify(route)} === '/chesslab') {
+                const topH = document.querySelector('.ch-topbar')?.getBoundingClientRect().height || 0;
+                if (topH > 115) extraIssue = 'ch-topbar-tall:' + Math.round(topH);
               }
             }
             return { textLen, sw, iw, clips, fixedOverlap, extraIssue };

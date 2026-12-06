@@ -6,7 +6,8 @@
  */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { IconClose, IconEdit } from '../../components/Icons';
+import { IconClose } from '../../components/Icons';
+import { SketchcraftLogo } from '../../components/StudioLogos';
 import { setFullscreen } from '../../lib/desktop';
 import { AtelierView } from './AtelierView';
 import { GestureTrainerView } from './GestureTrainerView';
@@ -65,9 +66,7 @@ export default function SketchcraftApp() {
     <div className="sketchcraft-root">
       <header className="sc-topbar">
         <div className="sc-brand">
-          <span className="sc-logo-mark" aria-hidden="true">
-            <IconEdit size={16} />
-          </span>
+          <SketchcraftLogo size={32} className="sc-logo-svg" />
           <div>
             <b>Sketchcraft</b>
             <small>Atelier</small>

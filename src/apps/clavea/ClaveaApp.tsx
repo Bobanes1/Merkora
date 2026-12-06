@@ -6,7 +6,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { IconClose, IconMusic, IconRefresh } from '../../components/Icons';
+import { IconClose, IconRefresh } from '../../components/Icons';
+import { ClaveaLogo } from '../../components/StudioLogos';
 import { setFullscreen } from '../../lib/desktop';
 import { computeMetronomeStep, StudioLookaheadClock, studioAudio, type MetronomeSubdiv } from './audioEngine';
 import {
@@ -290,9 +291,7 @@ export default function ClaveaApp() {
     <div className={`clavea-root${settings.keyboardCollapsed ? ' kb-collapsed' : ''}`}>
       <header className="cl-topbar">
         <div className="cl-brand">
-          <span className="cl-logo-mark" aria-hidden="true">
-            <IconMusic size={16} />
-          </span>
+          <ClaveaLogo size={32} className="cl-logo-svg" />
           <div>
             <b>Clavea</b>
             <small>Studio</small>
