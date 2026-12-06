@@ -242,6 +242,7 @@ async function main() {
     const routes = [
       '/dashboard',
       '/library',
+      '/deck/d1',
       '/skills',
       '/tools',
       '/tools?tab=timetable',
@@ -258,10 +259,13 @@ async function main() {
       '/stats',
       '/settings',
       '/settings#addons',
+      '/clavea',
+      '/sketchcraft',
     ];
     const viewports = [
       { name: 'desktop', width: 1440, height: 900, mobile: false },
-      { name: 'mobile', width: 390, height: 844, mobile: true },
+      { name: 'mobile-390', width: 390, height: 844, mobile: true },
+      { name: 'mobile-360', width: 360, height: 780, mobile: true },
     ];
 
     for (const vp of viewports) {
@@ -284,19 +288,89 @@ async function main() {
             const textLen = (root?.innerText || '').trim().length;
             const sw = document.documentElement.scrollWidth;
             const iw = window.innerWidth;
-            return { textLen, sw, iw };
+            let clips = 0;
+            let fixedOverlap = false;
+            let extraIssue = '';
+
+            if (${vp.mobile}) {
+              for (const el of document.querySelectorAll('button, a, input, select, [role="tab"]')) {
+                const st = getComputedStyle(el);
+                if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width < 3 || r.height < 3) continue;
+                let p = el.parentElement, inScroll = false;
+                while (p && p !== document.body) {
+                  const pst = getComputedStyle(p);
+                  if ((pst.overflowX === 'auto' || pst.overflowX === 'scroll') && p.scrollWidth > p.clientWidth + 2) { inScroll = true; break; }
+                  p = p.parentElement;
+                }
+                if (!inScroll && (r.right > iw + 2 || r.left < -2)) clips++;
+              }
+              const fixedEls = Array.from(document.querySelectorAll('.phone-nav, .phone-bar, .phone-learn, .consent, .pip-tip, .undo-toast, .toaster')).filter(el => {
+                const st = getComputedStyle(el);
+                return st.display !== 'none' && st.visibility !== 'hidden' && el.getBoundingClientRect().height > 5;
+              });
+              for (let i = 0; i < fixedEls.length; i++) {
+                for (let j = i + 1; j < fixedEls.length; j++) {
+                  const ra = fixedEls[i].getBoundingClientRect(), rb = fixedEls[j].getBoundingClientRect();
+                  const ox = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+                  const oy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+                  if (ox > 2 && oy > 2) fixedOverlap = true;
+                }
+              }
+              if (${JSON.stringify(route)} === '/tools?tab=timeline') {
+                const pins = Array.from(document.querySelectorAll('.tl-pin-card')).map(el => el.getBoundingClientRect());
+                for (let i = 0; i < pins.length; i++) {
+                  for (let j = i + 1; j < pins.length; j++) {
+                    const ox = Math.min(pins[i].right, pins[j].right) - Math.max(pins[i].left, pins[j].left);
+                    const oy = Math.min(pins[i].bottom, pins[j].bottom) - Math.max(pins[i].top, pins[j].top);
+                    if (ox > 2 && oy > 2) extraIssue = 'tl-pin-overlap';
+                  }
+                }
+              }
+              if (${JSON.stringify(route)} === '/clavea') {
+                const topH = document.querySelector('.cl-topbar')?.getBoundingClientRect().height || 0;
+                if (topH > 115) extraIssue = 'cl-topbar-tall:' + Math.round(topH);
+              }
+              if (${JSON.stringify(route)} === '/sketchcraft') {
+                const topH = document.querySelector('.sc-topbar')?.getBoundingClientRect().height || 0;
+                if (topH > 110) extraIssue = 'sc-topbar-tall:' + Math.round(topH);
+              }
+            }
+            return { textLen, sw, iw, clips, fixedOverlap, extraIssue };
           })()`,
           returnByValue: true,
         });
-        const val = evalRes.result?.value || { textLen: 0, sw: 0, iw: 0 };
+        const val = evalRes.result?.value || { textLen: 0, sw: 0, iw: 0, clips: 0, fixedOverlap: false, extraIssue: '' };
+        let popIssue = '';
+        if (vp.mobile && route === '/clavea') {
+          for (const lbl of ['Metronom', 'MIDI / Setup']) {
+            await client.send('Runtime.evaluate', {
+              expression: `(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent?.includes('${lbl}')); if (b) b.click(); })()`,
+            });
+            await new Promise((r) => setTimeout(r, 150));
+            const popRes = await client.send('Runtime.evaluate', {
+              expression: `(() => {
+                const p = document.querySelector('.cl-setup-popover'), t = document.querySelector('.cl-topbar');
+                if (!p || !t) return 'missing';
+                const pr = p.getBoundingClientRect(), tr = t.getBoundingClientRect();
+                if (pr.top < tr.bottom - 1) return 'overlapsTopbar';
+                if (pr.bottom > window.innerHeight + 1) return 'clipsBottom';
+                return '';
+              })()`,
+              returnByValue: true,
+            });
+            if (popRes.result?.value) popIssue += `${lbl}:${popRes.result.value} `;
+          }
+        }
         const exceptions = client.drainEvents('Runtime.exceptionThrown');
         const noErrors = exceptions.length === 0;
         const rendered = val.textLen > 0;
-        const noOverflow = val.sw <= val.iw + 2;
+        const noOverflow = val.sw <= val.iw + 2 && val.clips === 0 && !val.fixedOverlap && !val.extraIssue && !popIssue;
         const passed = noErrors && rendered && noOverflow;
         if (!passed) failures++;
         console.log(
-          `${passed ? '  ok  ' : '  FAIL'} ${route} (text=${val.textLen}, scroll=${val.sw}/${val.iw}, errors=${exceptions.length})`,
+          `${passed ? '  ok  ' : '  FAIL'} ${route} (text=${val.textLen}, scroll=${val.sw}/${val.iw}, clips=${val.clips}${val.fixedOverlap ? ', fixedOverlap!' : ''}${val.extraIssue ? ', ' + val.extraIssue : ''}${popIssue ? ', ' + popIssue.trim() : ''}, errors=${exceptions.length})`,
         );
         if (!noErrors) {
           console.error('   Exception:', JSON.stringify(exceptions[0]));

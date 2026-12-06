@@ -18,13 +18,25 @@ html.phone .phone-bar {
   position: sticky;
   top: 0;
   z-index: 30;
-  height: 52px;
-  padding: 0 8px 0 14px;
+  height: calc(52px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 8px 0 14px;
   background: var(--white);
   border-bottom: 1px solid var(--line);
 }
 html.phone .app-main {
   padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+html.phone .seg {
+  flex-wrap: wrap;
+  height: auto;
+  max-width: 100%;
+  border-radius: var(--r-lg);
+  row-gap: 2px;
+}
+html.phone .seg button,
+html.phone .seg .seg-btn {
+  white-space: nowrap;
+  padding: 6px 10px;
 }
 html.phone .page,
 html.phone .home,
@@ -169,6 +181,7 @@ html.phone .modal,
 html.phone .modal.wide {
   width: 100%;
   max-height: 92vh;
+  padding-bottom: env(safe-area-inset-bottom);
   border-radius: 20px 20px 0 0;
   animation: sheet-up 0.2s ease-out;
 }

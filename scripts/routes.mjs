@@ -8,6 +8,8 @@ const routes = [
   'dashboard',
   'forgot-password',
   'settings',
+  'clavea',
+  'sketchcraft',
   'sync-callback',
   'library',
   'library/erster-workspace',

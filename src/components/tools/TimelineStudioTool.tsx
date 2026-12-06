@@ -183,6 +183,33 @@ export function TimelineStudioTool({
   const spanY = Math.max(10, maxY - minY);
   const selectedEvent = sortedEvents.find((e) => e.id === selectedEventId) ?? sortedEvents[0] ?? null;
 
+  const timelineLayout = useMemo(() => {
+    let trackPx = Math.round(Math.max(820, sortedEvents.length * 150) * (zoom / 100));
+    const computeLefts = (px: number) => {
+      const minGapPct = (138 / px) * 100;
+      const lefts = new Array<number>(sortedEvents.length);
+      const lastByRow = [-Infinity, -Infinity];
+      for (let i = 0; i < sortedEvents.length; i++) {
+        const row = i % 2;
+        const raw = Math.max(3, Math.min(97, ((sortedEvents[i].year - minY) / spanY) * 100));
+        const placed = Math.max(raw, lastByRow[row] + minGapPct);
+        lefts[i] = placed;
+        lastByRow[row] = placed;
+      }
+      return { lefts, maxPct: Math.max(...lefts, 0) };
+    };
+    let pass = computeLefts(trackPx);
+    if (pass.maxPct > 97 && trackPx < 3600) {
+      trackPx = Math.min(3600, Math.ceil(trackPx * (pass.maxPct / 95)));
+      pass = computeLefts(trackPx);
+    }
+    if (pass.maxPct > 97) {
+      const scale = 94 / Math.max(1, pass.maxPct - 3);
+      pass.lefts = pass.lefts.map((x) => 3 + (x - 3) * scale);
+    }
+    return { trackPx, pinLefts: pass.lefts };
+  }, [sortedEvents, minY, spanY, zoom]);
+
   const Wrap = compact ? 'div' : 'section';
   return (
     <Wrap className={compact ? 'tl-tool compact' : 'panel tl-tool'}>
@@ -273,7 +300,7 @@ export function TimelineStudioTool({
       {mode === 'view' && curDoc && (
         <>
           <div className="tl-track-scroll">
-            <div className="tl-track" style={{ width: `${Math.max(100, zoom)}%` }}>
+            <div className="tl-track" style={{ minWidth: `${timelineLayout.trackPx}px`, width: `${Math.max(100, zoom)}%` }}>
               {curDoc.epochs.length > 0 && (
                 <div className="tl-epochs">
                   {curDoc.epochs.map((ep) => {
@@ -292,14 +319,14 @@ export function TimelineStudioTool({
               <div className="tl-axis" />
               <div className="tl-pins">
                 {sortedEvents.map((ev, i) => {
-                  const pct = ((ev.year - minY) / spanY) * 100;
+                  const pct = timelineLayout.pinLefts[i] ?? 50;
                   const active = selectedEvent?.id === ev.id;
                   return (
                     <button
                       key={ev.id}
                       type="button"
                       className={`tl-pin${i % 2 === 0 ? ' top' : ' bot'}${active ? ' on' : ''}`}
-                      style={{ left: `${Math.max(2, Math.min(96, pct))}%` }}
+                      style={{ left: `${pct}%` }}
                       onClick={() => setSelectedEventId(ev.id)}
                     >
                       <span className="tl-pin-dot" />

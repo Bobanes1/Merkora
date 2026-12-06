@@ -229,7 +229,7 @@
 }
 html.phone .undo-toast,
 html.phone .toaster {
-  bottom: 84px;
+  bottom: calc(78px + env(safe-area-inset-bottom));
 }
 @media (prefers-reduced-motion: no-preference) {
   :root:not(.no-anim) .undo-toast {
@@ -4294,8 +4294,8 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
 }
 .tl-track {
   position: relative;
-  min-height: 240px;
-  padding: 16px 24px;
+  min-height: 262px;
+  padding: 16px 76px;
 }
 .tl-epochs {
   position: relative;
@@ -4329,14 +4329,14 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   position: absolute;
   left: 16px;
   right: 16px;
-  top: 132px;
+  top: 144px;
   height: 3px;
   border-radius: 99px;
   background: var(--line-strong);
 }
 .tl-pins {
   position: relative;
-  height: 185px;
+  height: 204px;
 }
 .tl-pin {
   position: absolute;
@@ -4351,10 +4351,10 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   color: var(--ink);
 }
 .tl-pin.top {
-  top: 6px;
+  top: 4px;
 }
 .tl-pin.bot {
-  top: 78px;
+  top: 98px;
   flex-direction: column-reverse;
 }
 .tl-pin-dot {
@@ -4388,6 +4388,11 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+@media (max-width: 700px) {
+  .tl-pin-card {
+    width: 112px;
+  }
 }
 .tl-detail-box {
   margin: 12px 0;
@@ -4763,6 +4768,20 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
+}
+@media (max-width: 700px) {
+  .lang-hud .seg {
+    flex-wrap: wrap;
+    height: auto;
+    max-width: 100%;
+    border-radius: var(--r-lg);
+    row-gap: 2px;
+  }
+  .lang-hud .seg button {
+    white-space: nowrap;
+    padding: 5px 10px;
+  }
 }
 .lang-streak-pill,
 .lang-xp-pill,
@@ -8281,5 +8300,55 @@ html.phone .goal-ring.in-hero .gr-legend { display: none; }
   .lai-prog-fill {
     transition: none !important;
     transform: none !important;
+  }
+}
+
+/* Extra-Apps Card in ToolsHub */
+.extra-apps-section {
+  margin-top: 10px;
+}
+.extra-app-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--c6) 9%, var(--surface)), var(--surface));
+  border: 1px solid color-mix(in srgb, var(--c6) 35%, var(--line));
+}
+.extra-app-icon {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #06b6d4, #6366f1);
+  color: #fff;
+}
+.extra-app-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.extra-app-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.extra-app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+@media (max-width: 600px) {
+  .extra-app-card {
+    flex-direction: column;
   }
 }

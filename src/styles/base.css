@@ -2674,7 +2674,17 @@ a.deck-row:hover {
     right: 0;
     bottom: 0;
     width: auto;
-    padding: 8px 16px 16px;
+    padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+  }
+  body:has(.phone-nav) .consent {
+    left: 8px;
+    right: 8px;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    padding: 0;
+    max-height: calc(100dvh - 140px);
+    overflow-y: auto;
   }
   .consent p {
     font-size: 14px;

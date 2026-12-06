@@ -5751,10 +5751,10 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
     AD.assessModelCompat(6, 16, 'vulkan').level === 'ideal' &&
       AD.assessModelCompat(6, 4, 'cpu').level === 'unsupported' &&
       AD.formatSizeMb(4800) === '4,7 GB' &&
-      AD.ADDON_PACKS.length === 10 &&
-      new Set(AD.ADDON_PACKS.map((p) => p.id)).size === 10 &&
+      AD.ADDON_PACKS.length === 12 &&
+      new Set(AD.ADDON_PACKS.map((p) => p.id)).size === 12 &&
       AU.approxPricePer1M('local', 'qwen2.5-7b-q4')[0] === 0,
-    'Add-on Hub Phase 1: Hardware-Ampel, Speicher-Formatierung, 10 eindeutige Pakete & 0 € Lokale-KI-Kosten',
+    'Add-on Hub Phase 1: Hardware-Ampel, Speicher-Formatierung, 12 eindeutige Pakete (inkl. Clavea & Sketchcraft) & 0 € Lokale-KI-Kosten',
   );
 
   AD.installPack('pack-med-pro');
@@ -5819,6 +5819,343 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
   ok(
     pipeWc.output.trim() === '2' && LX.LINUX_CHALLENGES.every((c) => c.verify(lxState).ok),
     'Linux-Sandbox Phase 5: Virtuelles Dateisystem, Pipes, Redirection, chmod & alle 5 Praxis-Challenges bestehen',
+  );
+
+  // Clavea Studio (Eigenständige Klavier- & Producer-App)
+  const MT = await import('../src/apps/clavea/musicTheory');
+  const MW = await import('../src/apps/clavea/midiWriter');
+  const MP = await import('../src/apps/clavea/midiParser');
+  const PD = await import('../src/apps/clavea/pitchDetector');
+  const CSG = await import('../src/apps/clavea/songs');
+  const CCR = await import('../src/apps/clavea/curriculum');
+  const SM = await import('../src/apps/clavea/sheetMusic');
+  const CST = await import('../src/apps/clavea/claveaStore');
+
+  const cMaj = MT.detectChord([60, 64, 67], 0, 'major', 'int');
+  const cMajSlash = MT.detectChord([64, 67, 72], 0, 'major', 'int');
+  const fMaj7 = MT.detectChord([65, 69, 72, 76], 0, 'major', 'int');
+  const dMin7 = MT.detectChord([62, 65, 69, 72], 0, 'major', 'int');
+  const cHalfDim = MT.detectChord([59, 62, 65, 69], 0, 'major', 'int');
+  ok(
+    !!cMaj &&
+      cMaj.symbol === 'C' &&
+      cMaj.roman === 'I' &&
+      !!cMajSlash &&
+      cMajSlash.symbol === 'C/E' &&
+      cMajSlash.isSlash &&
+      !!fMaj7 &&
+      fMaj7.symbol === 'Fmaj7' &&
+      !!dMin7 &&
+      dMin7.symbol === 'Dm7' &&
+      !!cHalfDim &&
+      cHalfDim.quality === 'm7b5' &&
+      MT.CIRCLE_OF_FIFTHS.length === 12 &&
+      MT.SCALES.length === 12,
+    'Clavea Musiktheorie: Akkord-Erkennung (Dur, Slash-Umkehrung C/E, Fmaj7, Dm7, m7b5), Quintenzirkel (12) & 12 Modi exakt',
+  );
+
+  const testProg = [
+    { rootPc: 0, quality: 'maj' as const, roman: 'I' },
+    { rootPc: 5, quality: 'maj' as const, roman: 'IV' },
+    { rootPc: 7, quality: 'maj' as const, roman: 'V' },
+    { rootPc: 0, quality: 'maj' as const, roman: 'I' },
+  ];
+  const rootVoiced = MT.voiceProgression(testProg, 'root');
+  const smoothVoiced = MT.voiceProgression(testProg, 'smooth');
+  const rhDist = (arr: number[][]) =>
+    arr.slice(1).reduce((sum, cur, i) => {
+      const prev = arr[i].slice(1);
+      const now = cur.slice(1);
+      return sum + now.reduce((s, n, k) => s + Math.abs(n - (prev[k] ?? n)), 0);
+    }, 0);
+  ok(
+    smoothVoiced.length === 4 && rhDist(smoothVoiced) < rhDist(rootVoiced),
+    'Clavea Voice Leading: Smooth Voice Leading minimiert Stimmbewegungs-Distanz deutlich gegenüber Grundstellung',
+  );
+
+  const midBytes = MW.writeMidiFile(
+    [
+      { midi: 48, startBeat: 0, durBeats: 2, velocity: 90 },
+      { midi: 60, startBeat: 0, durBeats: 1, velocity: 95 },
+      { midi: 64, startBeat: 1, durBeats: 1, velocity: 95 },
+      { midi: 67, startBeat: 2, durBeats: 2, velocity: 100 },
+    ],
+    116,
+    'RoundtripTest',
+  );
+  const parsedMid = MP.parseMidiFile(midBytes);
+  ok(
+    parsedMid.bpm === 116 &&
+      parsedMid.notes.length === 4 &&
+      parsedMid.notes[0].hand === 'left' &&
+      parsedMid.notes[1].hand === 'right' &&
+      parsedMid.notes.map((n) => n.midi).join(',') === '48,60,64,67',
+    'Clavea MIDI-IO Roundtrip: writeMidiFile + parseMidiFile erhalten BPM, Noten & Links/Rechts-Aufteilung exakt',
+  );
+
+  // Synthetic sine waves: 440 Hz -> A4 (MIDI 69), 261.63 Hz -> C4 (MIDI 60)
+  const sr = 44100;
+  const makeSine = (hz: number) => {
+    const buf = new Float32Array(2048);
+    for (let i = 0; i < buf.length; i++) buf[i] = 0.4 * Math.sin((2 * Math.PI * hz * i) / sr);
+    return buf;
+  };
+  const pitchA4 = PD.detectPitchHz(makeSine(440), sr);
+  const pitchC4 = PD.detectPitchHz(makeSine(261.63), sr);
+  ok(
+    !!pitchA4 &&
+      PD.hzToMidi(pitchA4.hz) === 69 &&
+      !!pitchC4 &&
+      PD.hzToMidi(pitchC4.hz) === 60,
+    'Clavea Mikrofon YIN-Pitch-Detektor: erkennt 440 Hz (A4 = 69) und 261,63 Hz (C4 = 60) präzise',
+  );
+
+  ok(
+    CSG.CLAVEA_SONGS.length === 12 &&
+      CSG.CLAVEA_SONGS.every(
+        (s) => s.notes.length >= 10 && s.notes.every((n) => n.midi >= 21 && n.midi <= 108 && n.durBeats > 0),
+      ) &&
+      CCR.CURRICULUM_STAGES.length === 5 &&
+      CCR.CURRICULUM_LESSONS.length === 24 &&
+      CCR.CURRICULUM_LESSONS.every(
+        (l) => l.steps.length >= 2 && l.steps.every((st) => st.targetMidis.every((m) => m >= 21 && m <= 108)),
+      ),
+    'Clavea Inhalte: alle 12 Songs & 24 Lektionen über 5 Stufen sind musikalisch & strukturell valide',
+  );
+
+  // Sheet Music Engine Tests (Tonarten, Rhythmik, Event-Gruppierung & Endlos-Generator)
+  const gPhraseA = SM.generateSightPhrase({ bars: 4, beatsPerMeasure: 4, keySig: 1, clef: 'treble', difficulty: 2, seed: 42 });
+  const gPhraseB = SM.generateSightPhrase({ bars: 4, beatsPerMeasure: 4, keySig: 1, clef: 'treble', difficulty: 2, seed: 42 });
+  const gScaleSet = new Set([7, 9, 11, 0, 2, 4, 6]);
+  const totalDurA = gPhraseA.events.reduce((sum, ev) => sum + ev.durBeats, 0);
+  const groupedSongEvents = SM.songNotesToSheetEvents(
+    [
+      { midi: 48, startBeat: 0, durBeats: 2, hand: 'left' },
+      { midi: 60, startBeat: 0, durBeats: 2, hand: 'right' },
+      { midi: 64, startBeat: 2, durBeats: 1, hand: 'right' },
+      { midi: 67, startBeat: 4, durBeats: 4, hand: 'right' },
+    ],
+    4,
+  );
+  const grandLesson = CCR.CURRICULUM_LESSONS.find((l) => l.id === 'l-2-grand-staff-flow');
+  const grandEvents = grandLesson ? SM.lessonStepsToSheetEvents(grandLesson.steps, 4) : [];
+
+  ok(
+    SM.diatonicStepForKey(70, -1) === 34 &&
+      SM.accidentalForMidi(70, -1) === null &&
+      SM.accidentalForMidi(71, -1) === 'n' &&
+      SM.diatonicStepForKey(66, 1) === 31 &&
+      SM.accidentalForMidi(66, 1) === null &&
+      SM.accidentalForMidi(65, 1) === 'n' &&
+      SM.noteDurationKind(4) === 'whole' &&
+      SM.noteDurationKind(3) === 'dotted-half' &&
+      SM.noteDurationKind(2) === 'half' &&
+      SM.noteDurationKind(1.5) === 'dotted-quarter' &&
+      SM.noteDurationKind(1) === 'quarter' &&
+      SM.noteDurationKind(0.5) === 'eighth' &&
+      Math.abs(totalDurA - 16) < 0.01 &&
+      gPhraseA.events.length === gPhraseB.events.length &&
+      gPhraseA.events.every((ev) => ev.midis.every((m) => gScaleSet.has(m % 12))) &&
+      groupedSongEvents.length === 3 &&
+      groupedSongEvents[0].leftMidis[0] === 48 &&
+      groupedSongEvents[0].rightMidis[0] === 60 &&
+      groupedSongEvents[2].measureIndex === 1 &&
+      grandEvents.length === 7,
+    'Clavea Notenblatt-Engine: Tonart-Vorzeichen (F♯/B♭/♮), Notenwerte, Akkord-Gruppierung & Generator korrekt',
+  );
+
+  // Clavea 2.0 Unit-Tests: Erweiterte Tonarten (-5..+5), Pausen, Achtel-Balken, Schwächen-Gewichtung & Producer-Patterns
+  const aMajSlots = SM.keySignatureSlots(3, 'treble'); // A-Dur (F#, C#, G#)
+  const ebMajSlots = SM.keySignatureSlots(-3, 'bass'); // Es-Dur (Bb, Eb, Ab)
+  const sparseMeasure = SM.songNotesToSheetEvents(
+    [
+      { midi: 60, startBeat: 1, durBeats: 1, hand: 'right' },
+      { midi: 64, startBeat: 3, durBeats: 1, hand: 'right' },
+    ],
+    4,
+  );
+  const sparseRests = SM.computeMeasureRests(sparseMeasure, 4, 2); // Takt 1: Pausen bei Beat 0 & Beat 2; Takt 2: Ganze Pause
+  const eighthNotes = SM.songNotesToSheetEvents(
+    [
+      { midi: 60, startBeat: 0, durBeats: 0.5, hand: 'right' },
+      { midi: 62, startBeat: 0.5, durBeats: 0.5, hand: 'right' },
+      { midi: 64, startBeat: 1, durBeats: 1, hand: 'right' },
+      { midi: 65, startBeat: 2, durBeats: 0.5, hand: 'right' },
+      { midi: 67, startBeat: 2.5, durBeats: 0.5, hand: 'right' },
+    ],
+    4,
+  );
+  const eighthBeams = SM.computeEighthBeams(eighthNotes, 'treble');
+  const weakPhrase = SM.generateSightPhrase({
+    bars: 4,
+    beatsPerMeasure: 4,
+    keySig: 0,
+    clef: 'treble',
+    difficulty: 2,
+    seed: 99,
+    weakMidis: [65, 69],
+  });
+  const weakRanked = CST.getWeakMidis({
+    60: { ok: 9, miss: 1 },
+    53: { ok: 1, miss: 4 },
+    66: { ok: 2, miss: 3 },
+  });
+  const arpNotes = MT.renderProgressionPattern([[60, 64, 67], [65, 69, 72]], 'arp_up', 2);
+  const houseNotes = MT.renderProgressionPattern([[60, 64, 67]], 'house', 2);
+  const quantized = MT.quantizeMidiNotes(
+    [
+      { midi: 60, startBeat: 0.21, durBeats: 0.36, velocity: 90 },
+      { midi: 64, startBeat: 0.92, durBeats: 0.48, velocity: 90 },
+    ],
+    0.5,
+  );
+
+  ok(
+    aMajSlots.length === 3 &&
+      ebMajSlots.length === 3 &&
+      SM.accidentalForMidi(68, 3) === null && // G# in A-Dur hat kein Extra-Vorzeichen
+      SM.accidentalForMidi(67, 3) === 'n' && // G in A-Dur braucht Auflösungszeichen
+      SM.accidentalForMidi(68, -3) === null && // Ab in Es-Dur ohne Extra-Vorzeichen
+      sparseRests.some((r) => r.measureIndex === 0 && r.beatInMeasure === 0 && r.kind === 'quarter') &&
+      sparseRests.some((r) => r.measureIndex === 0 && r.beatInMeasure === 2 && r.kind === 'quarter') &&
+      sparseRests.some((r) => r.measureIndex === 1 && r.kind === 'whole') &&
+      eighthBeams.length === 2 &&
+      eighthBeams[0].indices[0] === 0 &&
+      eighthBeams[1].indices[0] === 3 &&
+      weakPhrase.events.some((ev) => ev.midis.includes(65) || ev.midis.includes(69)) &&
+      weakRanked[0].midi === 53 &&
+      weakRanked[1].midi === 66 &&
+      arpNotes.length === 8 &&
+      arpNotes[1].midi === 64 &&
+      houseNotes.length === 9 &&
+      quantized[0].startBeat === 0 &&
+      quantized[0].durBeats === 0.5 &&
+      quantized[1].startBeat === 1,
+    'Clavea 2.0: Tonarten (-5..+5), Pausen-Synthese, Achtel-Balken, Problemnoten-Ranking, Quantize & Producer-Patterns exakt',
+  );
+
+  // Sketchcraft Studio (Eigenständige Zeichen-, Perspektiv- & Stift-App)
+  const SKM = await import('../src/apps/sketchcraft/strokeMath');
+  const SKC = await import('../src/apps/sketchcraft/colorTheory');
+  const SKL = await import('../src/apps/sketchcraft/sketchCurriculum');
+
+  const straightPts = Array.from({ length: 12 }, (_, i) => ({
+    x: 100 + i * 40,
+    y: 200,
+    pressure: 0.6,
+    t: i * 15,
+  }));
+  const crookedPts = straightPts.map((p, i) => ({
+    ...p,
+    y: i === 5 || i === 6 ? 340 : 200,
+  }));
+  const lineOk = SKM.evaluateLineStroke(straightPts, { x: 100, y: 200 }, { x: 540, y: 200 }, 70);
+  const lineBad = SKM.evaluateLineStroke(crookedPts, { x: 100, y: 200 }, { x: 540, y: 200 }, 70);
+
+  const circlePts = Array.from({ length: 36 }, (_, i) => {
+    const a = (i / 35) * Math.PI * 2;
+    return { x: 400 + Math.cos(a) * 100, y: 250 + Math.sin(a) * 100, pressure: 0.6, t: i * 10 };
+  });
+  const partialArc = circlePts.slice(0, 10);
+  const ellOk = SKM.evaluateEllipseStroke(circlePts, { x: 400, y: 250 }, 100, 100, 0, 68);
+  const ellShort = SKM.evaluateEllipseStroke(partialArc, { x: 400, y: 250 }, 100, 100, 0, 68);
+
+  // Perspektiv-Strahl direkt zum VP (400, 165) vs senkrechte Linie
+  const vpHitPts = [
+    { x: 180, y: 270, pressure: 0.6, t: 0 },
+    { x: 290, y: 217.5, pressure: 0.6, t: 10 },
+  ];
+  const vpMissPts = [
+    { x: 200, y: 200, pressure: 0.6, t: 0 },
+    { x: 200, y: 340, pressure: 0.6, t: 10 },
+  ];
+  const pOk = SKM.evaluatePerspectiveStroke(vpHitPts, [{ x: 400, y: 165 }], 70);
+  const pBad = SKM.evaluatePerspectiveStroke(vpMissPts, [{ x: 400, y: 165 }], 70);
+
+  const symLeft = [
+    { x: 350, y: 100 },
+    { x: 280, y: 200 },
+    { x: 350, y: 300 },
+  ];
+  const symRight = symLeft.map((p) => ({ x: 800 - p.x, y: p.y, pressure: 0.6, t: 1 }));
+  const symOk = SKM.evaluateSymmetryStroke(symRight, 400, symLeft, 68);
+
+  const triPalette = SKC.computeHarmonyPalette(210, 70, 55, 'triadic');
+  const svgOut = SKM.strokesToSvg(
+    [{ id: 's1', layerId: 'sketch', tool: 'pencil', color: '#ffffff', size: 4, opacity: 1, points: straightPts }],
+    800,
+    500,
+  );
+
+  ok(
+    lineOk.passed &&
+      lineOk.score >= 95 &&
+      !lineBad.passed &&
+      ellOk.passed &&
+      ellOk.score >= 90 &&
+      !ellShort.passed &&
+      pOk.passed &&
+      pOk.angleErrorDeg < 2 &&
+      !pBad.passed &&
+      symOk.passed &&
+      symOk.score >= 95 &&
+      SKC.relativeLuminance('#ffffff') > 0.99 &&
+      SKC.relativeLuminance('#000000') < 0.01 &&
+      triPalette.length === 5 &&
+      triPalette.every((sw) => /^#[0-9a-f]{6}$/i.test(sw.hex)) &&
+      svgOut.includes('<svg') &&
+      svgOut.includes('<path') &&
+      SKL.SKETCH_STAGES.length === 5 &&
+      SKL.SKETCH_LESSONS.length === 20,
+    'Sketchcraft Studio: Linien-/Ellipsen-/Perspektiv-/Symmetrie-Auswertung, Farbharmonie, SVG-Export & 20 Lektionen exakt',
+  );
+
+  // Clavea Synthlab & DJ Mixdeck Unit Tests
+  const SMD = await import('../src/apps/clavea/synthMixData');
+  const p0 = SMD.SYNTH_PRESETS[0].patch;
+  const pMatch = SMD.scorePatchSimilarity(p0, p0);
+  const pDiff = SMD.scorePatchSimilarity(p0, { ...p0, wave1: 'sine', cutoffHz: 9000, sustain: 0.05 });
+
+  ok(
+    SMD.SYNTH_PRESETS.length >= 6 &&
+      SMD.SYNTH_CHALLENGES.length >= 6 &&
+      SMD.EQ_BANDS.length === 7 &&
+      SMD.CAMELOT_WHEEL.length === 24 &&
+      SMD.DJ_BUILTIN_TRACKS.length === 6 &&
+      SMD.SYNTH_STAGES.length === 4 &&
+      SMD.SYNTH_LESSONS.length === 12 &&
+      SMD.DJ_STAGES.length === 4 &&
+      SMD.DJ_LESSONS.length === 12 &&
+      SMD.evaluateSynthStep(SMD.SYNTH_LESSONS[0].steps[0], { ...p0, wave1: 'sawtooth' }).passed &&
+      !SMD.evaluateSynthStep(SMD.SYNTH_LESSONS[0].steps[0], { ...p0, wave1: 'sine' }).passed &&
+      SMD.evaluateDjStep(SMD.DJ_LESSONS[0].steps[0], {
+        bpmA: 122,
+        bpmB: 122.2,
+        crossfader: 0,
+        camelotA: '8A',
+        camelotB: '9A',
+        eqA: { low: 0, mid: 0, high: 0, killLow: false, killMid: false, killHigh: false },
+        eqB: { low: 0, mid: 0, high: 0, killLow: false, killMid: false, killHigh: false },
+      }).passed &&
+      !SMD.evaluateDjStep(SMD.DJ_LESSONS[0].steps[0], {
+        bpmA: 122,
+        bpmB: 118,
+        crossfader: 0,
+        camelotA: '8A',
+        camelotB: '9A',
+        eqA: { low: 0, mid: 0, high: 0, killLow: false, killMid: false, killHigh: false },
+        eqB: { low: 0, mid: 0, high: 0, killLow: false, killMid: false, killHigh: false },
+      }).passed &&
+      pMatch.score === 100 &&
+      pMatch.passed &&
+      !pDiff.passed &&
+      SMD.camelotCompatible('8A', '9A').compatible &&
+      SMD.camelotCompatible('12A', '1A').compatible &&
+      SMD.camelotCompatible('8A', '8B').compatible &&
+      !SMD.camelotCompatible('8A', '2A').compatible &&
+      SMD.evaluateBeatmatch(124.0, 124.4).passed &&
+      !SMD.evaluateBeatmatch(124.0, 128.0).passed,
+    'Clavea Synth & DJ Mixdeck: Patch-Similarity, EQ-Bänder (7), Camelot Wheel (24) & Beatmatch-Prüfung exakt',
   );
 }
 

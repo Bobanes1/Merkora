@@ -22,6 +22,8 @@ const SkillPage = lazy(() => import('./pages/SkillPage'));
 const Tools = lazy(() => import('./pages/Tools'));
 const SyncCallback = lazy(() => import('./pages/SyncCallback'));
 const HomeworkStudio = lazy(() => import('./components/tools/HomeworkStudio').then((m) => ({ default: m.HomeworkStudio })));
+const ClaveaApp = lazy(() => import('./apps/clavea/ClaveaApp'));
+const SketchcraftApp = lazy(() => import('./apps/sketchcraft/SketchcraftApp'));
 
 /** First visit: ask for the AI key (skippable) before showing the overview – instead of a login. */
 function DashboardGate() {
@@ -53,6 +55,9 @@ export default function App() {
   useMotionSetting();
   useEffect(() => (watchLevelUps(), watchAquarium()), []);
   useApplyTheme();
+  const location = useLocation();
+  const inStandalone =
+    location.pathname.startsWith('/clavea') || location.pathname.startsWith('/sketchcraft');
   const trayOnClose = useStore((s) => s.data.settings.trayOnClose);
   useEffect(() => {
     void setTrayMode(!!trayOnClose);
@@ -77,13 +82,19 @@ export default function App() {
           <Route path="/skills/:id" element={<AppLayout><SkillPage /></AppLayout>} />
           <Route path="/homework" element={<AppLayout><div className="page wide"><HomeworkStudio /></div></AppLayout>} />
           <Route path="/tools" element={<AppLayout><Tools /></AppLayout>} />
+          <Route path="/clavea" element={<ClaveaApp />} />
+          <Route path="/sketchcraft" element={<SketchcraftApp />} />
           <Route path="/sync-callback" element={<SyncCallback />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </Suspense>
-      <ConsentBanner />
-      <Toaster />
-      <AnkiDropHost />
+      {!inStandalone && (
+        <>
+          <ConsentBanner />
+          <Toaster />
+          <AnkiDropHost />
+        </>
+      )}
     </>
   );
 }

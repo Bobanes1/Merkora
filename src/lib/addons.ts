@@ -16,7 +16,9 @@ export type AddonPackId =
   | 'pack-3d-atlas'
   | 'pack-studio-sounds'
   | 'pack-linux-sandbox'
-  | 'pack-ocr-turbo';
+  | 'pack-ocr-turbo'
+  | 'app-clavea'
+  | 'app-sketchcraft';
 
 export type AddonPackMeta = {
   id: AddonPackId;
@@ -296,6 +298,26 @@ export const ADDON_PACKS: AddonPackMeta[] = [
     targetRoute: '#open-ocr-scanner',
     targetLabel: 'Scanner öffnen',
   },
+  {
+    id: 'app-clavea',
+    category: 'media',
+    title: 'Clavea Studio · Eigenständige Klavier- & Producer-App',
+    subtitle: 'Vollständiges MIDI-Keyboard- & Akustik-Klavier-Studio mit Lernpfad, Falling Notes (.mid Import), Improvisation & DAW-Quintenzirkel im echten Vollbild.',
+    highlights: ['USB/BT Web MIDI + Mikrofon', 'Falling Notes + Wait-Mode', 'Producer Quintenzirkel + .mid Export', 'Vollbild ohne Merkora'],
+    sizeMb: 18.5,
+    targetRoute: '/clavea',
+    targetLabel: 'Im Vollbild starten',
+  },
+  {
+    id: 'app-sketchcraft',
+    category: 'media',
+    title: 'Sketchcraft Studio · Eigenständige Zeichen- & Kunst-App',
+    subtitle: 'Vollständiges Zeichen-, Perspektiv- & Stift-Atelier (Apple Pencil/Wacom/Maus) mit 20-Lektionen-Lernpfad, Fluchtpunkt-Check, 3D-Licht & 3-Ebenen-Atelier.',
+    highlights: ['20 Lektionen + Auto-Weiter', '1/2/3-Punkt-Fluchtpunkt-Check', '3D-Licht & Schattenstudie', '3 Ebenen + PNG/SVG-Export'],
+    sizeMb: 2.4,
+    targetRoute: '/sketchcraft',
+    targetLabel: 'Im Vollbild starten',
+  },
 ];
 
 const PACKS_KEY = 'merkora.packs.v1';
@@ -369,4 +391,61 @@ export function totalInstalledPacksMb(ids: AddonPackId[] = loadInstalledPackIds(
       .reduce((sum, p) => sum + p.sizeMb, 0)
       .toFixed(1),
   );
+}
+
+const CLAVEA_CACHE_NAME = 'clavea-audio-v1';
+const CLAVEA_SAMPLE_NOTES = [
+  'A1', 'C2', 'Ds2', 'Fs2', 'A2', 'C3', 'Ds3', 'Fs3', 'A3', 'C4', 'Ds4',
+  'Fs4', 'A4', 'C5', 'Ds5', 'Fs5', 'A5', 'C6', 'Ds6', 'Fs6', 'C7',
+];
+
+/** Pre-loads Clavea Studio's lazy bundle and caches all 21 Yamaha C5 piano samples into Cache Storage for offline playback. */
+export async function downloadClaveaAssets(onProgress?: (pct: number) => void): Promise<void> {
+  onProgress?.(0.05);
+  if (typeof window !== 'undefined') {
+    await import('../apps/clavea/ClaveaApp');
+  }
+  onProgress?.(0.18);
+  const total = CLAVEA_SAMPLE_NOTES.length;
+  const cache = typeof caches !== 'undefined' ? await caches.open(CLAVEA_CACHE_NAME).catch(() => null) : null;
+  for (let i = 0; i < total; i++) {
+    const url = `/audio/piano/${CLAVEA_SAMPLE_NOTES[i]}.mp3`;
+    if (typeof fetch !== 'undefined') {
+      try {
+        const res = await fetch(url);
+        if (res.ok && cache) {
+          await cache.put(url, res);
+        }
+      } catch {
+        /* offline fallback will decode dynamically */
+      }
+    }
+    onProgress?.(0.18 + ((i + 1) / total) * 0.82);
+  }
+  installPack('app-clavea');
+  onProgress?.(1);
+}
+
+/** Removes Clavea Studio's offline audio cache and deactivates the standalone app pack. */
+export async function clearClaveaAssets(): Promise<void> {
+  if (typeof caches !== 'undefined') {
+    await caches.delete(CLAVEA_CACHE_NAME).catch(() => false);
+  }
+  uninstallPack('app-clavea');
+}
+
+/** Pre-loads Sketchcraft Studio's lazy bundle and registers the standalone drawing app as installed. */
+export async function downloadSketchcraftAssets(onProgress?: (pct: number) => void): Promise<void> {
+  onProgress?.(0.15);
+  if (typeof window !== 'undefined') {
+    await import('../apps/sketchcraft/SketchcraftApp');
+  }
+  onProgress?.(0.85);
+  installPack('app-sketchcraft');
+  onProgress?.(1);
+}
+
+/** Deactivates Sketchcraft Studio in the Merkora Add-on registry. */
+export async function clearSketchcraftAssets(): Promise<void> {
+  uninstallPack('app-sketchcraft');
 }

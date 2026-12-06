@@ -4,6 +4,10 @@ import {
   ADDON_CATEGORY_LABEL,
   ADDON_PACKS,
   assessModelCompat,
+  clearClaveaAssets,
+  clearSketchcraftAssets,
+  downloadClaveaAssets,
+  downloadSketchcraftAssets,
   formatSizeMb,
   installPack,
   totalInstalledPacksMb,
@@ -25,6 +29,7 @@ import {
   localAiStop,
   localAiUninstallAll,
   pickLocalGgufFile,
+  setFullscreen,
 } from '../lib/desktop';
 import { useInstalledPacks } from '../lib/packHooks';
 import { addCards, addCourse, addDeck, addWorkspace, isAndroid, setSettings, useStore } from '../lib/store';
@@ -104,6 +109,18 @@ export function AddonsManager({ onOpenAiTab }: { onOpenAiTab?: () => void }) {
 
   const handleInstallPack = (id: AddonPackId) => {
     setInstallingPackId(id);
+    if (id === 'app-clavea') {
+      void downloadClaveaAssets()
+        .then(() => notify('Clavea Studio heruntergeladen & offline bereit!'))
+        .finally(() => setInstallingPackId(null));
+      return;
+    }
+    if (id === 'app-sketchcraft') {
+      void downloadSketchcraftAssets()
+        .then(() => notify('Sketchcraft Studio heruntergeladen & einsatzbereit!'))
+        .finally(() => setInstallingPackId(null));
+      return;
+    }
     window.setTimeout(() => {
       installPack(id);
       setInstallingPackId(null);
@@ -126,7 +143,10 @@ export function AddonsManager({ onOpenAiTab }: { onOpenAiTab?: () => void }) {
     if (p.targetRoute === '#open-ref-law') setRefTab('law');
     else if (p.targetRoute === '#open-ref-dict') setRefTab('dict');
     else if (p.targetRoute === '#open-ocr-scanner') setScannerOpen(true);
-    else nav(p.targetRoute);
+    else if (p.targetRoute === '/clavea' || p.targetRoute === '/sketchcraft') {
+      void setFullscreen(true);
+      nav(p.targetRoute);
+    } else nav(p.targetRoute);
   };
 
   const showLocalAi = cat === 'all' || cat === 'ai';
@@ -324,8 +344,14 @@ export function AddonsManager({ onOpenAiTab }: { onOpenAiTab?: () => void }) {
                       type="button"
                       className="btn ghost sm"
                       onClick={() => {
-                        uninstallPack(p.id);
-                        notify(`„${p.title}“ deaktiviert`);
+                        if (p.id === 'app-clavea') {
+                          void clearClaveaAssets().then(() => notify('Clavea Studio & Audio-Cache entfernt'));
+                        } else if (p.id === 'app-sketchcraft') {
+                          void clearSketchcraftAssets().then(() => notify('Sketchcraft Studio entfernt'));
+                        } else {
+                          uninstallPack(p.id);
+                          notify(`„${p.title}“ deaktiviert`);
+                        }
                       }}
                     >
                       Entfernen

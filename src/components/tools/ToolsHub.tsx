@@ -1,7 +1,16 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  clearClaveaAssets,
+  clearSketchcraftAssets,
+  downloadClaveaAssets,
+  downloadSketchcraftAssets,
+} from '../../lib/addons';
 import { mixLabel, pauseAll, resumeAll, useAmbient } from '../../lib/ambient';
+import { setFullscreen } from '../../lib/desktop';
 import { FOCUS_PROFILES, getFocusProfileMeta, isToolVisible } from '../../lib/focusProfiles';
 import { useT, type I18nKey } from '../../lib/i18n';
+import { useInstalledPacks } from '../../lib/packHooks';
 import { fmtClock, pomodoro, usePomodoro } from '../../lib/pomodoro';
 import { remaining } from '../../lib/pomodoroRule';
 import { setSettings, useStore } from '../../lib/store';
@@ -13,11 +22,14 @@ import {
   type ToolId,
 } from '../../lib/toolsCatalog';
 import { toolWindows } from '../../lib/toolWindows';
+import { notify } from '../../lib/undo';
 import { DAY, dayKey } from '../../lib/util';
 import {
   IconCalendar,
   IconChecklist,
   IconCode,
+  IconDownload,
+  IconEdit,
   IconGrid,
   IconHeadphones,
   IconMusic,
@@ -30,6 +42,9 @@ import {
   IconTimer,
 } from '../Icons';
 import { TOOL_ICONS } from './toolIcons';
+
+const CLAVEA_KEYWORDS = 'clavea klavier piano midi keyboard producer musiktheorie akkorde quintenzirkel falling notes extra app';
+const SKETCHCRAFT_KEYWORDS = 'sketchcraft zeichnen malen kunst perspektive fluchtpunkt skizze stift atelier drawabox tablet extra app';
 
 const GROUP_STYLE: Record<ToolGroupId, { icon: typeof IconGrid; color: string }> = {
   plan: { icon: IconCalendar, color: 'nav-c4' },
@@ -50,8 +65,14 @@ type Props = {
  * instant search, optional 1-line contextual live status strip, category pills, pinned quick-bar, and clean 3-column directory.
  */
 export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
+  const nav = useNavigate();
   const [query, setQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState<'all' | ToolGroupId>('all');
+  const installedPacks = useInstalledPacks();
+  const claveaInstalled = installedPacks.includes('app-clavea');
+  const [claveaBusyPct, setClaveaBusyPct] = useState<number | null>(null);
+  const sketchInstalled = installedPacks.includes('app-sketchcraft');
+  const [sketchBusyPct, setSketchBusyPct] = useState<number | null>(null);
 
   const data = useStore((s) => s.data);
   const { t } = useT();
@@ -334,7 +355,10 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
           );
         })}
 
-        {filtered.length === 0 && (
+        {filtered.length === 0 &&
+          (!q ||
+            (!CLAVEA_KEYWORDS.includes(q.toLowerCase()) &&
+              !SKETCHCRAFT_KEYWORDS.includes(q.toLowerCase()))) && (
           <div className="panel tools-hub-empty">
             <p className="muted">Kein Werkzeug für „{query}“ gefunden.</p>
             <button type="button" className="btn outline sm" onClick={() => (setQuery(''), setGroupFilter('all'))}>
@@ -343,6 +367,146 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
           </div>
         )}
       </div>
+
+      {(groupFilter === 'all' ||
+        groupFilter === 'creative' ||
+        (!!q &&
+          (CLAVEA_KEYWORDS.includes(q.toLowerCase()) ||
+            SKETCHCRAFT_KEYWORDS.includes(q.toLowerCase())))) && (
+        <section className="tools-hub-section extra-apps-section" aria-label="Extra-Apps">
+          <div className="tools-hub-section-head">
+            <h2>Extra-Apps (Optional herunterladbar)</h2>
+            <span className="muted small">Eigenständig · Vollbild ohne Merkora</span>
+          </div>
+          <div className="extra-app-card">
+            <div className="extra-app-icon" aria-hidden="true">
+              <IconMusic size={24} />
+            </div>
+            <div className="extra-app-body">
+              <div className="extra-app-top">
+                <b>Clavea Studio · Klavier &amp; Producer Workstation</b>
+                <span className="pill small">{claveaInstalled ? 'Installiert · 18,5 MB' : 'Optional · 18,5 MB'}</span>
+              </div>
+              <p className="muted small">
+                Eigenständige Vollbild-App für USB-/Bluetooth-MIDI-Keyboards, Mikrofon-Erkennung &amp; Tablet:
+                5-Stufen-Lernpfad, Falling Notes (.mid Import + Wait-Mode), Improvisation, Quintenzirkel, Akkord-Erkennung &amp; DAW-.mid-Export.
+              </p>
+              {claveaBusyPct !== null && (
+                <div className="lai-prog-box" style={{ marginTop: 4 }}>
+                  <div className="lai-prog-track">
+                    <div className="lai-prog-fill" style={{ width: `${Math.round(claveaBusyPct * 100)}%` }} />
+                  </div>
+                  <small className="muted">Lade Audio-Samples &amp; Studio-Engine ({Math.round(claveaBusyPct * 100)} %) …</small>
+                </div>
+              )}
+              <div className="extra-app-actions">
+                {claveaInstalled ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => {
+                        void setFullscreen(true);
+                        nav('/clavea');
+                      }}
+                    >
+                      <IconPlay size={13} /> Im Vollbild starten
+                    </button>
+                    <button type="button" className="btn outline sm" onClick={() => nav('/clavea')}>
+                      Im Fenster öffnen
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void clearClaveaAssets().then(() => notify('Clavea Studio deinstalliert'))}
+                    >
+                      Deinstallieren
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn outline sm"
+                    disabled={claveaBusyPct !== null}
+                    onClick={() => {
+                      setClaveaBusyPct(0.05);
+                      void downloadClaveaAssets((pct) => setClaveaBusyPct(pct))
+                        .then(() => notify('Clavea Studio heruntergeladen & offline bereit!'))
+                        .finally(() => setClaveaBusyPct(null));
+                    }}
+                  >
+                    <IconDownload size={13} /> {claveaBusyPct !== null ? 'Wird geladen …' : 'Herunterladen & installieren (18,5 MB)'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="extra-app-card" style={{ marginTop: 12 }}>
+            <div className="extra-app-icon" aria-hidden="true">
+              <IconEdit size={24} />
+            </div>
+            <div className="extra-app-body">
+              <div className="extra-app-top">
+                <b>Sketchcraft Studio · Zeichen-, Perspektiv- &amp; Stift-Atelier</b>
+                <span className="pill small">{sketchInstalled ? 'Installiert · 2,4 MB' : 'Optional · 2,4 MB'}</span>
+              </div>
+              <p className="muted small">
+                Eigenständige Vollbild-Akademie für Stift-Tablets (Drucksensitivität) &amp; Maus:
+                20 Zeichen-Lektionen (Linien, Ellipsen, Perspektive, Anatomie) mit Auto-Weiter, 1/2/3-Punkt-Fluchtpunkt-Check, 3D-Lichtstudie, Gesture-Timer &amp; 3-Ebenen-Atelier.
+              </p>
+              {sketchBusyPct !== null && (
+                <div className="lai-prog-box" style={{ marginTop: 4 }}>
+                  <div className="lai-prog-track">
+                    <div className="lai-prog-fill" style={{ width: `${Math.round(sketchBusyPct * 100)}%` }} />
+                  </div>
+                  <small className="muted">Lade Zeichen- &amp; Perspektiv-Engine ({Math.round(sketchBusyPct * 100)} %) …</small>
+                </div>
+              )}
+              <div className="extra-app-actions">
+                {sketchInstalled ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => {
+                        void setFullscreen(true);
+                        nav('/sketchcraft');
+                      }}
+                    >
+                      <IconPlay size={13} /> Im Vollbild starten
+                    </button>
+                    <button type="button" className="btn outline sm" onClick={() => nav('/sketchcraft')}>
+                      Im Fenster öffnen
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void clearSketchcraftAssets().then(() => notify('Sketchcraft Studio deinstalliert'))}
+                    >
+                      Deinstallieren
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn outline sm"
+                    disabled={sketchBusyPct !== null}
+                    onClick={() => {
+                      setSketchBusyPct(0.15);
+                      void downloadSketchcraftAssets((pct) => setSketchBusyPct(pct))
+                        .then(() => notify('Sketchcraft Studio heruntergeladen & einsatzbereit!'))
+                        .finally(() => setSketchBusyPct(null));
+                    }}
+                  >
+                    <IconDownload size={13} /> {sketchBusyPct !== null ? 'Wird geladen …' : 'Herunterladen & installieren (2,4 MB)'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
