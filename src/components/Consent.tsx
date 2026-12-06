@@ -77,9 +77,10 @@ export function ManagePrivacy({ onClose }: { onClose: () => void }) {
 
 export function ConsentBanner() {
   const consent = useStore((s) => s.privacy.consent);
+  const tourActive = useStore((s) => s.data.settings.setupDone && !s.data.settings.tourDone);
   const [manage, setManage] = useState(false);
   const [policy, setPolicy] = useState(false);
-  if (consent !== 'unset') return null;
+  if (consent !== 'unset' || tourActive) return null;
   return (
     <>
       <section className="consent" role="region" aria-labelledby="consent-title">

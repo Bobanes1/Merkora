@@ -6157,6 +6157,171 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
       !SMD.evaluateBeatmatch(124.0, 128.0).passed,
     'Clavea Synth & DJ Mixdeck: Patch-Similarity, EQ-Bänder (7), Camelot Wheel (24) & Beatmatch-Prüfung exakt',
   );
+
+  // Schnellstart-Cockpit Unit Tests
+  const CK = await import('../src/lib/cockpit');
+  const defItems = CK.buildDefaultCockpitItems({
+    installedPackIds: ['app-clavea'],
+    courses: [
+      { id: 'c1', dueCount: 8, deckCount: 2 },
+      { id: 'c2', dueCount: 0, deckCount: 1 },
+      { id: 'c3', archived: true, dueCount: 99, deckCount: 5 },
+    ],
+    skills: [
+      { id: 's1', status: 'active', updatedAt: 200 },
+      { id: 's2', status: 'archived', updatedAt: 900 },
+    ],
+    pinnedTools: ['calc'],
+    hiddenTools: ['linux'],
+    profile: 'uni',
+  });
+  const toggled = CK.toggleCockpitItem(CK.toggleCockpitItem(['app:clavea', 'tool:calc'], 'course:c1'), 'tool:calc');
+  const moved = CK.moveCockpitItem(['a', 'b', 'c'], 'b', -1);
+  const pruned = CK.pruneCockpitItems(
+    ['app:clavea', 'course:c1', 'course:gone', 'skill:s1', 'skill:gone', 'tool:calc', 'tool:nope', 'bad'],
+    new Set(['c1']),
+    new Set(['s1']),
+  );
+  ok(
+    defItems[0] === 'app:clavea' &&
+      defItems.includes('course:c1') &&
+      !defItems.includes('course:c3') &&
+      defItems.includes('skill:s1') &&
+      !defItems.includes('skill:s2') &&
+      defItems.includes('tool:calc') &&
+      defItems.length <= 6 &&
+      toggled.join(',') === 'app:clavea,course:c1' &&
+      moved.join(',') === 'b,a,c' &&
+      pruned.join(',') === 'app:clavea,course:c1,skill:s1,tool:calc' &&
+      CK.resolveCockpitPreset('music_art').includes('app:clavea') &&
+      CK.resolveCockpitPreset('music_art').includes('app:sketchcraft'),
+    'Schnellstart-Cockpit: Defaults, Vorlagen, Toggle, Sortierung & Pruning exakt',
+  );
+
+  // Biologie ATP-Erklärung & Sketchcraft Anatomie-Posen
+  const STEM = await import('../src/lib/starters/stem');
+  const bioSkill = STEM.buildBiologySkill(Date.now());
+  const bioL1 = bioSkill.stages[0].lessons[0].set;
+  const firstBiteText = `${bioL1.bites?.[0]?.title ?? ''} ${bioL1.bites?.[0]?.text ?? ''}`;
+  const FG = await import('../src/apps/sketchcraft/figureRenderer');
+  const firstPath = FG.taperedLimbPath([100, 100], [120, 160], 8, 5);
+  ok(
+    firstBiteText.includes('ATP') &&
+      firstBiteText.includes('Adenosintriphosphat') &&
+      firstBiteText.includes('Energiewährung') &&
+      FG.HUMAN_POSES.length === 8 &&
+      FG.HUMAN_POSES.every((p) => FG.validatePoseGeometry(p)) &&
+      FG.STILL_AND_ORGANIC_STUDIES.length === 4 &&
+      firstPath.startsWith('M ') &&
+      firstPath.includes(' A '),
+    'Biologie ATP-Einführung & Sketchcraft Anatomie-Renderer (8 Posen + 4 Studien) valide',
+  );
+
+  // Pakete A–E: Glossar-Tooltip-Tokenizer, STARTER_VERSION=4-Hydration, Loomis-Köpfe, Lichtwinkel & Audio-SVG-Kurven
+  const GL = await import('../src/lib/glossary');
+  const sampleText = 'Zellen nutzen ATP; ein ETF senkt die TER und DNS löst Namen auf, FooBar bleibt normal.';
+  const runs = GL.splitGlossaryRuns(sampleText);
+  const termNames = runs.filter((r) => r.kind === 'term').map((r) => r.text);
+  const roundTrip = runs.map((r) => r.text).join('');
+  ok(
+    roundTrip === sampleText &&
+      termNames.includes('ATP') &&
+      termNames.includes('ETF') &&
+      termNames.includes('TER') &&
+      termNames.includes('DNS') &&
+      !termNames.includes('FooBar') &&
+      runs.every((r) => r.kind !== 'term' || Boolean(r.def && r.def.length > 5)),
+    'Glossary splitGlossaryRuns: erkennt Fachbegriffe, lässt Normales unberührt & erhält exakten Text',
+  );
+
+  const SS = await import('../src/lib/starterSkills');
+  const SC = await import('../src/lib/starters/common');
+  const finSkill = SS.STARTER_SKILLS.find((m) => m.id === 'starter-finance')!.build(Date.now());
+  const outdatedFin = {
+    ...finSkill,
+    starterVersion: 1,
+    stages: finSkill.stages.map((st, si) =>
+      si === 0
+        ? {
+            ...st,
+            lessons: st.lessons.map((l, li) => (li === 0 ? { ...l, done: true, stars: 3 } : l)),
+          }
+        : st,
+    ),
+  };
+  const hydratedFin = SS.hydrateStarterSkillContent(outdatedFin);
+  ok(
+    SC.STARTER_VERSION >= 4 &&
+      hydratedFin !== null &&
+      hydratedFin.starterVersion === SC.STARTER_VERSION &&
+      hydratedFin.stages[0].lessons[0].done === true &&
+      hydratedFin.stages[0].lessons[0].stars === 3,
+    'STARTER_VERSION >= 4 & hydrateStarterSkillContent aktualisiert Inhalte ohne Fortschrittsverlust',
+  );
+
+  const headIds = new Set(FG.HEAD_STUDIES.map((h) => h.id));
+  const lightChecks = [0, 90, 180, 270].map((deg) => FG.lightGradCoords(deg));
+  ok(
+    FG.HEAD_STUDIES.length === 6 &&
+      headIds.size === 6 &&
+      FG.HEAD_STUDIES.every((h) => h.category === 'heads' && h.title.length > 3) &&
+      lightChecks.every((c) => [c.x1, c.y1, c.x2, c.y2, c.cx, c.cy].every((v) => /^\d+%$/.test(v))) &&
+      lightChecks[0].x1 !== lightChecks[2].x1,
+    'Sketchcraft: 6 Loomis HEAD_STUDIES & lightGradCoords über 0°–270° gültig',
+  );
+
+  const SM2 = await import('../src/apps/clavea/synthMixData');
+  const fLow = SM2.buildFilterCurvePath(240, 1.0, 220, 56);
+  const fHigh = SM2.buildFilterCurvePath(6400, 9.5, 220, 56);
+  const eqFlat = SM2.buildDjEqCurvePath({ low: 0, mid: 0, high: 0, killLow: false, killMid: false, killHigh: false });
+  const eqKill = SM2.buildDjEqCurvePath({ low: -12, mid: 3, high: 0, killLow: true, killMid: false, killHigh: false });
+  ok(
+    fLow.startsWith('M') &&
+      fLow.includes('L') &&
+      !fLow.includes('NaN') &&
+      !fHigh.includes('NaN') &&
+      fLow !== fHigh &&
+      eqFlat.startsWith('M') &&
+      !eqKill.includes('NaN') &&
+      eqFlat !== eqKill,
+    'Clavea: buildFilterCurvePath & buildDjEqCurvePath liefern valide, reaktive SVG-Pfade',
+  );
+
+  // Pakete I & J: Metronom-Subdivisions + Sketchcraft Spiegelung & Timelapse
+  const AE = await import('../src/apps/clavea/audioEngine');
+  const s1_0 = AE.computeMetronomeStep(0, 4, 1);
+  const s2_1 = AE.computeMetronomeStep(1, 4, 2);
+  const s2_2 = AE.computeMetronomeStep(2, 4, 2);
+  const s3_5 = AE.computeMetronomeStep(5, 3, 3);
+  const s3_6 = AE.computeMetronomeStep(6, 3, 3);
+  ok(
+    s1_0.beat === 0 &&
+      s1_0.isDownbeat &&
+      !s1_0.isSub &&
+      s2_1.beat === 0 &&
+      s2_1.isSub &&
+      !s2_1.isDownbeat &&
+      s2_2.beat === 1 &&
+      !s2_2.isSub &&
+      s3_5.beat === 1 &&
+      s3_5.isSub &&
+      s3_6.beat === 2 &&
+      !s3_6.isSub,
+    'Clavea: computeMetronomeStep (4tel, 8tel, Triolen) berechnet Beats & Subdivisions exakt',
+  );
+
+  const ST = await import('../src/apps/sketchcraft/strokeMath');
+  const mx = ST.mirrorLogicalX(140, 800, true);
+  const mxBack = ST.mirrorLogicalX(mx, 800, true);
+  const tlHalf = ST.sliceTimelapseStrokes([1, 2, 3, 4], 0.5);
+  ok(
+    mx === 660 &&
+      mxBack === 140 &&
+      ST.mirrorLogicalX(140, 800, false) === 140 &&
+      tlHalf.length === 2 &&
+      ST.sliceTimelapseStrokes([1, 2, 3], 1.4).length === 3,
+    'Sketchcraft: mirrorLogicalX & sliceTimelapseStrokes arbeiten symmetrisch & sicher',
+  );
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

@@ -206,6 +206,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-shell">
+      <a href="#main-content" className="skip-link">
+        Zum Inhalt springen
+      </a>
       {phone ? (
         <header className="mobile-bar phone-bar">
           <Logo className="small" />
@@ -336,7 +339,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       {phone && <MiniPlayer phone />}
       {phone && <PhoneNav onNewDeck={() => setNewDeck(true)} onQuickCapture={(k) => setCapture(k)} />}
       <ToolWindows />
-      <main className="app-main" data-area={areaOf(pathname)}>
+      <main id="main-content" tabIndex={-1} className="app-main" data-area={areaOf(pathname)}>
         <FocusBar />
         {isAndroid ? <ApkUpdateNotice /> : <UpdateNotice />}
         <MasterySnapshots />

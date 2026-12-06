@@ -256,8 +256,42 @@ export function SketchCurriculumView({ settings, lessonStars }: Props) {
         ctx.stroke();
         ctx.restore();
       }
+
+      // Stage 5: 8-head figure proportion ticks & Loomis brow/chin markers
+      if (lesson.id === 'sc-5-figure-prop') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(148,163,184,0.22)';
+        ctx.fillStyle = 'rgba(148,163,184,0.65)';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.lineWidth = 1;
+        const labels = ['Scheitel', '1K Kinn', '2K Brust', '3K Taille', '4K Hüfte', '5K Obersch.', '6K Knie', '7K Wade', '8K Sohle'];
+        for (let i = 0; i <= 8; i++) {
+          const y = 55 + (i * 390) / 8;
+          ctx.beginPath();
+          ctx.moveTo(270, y);
+          ctx.lineTo(530, y);
+          ctx.stroke();
+          ctx.fillText(labels[i] ?? `${i}K`, 214, y + 3);
+        }
+        ctx.restore();
+      } else if (lesson.id === 'sc-5-loomis-ball') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56,189,248,0.3)';
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(255, 215);
+        ctx.lineTo(545, 215);
+        ctx.moveTo(395, 340);
+        ctx.lineTo(475, 405);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(125,211,252,0.7)';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText('Brauenlinie', 255, 208);
+        ctx.fillText('Kinn', 436, 408);
+        ctx.restore();
+      }
     },
-    [step, settings.showGhost, perspRay],
+    [step, settings.showGhost, perspRay, lesson.id],
   );
 
   // ==================== DUOLINGO SKILL TREE ====================

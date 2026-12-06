@@ -9,8 +9,8 @@ export function buildFinanceSkill(now: number): Skill {
     sheet: `# Börse Stufe 1 – Spickzettel
 
 - **Aktie:** Anteil an *einem* Unternehmen (höheres Einzelrisiko)
-- **ETF:** Bündelt hunderte Aktien in einem Index (z. B. MSCI World) → starke Risikostreuung
-- **TER:** Jährliche Verwaltungsgebühr in % (gute Index-ETFs liegen oft bei 0,07–0,22 % pro Jahr)
+- **ETF (Exchange Traded Fund):** Börsengehandelter Indexfonds, der hunderte Aktien in einem Index (z. B. MSCI World) bündelt → starke Risikostreuung
+- **TER (Total Expense Ratio):** Jährliche Verwaltungsgebühr in % (gute Index-ETFs liegen oft bei 0,07–0,22 % pro Jahr)
 - **Bid / Ask:** \`Bid\` = höchstes Kaufgebot; \`Ask\` = günstigstes Verkaufsangebot
 - **Spread:** Abstand zwischen Ask und Bid — bei liquiden ETFs & Standardwerten winzig`,
     lessons: [
@@ -26,7 +26,7 @@ export function buildFinanceSkill(now: number): Skill {
           bites: [
             {
               title: 'Einzelnes Boot oder ganze Flotte?',
-              text: 'Eine **Einzelaktie** kann sich verdreifachen – aber bei einer Krise auch stark abstürzen. Ein **Welt-ETF** (z. B. MSCI World) verteilt dein Geld automatisch auf über 1.400 Konzerne aus vielen Branchen und Ländern.',
+              text: 'Eine **Einzelaktie** kann sich verdreifachen – aber bei einer Krise auch stark abstürzen. Ein **ETF** (*Exchange Traded Fund*, also ein börsengehandelter Indexfonds, z. B. auf den Welt-Index MSCI World) verteilt dein Geld automatisch auf über 1.400 Konzerne aus vielen Branchen und Ländern.',
               analogy: 'Wie ein Obstkorb aus 50 Sorten statt 10 kg nur einer empfindlichen Erdbeersorte.',
               takeaway: 'ETFs senken das Einzelunternehmensrisiko drastisch.',
               check: {

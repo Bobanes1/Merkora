@@ -231,12 +231,69 @@ async function main() {
     await client.send('Runtime.enable');
     await client.send('Emulation.enable').catch(() => undefined);
 
-    // Seed localStorage before loading all routes
-    await client.send('Page.navigate', { url: `http://127.0.0.1:${httpPort}/dashboard` });
-    await new Promise((r) => setTimeout(r, 800));
+    // Complete initial Setup flow cleanly so IndexedDB is seeded and /dashboard loads real Dashboard + Cockpit
+    await client.send('Page.navigate', { url: `http://127.0.0.1:${httpPort}/` });
+    await new Promise((r) => setTimeout(r, 900));
     await client.send('Runtime.evaluate', {
-      expression: `localStorage.setItem('merkora.v1', ${JSON.stringify(JSON.stringify(seedState()))});`,
+      expression: `(() => {
+        const btn = document.querySelector('button.btn.primary.block');
+        if (btn) btn.click();
+        return Boolean(btn);
+      })()`,
+      returnByValue: true,
     });
+    await new Promise((r) => setTimeout(r, 1200));
+    const dashCheck = await client.send('Runtime.evaluate', {
+      expression: `(() => ({
+        path: location.pathname,
+        hasCockpit: Boolean(document.querySelector('.ck-launcher')),
+        hasTour: Boolean(document.querySelector('.tour-back')),
+        hasConsent: Boolean(document.querySelector('.consent')),
+      }))()`,
+      returnByValue: true,
+    });
+    const dcVal = dashCheck.result?.value || {};
+    if (!String(dcVal.path || '').includes('/dashboard') || !dcVal.hasCockpit) {
+      failures++;
+      console.error('  FAIL Setup -> Dashboard / Cockpit check failed:', dcVal);
+    } else if (dcVal.hasTour && dcVal.hasConsent) {
+      failures++;
+      console.error('  FAIL Erststart: Tour & ConsentBanner sind gleichzeitig sichtbar!', dcVal);
+    } else {
+      console.log(`  ok   Setup -> /dashboard & CockpitLauncher verified (tour=${dcVal.hasTour}, consent=${dcVal.hasConsent})`);
+      // Dismiss Tour cleanly if open before modal check
+      await client.send('Runtime.evaluate', {
+        expression: `[...document.querySelectorAll('.tour-back button')].find((b) => b.textContent?.includes('Überspringen'))?.click()`,
+      });
+      await new Promise((r) => setTimeout(r, 150));
+      // Verify Cockpit customizer modal opens without horizontal clipping
+      await client.send('Runtime.evaluate', {
+        expression: `(() => {
+          const btn = [...document.querySelectorAll('.ck-launcher button')].find((b) => b.textContent?.includes('Anpassen'));
+          if (btn) btn.click();
+        })()`,
+      });
+      await new Promise((r) => setTimeout(r, 250));
+      const modalRes = await client.send('Runtime.evaluate', {
+        expression: `(() => {
+          const m = document.querySelector('.ck-modal');
+          if (!m) return { ok: false, reason: 'missing' };
+          const r = m.getBoundingClientRect();
+          const ok = r.width > 100 && r.left >= -2 && r.right <= window.innerWidth + 2;
+          const done = [...document.querySelectorAll('.ck-modal button')].find((b) => b.textContent?.includes('Fertig'));
+          if (done) done.click();
+          return { ok, left: Math.round(r.left), right: Math.round(r.right), iw: window.innerWidth };
+        })()`,
+        returnByValue: true,
+      });
+      const mv = modalRes.result?.value || {};
+      if (!mv.ok) {
+        failures++;
+        console.error('  FAIL Cockpit modal check failed:', mv);
+      } else {
+        console.log(`  ok   Cockpit Anpassen-Modal (${mv.left}..${mv.right} / ${mv.iw})`);
+      }
+    }
     client.drainEvents('Runtime.exceptionThrown');
 
     const routes = [
@@ -375,6 +432,66 @@ async function main() {
         if (!noErrors) {
           console.error('   Exception:', JSON.stringify(exceptions[0]));
         }
+      }
+    }
+
+    // Dark-mode verification pass across core routes (Desktop + Mobile 390)
+    await client.send('Page.navigate', { url: `http://127.0.0.1:${httpPort}/settings` });
+    await new Promise((r) => setTimeout(r, 800));
+    await client.send('Runtime.evaluate', {
+      expression: `(() => {
+        const darkBtn = [...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent?.trim() === 'Dunkel');
+        if (darkBtn) darkBtn.click();
+      })()`,
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    const darkViewports = [
+      { name: 'dark-desktop', width: 1440, height: 900, mobile: false },
+      { name: 'dark-mobile-390', width: 390, height: 844, mobile: true },
+    ];
+    for (const vp of darkViewports) {
+      console.log(`\nViewport: ${vp.name} (${vp.width}x${vp.height})`);
+      await client.send('Emulation.setDeviceMetricsOverride', {
+        width: vp.width,
+        height: vp.height,
+        deviceScaleFactor: vp.mobile ? 2 : 1,
+        mobile: vp.mobile,
+      });
+      for (const route of ['/dashboard', '/tools', '/stats', '/settings']) {
+        client.drainEvents('Runtime.exceptionThrown');
+        await client.send('Page.navigate', { url: `http://127.0.0.1:${httpPort}${route}` });
+        await new Promise((r) => setTimeout(r, 800));
+        const res = await client.send('Runtime.evaluate', {
+          expression: `(() => {
+            const theme = document.documentElement.dataset.theme;
+            const sw = document.documentElement.scrollWidth;
+            const iw = window.innerWidth;
+            const textLen = (document.getElementById('root')?.innerText || '').trim().length;
+            let clips = 0;
+            if (${vp.mobile}) {
+              for (const el of document.querySelectorAll('button, a, input, select, [role="tab"]')) {
+                const st = getComputedStyle(el);
+                if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width < 3 || r.height < 3) continue;
+                let p = el.parentElement, inScroll = false;
+                while (p && p !== document.body) {
+                  const pst = getComputedStyle(p);
+                  if ((pst.overflowX === 'auto' || pst.overflowX === 'scroll') && p.scrollWidth > p.clientWidth + 2) { inScroll = true; break; }
+                  p = p.parentElement;
+                }
+                if (!inScroll && (r.right > iw + 2 || r.left < -2)) clips++;
+              }
+            }
+            return { theme, sw, iw, textLen, clips };
+          })()`,
+          returnByValue: true,
+        });
+        const v = res.result?.value || {};
+        const exceptions = client.drainEvents('Runtime.exceptionThrown');
+        const ok = exceptions.length === 0 && v.theme === 'dark' && v.textLen > 0 && v.sw <= v.iw + 2 && v.clips === 0;
+        if (!ok) failures++;
+        console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${route} (theme=${v.theme}, scroll=${v.sw}/${v.iw}, clips=${v.clips}, errors=${exceptions.length})`);
       }
     }
   } finally {

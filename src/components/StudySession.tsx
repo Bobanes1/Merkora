@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSwipe } from './useSwipe';
 import { ASK_SIDES, asksBack, sidesFor, type AskSide } from '../lib/askSide';
-import { stopSpeaking } from '../lib/speech';
+import { stopSpeaking, useCanSpeak } from '../lib/speech';
 import { htmlSpeech } from '../lib/speechText';
 import { SpeakButton } from './SpeakButton';
 import { usePhone } from '../lib/phone';
@@ -22,7 +22,7 @@ import { capForExam, nextExamAt } from '../lib/exams';
 import { hasCloze, renderClozeAnswer, renderClozeQuestion } from '../lib/deckTools';
 import { RATINGS, formatDelay, schedule, type Rating } from '../lib/srs';
 import { skillProgress } from '../lib/skills';
-import { addXp, deckUrl, dueCards, getState, logReview, reviewCard, toggleSuspendCard, undoReview, useStore, type Card } from '../lib/store';
+import { addXp, deckUrl, dueCards, getState, logReview, reviewCard, setSettings, toggleSuspendCard, undoReview, useStore, type Card } from '../lib/store';
 import { undoable } from '../lib/undo';
 import { pipGreeting, pipReaction } from '../lib/pipLines';
 import { CardContent, lookOf } from './CardContent';
@@ -53,6 +53,31 @@ function compareTypedOffline(expected: string, actual: string): { score: Rating;
   if (ratio >= 0.7) return { score: 3, verdict: 'Sitzt gut!', feedback: 'Deine Schlüsselbegriffe stimmen mit der Antwort überein.' };
   if (ratio >= 0.35) return { score: 2, verdict: 'Teilweise richtig', feedback: 'Ein paar wichtige Details haben noch gefehlt.' };
   return { score: 1, verdict: 'Noch unsicher', feedback: 'Vergleiche deine Eingabe in Ruhe mit der Lösung unten.' };
+}
+
+const SPEECH_RATES = [0.8, 1, 1.25] as const;
+
+function RateChip() {
+  const can = useCanSpeak();
+  const rate = useStore((s) => s.data.settings.speechRate ?? 1);
+  if (!can) return null;
+  const cycle = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const curIdx = SPEECH_RATES.findIndex((r) => Math.abs(r - rate) < 0.08);
+    const next = SPEECH_RATES[(curIdx + 1) % SPEECH_RATES.length];
+    setSettings({ speechRate: next });
+  };
+  return (
+    <button
+      type="button"
+      className="fc-rate-btn"
+      onClick={cycle}
+      title="Vorlesetempo wechseln (0.8× / 1× / 1.25×)"
+      aria-label={`Vorlesetempo ${rate}x, klicken zum Wechseln`}
+    >
+      {rate === 1 ? '1×' : `${rate}×`}
+    </button>
+  );
 }
 
 /**
@@ -95,7 +120,15 @@ export function StudySession({
   const [undo, setUndo] = useState<{ deckId: string; cardId: string; prevSrs: Card['srs']; at: number; xp: number; queue: SessionItem[]; done: number } | null>(null);
   const [side, setSide] = useState<AskSide>('front');
   const [seed] = useState(() => Date.now());
+  const [zen, setZen] = useState(false);
   useEffect(() => () => stopSpeaking(), []);
+  useEffect(() => {
+    if (zen) document.body.dataset.zen = '1';
+    else delete document.body.dataset.zen;
+    return () => {
+      delete document.body.dataset.zen;
+    };
+  }, [zen]);
 
   const item = queue[0];
   const deck = item ? data.decks.find((d) => d.id === item.deckId) : undefined;
@@ -198,6 +231,9 @@ export function StudySession({
       } else if ((e.key === 'e' || e.key === 'E') && card && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setEditing(true);
+      } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setZen((v) => !v);
       } else if (e.key === '?') {
         e.preventDefault();
         setShowHelp((v) => !v);
@@ -236,6 +272,15 @@ export function StudySession({
         ))}
       </div>
       <FocusButton />
+      <button
+        type="button"
+        className={`btn ghost sm${zen ? ' on' : ''}`}
+        aria-pressed={zen}
+        title="Ablenkungsfreier Fokus-Modus (Taste F)"
+        onClick={() => setZen((v) => !v)}
+      >
+        {zen ? 'Fokus AN' : 'Fokus'}
+      </button>
       <button type="button" className="icon-btn" aria-label="Runde beenden" onClick={onExit}>
         <IconClose size={18} />
       </button>
@@ -390,6 +435,7 @@ export function StudySession({
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
           Frage <SpeakButton text={say(displayQ)} label="Frage vorlesen" className="icon-btn fc-speak" />
+          <RateChip />
         </small>
         <CardContent text={displayQ} html={card.html || qHasCloze} look={look} className="fc-front" />
         {card.action && (
@@ -419,6 +465,7 @@ export function StudySession({
             <hr />
             <small className="fc-label">
               Antwort <SpeakButton text={say(displayA)} label="Antwort vorlesen" className="icon-btn fc-speak" />
+              <RateChip />
             </small>
             <CardContent text={displayA} html={card.html || qHasCloze || aHasCloze} look={look} className="fc-back" />
             {card.hint && (
@@ -554,6 +601,7 @@ export function StudySession({
             <kbd>4</kbd> <span>Einfach</span>
             <kbd>H</kbd> <span>Hinweis ein-/ausblenden</span>
             <kbd>E</kbd> <span>Aktuelle Karte bearbeiten</span>
+            <kbd>F</kbd> <span>Fokus-/Zen-Modus umschalten</span>
             <kbd>Z</kbd> <span>Letzte Bewertung rückgängig machen</span>
             <kbd>?</kbd> <span>Diese Hilfe öffnen</span>
           </div>

@@ -62,6 +62,26 @@ export default function Stats() {
     return [...valid].sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0))[0];
   }, [todStats]);
 
+  const studioSummary = useMemo(() => {
+    try {
+      const readLog = (key: string) => {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        return JSON.parse(raw) as { practiceLog?: { totalMinutes?: number; totalStrokes?: number; streakDays?: number } };
+      };
+      const cl = readLog('clavea.v1')?.practiceLog;
+      const sc = readLog('sketchcraft.v1')?.practiceLog;
+      return {
+        claveaMin: Math.round(cl?.totalMinutes ?? 0),
+        claveaStreak: Math.round(cl?.streakDays ?? 0),
+        sketchStrokes: Math.round(sc?.totalStrokes ?? 0),
+        sketchStreak: Math.round(sc?.streakDays ?? 0),
+      };
+    } catch {
+      return { claveaMin: 0, claveaStreak: 0, sketchStrokes: 0, sketchStreak: 0 };
+    }
+  }, []);
+
   // ---- year heatmap (53 weeks, Monday first)
   const perDay = useMemo(() => {
     const m = new Map<string, number>();
@@ -106,6 +126,12 @@ export default function Stats() {
       known: rv.filter((r) => r.rating >= 3).length,
     };
   });
+  const bottleneckRow = useMemo(() => {
+    const candidates = rows.filter((r) => r.cards > 0 && (r.due > 0 || r.mastery < 85));
+    if (!candidates.length) return null;
+    return [...candidates].sort((a, b) => (b.due > 0 ? 1 : 0) - (a.due > 0 ? 1 : 0) || a.mastery - b.mastery)[0];
+  }, [rows]);
+  const bottleneckDeck = bottleneckRow ? data.decks.find((d) => d.id === bottleneckRow.deckId) : undefined;
   const tree = statsTree({ ...data, decks: visibleDecks }, rows);
   const allTotals = groupTotals(rows);
   const openIds = new Set(data.settings.statsOpen?.groups ?? []);
@@ -211,6 +237,49 @@ export default function Stats() {
       </div>
 
       <WeekReview always />
+
+      {(bestTod || bottleneckDeck || studioSummary.claveaMin > 0 || studioSummary.sketchStrokes > 0) && (
+        <section className="panel stats-diag-card" aria-label="Lern-Diagnose">
+          <div className="panel-head">
+            <h2>Lern-Diagnose &amp; nächster Hebel</h2>
+            <small className="muted">Automatisch aus deinen Wiederholungen &amp; Studios</small>
+          </div>
+          <div className="stats-diag-grid">
+            {bestTod && (
+              <div className="stats-diag-item">
+                <small className="muted">Stärkste Tageszeit</small>
+                <b>{bestTod.label} ({bestTod.percent} % sicher)</b>
+                <span className="muted small">Basierend auf {bestTod.total} Wiederholungen</span>
+              </div>
+            )}
+            {bottleneckDeck && bottleneckRow && (
+              <div className="stats-diag-item">
+                <small className="muted">Größter Lernhebel</small>
+                <b>{bottleneckDeck.name}</b>
+                <div className="row-gap" style={{ marginTop: 4 }}>
+                  <span className="muted small">
+                    {bottleneckRow.mastery}% beherrscht · {bottleneckRow.due} fällig
+                  </span>
+                  <Link to={deckUrl(data, bottleneckDeck, 'learn')} className="btn primary sm">
+                    Jetzt üben
+                  </Link>
+                </div>
+              </div>
+            )}
+            {(studioSummary.claveaMin > 0 || studioSummary.sketchStrokes > 0) && (
+              <div className="stats-diag-item">
+                <small className="muted">Kreativ-Studios</small>
+                <b>
+                  {studioSummary.claveaMin > 0 ? `Clavea: ${studioSummary.claveaMin} Min.` : ''}
+                  {studioSummary.claveaMin > 0 && studioSummary.sketchStrokes > 0 ? ' · ' : ''}
+                  {studioSummary.sketchStrokes > 0 ? `Sketchcraft: ${studioSummary.sketchStrokes} Striche` : ''}
+                </b>
+                <span className="muted small">Lokal aus deinen Studio-Apps erfasst</span>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className="panel aquarium-panel" id="aquarium">
         <div className="panel-head">

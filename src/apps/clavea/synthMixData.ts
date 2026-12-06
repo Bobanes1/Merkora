@@ -849,3 +849,55 @@ export function evaluateDjStep(
     feedback: miss ? miss.msg : 'Stark gemixt!',
   };
 }
+
+/** Computes a log-frequency 2-pole lowpass filter SVG path for SynthLab. */
+export function buildFilterCurvePath(
+  cutoffHz: number,
+  resonance: number,
+  width = 220,
+  height = 56,
+): string {
+  const safeCutoff = Math.max(40, Math.min(14000, cutoffHz));
+  const safeQ = Math.max(0.5, Math.min(18, resonance));
+  const minLog = Math.log10(40);
+  const maxLog = Math.log10(14000);
+  const steps = 44;
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const freq = Math.pow(10, minLog + t * (maxLog - minLog));
+    const r = freq / safeCutoff;
+    const mag = 1 / Math.sqrt(Math.pow(1 - r * r, 2) + Math.pow(r / safeQ, 2));
+    const db = Math.max(-28, Math.min(18, 20 * Math.log10(Math.max(1e-4, mag))));
+    const normY = (db - -28) / (18 - -28);
+    const x = +(t * width).toFixed(1);
+    const y = +(height - 4 - normY * (height - 8)).toFixed(1);
+    pts.push(`${i === 0 ? 'M' : 'L'}${x},${y}`);
+  }
+  return pts.join(' ');
+}
+
+/** Computes a 3-band DJ EQ SVG response path across low, mid and high bands. */
+export function buildDjEqCurvePath(
+  eq: { low: number; mid: number; high: number; killLow: boolean; killMid: boolean; killHigh: boolean },
+  width = 160,
+  height = 40,
+): string {
+  const lowDb = eq.killLow ? -24 : Math.max(-24, Math.min(12, eq.low));
+  const midDb = eq.killMid ? -24 : Math.max(-24, Math.min(12, eq.mid));
+  const highDb = eq.killHigh ? -24 : Math.max(-24, Math.min(12, eq.high));
+  const steps = 32;
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const wLow = 1 / (1 + Math.exp((t - 0.3) * 14));
+    const wHigh = 1 / (1 + Math.exp(-(t - 0.72) * 14));
+    const wMid = Math.exp(-Math.pow((t - 0.5) / 0.19, 2));
+    const db = Math.max(-24, Math.min(12, lowDb * wLow + midDb * wMid + highDb * wHigh));
+    const normY = (db - -24) / (12 - -24);
+    const x = +(t * width).toFixed(1);
+    const y = +(height - 3 - normY * (height - 6)).toFixed(1);
+    pts.push(`${i === 0 ? 'M' : 'L'}${x},${y}`);
+  }
+  return pts.join(' ');
+}

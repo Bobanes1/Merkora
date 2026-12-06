@@ -11,6 +11,22 @@ import { midiToFreq } from './musicTheory';
 
 export const CLAVEA_AUDIO_CACHE = 'clavea-audio-v1';
 
+export type MetronomeSubdiv = 1 | 2 | 3;
+
+/** Maps a lookahead clock tick to beat index, downbeat flag, and subdivision flag. */
+export function computeMetronomeStep(
+  stepIndex: number,
+  beatsPerBar: number,
+  subdiv: MetronomeSubdiv,
+): { beat: number; isDownbeat: boolean; isSub: boolean } {
+  const safeSub = subdiv >= 3 ? 3 : subdiv === 2 ? 2 : 1;
+  const safeBeats = Math.max(1, beatsPerBar);
+  const beatStep = ((stepIndex % safeSub) + safeSub) % safeSub;
+  const isSub = beatStep !== 0;
+  const beat = Math.floor(stepIndex / safeSub) % safeBeats;
+  return { beat, isDownbeat: !isSub && beat === 0, isSub };
+}
+
 type ActiveVoice = {
   release: (now: number) => void;
   midi: number;
@@ -33,6 +49,9 @@ class StudioAudioEngine {
   private volume = 0.85;
   private reverbMix = 0.22;
   private muted = false;
+  private recDest: MediaStreamAudioDestinationNode | null = null;
+  private mediaRecorder: MediaRecorder | null = null;
+  private recChunks: Blob[] = [];
 
   private ensureCtx(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -348,15 +367,71 @@ class StudioAudioEngine {
     };
   }
 
+  /** Offline audio jam recording via Web Audio MediaStreamAudioDestinationNode + MediaRecorder. */
+  isRecordingSupported(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      typeof MediaRecorder !== 'undefined' &&
+      typeof AudioContext !== 'undefined'
+    );
+  }
+
+  startRecording(): boolean {
+    const a = this.ensureCtx();
+    if (!a || !this.masterGain || !this.isRecordingSupported()) return false;
+    if (this.mediaRecorder && this.mediaRecorder.state === 'recording') return true;
+    try {
+      if (!this.recDest && typeof a.createMediaStreamDestination === 'function') {
+        this.recDest = a.createMediaStreamDestination();
+        this.masterGain.connect(this.recDest);
+      }
+      if (!this.recDest) return false;
+      this.recChunks = [];
+      const mr = new MediaRecorder(this.recDest.stream);
+      mr.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) this.recChunks.push(ev.data);
+      };
+      mr.start(250);
+      this.mediaRecorder = mr;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  stopRecording(): Promise<Blob | null> {
+    const mr = this.mediaRecorder;
+    if (!mr) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      if (mr.state === 'inactive') {
+        this.mediaRecorder = null;
+        resolve(this.recChunks.length ? new Blob(this.recChunks, { type: mr.mimeType || 'audio/webm' }) : null);
+        return;
+      }
+      mr.onstop = () => {
+        const chunks = this.recChunks.slice();
+        this.recChunks = [];
+        this.mediaRecorder = null;
+        resolve(chunks.length ? new Blob(chunks, { type: mr.mimeType || 'audio/webm' }) : null);
+      };
+      try {
+        mr.stop();
+      } catch {
+        this.mediaRecorder = null;
+        resolve(null);
+      }
+    });
+  }
+
   /** Lightweight drum/metronome synthesizer for backing grooves and practice clicks. */
-  playDrum(kind: 'kick' | 'snare' | 'hat' | 'click' | 'accent', delaySec = 0) {
+  playDrum(kind: 'kick' | 'snare' | 'hat' | 'click' | 'accent' | 'sub', delaySec = 0) {
     if (this.muted) return;
     const a = this.ensureCtx();
     if (!a) return;
     this.playDrumAt(kind, a.currentTime + delaySec);
   }
 
-  playDrumAt(kind: 'kick' | 'snare' | 'hat' | 'click' | 'accent', audioTime: number) {
+  playDrumAt(kind: 'kick' | 'snare' | 'hat' | 'click' | 'accent' | 'sub', audioTime: number) {
     if (this.muted) return;
     const a = this.ensureCtx();
     if (!a || !this.comp) return;
@@ -376,16 +451,19 @@ class StudioAudioEngine {
       return;
     }
 
-    if (kind === 'click' || kind === 'accent') {
+    if (kind === 'click' || kind === 'accent' || kind === 'sub') {
       const o = a.createOscillator();
       const g = a.createGain();
       o.type = 'triangle';
-      o.frequency.setValueAtTime(kind === 'accent' ? 1280 : 860, t);
-      g.gain.setValueAtTime(kind === 'accent' ? 0.22 : 0.13, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+      const freq = kind === 'accent' ? 1280 : kind === 'sub' ? 1520 : 860;
+      const amp = kind === 'accent' ? 0.22 : kind === 'sub' ? 0.065 : 0.13;
+      const durClick = kind === 'sub' ? 0.032 : 0.05;
+      o.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(amp, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + durClick);
       o.connect(g).connect(this.comp);
       o.start(t);
-      o.stop(t + 0.06);
+      o.stop(t + durClick + 0.01);
       return;
     }
 

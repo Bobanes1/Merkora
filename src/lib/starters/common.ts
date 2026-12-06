@@ -3,7 +3,7 @@ import { taskList, type Domain, type PracticeSet, type Task } from '../practice'
 import type { Skill } from '../skills';
 import type { LabelTask } from '../tasks';
 
-export const STARTER_VERSION = 3;
+export const STARTER_VERSION = 4;
 
 export const LEVELS_STD = ['Einsteiger', 'Grundlagen sicher', 'Anwender', 'Vertieft'];
 

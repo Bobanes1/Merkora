@@ -21,6 +21,7 @@ export type SavedProgression = {
 };
 
 export type MetronomeTimeSig = '4/4' | '3/4' | '6/8';
+export type MetronomeSubdiv = 1 | 2 | 3;
 
 export type NoteStatEntry = { ok: number; miss: number };
 
@@ -43,6 +44,7 @@ export type ClaveaSettings = {
   transpose: number; // -12..+12
   metronomeBpm: number;
   metronomeTimeSig: MetronomeTimeSig;
+  metronomeSubdiv?: MetronomeSubdiv;
   selectedMidiId: string;
   keyboardCollapsed: boolean;
   handsFree: boolean;
@@ -75,6 +77,7 @@ const DEFAULT_STATE: ClaveaState = {
     transpose: 0,
     metronomeBpm: 100,
     metronomeTimeSig: '4/4',
+    metronomeSubdiv: 1,
     selectedMidiId: '',
     keyboardCollapsed: false,
     handsFree: true,

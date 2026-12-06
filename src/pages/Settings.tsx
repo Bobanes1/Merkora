@@ -481,35 +481,26 @@ export default function Settings() {
               })}
             </div>
           </details>
-          <div style={{ marginTop: 12, display: 'grid', gap: 6 }}>
-            <span className="field-label">Startseiten-Cockpit</span>
+          <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
+            <span className="field-label">Schnellstart-Cockpit</span>
             <label className="check-row small">
               <input
                 type="checkbox"
                 checked={!settings.cockpitHidden}
                 onChange={(e) => setSettings({ cockpitHidden: !e.target.checked })}
               />
-              <span>Lern-Cockpit auf der Startseite anzeigen</span>
+              <span>Schnellstart-Cockpit auf der Startseite anzeigen</span>
             </label>
-            {!settings.cockpitHidden && (
-              <>
-                <label className="check-row small">
-                  <input
-                    type="checkbox"
-                    checked={!settings.cockpitHideChallenges}
-                    onChange={(e) => setSettings({ cockpitHideChallenges: !e.target.checked })}
-                  />
-                  <span>Tages-Mission &amp; Fall-Challenge im Cockpit anzeigen</span>
-                </label>
-                <label className="check-row small">
-                  <input
-                    type="checkbox"
-                    checked={!settings.cockpitHideTools}
-                    onChange={(e) => setSettings({ cockpitHideTools: !e.target.checked })}
-                  />
-                  <span>Werkzeug-Schnellstart im Cockpit anzeigen</span>
-                </label>
-              </>
+            {settings.cockpitItems !== undefined && (
+              <div>
+                <button
+                  type="button"
+                  className="btn outline sm"
+                  onClick={() => setSettings({ cockpitItems: undefined })}
+                >
+                  Schnellstart auf Standard zurücksetzen
+                </button>
+              </div>
             )}
           </div>
         </div>

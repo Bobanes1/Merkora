@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { isPackInstalled } from '../lib/addons';
 import { pomodoro, usePomodoro } from '../lib/pomodoro';
 import { searchAll, type SearchHit } from '../lib/search';
 import { deckUrl, dueCards, setSettings, useData, type Deck, type DeckFile } from '../lib/store';
@@ -12,10 +13,13 @@ import {
   IconChart,
   IconChecklist,
   IconDoc,
+  IconEdit,
   IconFolder,
   IconHelp,
+  IconHome,
   IconLibrary,
   IconMoon,
+  IconMusic,
   IconNote,
   IconPlay,
   IconPlus,
@@ -215,6 +219,36 @@ export function SearchPalette({
         color: 'nav-c4',
         icon: <IconHelp size={16} />,
         run: () => navigate('/settings#shortcuts'),
+      },
+      {
+        id: 'act-home',
+        group: 'Schnellaktionen',
+        title: 'Startseite & Schnellstart-Cockpit',
+        sub: 'Zur Übersicht und den angehefteten Kacheln',
+        keywords: 'startseite home cockpit schnellstart dashboard',
+        color: 'nav-c2',
+        icon: <IconHome size={16} />,
+        run: () => navigate('/dashboard'),
+      },
+      {
+        id: 'act-clavea',
+        group: 'Schnellaktionen',
+        title: 'Clavea Studio öffnen',
+        sub: isPackInstalled('app-clavea') ? 'Klavier, Synth & DJ Deck im Vollbild' : 'Extra-App im Add-on Hub laden',
+        keywords: 'clavea klavier piano noten synth eq dj mixdeck studio',
+        color: 'nav-c6',
+        icon: <IconMusic size={16} />,
+        run: () => navigate(isPackInstalled('app-clavea') ? '/clavea' : '/settings#addons'),
+      },
+      {
+        id: 'act-sketchcraft',
+        group: 'Schnellaktionen',
+        title: 'Sketchcraft Studio öffnen',
+        sub: isPackInstalled('app-sketchcraft') ? 'Zeichnen, Perspektive & Atelier im Vollbild' : 'Extra-App im Add-on Hub laden',
+        keywords: 'sketchcraft zeichnen perspektive atelier skizze studio',
+        color: 'nav-c1',
+        icon: <IconEdit size={16} />,
+        run: () => navigate(isPackInstalled('app-sketchcraft') ? '/sketchcraft' : '/settings#addons'),
       },
       {
         id: 'act-pomo',

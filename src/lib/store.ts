@@ -319,9 +319,10 @@ export type Settings = {
   learnerDomains?: LearnerDomain[];
   /** Hides the entire Dashboard Lern-Cockpit when true. */
   cockpitHidden?: boolean;
-  /** Hides the daily Praxis-Mission & Fall-Challenge cards inside the Cockpit. */
+  /** Custom ordered Quick-Launch items (`app:*`, `tool:*`, `course:*`, `skill:*`) shown in the Cockpit. */
+  cockpitItems?: string[];
+  /** @deprecated Legacy Cockpit flags kept optional for saved state compatibility. */
   cockpitHideChallenges?: boolean;
-  /** Hides the recommended tool/skill quick-launch chips inside the Cockpit. */
   cockpitHideTools?: boolean;
   /** Per-tool IDs manually hidden in the Tools Hub directory. */
   hiddenTools?: string[];

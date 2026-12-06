@@ -5,7 +5,7 @@
  * - Layer-aware compositing + non-destructive overlay hook for ghosts, perspective rays & grids
  */
 import React, { useEffect, useRef } from 'react';
-import { smoothStroke, type BrushTool, type StrokePoint, type StrokeRecord } from './strokeMath';
+import { mirrorLogicalX, smoothStroke, type BrushTool, type StrokePoint, type StrokeRecord } from './strokeMath';
 import type { SymmetryAxis } from './sketchStore';
 
 type Props = {
@@ -20,10 +20,14 @@ type Props = {
   stabilizer: number;
   symmetryAxis?: SymmetryAxis;
   grayscaleCheck?: boolean;
+  flippedH?: boolean;
+  refOverlayImg?: HTMLImageElement | null;
+  refOverlayOpacity?: number;
   logicalWidth?: number;
   logicalHeight?: number;
   exportCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
   onStrokeComplete?: (stroke: StrokeRecord) => void;
+  onTwoFingerUndo?: () => void;
   renderOverlay?: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
 };
 
@@ -98,16 +102,26 @@ export const SketchCanvas: React.FC<Props> = ({
   stabilizer,
   symmetryAxis = 'none',
   grayscaleCheck = false,
+  flippedH = false,
+  refOverlayImg = null,
+  refOverlayOpacity = 0,
   logicalWidth = 800,
   logicalHeight = 500,
   exportCanvasRef,
   onStrokeComplete,
+  onTwoFingerUndo,
   renderOverlay,
 }) => {
   const internalRef = useRef<HTMLCanvasElement | null>(null);
   const draftPtsRef = useRef<StrokePoint[]>([]);
   const activePointerRef = useRef<number | null>(null);
   const lastSampleRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const twoFingerCandRef = useRef<{ active: boolean; startedAt: number; moved: boolean }>({
+    active: false,
+    startedAt: 0,
+    moved: false,
+  });
 
   const setRefs = (el: HTMLCanvasElement | null) => {
     internalRef.current = el;
@@ -142,6 +156,20 @@ export const SketchCanvas: React.FC<Props> = ({
       for (let gy = 20; gy < logicalHeight; gy += 40) {
         ctx.fillRect(gx, gy, 1.5, 1.5);
       }
+    }
+
+    if (refOverlayImg && refOverlayOpacity > 0 && refOverlayImg.complete && refOverlayImg.naturalWidth > 0) {
+      const iw = refOverlayImg.naturalWidth;
+      const ih = refOverlayImg.naturalHeight;
+      const scale = Math.min(logicalWidth / iw, logicalHeight / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      const dx = (logicalWidth - dw) / 2;
+      const dy = (logicalHeight - dh) / 2;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(0.8, refOverlayOpacity));
+      ctx.drawImage(refOverlayImg, dx, dy, dw, dh);
+      ctx.restore();
     }
 
     if (renderOverlay) {
@@ -195,12 +223,13 @@ export const SketchCanvas: React.FC<Props> = ({
   useEffect(() => {
     redraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [strokes, activeLayerId, hiddenLayers, layerOpacities, renderOverlay, logicalWidth, logicalHeight]);
+  }, [strokes, activeLayerId, hiddenLayers, layerOpacities, renderOverlay, logicalWidth, logicalHeight, refOverlayImg, refOverlayOpacity]);
 
   const toLogical = (e: React.PointerEvent<HTMLCanvasElement>): StrokePoint => {
     const canvas = internalRef.current!;
     const rect = canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * logicalWidth;
+    const rawX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * logicalWidth;
+    const x = mirrorLogicalX(rawX, logicalWidth, flippedH);
     const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * logicalHeight;
     const now = performance.now();
 
@@ -255,6 +284,16 @@ export const SketchCanvas: React.FC<Props> = ({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPointersRef.current.size === 2) {
+        activePointerRef.current = null;
+        draftPtsRef.current = [];
+        redraw();
+        twoFingerCandRef.current = { active: true, startedAt: performance.now(), moved: false };
+        return;
+      }
+    }
     activePointerRef.current = e.pointerId;
     lastSampleRef.current = null;
     const pt = toLogical(e);
@@ -263,6 +302,13 @@ export const SketchCanvas: React.FC<Props> = ({
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch' && twoFingerCandRef.current.active) {
+      const start = touchPointersRef.current.get(e.pointerId);
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 14) {
+        twoFingerCandRef.current.moved = true;
+      }
+      return;
+    }
     if (activePointerRef.current !== e.pointerId) return;
     e.preventDefault();
     const pt = toLogical(e);
@@ -271,6 +317,19 @@ export const SketchCanvas: React.FC<Props> = ({
   };
 
   const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.delete(e.pointerId);
+      if (touchPointersRef.current.size === 0 && twoFingerCandRef.current.active) {
+        const cand = twoFingerCandRef.current;
+        twoFingerCandRef.current = { active: false, startedAt: 0, moved: false };
+        if (!cand.moved && performance.now() - cand.startedAt <= 320) {
+          onTwoFingerUndo?.();
+        }
+        activePointerRef.current = null;
+        draftPtsRef.current = [];
+        return;
+      }
+    }
     if (activePointerRef.current !== e.pointerId) return;
     activePointerRef.current = null;
     const pts = draftPtsRef.current;
@@ -282,7 +341,7 @@ export const SketchCanvas: React.FC<Props> = ({
   return (
     <canvas
       ref={setRefs}
-      className={`sc-canvas${grayscaleCheck ? ' grayscale' : ''}`}
+      className={`sc-canvas${grayscaleCheck ? ' grayscale' : ''}${flippedH ? ' flipped-h' : ''}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={finishStroke}

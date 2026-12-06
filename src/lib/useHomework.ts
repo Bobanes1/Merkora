@@ -4,10 +4,11 @@ import { loadHomeworkDocs, type HomeworkDoc } from './homework';
 import { getState, setHomeworkDocs, useStore } from './store';
 
 let legacyChecked = false;
+const EMPTY_DOCS: HomeworkDoc[] = [];
 
 /** Reactive hook keeping all homework views (Course, Overview, Calendar, Dashboard) live-synced, backed up & cloud-synced. */
 export function useHomeworkDocs() {
-  const docs = useStore((s) => s.data.homework ?? []);
+  const docs = useStore((s) => s.data.homework ?? EMPTY_DOCS);
 
   useEffect(() => {
     if (legacyChecked) return;

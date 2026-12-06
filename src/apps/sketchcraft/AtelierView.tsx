@@ -1,7 +1,7 @@
 /**
  * Sketchcraft Studio – Free Digital Atelier (3 Layers, Symmetry, Value-Check, Color Harmony & PNG/SVG Export)
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IconCheck, IconDownload, IconEye, IconEyeOff, IconGrid, IconRefresh, IconTrash } from '../../components/Icons';
 import { download } from '../../lib/util';
 import { computeHarmonyPalette, HARMONY_LABELS, hslToHex, relativeLuminance, type HarmonyMode } from './colorTheory';
@@ -57,7 +57,68 @@ export function AtelierView({ settings, gallery }: Props) {
   const [sat, setSat] = useState(68);
   const [lig, setLig] = useState(62);
   const [harmonyMode, setHarmonyMode] = useState<HarmonyMode>('complementary');
+  const [zoom, setZoom] = useState(100);
+  const [flippedH, setFlippedH] = useState(false);
+  const [replayIdx, setReplayIdx] = useState<number | null>(null);
+  const [replaySpeed, setReplaySpeed] = useState<1 | 2 | 4>(2);
+  const [refPhotoUrl, setRefPhotoUrl] = useState<string | null>(null);
+  const [refGrayscale, setRefGrayscale] = useState(false);
+  const [refImgEl, setRefImgEl] = useState<HTMLImageElement | null>(null);
+  const [refOverlayOpacity, setRefOverlayOpacity] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const refFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (refPhotoUrl) URL.revokeObjectURL(refPhotoUrl);
+    };
+  }, [refPhotoUrl]);
+
+  useEffect(() => {
+    if (!refPhotoUrl) {
+      setRefImgEl(null);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => setRefImgEl(img);
+    img.src = refPhotoUrl;
+  }, [refPhotoUrl]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setFlippedH((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (replayIdx === null) return;
+    if (replayIdx >= strokes.length) {
+      const t = window.setTimeout(() => setReplayIdx(null), 420);
+      return () => window.clearTimeout(t);
+    }
+    const t = window.setTimeout(
+      () => setReplayIdx((n) => (n === null ? null : n + 1)),
+      Math.max(45, Math.round(180 / replaySpeed)),
+    );
+    return () => window.clearTimeout(t);
+  }, [replayIdx, strokes.length, replaySpeed]);
+
+  const handlePickRefPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const nextUrl = URL.createObjectURL(file);
+    setRefPhotoUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return nextUrl;
+    });
+  };
 
   const palette = useMemo(
     () => computeHarmonyPalette(hue, sat, lig, harmonyMode),
@@ -281,6 +342,63 @@ export function AtelierView({ settings, gallery }: Props) {
               <IconGrid size={12} /> Graustufen
             </button>
 
+            <button
+              type="button"
+              className={`sc-chip${flippedH ? ' on' : ''}`}
+              onClick={() => setFlippedH((v) => !v)}
+              title="Leinwand horizontal spiegeln zur Proportionskontrolle (Taste H)"
+            >
+              Spiegeln (H)
+            </button>
+
+            <button
+              type="button"
+              className={`sc-chip${replayIdx !== null ? ' on' : ''}`}
+              disabled={!strokes.length}
+              onClick={() => setReplayIdx((r) => (r === null ? (strokes.length ? 1 : null) : null))}
+              title="Zeichen-Timelapse Schritt für Schritt abspielen"
+            >
+              {replayIdx !== null ? 'Stopp' : 'Replay'}
+            </button>
+            <button
+              type="button"
+              className="sc-btn ghost sm"
+              disabled={!strokes.length}
+              onClick={() => setReplaySpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}
+              title="Timelapse-Geschwindigkeit wechseln"
+            >
+              {replaySpeed}×
+            </button>
+
+            <div className="sc-zoom-grp" role="group" aria-label="Zeichenfläche Zoom">
+              <button
+                type="button"
+                className="sc-btn ghost sm"
+                disabled={zoom <= 50}
+                onClick={() => setZoom((z) => Math.max(50, z - 25))}
+                aria-label="Herauszoomen"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className="sc-btn ghost sm"
+                onClick={() => setZoom(100)}
+                aria-label="Zoom auf 100 Prozent zurücksetzen"
+              >
+                {zoom}%
+              </button>
+              <button
+                type="button"
+                className="sc-btn ghost sm"
+                disabled={zoom >= 200}
+                onClick={() => setZoom((z) => Math.min(200, z + 25))}
+                aria-label="Hineinzoomen"
+              >
+                +
+              </button>
+            </div>
+
             <button type="button" className="sc-btn ghost sm" disabled={!strokes.length} onClick={undo}>
               Undo
             </button>
@@ -301,22 +419,28 @@ export function AtelierView({ settings, gallery }: Props) {
         </div>
 
         <div className="sc-canvas-frame">
-          <SketchCanvas
-            strokes={strokes}
-            activeLayerId={activeLayer}
-            hiddenLayers={hiddenSet}
-            layerOpacities={layerOpacities}
-            tool={settings.tool}
-            color={settings.color}
-            size={settings.size}
-            opacity={settings.opacity}
-            stabilizer={settings.stabilizer}
-            symmetryAxis={settings.symmetryAxis}
-            grayscaleCheck={settings.grayscaleCheck}
-            exportCanvasRef={canvasRef}
-            onStrokeComplete={onStrokeComplete}
-            renderOverlay={renderOverlay}
-          />
+          <div className="sc-canvas-zoom" style={{ width: `${zoom}%` }}>
+            <SketchCanvas
+              strokes={replayIdx === null ? strokes : strokes.slice(0, replayIdx)}
+              activeLayerId={activeLayer}
+              hiddenLayers={hiddenSet}
+              layerOpacities={layerOpacities}
+              tool={settings.tool}
+              color={settings.color}
+              size={settings.size}
+              opacity={settings.opacity}
+              stabilizer={settings.stabilizer}
+              symmetryAxis={settings.symmetryAxis}
+              grayscaleCheck={settings.grayscaleCheck}
+              flippedH={flippedH}
+              refOverlayImg={refImgEl}
+              refOverlayOpacity={refOverlayOpacity}
+              exportCanvasRef={canvasRef}
+              onStrokeComplete={onStrokeComplete}
+              onTwoFingerUndo={undo}
+              renderOverlay={renderOverlay}
+            />
+          </div>
         </div>
       </div>
 
@@ -366,6 +490,71 @@ export function AtelierView({ settings, gallery }: Props) {
               );
             })}
           </div>
+        </section>
+
+        <section className="sc-card">
+          <div className="sc-side-head">
+            <b>Referenzfoto</b>
+            <button
+              type="button"
+              className="sc-btn outline sm"
+              onClick={() => refFileInputRef.current?.click()}
+            >
+              Foto wählen
+            </button>
+            <input
+              ref={refFileInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={handlePickRefPhoto}
+            />
+          </div>
+          {refPhotoUrl ? (
+            <>
+              <img
+                src={refPhotoUrl}
+                alt="Referenzfoto"
+                className={`sc-ref-img${refGrayscale ? ' grayscale' : ''}`}
+              />
+              <div className="sc-row-gap">
+                <button
+                  type="button"
+                  className={`sc-chip${refGrayscale ? ' on' : ''}`}
+                  onClick={() => setRefGrayscale((v) => !v)}
+                >
+                  Graustufen
+                </button>
+                <button
+                  type="button"
+                  className="sc-btn ghost sm"
+                  onClick={() => {
+                    if (refPhotoUrl) URL.revokeObjectURL(refPhotoUrl);
+                    setRefPhotoUrl(null);
+                    setRefOverlayOpacity(0);
+                  }}
+                >
+                  Entfernen
+                </button>
+              </div>
+              <label className="sc-light-row" style={{ marginTop: 6 }}>
+                <small className="sc-muted">Auf Zeichenfläche ({Math.round(refOverlayOpacity * 100)} %)</small>
+                <input
+                  type="range"
+                  min={0}
+                  max={60}
+                  step={5}
+                  value={Math.round(refOverlayOpacity * 100)}
+                  onChange={(e) => setRefOverlayOpacity(Number(e.target.value) / 100)}
+                  aria-label="Referenzfoto Deckkraft auf Zeichenfläche"
+                />
+              </label>
+            </>
+          ) : (
+            <small className="sc-muted">
+              Lade lokal ein Motiv- oder Porträtfoto (Tonwert-Check in Graustufen inklusive).
+            </small>
+          )}
         </section>
 
         <section className="sc-card">

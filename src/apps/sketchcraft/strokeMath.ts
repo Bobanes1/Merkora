@@ -376,3 +376,15 @@ export function strokesToSvg(
 ${paths}
 </svg>`;
 }
+
+/** Transforms pointer X coordinates cleanly when canvas horizontal mirror view (`flippedH`) is active. */
+export function mirrorLogicalX(x: number, logicalWidth: number, flippedH: boolean): number {
+  return flippedH ? logicalWidth - x : x;
+}
+
+/** Returns the visible stroke slice for a timelapse progress value in [0..1]. */
+export function sliceTimelapseStrokes<T>(strokes: readonly T[], progress01: number): T[] {
+  const clamped = Math.max(0, Math.min(1, progress01));
+  const count = Math.round(strokes.length * clamped);
+  return strokes.slice(0, count);
+}

@@ -717,6 +717,7 @@ export function taskRules(kind: PracticeKind, exclude: string[] = []): string {
 export const PLAIN_RULE = `Erklärungen ("intro", "example", "hints") schreibst du EINFACH – so, dass jemand ohne Vorwissen sofort folgen kann:
 - Kurze Sätze (höchstens etwa 15 Wörter), ein Gedanke pro Satz, Du-Form.
 - Zuerst ein Alltagsbeispiel, dann erst der Fachbegriff. Jeden Fachbegriff sofort in Klammern erklären, z. B. "Erwartungswert (= was im Schnitt herauskommt)".
+- Niemals eine Abkürzung oder einen Fachbegriff (z. B. ATP, mRNA, BIP, TCP) in "check", "example" oder "problems" verwenden, wenn er vorher in "intro" bzw. "bites" nicht verständlich eingeführt wurde.
 - Keine Formel ohne einen Satz, der in Worten sagt, was sie bedeutet; Variablen in Worten benennen ("n = Anzahl Versuche").
 - "intro": 3–6 kurze Stichpunkte als Markdown-Liste ("- …"), kein langer Fließtext.
 - "example.steps": jeder Schritt ein kurzer Satz plus warum ("weil …").

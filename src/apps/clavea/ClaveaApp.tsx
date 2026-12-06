@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { IconClose, IconMusic, IconRefresh } from '../../components/Icons';
 import { setFullscreen } from '../../lib/desktop';
-import { StudioLookaheadClock, studioAudio } from './audioEngine';
+import { computeMetronomeStep, StudioLookaheadClock, studioAudio, type MetronomeSubdiv } from './audioEngine';
 import {
   recordPracticeMinute,
   updateClaveaSettings,
@@ -80,7 +80,31 @@ export default function ClaveaApp() {
   const [metroOpen, setMetroOpen] = useState(false);
   const [metroOn, setMetroOn] = useState(false);
   const [metroBeat, setMetroBeat] = useState(0);
+  const [recording, setRecording] = useState(false);
+  const [recUrl, setRecUrl] = useState<string | null>(null);
   const [isFs, setIsFs] = useState(() => Boolean(typeof document !== 'undefined' && document.fullscreenElement));
+
+  useEffect(() => {
+    return () => {
+      if (recUrl) URL.revokeObjectURL(recUrl);
+    };
+  }, [recUrl]);
+
+  const toggleRecording = async () => {
+    if (!recording) {
+      if (studioAudio.startRecording()) setRecording(true);
+      return;
+    }
+    setRecording(false);
+    const blob = await studioAudio.stopRecording();
+    if (blob) {
+      const nextUrl = URL.createObjectURL(blob);
+      setRecUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return nextUrl;
+      });
+    }
+  };
 
   const midiRef = useRef<WebMidiController | null>(null);
   const micRef = useRef<MicPitchListener | null>(null);
@@ -120,9 +144,10 @@ export default function ClaveaApp() {
     midiRef.current?.setConfig(settings.transpose, settings.velocityCurve, settings.selectedMidiId);
   }, [settings.transpose, settings.velocityCurve, settings.selectedMidiId]);
 
-  // Global Metronome (Lookahead Web Audio Clock)
+  // Global Metronome (Lookahead Web Audio Clock + Subdivisions)
   const metroSigRef = useRef<MetronomeTimeSig>(settings.metronomeTimeSig);
   metroSigRef.current = settings.metronomeTimeSig;
+  const subdiv: MetronomeSubdiv = settings.metronomeSubdiv ?? 1;
   useEffect(() => {
     metroClockRef.current?.stop();
     if (!metroOn) {
@@ -130,14 +155,13 @@ export default function ClaveaApp() {
       return;
     }
     const beatsPerBar = metroSigRef.current === '3/4' ? 3 : metroSigRef.current === '6/8' ? 6 : 4;
-    const stepsPerBeat = metroSigRef.current === '6/8' ? 2 : 1;
     const clock = new StudioLookaheadClock(
       (stepIdx, audioTime) => {
-        const beat = stepIdx % beatsPerBar;
-        studioAudio.playDrumAt(beat === 0 ? 'accent' : 'click', audioTime);
-        setMetroBeat(beat);
+        const st = computeMetronomeStep(stepIdx, beatsPerBar, subdiv);
+        studioAudio.playDrumAt(st.isSub ? 'sub' : st.isDownbeat ? 'accent' : 'click', audioTime);
+        if (!st.isSub) setMetroBeat(st.beat);
       },
-      { bpm: settings.metronomeBpm, stepsPerBeat },
+      { bpm: settings.metronomeBpm, stepsPerBeat: subdiv },
     );
     metroClockRef.current = clock;
     clock.start();
@@ -145,7 +169,7 @@ export default function ClaveaApp() {
       clock.stop();
       if (metroClockRef.current === clock) metroClockRef.current = null;
     };
-  }, [metroOn, settings.metronomeTimeSig]);
+  }, [metroOn, settings.metronomeTimeSig, subdiv]);
 
   useEffect(() => {
     metroClockRef.current?.update({ bpm: settings.metronomeBpm });
@@ -334,6 +358,17 @@ export default function ClaveaApp() {
             {metroOn ? `● ${settings.metronomeBpm} BPM` : `Metronom (${settings.metronomeBpm})`}
           </button>
 
+          {studioAudio.isRecordingSupported() && (
+            <button
+              type="button"
+              className={`cl-chip cl-rec-btn${recording ? ' rec' : ''}`}
+              onClick={() => void toggleRecording()}
+              title="Eigenes Spiel lokal aufnehmen (100 % offline)"
+            >
+              {recording ? '■ Stopp' : '● Aufn.'}
+            </button>
+          )}
+
           <button
             type="button"
             className={`cl-chip${settings.keyboardCollapsed ? '' : ' on'}`}
@@ -373,6 +408,31 @@ export default function ClaveaApp() {
         </div>
       </header>
 
+      {recUrl && (
+        <div className="cl-rec-strip" role="region" aria-label="Aufnahme-Wiedergabe">
+          <small>Mitschnitt</small>
+          <audio controls src={recUrl} />
+          <a
+            className="cl-btn outline sm"
+            href={recUrl}
+            download={`clavea-jam-${new Date().toISOString().slice(0, 10)}.webm`}
+          >
+            Speichern
+          </a>
+          <button
+            type="button"
+            className="cl-btn ghost sm"
+            aria-label="Aufnahme verwerfen"
+            onClick={() => {
+              URL.revokeObjectURL(recUrl);
+              setRecUrl(null);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {metroOpen && (
         <div className="cl-setup-popover cl-metro-pop" role="dialog" aria-label="Metronom">
           <div className="cl-side-head">
@@ -397,6 +457,24 @@ export default function ClaveaApp() {
                   onClick={() => updateClaveaSettings({ metronomeTimeSig: sig })}
                 >
                   {sig}
+                </button>
+              ))}
+            </div>
+            <div className="cl-seg" role="group" aria-label="Metronom-Unterteilung">
+              {(
+                [
+                  [1, '4tel'],
+                  [2, '8tel'],
+                  [3, 'Triolen'],
+                ] as const
+              ).map(([sd, lbl]) => (
+                <button
+                  key={sd}
+                  type="button"
+                  className={subdiv === sd ? 'on' : ''}
+                  onClick={() => updateClaveaSettings({ metronomeSubdiv: sd })}
+                >
+                  {lbl}
                 </button>
               ))}
             </div>

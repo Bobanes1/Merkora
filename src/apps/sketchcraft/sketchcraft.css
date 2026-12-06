@@ -523,12 +523,14 @@
   border: 1px solid rgba(148, 163, 184, 0.2);
 }
 .sc-gesture-svg {
+  display: block;
   width: 100%;
   max-width: 100%;
+  max-height: 360px;
   height: auto;
-  background: #0d1320;
+  background: radial-gradient(circle at 50% 25%, #161f33 0%, #0b101b 100%);
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
 /* Atelier */
@@ -691,4 +693,52 @@
   .sc-path-node-row {
     transform: translateX(calc(var(--offset-x, 0px) * 0.45));
   }
+}
+
+.sc-light-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sc-light-row input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 100px;
+}
+
+.sc-zoom-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 8px;
+  padding: 1px 2px;
+}
+
+.sc-canvas-frame {
+  overflow: auto;
+}
+
+.sc-canvas-zoom {
+  min-width: 50%;
+  margin: 0 auto;
+  transition: width 0.12s ease;
+}
+
+.sc-ref-img {
+  width: 100%;
+  max-height: 210px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: rgba(7, 11, 20, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.sc-ref-img.grayscale {
+  filter: grayscale(1);
+}
+
+.sc-canvas.flipped-h {
+  transform: scaleX(-1);
 }

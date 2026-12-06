@@ -8,6 +8,7 @@ import { recordDjLessonStars } from './claveaStore';
 import type { NotationStyle } from './musicTheory';
 import { claveaDj, type DeckEqState, type DeckId } from './synthAudio';
 import {
+  buildDjEqCurvePath,
   CAMELOT_WHEEL,
   camelotCompatible,
   DJ_BUILTIN_TRACKS,
@@ -118,6 +119,10 @@ export function MixdeckView({ notation, djStars, handsFree }: Props) {
 
       const list = peaks.length ? peaks : Array.from({ length: 80 }, (_, i) => (i % 4 === 0 ? 0.85 : 0.4));
       const bw = w / list.length;
+      for (let i = 0; i < list.length; i += 4) {
+        ctx.fillStyle = i % 16 === 0 ? 'rgba(248, 250, 252, 0.22)' : 'rgba(148, 163, 184, 0.12)';
+        ctx.fillRect(Math.round(i * bw), 0, 1, h);
+      }
       list.forEach((pk, i) => {
         const bh = Math.max(4, pk * (h - 10));
         const ratio = i / list.length;
@@ -424,6 +429,22 @@ export function MixdeckView({ notation, djStars, handsFree }: Props) {
           </div>
         </div>
 
+        <svg
+          className="cl-dj-eq-svg"
+          viewBox="0 0 160 40"
+          role="img"
+          aria-label={`Deck ${id} 3-Band EQ Verlauf`}
+        >
+          <line x1="0" y1="15" x2="160" y2="15" stroke="rgba(148,163,184,0.22)" strokeDasharray="3 3" />
+          <path
+            d={buildDjEqCurvePath(st.eq, 160, 40)}
+            fill="none"
+            stroke={id === 'A' ? '#22d3ee' : '#f59e0b'}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
         <div className="cl-dj-eq">
           {(
             [

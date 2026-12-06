@@ -1237,7 +1237,7 @@ export function buildBiologySkill(now: number): Skill {
     goal: 'Aufbau der eukaryotischen Zelle und den genetischen Code in 3D durchdringen.',
     sheet: `# Biologie Stufe 1 – Spickzettel
 
-- **Eukaryotische Zelle:** **Zellkern** (DNA-Steuerzentrale) · **Mitochondrien** (ATP-Kraftwerke) · **Ribosomen** (Protein-Fabriken) · **Zellmembran** (selektive Grenze)
+- **Eukaryotische Zelle:** **Zellkern** (DNA-Steuerzentrale) · **Mitochondrien** (Kraftwerke: erzeugen den Zell-Akku **ATP** = Adenosintriphosphat) · **Ribosomen** (Protein-Fabriken) · **Zellmembran** (selektive Grenze)
 - **DNA-Basenpaarung (Chargaff):** **A ↔ T** (2 Wasserstoffbrücken) und **G ↔ C** (3 Wasserstoffbrücken)
 - **RNA vs. DNA:** RNA hat **Ribose** statt Desoxyribose, **Uracil (U)** statt Thymin (T) und ist meist einzelsträngig`,
     lessons: [
@@ -1252,28 +1252,28 @@ export function buildBiologySkill(now: number): Skill {
           style: 'classic',
           bites: [
             {
-              title: 'Arbeitsteilung im Mini-Format (Organellen)',
-              text: 'Anders als Bakterien (Prokaryoten) unterteilen **Eukaryoten** (Tiere, Pflanzen, Pilze) ihr Inneres in membranumhüllte Räume (**Organellen**). So laufen empfindliche Reaktionen gleichzeitig sauber getrennt ab.',
-              analogy: 'Wie eine Fabrik mit verschiedenen Hallen: Direktion (**Zellkern**), Kraftwerk (**Mitochondrium**), Montageband (**Ribosomen**), Zaun mit Pförtner (**Zellmembran**).',
-              takeaway: 'Kompartimentierung ermöglicht komplexe Arbeitsteilung auf engstem Raum.',
+              title: 'Arbeitsteilung & Energie in der Zelle (ATP)',
+              text: 'Anders als Bakterien (Prokaryoten) unterteilen **Eukaryoten** (Tiere, Pflanzen, Pilze) ihr Inneres in membranumhüllte Räume (**Organellen**). Für jede Bewegung, jeden Transport und jeden Aufbau brauchen Zellen Energie – geliefert als **ATP** (*Adenosintriphosphat*, der universelle „Mini-Akku“ bzw. die Energiewährung der Zelle), den die **Mitochondrien** durch Zellatmung aufladen.',
+              analogy: 'Wie eine Stadt mit eigenen Betrieben: Direktion (**Zellkern**), Kraftwerk (**Mitochondrium**, lädt die **ATP-Akkus** für alle anderen auf), Montageband (**Ribosomen**) und Stadttor mit Pförtner (**Zellmembran**).',
+              takeaway: 'Kompartimentierung ermöglicht Arbeitsteilung – und Mitochondrien liefern dafür den Zell-Akku ATP (Energiewährung).',
               check: {
                 type: 'choice',
-                q: 'Welches Organell stellt die universelle Energiewährung **ATP** für die Zelle her?',
+                q: 'Welches Organell lädt die universelle Energiewährung **ATP** für die Zelle auf?',
                 options: ['Golgi-Apparat', 'Mitochondrium', 'Zellmembran'],
                 correct: 1,
-                why: 'In den Mitochondrien läuft die Zellatmung — sie liefern das meiste ATP.',
+                why: 'In den Mitochondrien läuft die Zellatmung — hier wird aus Nährstoffen das ATP (der Zell-Akku) gewonnen.',
               },
             },
             {
               title: 'Vom Bauplan zum fertigen Protein',
-              text: 'Der Bauplan liegt sicher im **Zellkern**. Kopien (mRNA) wandern hinaus zu den **Ribosomen**, die daraus Aminosäureketten (**Proteine**) knüpfen. Das raue ER und der **Golgi-Apparat** verpacken und verschicken sie ans Ziel.',
+              text: 'Der Bauplan liegt sicher im **Zellkern**. Arbeitskopien davon (**mRNA** = Boten-RNA) wandern hinaus zu den **Ribosomen**, die daraus Aminosäureketten (**Proteine**) knüpfen. Das **Endoplasmatische Retikulum (ER)** und der **Golgi-Apparat** falten, verpacken und verschicken sie ans Ziel. Interessant: **Mitochondrien** besitzen noch eigene kleine ringförmige DNA, weil sie vor Jahrmillionen einmal eigenständige Vorläufer-Bakterien waren (*Endosymbiontentheorie*).',
               pitfall: 'Pflanzenzellen haben zusätzlich Zellwand und Chloroplasten – tierische Zellen besitzen genau diese *nicht*!',
-              takeaway: 'Zellkern (Plan) → Ribosom (Bau) → Golgi (Verpackung & Versand).',
+              takeaway: 'Zellkern (Plan) → mRNA (Bote) → Ribosom (Bau) → ER & Golgi (Verpackung & Versand).',
               check: {
                 type: 'tf',
                 statement: 'Mitochondrien besitzen interessanterweise eigene kleine ringförmige DNA (Endosymbiontentheorie).',
                 answer: true,
-                why: 'Genau! Sie stammen ursprünglich von eigenständigen Vorläufer-Bakterien ab.',
+                why: 'Genau! Sie stammen ursprünglich von eigenständigen Vorläufer-Bakterien ab, die in Ur-Zellen aufgenommen wurden.',
               },
             },
           ],
@@ -1290,7 +1290,7 @@ export function buildBiologySkill(now: number): Skill {
           example: {
             problem: 'Warum enthalten Herzmuskelzellen besonders viele Mitochondrien, Hautzellen dagegen weniger?',
             steps: [
-              'Muskelkontraktion verbraucht ununterbrochen große Mengen ATP.',
+              'Jede Muskelkontraktion verbraucht ununterbrochen große Mengen **ATP** (den universellen „Mini-Akku“ aus den Mitochondrien).',
               'Zellen passen ihre Organellen-Anzahl genau an ihren Energiebedarf an.',
             ],
             answer: 'Mehr Energiebedarf = deutlich höhere Mitochondrien-Dichte.',

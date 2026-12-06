@@ -7,6 +7,7 @@ import { IconCheck, IconPlay, IconRefresh } from '../../components/Icons';
 import { recordSynthLessonStars } from './claveaStore';
 import { claveaSynth } from './synthAudio';
 import {
+  buildFilterCurvePath,
   EQ_BANDS,
   evaluateSynthStep,
   scorePatchSimilarity,
@@ -671,6 +672,46 @@ export function SynthLabView({ activeMidis, synthStars, handsFree }: Props) {
 
           <section className="cl-card">
             <b>Lowpass Filter</b>
+            <svg
+              className="cl-filter-svg"
+              viewBox="0 0 220 56"
+              role="img"
+              aria-label={`Filterverlauf Cutoff ${Math.round(patch.cutoffHz)} Hz, Resonanz Q ${patch.resonance.toFixed(1)}`}
+            >
+              <line x1="0" y1="33" x2="220" y2="33" stroke="rgba(148,163,184,0.22)" strokeDasharray="3 3" />
+              <line
+                x1={Math.max(
+                  2,
+                  Math.min(
+                    218,
+                    ((Math.log10(Math.max(40, patch.cutoffHz)) - Math.log10(40)) /
+                      (Math.log10(14000) - Math.log10(40))) *
+                      220,
+                  ),
+                )}
+                y1="2"
+                x2={Math.max(
+                  2,
+                  Math.min(
+                    218,
+                    ((Math.log10(Math.max(40, patch.cutoffHz)) - Math.log10(40)) /
+                      (Math.log10(14000) - Math.log10(40))) *
+                      220,
+                  ),
+                )}
+                y2="54"
+                stroke="rgba(34,211,238,0.45)"
+                strokeWidth="1.2"
+              />
+              <path
+                d={buildFilterCurvePath(patch.cutoffHz, patch.resonance, 220, 56)}
+                fill="none"
+                stroke="#22d3ee"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
             <label className="cl-slider-lbl">
               <span>Cutoff {Math.round(patch.cutoffHz)} Hz</span>
               <input type="range" min={80} max={10000} step={20} value={patch.cutoffHz} onChange={(e) => setPatch((p) => ({ ...p, cutoffHz: Number(e.target.value) }))} />

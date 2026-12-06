@@ -336,19 +336,47 @@ select.input.placeholder {
 .check-row input {
   appearance: none;
   flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 3px 0 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r-full);
-  background: var(--white);
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  border: 1.5px solid var(--line-strong, rgba(148, 163, 184, 0.55));
+  border-radius: 5px;
+  background: var(--surface-2);
   cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.check-row:hover input {
+  border-color: var(--primary);
+}
+.check-row input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 .check-row input:checked {
   background: var(--primary)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5'%3E%3Cpath d='m5 12 5 5 9-10'/%3E%3C/svg%3E")
-    center/10px no-repeat;
+    center/11px no-repeat;
   border-color: var(--primary);
+}
+.skip-link {
+  position: fixed;
+  left: 12px;
+  top: -64px;
+  z-index: 9999;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--primary, #0ea5e9);
+  color: #fff;
+  font-weight: 700;
+  font-size: 13.5px;
+  text-decoration: none;
+  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.35);
+  transition: top 0.14s ease;
+}
+.skip-link:focus-visible {
+  top: 12px;
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 .lg-only {
   display: inline;

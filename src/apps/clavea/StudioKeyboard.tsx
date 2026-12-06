@@ -94,8 +94,35 @@ export function StudioKeyboard({
   onSustainToggle,
 }: Props) {
   const [minMidi, maxMidi] = useMemo(() => keyRangeForCount(keyCount), [keyCount]);
-  const geom = useMemo(() => computeKeyGeometry(minMidi, maxMidi), [minMidi, maxMidi]);
   const [pcOctaveBase, setPcOctaveBase] = useState(60); // C4
+  const [isCompactWidth, setIsCompactWidth] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 680px)').matches,
+  );
+  const [mobileZoom, setMobileZoom] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mql = window.matchMedia('(max-width: 680px)');
+    const onChange = () => setIsCompactWidth(mql.matches);
+    mql.addEventListener?.('change', onChange);
+    return () => mql.removeEventListener?.('change', onChange);
+  }, []);
+
+  const [viewMin, viewMax] = useMemo(() => {
+    if (!isCompactWidth || !mobileZoom || keyCount <= 25) return [minMidi, maxMidi];
+    const span = 24; // 2 octaves for comfortable mobile tap targets
+    const start = Math.max(minMidi, Math.min(maxMidi - span, pcOctaveBase));
+    return [start, Math.min(maxMidi, start + span)];
+  }, [isCompactWidth, mobileZoom, keyCount, minMidi, maxMidi, pcOctaveBase]);
+
+  const geom = useMemo(() => computeKeyGeometry(viewMin, viewMax), [viewMin, viewMax]);
+  const octaveAnchors = useMemo(() => {
+    const out: number[] = [];
+    for (let c = 36; c <= 72; c += 12) {
+      if (c >= minMidi && c <= maxMidi - 12) out.push(c);
+    }
+    return out;
+  }, [minMidi, maxMidi]);
   const pointerNotes = useRef<Map<number, number>>(new Map());
   const pcHeld = useRef<Map<string, number>>(new Map());
 
@@ -231,9 +258,41 @@ export function StudioKeyboard({
         <span className="cl-kb-hint">
           PC-Tasten: <code>A–L</code> · Halbton: <code>W E T Y U O P</code> · Oktave: <code>← / →</code> (C{Math.floor(pcOctaveBase / 12) - 1})
         </span>
-        <span className={`cl-sustain-led${sustainDown ? ' on' : ''}`}>
-          Sustain (Space / Pedal) {sustainDown ? 'AN' : 'AUS'}
-        </span>
+        <div className="cl-kb-oct-strip" role="group" aria-label="Oktav-Schnellwahl">
+          {octaveAnchors.map((cMidi) => {
+            const octNum = Math.floor(cMidi / 12) - 1;
+            return (
+              <button
+                key={cMidi}
+                type="button"
+                className={`cl-oct-pill${pcOctaveBase === cMidi ? ' active' : ''}`}
+                onClick={() => setPcOctaveBase(cMidi)}
+                aria-label={`Oktave C${octNum} wählen`}
+              >
+                C{octNum}
+              </button>
+            );
+          })}
+          {isCompactWidth && keyCount > 25 && (
+            <button
+              type="button"
+              className={`cl-oct-pill${mobileZoom ? ' active' : ''}`}
+              onClick={() => setMobileZoom((v) => !v)}
+              aria-label="Klaviatur-Ausschnitt umschalten"
+            >
+              {mobileZoom ? '2 Okt.' : 'Alle'}
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          className={`cl-sustain-led${sustainDown ? ' on' : ''}`}
+          aria-pressed={sustainDown}
+          title="Sustain-Pedal umschalten (Klick / Space / MIDI-Pedal)"
+          onClick={() => onSustainToggle?.(!sustainDown)}
+        >
+          Sustain {sustainDown ? 'AN' : 'AUS'}
+        </button>
       </div>
       <div className="cl-kb-surface" role="group" aria-label="Studio Klaviatur">
         {whiteKeys.map(renderKey)}

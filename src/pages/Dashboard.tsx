@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GoalRing } from '../components/GoalRing';
 import { HeroScene } from '../components/HeroScene';
 import { DeckCoverOf } from '../components/DeckCover';
@@ -16,7 +16,6 @@ import {
   IconPlay,
   IconPlus,
   IconPractice,
-  IconSparkle,
   IconStar,
   IconTarget,
   IconTimer,
@@ -42,11 +41,7 @@ import { buildDailyPlan, type DailyPlanBudget } from '../lib/dailyPlan';
 import { useT } from '../lib/i18n';
 import { useHomeworkDocs } from '../lib/useHomework';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
-import { composeBlueprint, LEARNER_DOMAINS, type LearnerDomain } from '../lib/learnerBlueprints';
-import { loadSolvedMissionIds, MISSION_KIND_META, pickDailyMission } from '../lib/labMissions';
-import { CASE_DOMAIN_META, loadSolvedCaseIds, pickDailyCase } from '../lib/caseSim';
-import { TOOL_CATALOG } from '../lib/toolsCatalog';
-import { TOOL_ICONS } from '../components/tools/toolIcons';
+import { CockpitLauncher } from '../components/CockpitLauncher';
 
 /** Streak, today's XP and level as one quiet line under the greeting (goals are set in the settings). */
 function HeroStats({ serie }: { serie: number }) {
@@ -168,37 +163,7 @@ export default function Dashboard() {
     .filter((s) => s.status === 'active' && !plannedSkillIds.has(s.id))
     .sort((a, b) => b.updatedAt - a.updatedAt)[0];
   const skillNext = tileSkill ? { skill: tileSkill, lesson: nextLesson(tileSkill)?.lesson.title, prog: skillProgress(tileSkill) } : null;
-
-  const [bpEditOpen, setBpEditOpen] = useState(false);
-  const daySeed = Math.floor(now / 86_400_000);
-  const blueprint = useMemo(
-    () => composeBlueprint(data.settings.profile, data.settings.learnerDomains, data.settings.focusProfile),
-    [data.settings.profile, data.settings.learnerDomains, data.settings.focusProfile],
-  );
-  const dailyMission = useMemo(() => pickDailyMission(blueprint.domains, daySeed), [blueprint.domains, daySeed]);
-  const dailyCase = useMemo(() => pickDailyCase(blueprint.domains, daySeed), [blueprint.domains, daySeed]);
-  const missionSolvedToday = useMemo(() => loadSolvedMissionIds().includes(dailyMission.id), [dailyMission.id]);
-  const caseSolvedToday = useMemo(() => loadSolvedCaseIds().includes(dailyCase.id), [dailyCase.id]);
   const cockpitHidden = !!data.settings.cockpitHidden;
-  const hideChallenges = !!data.settings.cockpitHideChallenges;
-  const hideTools = !!data.settings.cockpitHideTools;
-  const hiddenTools = data.settings.hiddenTools ?? [];
-  const cockpitTools = useMemo(
-    () => blueprint.featuredTools.filter((tid) => !hiddenTools.includes(tid)).slice(0, 6),
-    [blueprint.featuredTools, hiddenTools],
-  );
-
-  const toggleDomain = (d: LearnerDomain) => {
-    const cur = blueprint.domains;
-    const has = cur.includes(d);
-    let next: LearnerDomain[];
-    if (has) {
-      next = cur.length > 1 ? cur.filter((x) => x !== d) : cur;
-    } else {
-      next = cur.length >= 3 ? [...cur.slice(1), d] : [...cur, d];
-    }
-    setSettings({ learnerDomains: next });
-  };
 
   if (session) {
     return (
@@ -246,135 +211,7 @@ export default function Dashboard() {
         {!phone && <WeekReview />}
 
         <div className="home-panel">
-            {!cockpitHidden && (
-              <section className="bp-cockpit" aria-label="Dein Lern-Cockpit">
-                <div className="bp-head">
-                  <div className="min0">
-                    <div className="bp-kicker">Lern-Cockpit · {blueprint.headline}</div>
-                    <div className="bp-pills">
-                      {blueprint.domains.map((id) => {
-                        const meta = LEARNER_DOMAINS.find((d) => d.id === id);
-                        if (!meta) return null;
-                        return (
-                          <span key={id} className="bp-pill" style={{ '--bp-c': meta.colorVar } as CSSProperties}>
-                            <b>{meta.short}</b> · {meta.subtitle}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className="bp-head-actions">
-                    <button
-                      type="button"
-                      className={`btn outline sm ${bpEditOpen ? 'on' : ''}`}
-                      onClick={() => setBpEditOpen((v) => !v)}
-                      aria-expanded={bpEditOpen}
-                    >
-                      {bpEditOpen ? 'Fertig' : 'Fokus anpassen'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn ghost sm"
-                      onClick={() => {
-                        setSettings({ cockpitHidden: true });
-                        notify('Lern-Cockpit ausgeblendet – in den Einstellungen wieder aktivierbar.');
-                      }}
-                    >
-                      Ausblenden
-                    </button>
-                  </div>
-                </div>
-
-                {bpEditOpen && (
-                  <>
-                    <div className="bp-domain-picker" role="group" aria-label="Schwerpunkte wählen (1 bis 3)">
-                      {LEARNER_DOMAINS.map((dom) => {
-                        const active = blueprint.domains.includes(dom.id);
-                        return (
-                          <button
-                            key={dom.id}
-                            type="button"
-                            aria-pressed={active}
-                            className={`bp-dom-opt ${active ? 'active' : ''}`}
-                            style={{ '--bp-c': dom.colorVar } as CSSProperties}
-                            onClick={() => toggleDomain(dom.id)}
-                          >
-                            <b>{dom.short}</b>
-                            <small>{dom.subtitle}</small>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="bp-toggles">
-                      <label className="check-row small">
-                        <input
-                          type="checkbox"
-                          checked={!hideChallenges}
-                          onChange={(e) => setSettings({ cockpitHideChallenges: !e.target.checked })}
-                        />
-                        <span>Tages-Mission &amp; Fall-Challenge anzeigen</span>
-                      </label>
-                      <label className="check-row small">
-                        <input
-                          type="checkbox"
-                          checked={!hideTools}
-                          onChange={(e) => setSettings({ cockpitHideTools: !e.target.checked })}
-                        />
-                        <span>Werkzeug-Schnellstart anzeigen</span>
-                      </label>
-                    </div>
-                  </>
-                )}
-
-                {!hideTools && cockpitTools.length > 0 && (
-                  <div className="bp-tools-row" aria-label="Empfohlene Werkzeuge">
-                    {cockpitTools.map((tid) => {
-                      const meta = TOOL_CATALOG.find((t) => t.id === tid);
-                      const Ico = (TOOL_ICONS as Record<string, typeof IconSparkle>)[tid] ?? IconSparkle;
-                      const label = meta?.label ?? (tid === 'missions' ? 'Praxis-Missionen' : tid === 'cases' ? 'Fall- & Entscheidungs-Studio' : tid);
-                      return (
-                        <Link key={tid} to={`/tools?tab=${tid}`} className="bp-tool-chip">
-                          <span className="bp-tool-ico" aria-hidden="true"><Ico size={15} /></span>
-                          <span>{label}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {!hideChallenges && (
-                  <div className="bp-daily-grid">
-                    <Link
-                      to={`/tools?tab=missions&m=${dailyMission.id}`}
-                      className={`bp-daily-card kind-mission ${missionSolvedToday ? 'solved' : ''}`}
-                    >
-                      <div className="bp-daily-top">
-                        <span className="bp-daily-badge" style={{ '--bp-c': MISSION_KIND_META[dailyMission.kind].colorVar } as CSSProperties}>
-                          {MISSION_KIND_META[dailyMission.kind].label} · Praxis-Mission
-                        </span>
-                        <span className="bp-daily-xp">{missionSolvedToday ? 'Gelöst ✓' : '+25 XP'}</span>
-                      </div>
-                      <b>{dailyMission.title}</b>
-                      <small className="muted">{dailyMission.brief}</small>
-                    </Link>
-
-                    <Link
-                      to={`/tools?tab=cases&c=${dailyCase.id}`}
-                      className={`bp-daily-card kind-case ${caseSolvedToday ? 'solved' : ''}`}
-                    >
-                      <div className="bp-daily-top">
-                        <span className="bp-daily-badge" style={{ '--bp-c': CASE_DOMAIN_META[dailyCase.domain].colorVar } as CSSProperties}>
-                          {CASE_DOMAIN_META[dailyCase.domain].label} · Fall-Challenge
-                        </span>
-                        <span className="bp-daily-xp">{caseSolvedToday ? 'Gelöst ✓' : '+25 XP'}</span>
-                      </div>
-                      <b>{dailyCase.title}</b>
-                      <small className="muted">{dailyCase.setting}</small>
-                    </Link>
-                  </div>
-                )}
-              </section>
-            )}
+            {!cockpitHidden && <CockpitLauncher />}
 
             {dailyPlaylist.steps.length > 0 && (
               <section className="daily-plan-card" aria-label={t('dash.dailyPlan')}>

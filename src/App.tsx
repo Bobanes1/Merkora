@@ -64,7 +64,18 @@ export default function App() {
   }, [trayOnClose]);
   return (
     <>
-      <Suspense fallback={<div className="page muted small" style={{ padding: 24 }}>Lädt …</div>}>
+      <Suspense
+        fallback={
+          <div className="page page-skel" aria-busy="true" aria-label="Inhalt wird geladen">
+            <div className="skel-bar lg" />
+            <div className="skel-bar md" />
+            <div className="skel-grid">
+              <div className="skel-card" />
+              <div className="skel-card" />
+            </div>
+          </div>
+        }
+      >
         <Routes>
           <Route path="/" element={<Setup />} />
           <Route path="/login" element={<Navigate to="/" replace />} />

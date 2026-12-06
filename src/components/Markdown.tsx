@@ -1,7 +1,44 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { repairMath, splitMath } from '../lib/emphasis';
+import { splitGlossaryRuns } from '../lib/glossary';
 import { matchCalloutLine, type CalloutKind } from '../lib/storyExplain';
 import { MathSpan } from './CardContent';
+
+function TermTip({ term, def }: { term: string; def: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span
+      className={`md-term${open ? ' open' : ''}`}
+      tabIndex={0}
+      role="button"
+      aria-label={`${term}: ${def}`}
+      aria-expanded={open}
+      data-tip={def}
+      onClick={(e) => {
+        e.stopPropagation();
+        setOpen((v) => !v);
+      }}
+      onBlur={() => setOpen(false)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setOpen((v) => !v);
+        } else if (e.key === 'Escape') {
+          setOpen(false);
+        }
+      }}
+    >
+      {term}
+    </span>
+  );
+}
+
+function renderGlossaryPlain(text: string, key: string): ReactNode[] {
+  const runs = splitGlossaryRuns(text);
+  return runs.map((r, idx) =>
+    r.kind === 'term' ? <TermTip key={`${key}-g${idx}`} term={r.text} def={r.def} /> : <Fragment key={`${key}-t${idx}`}>{r.text}</Fragment>,
+  );
+}
 
 const MD_CALLOUT_ICON: Record<CalloutKind, string> = {
   merke: '📌',
@@ -25,18 +62,18 @@ function inline(text: string, key: string): ReactNode[] {
 }
 
 function expandTokens(text: string, tokens: ReactNode[], key: string): ReactNode[] {
-  if (!tokens.length || !text.includes('\u0000T')) return [text];
+  if (!tokens.length || !text.includes('\u0000T')) return renderGlossaryPlain(text, key);
   const out: ReactNode[] = [];
   const re = /\u0000T(\d+)\u0000/g;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) out.push(...renderGlossaryPlain(text.slice(last, m.index), `${key}-g${m.index}`));
     const node = tokens[Number(m[1])];
     if (node !== undefined) out.push(<Fragment key={`${key}-x${m.index}`}>{node}</Fragment>);
     last = m.index + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(...renderGlossaryPlain(text.slice(last), `${key}-gend`));
   return out;
 }
 

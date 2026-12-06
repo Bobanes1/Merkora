@@ -3,7 +3,7 @@ import { sanitize } from '../lib/content';
 import { mediaPutMany } from '../lib/db';
 import { nextClozeIndex } from '../lib/deckTools';
 import { uid } from '../lib/util';
-import { hydrateMedia } from './CardContent';
+import { CardContent, hydrateMedia } from './CardContent';
 import { DrawPad } from './DrawPad';
 import { FormulaEditorModal } from './FormulaEditorModal';
 
@@ -68,6 +68,8 @@ export function RichField({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [dialog, setDialog] = useState<'draw' | 'formula' | null>(null);
+  const [preview, setPreview] = useState(false);
+  const [previewHtml, setPreviewHtml] = useState(initialHtml);
 
   useEffect(() => {
     const el = ref.current!;
@@ -81,6 +83,7 @@ export function RichField({
   const emit = () => {
     const el = ref.current!;
     const html = serialize(el);
+    setPreviewHtml(html);
     const empty = !el.textContent?.trim() && !el.querySelector('img,audio');
     onChange(html, empty);
   };
@@ -172,6 +175,19 @@ export function RichField({
           <button type="button" className="tool-btn img" title="Visueller Mathe- & Chemie-Formeleditor" onMouseDown={(e) => e.preventDefault()} onClick={() => setDialog('formula')} disabled={busy}>
             ∑ Formel
           </button>
+          <button
+            type="button"
+            className={`tool-btn img${preview ? ' on' : ''}`}
+            aria-pressed={preview}
+            title="Live-Vorschau wie beim Lernen anzeigen"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (!preview && ref.current) setPreviewHtml(serialize(ref.current));
+              setPreview((p) => !p);
+            }}
+          >
+            {preview ? 'Bearbeiten' : 'Vorschau'}
+          </button>
           <input
             ref={fileRef}
             type="file"
@@ -189,7 +205,7 @@ export function RichField({
         id={id}
         ref={ref}
         className="input rich-input"
-        style={{ minHeight }}
+        style={{ minHeight, display: preview ? 'none' : undefined }}
         contentEditable
         suppressContentEditableWarning
         role="textbox"
@@ -225,6 +241,11 @@ export function RichField({
           }
         }}
       />
+      {preview && (
+        <div className="rich-preview" style={{ minHeight }}>
+          {previewHtml.trim() ? <CardContent text={previewHtml} html /> : <span className="muted small">Noch kein Inhalt für die Vorschau.</span>}
+        </div>
+      )}
       <small className="muted rich-hint">Bilder einfügen: „+ Bild“, Strg+V oder hineinziehen – oder mit „Zeichnen“ &amp; „∑ Formel“ ergänzen.</small>
       {error && <div className="form-error">{error}</div>}
       {dialog === 'draw' && (

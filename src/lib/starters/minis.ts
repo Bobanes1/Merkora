@@ -59,9 +59,9 @@ export function buildSqlMini(now: number): Skill {
               bites: [
                 {
                   title: 'Tabellen wie Excel-Blätter mit Bauplan',
-                  text: 'Eine relationale Datenbank speichert Daten in **Tabellen** (z. B. `kurse`): Jede **Spalte** ist eine Eigenschaft (`name`, `fach`, `ects`), jede **Zeile** ein Datensatz. Mit `SELECT` wählst du die Spalten, mit `FROM` die Tabelle.',
-                  analogy: 'Wie ein Filter auf einer großen Excel-Liste: Du blendest erst die unwichtigen Spalten aus und pickst dann genau die passenden Zeilen heraus.',
-                  takeaway: '`SELECT *` holt alle Spalten — besser explizit die gewünschten Spalten nennen.',
+                  text: 'Eine relationale Datenbank speichert Daten in **Tabellen** (z. B. `kurse`): Jede **Spalte** ist eine Eigenschaft (`name`, `fach`, `ects`), jede **Zeile** ein Datensatz. Mit `SELECT` wählst du die Spalten, mit `FROM` die Tabelle – und mit `WHERE` filterst du gezielt nur die Zeilen heraus, die deine Bedingung erfüllen.',
+                  analogy: 'Wie ein Filter auf einer großen Excel-Liste: Du wählst zuerst die passenden Spalten (`SELECT`) und blendest dann mit `WHERE` alle unpassenden Zeilen aus.',
+                  takeaway: '`SELECT` wählt Spalten, `FROM` die Tabelle und `WHERE` filtert die Zeilen.',
                   check: {
                     type: 'choice',
                     q: 'Wofür steht `WHERE` in einer SQL-Abfrage?',
@@ -786,7 +786,7 @@ export function buildNetworkMini(now: number): Skill {
               bites: [
                 {
                   title: 'DNS: Das Telefonbuch des Internets',
-                  text: 'Computer finden sich im Netz nicht über Namen wie `merkora.app`, sondern über numerische **IP-Adressen**. Als allererstes fragt dein Browser deshalb einen **DNS-Server**, welche IP zu diesem Namen gehört.',
+                  text: 'Computer finden sich im Netz nicht über Namen wie `merkora.app`, sondern über numerische **IP-Adressen**. Als allererstes fragt dein Browser deshalb einen **DNS-Server** (*Domain Name System*, das Adressbuch des Internets), welche IP zu diesem Namen gehört.',
                   analogy: 'Wie die Kontaktliste im Handy: Du tippst auf „Lena“ (Domainname), aber im Hintergrund wählt das Netz die eigentliche Telefonnummer (IP).',
                   takeaway: 'Ohne DNS-Auflösung weiß dein Gerät gar nicht, an welche IP das erste Paket geschickt werden soll.',
                   check: {
@@ -803,7 +803,7 @@ export function buildNetworkMini(now: number): Skill {
                 },
                 {
                   title: 'TCP-Handshake & TLS-Verschlüsselung',
-                  text: 'Sobald die IP feststeht, öffnen Client und Server eine verlässliche **TCP-Verbindung** („Hallo — Hallo gehört — Alles klar“, 3-Wege-Handshake). Bei **HTTPS** folgt direkt danach der **TLS-Handshake**: Das Server-Zertifikat wird geprüft und ein geheimer Sitzungsschlüssel ausgehandelt.',
+                  text: 'Sobald die IP feststeht, öffnen Client und Server eine verlässliche **TCP-Verbindung** (*Transmission Control Protocol* = gesicherter Paketaustausch per „Hallo — Hallo gehört — Alles klar“ 3-Wege-Handshake). Bei **HTTPS** folgt direkt danach der **TLS-Handshake** (*Transport Layer Security*): Das Server-Zertifikat wird geprüft und ein geheimer Sitzungsschlüssel ausgehandelt.',
                   pitfall: 'Erst wenn sowohl TCP als auch TLS stehen, sendet der Browser die eigentliche `GET /`-Anfrage — sonst wären URL-Pfad und Cookies unverschlüsselt sichtbar.',
                   takeaway: 'Reihenfolge merken: **DNS → TCP → TLS → HTTP GET**.',
                   check: {
