@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  IconCheck,
   IconClose,
   IconEdit,
   IconFlame,
   IconFolder,
+  IconKey,
+  IconMore,
   IconNote,
-  IconPlay,
   IconSearch,
   IconShuffle,
   IconSparkle,
@@ -18,8 +19,9 @@ import {
 } from '../components/Icons';
 import { DatePicker } from '../components/DatePicker';
 import { Mascot } from '../components/Mascot';
-import { PromptModal } from '../components/Modal';
-import { NoKeyNotice } from '../components/NoKey';
+import { Modal, PromptModal } from '../components/Modal';
+import { SelectMenu } from '../components/SelectMenu';
+import { SkillEmblem, SkillEmblemPicker, SkillProgressRing } from '../components/SkillEmblem';
 import { hasKey } from '../lib/ai';
 import { useT } from '../lib/i18n';
 import { combineMaterialsText, unifiedCourseMaterials } from '../lib/courseDocs';
@@ -29,8 +31,10 @@ import { levelLabel } from '../lib/mockExamCore';
 import { pokeMove, type PokeMove } from '../lib/pipLines';
 import { DOMAIN_LABEL } from '../lib/practice';
 import { materializeSkillBundle } from '../lib/shareBundles';
+import { resolveSkillEmblem, SKILL_EMBLEMS, STARTER_GROUP_LABELS, starterCategoryOf, type StarterCategory } from '../lib/skillIcons';
 import { startMiniSkill, startSkill } from '../lib/skillRun';
 import {
+  bestStreakAll,
   effectiveTargetDate,
   nextLesson,
   pageTopics,
@@ -39,8 +43,10 @@ import {
   skillProgress,
   skillStreak,
   skillToday,
+  sortSkills,
   stageReady,
   type Skill,
+  type SkillSortMode,
 } from '../lib/skills';
 import { installStarterSkill, STARTER_SKILLS, type StarterSkillMeta } from '../lib/starterSkills';
 import { addSkill, deleteSkill, setSettings, updateSkill, useData, type DeckFile } from '../lib/store';
@@ -87,8 +93,15 @@ export default function Skills() {
   const [myQuery, setMyQuery] = useState('');
   const [myStatus, setMyStatus] = useState<SkillStatusFilter>('all');
   const [courseFilter, setCourseFilter] = useState<string>('');
+  const [sortBy, setSortBy] = useState<SkillSortMode>('recent');
+  const [starterFilter, setStarterFilter] = useState<'all' | StarterCategory>('all');
+  const [builderOptsOpen, setBuilderOptsOpen] = useState(false);
   const [renaming, setRenaming] = useState<Skill | null>(null);
+  const [iconSkill, setIconSkill] = useState<Skill | null>(null);
   const [onboard, setOnboard] = useState(() => !st.skillOnboarded && skills.length === 0);
+  useEffect(() => {
+    document.title = 'Skills – Merkora';
+  }, []);
 
   const seed = useMemo(todaySeed, []);
   const [skillPage, setSkillPage] = useState(0);
@@ -112,6 +125,8 @@ export default function Skills() {
   const withGoal = (lv: string) => (st.skillGoal ? [lv, `Ziel: ${GOAL_LABEL[st.skillGoal]}`].filter(Boolean).join(' – ') : lv);
 
   const [material, setMaterial] = useState('');
+  const [fileTexts, setFileTexts] = useState<Record<string, string>>({});
+  const [courseMaterialText, setCourseMaterialText] = useState('');
   const [fileNote, setFileNote] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [dropOver, setDropOver] = useState(false);
@@ -130,26 +145,23 @@ export default function Skills() {
     return data.courses.filter((c) => ids.has(c.id));
   }, [skills, data.courses]);
 
-  const continueSkill = useMemo(() => {
-    const aiOk = hasKey();
-    const active = [...skills]
-      .filter((s) => s.status === 'active' && !skillComplete(s, aiOk))
-      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-    return active[0] ?? null;
-  }, [skills]);
+  const todayDoneTotal = useMemo(
+    () => skills.reduce((sum, s) => sum + skillToday(s).done, 0),
+    [skills],
+  );
+  const bestStreak = useMemo(() => bestStreakAll(skills), [skills]);
 
   const filterAndSort = (list: Skill[]) => {
     const q = myQuery.trim().toLocaleLowerCase('de');
     const aiOk = hasKey();
-    return list
-      .filter((s) => {
-        if (courseFilter && s.courseId !== courseFilter) return false;
-        if (q && !`${s.title} ${s.topic} ${DOMAIN_LABEL[s.domain]}`.toLocaleLowerCase('de').includes(q)) return false;
-        if (myStatus === 'all') return true;
-        const isDone = skillComplete(s, aiOk);
-        return myStatus === 'done' ? isDone : !isDone;
-      })
-      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
+    const filtered = list.filter((s) => {
+      if (courseFilter && s.courseId !== courseFilter) return false;
+      if (q && !`${s.title} ${s.topic} ${DOMAIN_LABEL[s.domain]}`.toLocaleLowerCase('de').includes(q)) return false;
+      if (myStatus === 'all') return true;
+      const isDone = skillComplete(s, aiOk);
+      return myStatus === 'done' ? isDone : !isDone;
+    });
+    return sortSkills(filtered, sortBy, data.exams ?? [], aiOk);
   };
 
   const allBig = skills.filter((s) => !s.mini);
@@ -160,7 +172,14 @@ export default function Skills() {
   const start = () => {
     if (!topic.trim() || !hasKey()) return;
     setSettings({ skillLevel: level });
-    const id = startSkill(topic, withGoal(level), material, {
+    const combinedMaterial = [
+      material.trim(),
+      courseMaterialText.trim(),
+      ...files.map((f) => fileTexts[f.name]?.trim()).filter(Boolean),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    const id = startSkill(topic, withGoal(level), combinedMaterial, {
       courseId: linkedCourseId || undefined,
       files: linkedFiles.length ? linkedFiles : undefined,
       targetDate: targetDate || undefined,
@@ -184,25 +203,27 @@ export default function Skills() {
     if (!selectedCourse || !selectedCourseMats.length) return;
     const text = combineMaterialsText(selectedCourseMats, 60000);
     const dfs = selectedCourseMats.map((m) => materialAsDeckFile(m)).filter((f): f is DeckFile => f !== null);
-    if (text) setMaterial((m) => [m, text].filter(Boolean).join('\n\n'));
+    if (text) setCourseMaterialText(text);
     if (dfs.length) setLinkedFiles((cur) => [...cur.filter((x) => !dfs.some((d) => d.id === x.id)), ...dfs]);
     if (!topic.trim()) setTopic(selectedCourse.name);
     setFileNote(`${selectedCourseMats.length} ${selectedCourseMats.length === 1 ? 'Datei / Notiz' : 'Dateien & Notizen'} aus „${selectedCourse.name}“ übernommen.`);
   };
 
   const onFiles = async (list: FileList | null) => {
-    const texts: string[] = [];
+    const addedTexts: Record<string, string> = {};
+    let okCount = 0;
     for (const f of Array.from(list ?? [])) {
       try {
-        texts.push(await readFileText(f));
+        addedTexts[f.name] = await readFileText(f);
         setFiles((x) => [...x.filter((y) => y.name !== f.name), f]);
+        okCount++;
       } catch (e) {
         setFileNote(`${f.name}: ${(e as Error).message}`);
       }
     }
-    if (texts.length) {
-      setMaterial((m) => [m, ...texts].filter(Boolean).join('\n\n'));
-      setFileNote(`${texts.length} ${texts.length === 1 ? 'Datei' : 'Dateien'} übernommen.`);
+    if (okCount) {
+      setFileTexts((cur) => ({ ...cur, ...addedTexts }));
+      setFileNote(`${okCount} ${okCount === 1 ? 'Datei' : 'Dateien'} angehängt.`);
     }
   };
 
@@ -234,17 +255,360 @@ export default function Skills() {
     pokeTimer.current = window.setTimeout(() => setPoke((p) => (p && p.n === n ? { ...p, active: false } : p)), 1500);
   };
 
+  const aiOk = hasKey();
+  const hasBuilderOpts = Boolean(linkedCourseId || targetDate || material.trim());
+
   const pipSay = topic.trim()
     ? `Klingt spannend – soll ich dir einen Lernpfad zu „${topic.trim()}“ bauen?`
-    : mainTab === 'mine' && continueSkill
-      ? `Mach weiter bei „${continueSkill.title}“ – ich feuere dich an!`
-      : skills.length > 0
-        ? 'Schön dich zu sehen! Übe an einem Skill weiter oder starte etwas Neues.'
-        : 'Starte sofort mit einem kostenlosen Starter-Skill oder erstelle deinen eigenen aus Vorlesungsfolien!';
+    : mainTab === 'mine'
+      ? todayDoneTotal > 0
+        ? `Heute schon ${todayDoneTotal} ${todayDoneTotal === 1 ? 'Aufgabe' : 'Aufgaben'} gelöst – weiter so!`
+        : bestStreak >= 2
+          ? `${bestStreak} Tage am Stück drangeblieben – stark!`
+          : 'Schön dich zu sehen! Wähle einen Skill oder entdecke etwas Neues.'
+      : aiOk
+        ? 'Erstelle deinen Lernpfad aus Vorlesungsfolien oder probiere einen Starter-Skill.'
+        : 'Such dir einen Offline-Starter-Skill aus – jeder hat sein eigenes Thema & Labor!';
 
-  const starterFull = STARTER_SKILLS.filter((s) => !s.mini);
-  const starterMini = STARTER_SKILLS.filter((s) => s.mini);
+  const starterFull = STARTER_SKILLS.filter(
+    (s) => !s.mini && (starterFilter === 'all' || starterCategoryOf(s.id) === starterFilter),
+  );
+  const starterMini = STARTER_SKILLS.filter(
+    (s) => s.mini && (starterFilter === 'all' || starterCategoryOf(s.id) === starterFilter),
+  );
   const existingStarterIds = new Set(skills.map((s) => s.id));
+
+  const previewEmblem = topic.trim() ? resolveSkillEmblem({ title: topic, topic }) : SKILL_EMBLEMS.compass;
+  const activeOptCount =
+    (linkedCourseId ? 1 : 0) +
+    (targetDate ? 1 : 0) +
+    (material.trim() ? 1 : 0);
+
+  const studioSection = (
+    <section
+      key="studio"
+      className={`panel sk-studio${dropOver ? ' over' : ''}`}
+      style={{
+        ['--studio-accent' as string]: previewEmblem.color,
+        ['--studio-from' as string]: previewEmblem.bgFrom,
+        ['--studio-to' as string]: previewEmblem.bgTo,
+      } as CSSProperties}
+      onDragOver={(e) => (e.preventDefault(), setDropOver(true))}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOver(false);
+      }}
+      onDrop={onDropFiles}
+    >
+      <div className="sk-studio-head">
+        <div className="sk-studio-head-copy">
+          <span className="sk-studio-eyebrow">
+            <IconSparkle size={12} /> KI-Lernpfad-Planer
+          </span>
+          <h2>Eigenen Skill erstellen</h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            Gib ein Thema ein oder ziehe deine Vorlesungsfolien direkt hinein.
+          </p>
+        </div>
+        {!aiOk && (
+          <Link to="/settings#ki" className="sk-studio-key-pill">
+            <IconKey size={13} /> API-Key einrichten ›
+          </Link>
+        )}
+      </div>
+
+      <div className="sk-composer">
+        <div className="sk-composer-main">
+          <SkillEmblem emblem={previewEmblem} size={40} />
+          <input
+            ref={topicInputRef}
+            className="sk-composer-input"
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && start()}
+            placeholder="Was möchtest du meistern? z. B. Lineare Algebra, BGB AT, Python …"
+            aria-label="Thema"
+          />
+          <button type="button" className="sk-composer-go" onClick={start} disabled={!topic.trim() || !aiOk}>
+            <IconSparkle size={14} /> Planen
+          </button>
+        </div>
+
+        <div className="sk-composer-rail">
+          <div className="sk-composer-tools">
+            <label className="sk-composer-tool" title="Vorlesungsfolien, PDF oder Word anhängen">
+              <IconUpload size={13} /> Folien / PDF
+              <input type="file" multiple accept={MATERIAL_ACCEPT} hidden onChange={(e) => void onFiles(e.target.files)} />
+            </label>
+            <button
+              type="button"
+              className={`sk-composer-tool${builderOptsOpen ? ' on' : ''}`}
+              aria-expanded={builderOptsOpen}
+              onClick={() => setBuilderOptsOpen((o) => !o)}
+            >
+              <IconEdit size={13} /> Optionen
+              {activeOptCount > 0 && <span className="sk-opts-badge">{activeOptCount}</span>}
+            </button>
+          </div>
+          {dropOver ? (
+            <span className="sk-drop-active">Dateien hier loslassen …</span>
+          ) : (
+            <span className="muted small sk-drop-hint">PDF / Folien per Drag &amp; Drop</span>
+          )}
+        </div>
+      </div>
+
+      {(fileNote || files.length > 0 || linkedFiles.length > 0) && (
+        <div className="sk-files-wrap">
+          {fileNote && <small className="muted">{fileNote}</small>}
+          {(files.length > 0 || linkedFiles.length > 0) && (
+            <ul className="skill-file-list">
+              {linkedFiles.map((f) => (
+                <li key={f.id}>
+                  <IconNote size={14} /> <span className="grow">{f.name}</span>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label={`${f.name} entfernen`}
+                    onClick={() =>
+                      setLinkedFiles((x) => {
+                        const next = x.filter((y) => y.id !== f.id);
+                        if (next.length === 0) setCourseMaterialText('');
+                        return next;
+                      })
+                    }
+                  >
+                    <IconClose size={12} />
+                  </button>
+                </li>
+              ))}
+              {files.map((f) => (
+                <li key={f.name}>
+                  <IconNote size={14} /> <span className="grow">{f.name}</span>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label={`${f.name} entfernen`}
+                    onClick={() => {
+                      setFiles((x) => x.filter((y) => y !== f));
+                      setFileTexts((cur) => {
+                        const next = { ...cur };
+                        delete next[f.name];
+                        return next;
+                      });
+                    }}
+                  >
+                    <IconClose size={12} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {builderOptsOpen && (
+        <div className="sk-studio-opts">
+          <div className="sk-uni-grid">
+            <div className="sk-uni-field">
+              <span className="small muted">Fach / Modul verknüpfen</span>
+              <div className="sk-inline-row">
+                <SelectMenu
+                  value={linkedCourseId}
+                  ariaLabel="Fach oder Modul wählen"
+                  options={[
+                    { value: '', label: 'Keinem Modul zugeordnet' },
+                    ...data.courses.map((c, idx) => ({
+                      value: c.id,
+                      label: c.name,
+                      dotColor: `var(--c${(idx % 6) + 1})`,
+                    })),
+                  ]}
+                  onChange={setLinkedCourseId}
+                />
+                {selectedCourseMats.length > 0 && (
+                  <button type="button" className="btn outline sm" onClick={pullCourseMaterials} title="Alle Skripte & PDFs des Moduls direkt übernehmen">
+                    <IconFolder size={14} /> Material ({selectedCourseMats.length})
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="sk-uni-field">
+              <span className="small muted">Ziel- / Prüfungsdatum (optional)</span>
+              <DatePicker
+                value={targetDate}
+                min={dayKey(Date.now())}
+                placeholder="Zieldatum wählen"
+                ariaLabel="Ziel- oder Prüfungsdatum"
+                onChange={setTargetDate}
+              />
+            </div>
+
+            <label className="sk-uni-field">
+              <span className="small muted">Bildungsniveau</span>
+              <input
+                className="input"
+                value={level}
+                onChange={(e) => setLevel(e.target.value)}
+                placeholder="z. B. Studium 2. Sem., Gymnasium …"
+                aria-label="Bildungsniveau"
+              />
+            </label>
+          </div>
+          <textarea
+            id="skill-material"
+            className="input"
+            style={{ marginTop: 10 }}
+            rows={3}
+            value={material}
+            onChange={(e) => setMaterial(e.target.value)}
+            placeholder="Optional: Eigene Notizen, Schwerpunkte oder Prüfungsfragen …"
+          />
+        </div>
+      )}
+
+      {aiOk ? (
+        <div className="sk-studio-ideas">
+          <div className="sk-studio-ideas-top">
+            <CatFilter value={skillCat} onChange={setSkillCat} label="Themen filtern" />
+            <button type="button" className="btn ghost sm" onClick={() => setSkillPage((x) => x + 1)} title="Andere Themen vorschlagen">
+              <IconShuffle size={13} /> Andere Ideen
+            </button>
+          </div>
+          <div className="chips">
+            {examples.map((e) => (
+              <button key={e} type="button" className={`chip${topic === e ? ' on' : ''}`} onClick={() => setTopic(e)}>
+                {e}
+              </button>
+            ))}
+          </div>
+          {picked && (
+            <p className="skill-idea-info">
+              <span className="skill-cat-badge">{CAT_LABEL[picked.cat]}</span> {picked.info}
+            </p>
+          )}
+          {!onboard && (
+            <div className="skill-new-foot">
+              <button type="button" className="link-btn small" onClick={() => setOnboard(true)}>
+                Interessen ändern
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="sk-studio-preview-row">
+          <span className="muted small">Zum Ausprobieren:</span>
+          {['Lineare Algebra', 'BGB AT', 'Zellbiologie', 'Machine Learning'].map((sample) => (
+            <button
+              key={sample}
+              type="button"
+              className={`tag${topic === sample ? ' on' : ''}`}
+              onClick={() => setTopic(sample)}
+            >
+              {sample}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+
+  const showcaseSection = (
+    <section key="showcase" className="sk-showcase">
+      <div className="sk-showcase-head">
+        <div>
+          <div className="sk-starter-title-row">
+            <h2>Sofort starten – kostenlos &amp; offline</h2>
+            <span className="sk-free-pill">Ohne API-Key</span>
+          </div>
+          <p className="muted small" style={{ margin: '2px 0 0' }}>
+            Kuratierte Lernpfade mit eigenem Symbol, interaktiven Laboren, Code-Tests und Grafiken.
+          </p>
+        </div>
+        <div className="sk-showcase-cats" role="group" aria-label="Starter-Skills filtern">
+          {(['all', 'tech', 'mint', 'knowledge'] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              className={`tag${starterFilter === cat ? ' on' : ''}`}
+              aria-pressed={starterFilter === cat}
+              onClick={() => setStarterFilter(cat)}
+            >
+              {STARTER_GROUP_LABELS[cat]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {starterFull.length > 0 && (
+        <div className="sk-showcase-grid">
+          {starterFull.map((meta) => {
+            const added = existingStarterIds.has(meta.id);
+            const emblem = resolveSkillEmblem({ id: meta.id, title: meta.title, domain: meta.domain });
+            return (
+              <button
+                key={meta.id}
+                type="button"
+                className="sk-showcase-card"
+                style={{ ['--emblem-color' as string]: emblem.color } as CSSProperties}
+                onClick={() => launchStarter(meta)}
+              >
+                <div className="sk-showcase-card-top">
+                  <SkillEmblem emblem={emblem} size={46} />
+                  <div className="sk-showcase-badges">
+                    <span className="sk-feature-pill">{meta.badge}</span>
+                    <small className="muted">{meta.minutes}</small>
+                  </div>
+                </div>
+                <div className="sk-showcase-card-body">
+                  <h3>{meta.title}</h3>
+                  <p className="muted small">{meta.desc}</p>
+                </div>
+                <div className="sk-showcase-card-foot">
+                  <span className="sk-mini-tag">{meta.highlights[0]}</span>
+                  <span className="sk-mini-showcase-cta">{added ? 'Öffnen ›' : 'Los geht\u2019s ›'}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {starterMini.length > 0 && (
+        <div className="sk-mini-showcase-wrap">
+          <div className="sk-group-head">
+            <h3>15-Minuten Mini-Abenteuer</h3>
+            <span className="sk-group-count">{starterMini.length}</span>
+          </div>
+          <div className="sk-mini-showcase-grid">
+            {starterMini.map((meta) => {
+              const added = existingStarterIds.has(meta.id);
+              const emblem = resolveSkillEmblem({ id: meta.id, title: meta.title, domain: meta.domain });
+              return (
+                <button
+                  key={meta.id}
+                  type="button"
+                  className="sk-mini-showcase-card"
+                  style={{ ['--emblem-color' as string]: emblem.color } as CSSProperties}
+                  onClick={() => launchStarter(meta)}
+                >
+                  <SkillEmblem emblem={emblem} size={38} />
+                  <div className="sk-mini-showcase-copy">
+                    <div className="sk-mini-showcase-row">
+                      <b>{meta.title}</b>
+                      <small className="muted">{meta.minutes}</small>
+                    </div>
+                    <small className="muted">{meta.desc}</small>
+                  </div>
+                  <span className="sk-mini-showcase-cta">{added ? 'Öffnen ›' : 'Los ›'}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
 
   return (
     <div className="page skills-page">
@@ -295,30 +659,30 @@ export default function Skills() {
             >
               <IconSparkle size={14} /> Entdecken &amp; Neu
             </button>
-            <label className="btn ghost sm" style={{ cursor: 'pointer' }} title="Geteiltes Skill-Paket (.merkora-skill) importieren">
-              <IconUpload size={14} /> Importieren
-              <input
-                type="file"
-                accept=".merkora-skill,.json"
-                hidden
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (!f) return;
-                  void f.text().then((txt) => {
-                    try {
-                      const sk = materializeSkillBundle(JSON.parse(txt));
-                      addSkill(sk);
-                      notify(`Skill „${sk.title}“ importiert`);
-                      navigate(`/skills/${sk.id}`);
-                    } catch (err) {
-                      notify(`Import fehlgeschlagen: ${(err as Error).message}`);
-                    }
-                  });
-                }}
-              />
-            </label>
           </div>
+          <label className="btn ghost sm sk-import-btn" style={{ cursor: 'pointer' }} title="Geteiltes Skill-Paket (.merkora-skill) importieren">
+            <IconUpload size={14} /> Importieren
+            <input
+              type="file"
+              accept=".merkora-skill,.json"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                void f.text().then((txt) => {
+                  try {
+                    const sk = materializeSkillBundle(JSON.parse(txt));
+                    addSkill(sk);
+                    notify(`Skill „${sk.title}“ importiert`);
+                    navigate(`/skills/${sk.id}`);
+                  } catch (err) {
+                    notify(`Import fehlgeschlagen: ${(err as Error).message}`);
+                  }
+                });
+              }}
+            />
+          </label>
         </div>
       </header>
 
@@ -327,7 +691,7 @@ export default function Skills() {
         <div className="sk-mine-wrap">
           {skills.length === 0 ? (
             <section className="panel sk-empty">
-              <Mascot who="pip" mood="wave" size={88} />
+              <SkillEmblem emblem={SKILL_EMBLEMS.compass} size={54} />
               <h2>Noch keine eigenen Skills</h2>
               <p className="muted">
                 Starte direkt einen kostenlosen Offline-Starter-Skill (ohne API-Key) oder plane mit Pip deinen eigenen Lernpfad aus Skripten &amp; Folien.
@@ -340,7 +704,7 @@ export default function Skills() {
             </section>
           ) : (
             <>
-              {/* Search, Status & Course Filter Bar */}
+              {/* Search, Status, Course, Subtle Today Pill & Sort Bar */}
               <div className="sk-filter-bar">
                 <div className="lib-search sk-search">
                   <IconSearch size={15} />
@@ -390,18 +754,44 @@ export default function Skills() {
                     </>
                   )}
                 </div>
+
+                <div className="sk-filter-right">
+                  {todayDoneTotal > 0 && <span className="sk-kpi-pill">Heute: {todayDoneTotal}</span>}
+                  {bestStreak >= 2 && (
+                    <span className="sk-kpi-pill streak">
+                      <IconFlame size={12} /> {bestStreak} T.
+                    </span>
+                  )}
+                  {skills.length >= 2 && (
+                    <SelectMenu
+                      compact
+                      className="sk-sort-select"
+                      ariaLabel="Skills sortieren"
+                      value={sortBy}
+                      options={[
+                        { value: 'recent', label: 'Zuletzt gelernt' },
+                        { value: 'progress', label: 'Fortschritt' },
+                        { value: 'due', label: 'Nächster Termin' },
+                        { value: 'title', label: 'A–Z' },
+                      ]}
+                      onChange={(v) => setSortBy(v as SkillSortMode)}
+                    />
+                  )}
+                </div>
               </div>
 
               {allBig.length > 0 && (
-                <section className="panel">
-                  <h2>
-                    Deine Lernpfade{' '}
-                    {big.length !== allBig.length && <small className="muted">({big.length}/{allBig.length})</small>}
-                  </h2>
+                <section className="sk-group">
+                  <div className="sk-group-head">
+                    <h2>Deine Lernpfade</h2>
+                    <span className="sk-group-count">
+                      {big.length !== allBig.length ? `${big.length}/${allBig.length}` : allBig.length}
+                    </span>
+                  </div>
                   {big.length > 0 ? (
                     <div className="skill-grid">
                       {big.map((s) => (
-                        <SkillTile key={s.id} skill={s} onRename={() => setRenaming(s)} />
+                        <SkillTile key={s.id} skill={s} onRename={() => setRenaming(s)} onPickIcon={() => setIconSkill(s)} />
                       ))}
                     </div>
                   ) : (
@@ -411,15 +801,17 @@ export default function Skills() {
               )}
 
               {allSmall.length > 0 && (
-                <section className="panel">
-                  <h2>
-                    Mini-Skills{' '}
-                    {small.length !== allSmall.length && <small className="muted">({small.length}/{allSmall.length})</small>}
-                  </h2>
+                <section className="sk-group">
+                  <div className="sk-group-head">
+                    <h2>Mini-Skills</h2>
+                    <span className="sk-group-count">
+                      {small.length !== allSmall.length ? `${small.length}/${allSmall.length}` : allSmall.length}
+                    </span>
+                  </div>
                   {small.length > 0 ? (
                     <div className="skill-grid">
                       {small.map((s) => (
-                        <SkillTile key={s.id} skill={s} onRename={() => setRenaming(s)} />
+                        <SkillTile key={s.id} skill={s} onRename={() => setRenaming(s)} onPickIcon={() => setIconSkill(s)} />
                       ))}
                     </div>
                   ) : (
@@ -435,7 +827,7 @@ export default function Skills() {
       {/* TAB 2: ENTDECKEN & NEU */}
       {mainTab === 'discover' && (
         <div className="sk-discover-wrap">
-          {hasKey() && onboard && (
+          {aiOk && onboard && (
             <SkillOnboard
               onDone={(lv) => {
                 setOnboard(false);
@@ -446,241 +838,11 @@ export default function Skills() {
             />
           )}
 
-          {/* 1. Prominent Uni / School AI Skill Builder */}
-          <section className="panel skill-new">
-            <div className="mini-head">
-              <h2>Eigenen Lernpfad planen (aus Thema oder Vorlesung)</h2>
-              {hasKey() && (
-                <button type="button" className="btn ghost sm" onClick={() => setSkillPage((x) => x + 1)} title="Andere Themen vorschlagen">
-                  <IconShuffle size={14} /> Andere Ideen
-                </button>
-              )}
-            </div>
-
-            {!hasKey() && <NoKeyNotice compact />}
-
-            <div className="input-row">
-              <input
-                ref={topicInputRef}
-                className="input"
-                value={topic}
-                onChange={(e) => setTopic(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && start()}
-                placeholder="Was willst du können? (z. B. Lineare Algebra, BGB AT, Python …)"
-                aria-label="Thema"
-              />
-              <button type="button" className="btn outline" onClick={start} disabled={!topic.trim() || !hasKey()}>
-                <IconSparkle size={16} /> Lernpfad planen
-              </button>
-            </div>
-
-            {/* Compact Dropzone for Lecture Slides / PDFs / Word */}
-            <div
-              className={`sk-dropzone${dropOver ? ' over' : ''}`}
-              onDragOver={(e) => (e.preventDefault(), setDropOver(true))}
-              onDragLeave={() => setDropOver(false)}
-              onDrop={onDropFiles}
-            >
-              <div className="sk-drop-copy">
-                <IconUpload size={16} />
-                <div>
-                  <b>Vorlesungsfolien, PDF oder Word direkt hier ablegen</b>
-                  <small className="muted">Oder Dateien wählen — der Lernpfad richtet sich dann exakt nach deinem Stoff.</small>
-                </div>
-              </div>
-              <label className="btn outline sm">
-                <IconUpload size={14} /> Dateien wählen
-                <input type="file" multiple accept={MATERIAL_ACCEPT} hidden onChange={(e) => void onFiles(e.target.files)} />
-              </label>
-            </div>
-
-            {(fileNote || files.length > 0 || linkedFiles.length > 0) && (
-              <div className="sk-files-wrap">
-                {fileNote && <small className="muted">{fileNote}</small>}
-                {(files.length > 0 || linkedFiles.length > 0) && (
-                  <ul className="skill-file-list">
-                    {linkedFiles.map((f) => (
-                      <li key={f.id}>
-                        <IconNote size={14} /> <span className="grow">{f.name}</span>
-                        <button type="button" className="icon-btn sm" aria-label={`${f.name} entfernen`} onClick={() => setLinkedFiles((x) => x.filter((y) => y.id !== f.id))}>
-                          <IconClose size={12} />
-                        </button>
-                      </li>
-                    ))}
-                    {files.map((f) => (
-                      <li key={f.name}>
-                        <IconNote size={14} /> <span className="grow">{f.name}</span>
-                        <button type="button" className="icon-btn sm" aria-label={`${f.name} entfernen`} onClick={() => setFiles((x) => x.filter((y) => y !== f))}>
-                          <IconClose size={12} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-
-            <details className="skill-more">
-              <summary>
-                Optionen: Modul, Prüfungsdatum, Niveau &amp; eigene Notizen
-                {(linkedCourseId || targetDate || level.trim() || material.trim()) && <span className="badge" style={{ marginLeft: 8 }}>Aktiv</span>}
-              </summary>
-              <div className="sk-uni-grid" style={{ marginTop: 10 }}>
-                <label className="sk-uni-field">
-                  <span className="small muted">Fach / Modul verknüpfen</span>
-                  <div className="sk-inline-row">
-                    <select
-                      className="input"
-                      value={linkedCourseId}
-                      onChange={(e) => setLinkedCourseId(e.target.value)}
-                      aria-label="Fach oder Modul wählen"
-                    >
-                      <option value="">Keinem Modul zugeordnet</option>
-                      {data.courses.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                    {selectedCourseMats.length > 0 && (
-                      <button type="button" className="btn outline sm" onClick={pullCourseMaterials} title="Alle Skripte & PDFs des Moduls direkt übernehmen">
-                        <IconFolder size={14} /> Material ({selectedCourseMats.length})
-                      </button>
-                    )}
-                  </div>
-                </label>
-
-                <div className="sk-uni-field">
-                  <span className="small muted">Ziel- / Prüfungsdatum (optional)</span>
-                  <DatePicker
-                    value={targetDate}
-                    min={dayKey(Date.now())}
-                    placeholder="Zieldatum wählen"
-                    ariaLabel="Ziel- oder Prüfungsdatum"
-                    onChange={setTargetDate}
-                  />
-                </div>
-
-                <label className="sk-uni-field">
-                  <span className="small muted">Bildungsniveau</span>
-                  <input
-                    className="input"
-                    value={level}
-                    onChange={(e) => setLevel(e.target.value)}
-                    placeholder="z. B. Studium 2. Sem., Gymnasium …"
-                    aria-label="Bildungsniveau"
-                  />
-                </label>
-              </div>
-              <textarea
-                id="skill-material"
-                className="input"
-                style={{ marginTop: 10 }}
-                rows={3}
-                value={material}
-                onChange={(e) => setMaterial(e.target.value)}
-                placeholder="Optional: Skript-Ausschnitt, Themenliste oder Prüfungsfragen direkt einfügen …"
-              />
-            </details>
-
-            {hasKey() && (
-              <>
-                <CatFilter value={skillCat} onChange={setSkillCat} label="Themen filtern" />
-                <div className="chips">
-                  {examples.map((e) => (
-                    <button key={e} type="button" className={`chip${topic === e ? ' on' : ''}`} onClick={() => setTopic(e)}>
-                      {e}
-                    </button>
-                  ))}
-                </div>
-                {picked && (
-                  <p className="skill-idea-info">
-                    <span className="skill-cat-badge">{CAT_LABEL[picked.cat]}</span> {picked.info}
-                  </p>
-                )}
-                {!onboard && (
-                  <div className="skill-new-foot">
-                    <button type="button" className="link-btn small" onClick={() => setOnboard(true)}>
-                      Interessen ändern
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-
-          {/* 2. Offline Starter Skills & Mini-Starters (100% free, 0 API key needed) */}
-          <section className="panel sk-starters">
-            <div className="mini-head">
-              <div>
-                <div className="sk-starter-title-row">
-                  <h2>Sofort starten — ohne API-Key</h2>
-                  <span className="sk-free-pill">Komplett offline spielbar</span>
-                </div>
-                <p className="muted small" style={{ margin: '2px 0 0' }}>
-                  Handverlesene Lernpfade mit echtem Python/SQL-Code, Logik-Labor, Mathe-Laboren &amp; Börsen-Szenarien.
-                </p>
-              </div>
-            </div>
-
-            <div className="sk-starter-grid">
-              {starterFull.map((meta) => {
-                const added = existingStarterIds.has(meta.id);
-                return (
-                  <div key={meta.id} className="sk-starter-card" data-domain={meta.domain}>
-                    <div className="sk-starter-top">
-                      <span className={'badge ' + meta.domain} data-domain={meta.domain}>
-                        {DOMAIN_LABEL[meta.domain]}
-                      </span>
-                      <span className="sk-pill muted">{meta.minutes}</span>
-                    </div>
-                    <b>{meta.title}</b>
-                    <p className="muted small" style={{ margin: 0 }}>{meta.desc}</p>
-                    <div className="sk-starter-tags">
-                      {meta.highlights.map((h) => (
-                        <span key={h} className="sk-mini-tag">{h}</span>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      className={`btn sm ${added ? 'outline' : 'primary'}`}
-                      onClick={() => launchStarter(meta)}
-                    >
-                      {added ? <><IconCheck size={13} /> Weiterlernen</> : <><IconPlay size={13} /> Sofort starten</>}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="sk-mini-starters">
-              <small className="muted"><b>Mini-Starter (10–15 Min., ohne Key):</b></small>
-              <div className="sk-mini-starter-grid">
-                {starterMini.map((meta) => {
-                  const added = existingStarterIds.has(meta.id);
-                  return (
-                    <button
-                      key={meta.id}
-                      type="button"
-                      className="sk-mini-starter-card"
-                      onClick={() => launchStarter(meta)}
-                    >
-                      <div className="sk-starter-top">
-                        <span className={'badge ' + meta.domain} data-domain={meta.domain}>{DOMAIN_LABEL[meta.domain]}</span>
-                        <small className="muted">{meta.minutes}</small>
-                      </div>
-                      <b>{meta.title}</b>
-                      <small className="muted">{meta.desc}</small>
-                      <span className="sk-mini-cta">{added ? 'Öffnen ›' : 'Direkt loslegen ›'}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
+          {studioSection}
+          {showcaseSection}
 
           {/* 3. AI Mini-Skills (20 Min.) */}
-          {hasKey() && (
+          {aiOk && (
             <section className="panel mini-new">
               <div className="mini-head">
                 <div className="grow">
@@ -693,14 +855,17 @@ export default function Skills() {
               </div>
               <CatFilter value={miniCat} onChange={setMiniCat} label="Mini-Skills filtern" />
               <div className="mini-cards">
-                {minis.map((m) => (
-                  <button key={m} type="button" className="mini-card" onClick={() => startMini(m)}>
-                    <IconSparkle size={16} />
-                    <b>{m}</b>
-                    {ideaOf(m) && <span className="mini-teaser">{ideaOf(m)!.info}</span>}
-                    <small>Los geht's ›</small>
-                  </button>
-                ))}
+                {minis.map((m) => {
+                  const emblem = resolveSkillEmblem({ title: m, topic: m });
+                  return (
+                    <button key={m} type="button" className="mini-card" onClick={() => startMini(m)}>
+                      <SkillEmblem emblem={emblem} size={34} />
+                      <b>{m}</b>
+                      {ideaOf(m) && <span className="mini-teaser">{ideaOf(m)!.info}</span>}
+                      <small>Los geht&apos;s ›</small>
+                    </button>
+                  );
+                })}
               </div>
               <div className="input-row mini-own">
                 <input
@@ -731,93 +896,248 @@ export default function Skills() {
           }}
         />
       )}
+
+      {iconSkill && (
+        <Modal title={`Symbol für „${iconSkill.title}“`} onClose={() => setIconSkill(null)}>
+          <SkillEmblemPicker
+            value={resolveSkillEmblem(iconSkill).id}
+            onSelect={(id) => {
+              updateSkill(iconSkill.id, { icon: id });
+              setIconSkill(null);
+              notify('Skill-Symbol geändert');
+            }}
+          />
+        </Modal>
+      )}
     </div>
   );
 }
 
-function SkillTile({ skill, onRename }: { skill: Skill; onRename: () => void }) {
+function SkillTile({ skill, onRename, onPickIcon }: { skill: Skill; onRename: () => void; onPickIcon: () => void }) {
   const data = useData();
   const aiOk = hasKey();
   const p = skillProgress(skill);
   const cp = skillCompletionProgress(skill, aiOk);
+  const pct = Math.round(cp.share * 100);
+  const isDone = skillComplete(skill, aiOk);
   const next = nextLesson(skill);
   const nextTest = !skill.mini ? skill.stages.find((st) => stageReady(st) && !st.passed) : undefined;
-  const nextProj = !skill.mini ? skill.stages.find((st) => st.passed && !st.project?.done && !st.projectSkipped && (Boolean(st.project) || aiOk)) : undefined;
+  const nextProj = !skill.mini
+    ? skill.stages.find((st) => st.passed && !st.project?.done && !st.projectSkipped && (Boolean(st.project) || aiOk))
+    : undefined;
   const course = skill.courseId ? data.courses.find((c) => c.id === skill.courseId) : undefined;
   const dueDate = effectiveTargetDate(skill, data.exams ?? []);
+  const emblem = resolveSkillEmblem(skill);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const updatePos = useCallback(() => {
+    const btn = btnRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const width = 186;
+    const menuH = menuRef.current?.offsetHeight ?? 168;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const spaceBelow = vh - rect.bottom - 8;
+    const top =
+      spaceBelow >= menuH || spaceBelow >= rect.top - 8
+        ? Math.min(rect.bottom + 6, vh - menuH - 8)
+        : Math.max(8, rect.top - menuH - 6);
+    const left = Math.max(8, Math.min(rect.right - width, vw - width - 8));
+    setMenuPos({ left, top: Math.max(8, top) });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (menuOpen) updatePos();
+  }, [menuOpen, updatePos]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (btnRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setMenuOpen(false);
+        btnRef.current?.focus();
+      }
+    };
+    const onRepos = () => updatePos();
+    document.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', onRepos);
+    window.addEventListener('scroll', onRepos, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', onRepos);
+      window.removeEventListener('scroll', onRepos, true);
+    };
+  }, [menuOpen, updatePos]);
+
+  const togglePin = () => {
+    const nextPin = skill.pinned ? undefined : true;
+    updateSkill(skill.id, { pinned: nextPin });
+    notify(nextPin ? 'Skill angeheftet' : 'Skill gelöst');
+  };
+
   return (
-    <Link to={`/skills/${skill.id}`} className={`skill-tile${skill.pinned ? ' pinned' : ''}`} data-domain={skill.domain}>
-      <div className="skill-tile-top">
-        <span className="tile-badges">
-          <span className={'badge ' + skill.domain} data-domain={skill.domain}>{DOMAIN_LABEL[skill.domain]}</span>
-          {skill.mini && <span className="badge mini-badge">Mini</span>}
-          {course && <span className="badge course-badge">{course.name}</span>}
-          {dueDate && <span className="badge course-badge">{daysUntil(dueDate)}</span>}
-        </span>
-        <span className="skill-tile-tools">
-          <button
-            type="button"
-            className={`icon-btn sm${skill.pinned ? ' pin-star' : ''}`}
-            aria-label={skill.pinned ? 'Nicht mehr anheften' : 'Skill anheften'}
-            title={skill.pinned ? 'Lösen' : 'Anheften'}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              const nextPin = skill.pinned ? undefined : true;
-              updateSkill(skill.id, { pinned: nextPin });
-              notify(nextPin ? 'Skill angeheftet' : 'Skill gelöst');
-            }}
-          >
-            {skill.pinned ? <IconStar size={14} /> : <IconStarLine size={14} />}
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
-            aria-label={`Skill „${skill.title}“ umbenennen`}
-            title="Umbenennen"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onRename();
-            }}
-          >
-            <IconEdit size={13} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
-            aria-label={`Skill „${skill.title}“ löschen`}
-            title="Löschen"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              undoable(`Skill „${skill.title}“ gelöscht`, () => deleteSkill(skill.id));
-            }}
-          >
-            <IconTrash size={13} />
-          </button>
-        </span>
-      </div>
-      <b>{skill.title}</b>
-      {skill.status === 'planning' ? (
-        <small className="muted">{skill.mini ? 'Mini-Skill wird gebaut …' : 'Lernpfad wird geplant …'}</small>
-      ) : (
-        <>
-          <small className="muted">
-            {p.done} von {p.total} Lektionen · Ziel: {skill.levels[skill.targetLevel] ?? '–'}
-          </small>
-          <span className="bar" aria-hidden="true">
-            <i style={{ width: `${Math.round(cp.share * 100)}%` }} />
+    <Link
+      to={`/skills/${skill.id}`}
+      className={`skill-tile${skill.pinned ? ' pinned' : ''}${isDone ? ' done' : ''}`}
+      data-domain={skill.domain}
+      style={{ ['--emblem-color' as string]: emblem.color } as CSSProperties}
+    >
+      <div className="skill-tile-header">
+        <SkillEmblem emblem={emblem} size={44} />
+        <div className="skill-tile-head-copy">
+          <b className="skill-tile-title">{skill.title}</b>
+          <span className="tile-badges">
+            {skill.mini && <span className="badge mini-badge">Mini</span>}
+            {course && <span className="badge course-badge">{course.name}</span>}
+            {dueDate && <span className="badge course-badge">{daysUntil(dueDate)}</span>}
+            {!skill.mini && !course && !dueDate && (
+              <span className="small muted">
+                {skill.status === 'planning' ? 'Planung' : `${p.done}/${p.total} Lektionen`}
+              </span>
+            )}
           </span>
-          {next ? (
-            <small>Weiter: {next.lesson.title}</small>
-          ) : nextTest ? (
-            <small>Weiter: Stufentest „{nextTest.name}“</small>
-          ) : nextProj ? (
-            <small>Weiter: Mini-Projekt „{nextProj.name}“</small>
-          ) : null}
+        </div>
+        <div className="skill-tile-right">
+          {skill.status !== 'planning' && <SkillProgressRing pct={pct} color={emblem.color} size={38} />}
+          <span className="skill-tile-tools">
+            {skill.pinned && (
+              <button
+                type="button"
+                className="icon-btn sm pin-star"
+                aria-label="Nicht mehr anheften"
+                title="Lösen"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  togglePin();
+                }}
+              >
+                <IconStar size={14} />
+              </button>
+            )}
+            <button
+              ref={btnRef}
+              type="button"
+              className="icon-btn sm sk-tile-more-btn"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label={`Aktionen für „${skill.title}“`}
+              title="Aktionen"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setMenuOpen((o) => !o);
+              }}
+            >
+              <IconMore size={14} />
+            </button>
+            {menuOpen &&
+              createPortal(
+                <div
+                  ref={menuRef}
+                  className="sk-more-menu sk-tile-menu"
+                  role="menu"
+                  style={{ left: `${menuPos.left}px`, top: `${menuPos.top}px` }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sk-more-item"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setMenuOpen(false);
+                      togglePin();
+                    }}
+                  >
+                    {skill.pinned ? <IconStar size={14} /> : <IconStarLine size={14} />}
+                    {skill.pinned ? 'Lösen' : 'Anheften'}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sk-more-item"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setMenuOpen(false);
+                      onPickIcon();
+                    }}
+                  >
+                    <IconSparkle size={14} /> Symbol ändern
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sk-more-item"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setMenuOpen(false);
+                      onRename();
+                    }}
+                  >
+                    <IconEdit size={14} /> Umbenennen
+                  </button>
+                  <div className="sk-more-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sk-more-item danger"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setMenuOpen(false);
+                      undoable(`Skill „${skill.title}“ gelöscht`, () => deleteSkill(skill.id));
+                    }}
+                  >
+                    <IconTrash size={14} /> Löschen
+                  </button>
+                </div>,
+                document.body,
+              )}
+          </span>
+        </div>
+      </div>
+
+      {skill.status === 'planning' ? (
+        <div className="skill-tile-plan">
+          <small className="muted">{skill.mini ? 'Mini-Skill wird vorbereitet …' : 'Auswahl deiner Themen steht bereit.'}</small>
+          {!skill.mini && <span className="sk-tile-plan-pill">Lernpfad fertigstellen ›</span>}
+        </div>
+      ) : (
+        <div className="skill-tile-foot">
+          <small className="skill-tile-next">
+            {next
+              ? `Weiter: ${next.lesson.title}`
+              : nextTest
+                ? `Test: ${nextTest.name}`
+                : nextProj
+                  ? `Projekt: ${nextProj.name}`
+                  : isDone
+                    ? 'Abgeschlossen ✓'
+                    : skill.levels[skill.targetLevel] ?? ''}
+          </small>
           <SkillTileGoal skill={skill} />
-        </>
+        </div>
       )}
     </Link>
   );

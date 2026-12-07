@@ -244,6 +244,84 @@ export function unwrapMath(tex: string): string {
   return fixFormulaBody(t);
 }
 
+/** A rich inline node parsed from plain text (cards, skill lessons, tasks, hints). */
+export type InlineRichNode =
+  | { kind: 'text'; text: string }
+  | { kind: 'code'; text: string }
+  | { kind: 'codeblock'; text: string }
+  | { kind: 'math'; tex: string; display: boolean }
+  | { kind: 'strong'; children: InlineRichNode[] }
+  | { kind: 'em'; children: InlineRichNode[] };
+
+/**
+ * Splits plain text (Skill tasks, hints, explanations, flashcards) into structured rich nodes:
+ * fenced code blocks (``` … ```), inline `code`, LaTeX formulas, **bold**, and *italic* / _italic_.
+ * Inline code is protected before math and emphasis so `20.000 CHF`, `$x$`, `B2*1,1`, `2*x + 3*y`,
+ * `foo_bar_baz`, and `2 ** 3` stay accurate without corrupting math or code.
+ * Pure – tested in scripts/test-srs.mts.
+ */
+export function splitInlineRich(s: string): InlineRichNode[] {
+  if (!s) return [{ kind: 'text', text: '' }];
+  const out: InlineRichNode[] = [];
+  const pushSegment = (segment: string) => {
+    if (!segment) return;
+    const repaired = repairMath(segment);
+    const saved: InlineRichNode[] = [];
+    const put = (node: InlineRichNode) => `\u0000R${saved.push(node) - 1}\u0000`;
+    // 1) Protect inline `code` first so formulas and emphasis inside backticks stay literal code
+    const noCode = repaired.replace(/`([^`\n]+)`/g, (_, code: string) => put({ kind: 'code', text: code }));
+    // 2) Protect math formulas next so * / _ inside expressions never trigger italics
+    const tokenized = splitMath(noCode)
+      .map((p) => (p.math ? put({ kind: 'math', tex: p.inner, display: p.display }) : p.text))
+      .join('');
+
+    const expandTokens = (chunk: string): InlineRichNode[] => {
+      if (!chunk) return [];
+      if (!saved.length || !chunk.includes('\u0000R')) return [{ kind: 'text', text: chunk }];
+      const nodes: InlineRichNode[] = [];
+      const re = /\u0000R(\d+)\u0000/g;
+      let last = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(chunk))) {
+        if (m.index > last) nodes.push({ kind: 'text', text: chunk.slice(last, m.index) });
+        const node = saved[Number(m[1])];
+        if (node) nodes.push(node);
+        last = m.index + m[0].length;
+      }
+      if (last < chunk.length) nodes.push({ kind: 'text', text: chunk.slice(last) });
+      return nodes;
+    };
+
+    const inlineRe =
+      /((?<![0-9])\*\*(?!\s)([^*\n]+?)(?<!\s)\*\*|(?<![\p{L}\p{N}*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_(?!\s)([^_\n]+?)(?<!\s)_(?![\p{L}\p{N}_]))/gu;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = inlineRe.exec(tokenized))) {
+      if (m.index > last) out.push(...expandTokens(tokenized.slice(last, m.index)));
+      if (m[2] !== undefined) out.push({ kind: 'strong', children: expandTokens(m[2]) });
+      else out.push({ kind: 'em', children: expandTokens(m[3] ?? m[4] ?? '') });
+      last = m.index + m[0].length;
+    }
+    if (last < tokenized.length) out.push(...expandTokens(tokenized.slice(last)));
+  };
+
+  if (s.includes('```')) {
+    const parts = s.split(/```[\w+#-]*[ \t]*\n?([\s\S]*?)```/);
+    if (parts.length > 1) {
+      parts.forEach((part, idx) => {
+        if (idx % 2) {
+          out.push({ kind: 'codeblock', text: part.replace(/\n$/, '') });
+        } else {
+          pushSegment(part.replace(/^\n|\n$/g, ''));
+        }
+      });
+      return out.length ? out : [{ kind: 'text', text: '' }];
+    }
+  }
+  pushSegment(s);
+  return out.length ? out : [{ kind: 'text', text: '' }];
+}
+
 /**
  * Plain AI text → card HTML: escaped, line breaks kept, **word** in bold (a lone ** stays as it is).
  * Code blocks (```java … ```) become <pre class="code"> (highlighted when shown), `inline code` <code>.

@@ -74,6 +74,8 @@ export type Skill = {
   topic: string;
   title: string;
   domain: Domain;
+  /** Optional custom emblem ID (falls back to automatic topic/starter matching). */
+  icon?: string;
   /** Levels from beginner to expert (named by the AI for this skill). */
   levels: string[];
   /** Up to which level (index in `levels`). */
@@ -298,6 +300,42 @@ export function addLesson(stages: Stage[], stageId: string, title: string, goal 
 }
 export const toggleKnown = (stages: Stage[], lessonId: string): Stage[] =>
   stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, known: !l.known } : l)) }));
+
+/** Marks all lessons in one stage as known (`true`) or back to learn (`false`). Pure – tested. */
+export const setStageKnown = (stages: Stage[], stageId: string, known: boolean): Stage[] =>
+  stages.map((st) => (st.id === stageId ? { ...st, lessons: st.lessons.map((l) => ({ ...l, known })) } : st));
+
+/** Renames a lesson in a stage list (empty titles keep the existing list untouched). Pure – tested. */
+export function renameLesson(stages: Stage[], lessonId: string, title: string): Stage[] {
+  const clean = title.trim().slice(0, 100);
+  if (!clean) return stages;
+  return stages.map((st) => ({
+    ...st,
+    lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, title: clean } : l)),
+  }));
+}
+
+/** Summarizes lesson selection counts and estimated study time for the proposal view. Pure – tested. */
+export function proposalSummary(stages: Stage[], minutesEach = 10) {
+  let total = 0;
+  let toLearn = 0;
+  for (const st of stages) {
+    for (const l of st.lessons) {
+      total++;
+      if (!l.known) toLearn++;
+    }
+  }
+  const known = total - toLearn;
+  const estMinutes = toLearn * Math.max(1, minutesEach);
+  let estLabel: string;
+  if (toLearn === 0) estLabel = '0 Min.';
+  else if (estMinutes < 60) estLabel = `~${estMinutes} Min.`;
+  else {
+    const halfHours = Math.round((estMinutes / 60) * 2) / 2;
+    estLabel = `~${halfHours % 1 === 0 ? String(halfHours) : halfHours.toFixed(1).replace('.', ',')} Std.`;
+  }
+  return { total, toLearn, known, estMinutes, estLabel };
+}
 
 // ---------- learning ----------
 /**
@@ -623,7 +661,7 @@ ${FIGURE_RULE}
 ${presetPromptHint(skill.domain, `${skill.title} ${stage.name} ${lesson.title} ${lesson.goal}`)}
 BOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} und gestalte die letzte Aufgabe als spannendes Synthese-Finale ("level": 3), das genau das Ziel aus "mission.goal" abschließt.
 NUR ERKLÄRTES ABFRAGEN (streng!): Jede einzelne Aufgabe darf AUSSCHLIESSLICH Begriffe, Abkürzungen (z. B. IPv4, DNS, Fachkürzel), Zahlen, Regeln und Zusammenhänge abfragen, die vorher ausdrücklich in deinen "bites" oder im "example" erklärt wurden (oder nachweislich aus einer früheren Lektion bekannt sind). Keine Fakten- oder Schätzfragen zu Zahlen oder Begriffen, die nicht im Text standen – die Person soll Gelerntes anwenden, niemals blind raten!
-REIHENFOLGE IM JSON: zuerst "kind", "topic", "style", "format", "mission", "bossIndex", "intro", "bites" (die vollständige Erklärung), "example", "figures" (und ggf. Fach-Visuals/"labs"), und ERST DANACH "problems" – schreibe die Aufgaben erst, wenn deine gesamte Erklärung feststeht, und prüfe bei jeder Aufgabe, ob wirklich jeder abgefragte Begriff vorher in "bites" erklärt wurde. Halte Texte knapp und klar.
+REIHENFOLGE IM JSON: zuerst "kind", "topic", "style", "format", "mission", "bossIndex", "intro", "figures" (und ggf. Fach-Visuals/"labs"), danach "bites" (die vollständige Erklärung) mit passendem "figure": 0/1 auf die fertigen Grafiken, "example", und ERST DANACH "problems" – schreibe die Aufgaben erst, wenn deine gesamte Erklärung feststeht, und prüfe bei jeder Aufgabe, ob wirklich jeder abgefragte Begriff vorher in "bites" erklärt wurde. Halte Texte knapp und klar.
 ${JSON_ONLY}`,
     user: `${context(skill)}\n\nSTUFE: ${stage.name} – ${stage.goal}\nLEKTION ${i + 1} von ${all.length}: ${lesson.title} – Ziel: ${lesson.goal}${before.length ? `\nVorher gelernt: ${before.slice(-8).join('; ')}` : ''}`,
     maxTokens: Math.min(16000, (skill.mini ? 9500 : 8500) + count * (skill.domain === 'java' || skill.domain === 'law' ? 900 : 700)),
@@ -1070,6 +1108,34 @@ export function effectiveTargetDate(skill: Pick<Skill, 'targetDate' | 'examId'>,
     if (ex?.date) return ex.date;
   }
   return skill.targetDate;
+}
+
+export type SkillSortMode = 'recent' | 'progress' | 'due' | 'title';
+
+/** Sorts a skill list while keeping pinned skills at the top. Pure – tested. */
+export function sortSkills(
+  list: Skill[],
+  mode: SkillSortMode,
+  exams: { id: string; date: string }[] = [],
+  aiOk = false,
+): Skill[] {
+  return [...list].sort((a, b) => {
+    const pinDiff = Number(!!b.pinned) - Number(!!a.pinned);
+    if (pinDiff) return pinDiff;
+    if (mode === 'title') return a.title.localeCompare(b.title, 'de');
+    if (mode === 'progress') {
+      const diff = skillCompletionProgress(b, aiOk).share - skillCompletionProgress(a, aiOk).share;
+      if (Math.abs(diff) > 0.001) return diff;
+    }
+    if (mode === 'due') {
+      const da = effectiveTargetDate(a, exams);
+      const db = effectiveTargetDate(b, exams);
+      if (da && db && da !== db) return da.localeCompare(db);
+      if (da && !db) return -1;
+      if (!da && db) return 1;
+    }
+    return b.updatedAt - a.updatedAt;
+  });
 }
 
 /** Resets only faulty, helped, skipped or guessed core tasks in a set so cleanly solved ones stay done. Pure – tested. */

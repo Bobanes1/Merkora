@@ -12,6 +12,7 @@ import { parseFormulaLab, parseProgram, parseScore, parseSketch, parseSyntax, pa
 import { FORMULA_RULE } from './ai';
 import { repairMath } from './emphasis';
 import { matchModel3DForTopic, MODEL3D_PROMPT_HINT, MODELS_3D } from './models3d';
+import { matchVisualPresetForTopic, presetPromptHint } from './visualPresets';
 import type { ChemistryLabTab } from './chemistryLab';
 import type { PhysicsLabTab } from './physicsSim';
 import { STARTER_TIMELINES } from './timelines';
@@ -45,6 +46,13 @@ export type LabSpec =
   | { type: 'timeline'; presetId?: string; mode?: 'view' | 'quiz'; title?: string; events?: { year: number; title: string; summary?: string }[]; ask?: string }
   | FormulaLab;
 
+export type PracticeFigure = {
+  id?: string;
+  diagram: Diagram;
+  caption?: string;
+  narration?: string[];
+};
+
 export type ProblemProgress = {
   solved?: boolean;
   tries: number;
@@ -54,6 +62,8 @@ export type ProblemProgress = {
   last?: string;
   /** Pip's explanation of that mistake (made once, kept). */
   mistake?: string;
+  /** On-demand graphical explanation attached to a mistake explanation. */
+  mistakeFigure?: PracticeFigure;
   /** „Weiß nicht“ was pressed: the solution was shown and Pip explained the way. */
   dunno?: boolean;
   /** Marked as guessed („War geraten“) – counts as uncertain and returns in mistake drill & review. */
@@ -146,9 +156,9 @@ export type PracticeSet = {
   kind: Domain;
   topic: string;
   intro: string;
-  example?: { problem: string; steps: string[]; answer?: string; code?: string };
+  example?: { problem: string; steps: string[]; answer?: string; code?: string; figure?: PracticeFigure };
   /** Pictures for the explanation (Merkora draws them from a description, like card graphics). */
-  figures?: { diagram: Diagram; caption?: string; narration?: string[] }[];
+  figures?: PracticeFigure[];
   /** Music: a sheet of music to look at and listen to. */
   score?: Score;
   /** Programming: a small example program to run and to follow step by step. */
@@ -400,7 +410,16 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
   const r = (repairTexts(json) ?? {}) as Record<string, unknown>;
   const kind = toDomain(r.kind ?? r.domain);
   const ex = (r.example ?? null) as Record<string, unknown> | null;
-  const example = ex ? { problem: s(ex.problem), steps: arr(ex.steps ?? ex.explain, 10), answer: s(ex.answer) || undefined, code: s(ex.code, 6000) || undefined } : undefined;
+  const exFig = ex?.figure ? parseSingleFigure(ex.figure) : null;
+  const example = ex
+    ? {
+        problem: s(ex.problem),
+        steps: arr(ex.steps ?? ex.explain, 10),
+        answer: s(ex.answer) || undefined,
+        code: s(ex.code, 6000) || undefined,
+        ...(exFig ? { figure: exFig } : {}),
+      }
+    : undefined;
   const labs = (Array.isArray(r.labs) ? r.labs : []).map(parseLab).filter((l): l is LabSpec => !!l).slice(0, 4);
   const tasks = (Array.isArray(r.problems ?? r.tasks) ? ((r.problems ?? r.tasks) as unknown[]) : []).map(parseTask).filter((t): t is Task => !!t).slice(0, 15);
   if (!tasks.length) return null;
@@ -409,8 +428,8 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
   const sketch = parseSketch(r.sketch);
   const syntax = parseSyntax(r.syntax);
   const tables = parseTables(r.tables);
-  const figures = parseFigures(r.figures);
-  const bites = parseBites(r.bites, figures.length);
+  const { figures, mapRef } = parseFiguresIndexed(r.figures);
+  const bites = parseBites(r.bites, mapRef);
   const style: LessonStyle | undefined = r.style === 'discovery' || r.style === 'sprint' || r.style === 'classic' ? r.style : undefined;
   const rawFmt = typeof r.format === 'string' ? r.format.trim().toLowerCase() : '';
   const format: LessonFormat | undefined =
@@ -429,9 +448,23 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
       : undefined;
   const bossRaw = typeof r.bossIndex === 'number' ? Math.round(r.bossIndex) : NaN;
   const bossIndex = Number.isInteger(bossRaw) && bossRaw >= 0 && bossRaw < tasks.length ? bossRaw : undefined;
-  const hook = parseHook(r.hook, figures.length);
+  const hook = parseHook(r.hook, mapRef);
   const visuals = { ...(score ? { score } : {}), ...(program ? { program } : {}), ...(sketch ? { sketch } : {}), ...(syntax.length ? { syntax } : {}), ...(tables.length ? { tables } : {}) };
   const topic = s(r.topic, 80) || 'Übung';
+  // Auto-Fallback: attach a matching animated Studyflix preset when the AI omitted usable figures
+  if (figures.length === 0) {
+    const presetHit = matchVisualPresetForTopic(kind, `${topic} ${bites.map((b) => b.title).join(' ')}`);
+    if (presetHit) {
+      figures.push({
+        diagram: { type: 'preset', preset: presetHit.id, title: presetHit.title },
+        caption: presetHit.summary,
+      });
+      const attachIdx = bites.length >= 2 ? 1 : bites.length === 1 ? 0 : -1;
+      if (attachIdx >= 0 && bites[attachIdx].figure === undefined) {
+        bites[attachIdx] = { ...bites[attachIdx], figure: 0 };
+      }
+    }
+  }
   if (labs.length < 4 && !labs.some((l) => l.type === 'model3d')) {
     const matched = matchModel3DForTopic(topic);
     if (matched) {
@@ -522,26 +555,34 @@ export function parseBiteCheck(raw: unknown): BiteCheck | undefined {
     : undefined;
 }
 
+type FigureRefMapper = number | ((rawRef: unknown) => number | undefined);
+
+function resolveFigureRef(rawRef: unknown, mapper: FigureRefMapper): number | undefined {
+  if (typeof mapper === 'function') return mapper(rawRef);
+  const fig = rawRef === undefined || rawRef === null || rawRef === '' ? NaN : Number(rawRef);
+  return Number.isInteger(fig) && fig >= 0 && fig < mapper ? fig : undefined;
+}
+
 /** Opening try-it-first hook for `discovery` lessons: requires a valid interactive check. */
-function parseHook(raw: unknown, figures: number): Bite | undefined {
+function parseHook(raw: unknown, figures: FigureRefMapper): Bite | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Record<string, unknown>;
   const check = parseBiteCheck(r.check ?? r);
   if (!check) return undefined;
   const text = s(r.text ?? r.body, 1500);
-  const fig = r.figure === undefined || r.figure === null || r.figure === '' ? NaN : Number(r.figure);
-  return { title: s(r.title, 90) || 'Erst mal schätzen & probieren', text, ...(Number.isInteger(fig) && fig >= 0 && fig < figures ? { figure: fig } : {}), check };
+  const figIdx = resolveFigureRef(r.figure, figures);
+  return { title: s(r.title, 90) || 'Erst mal schätzen & probieren', text, ...(figIdx !== undefined ? { figure: figIdx } : {}), check };
 }
 
 /** The bites of an explanation, with safe values: valid checks (choice, tf, gap, reveal, estimate), a picture only if it exists. Pure – tested. */
-export function parseBites(raw: unknown, figures: number): Bite[] {
+export function parseBites(raw: unknown, figures: FigureRefMapper): Bite[] {
   if (!Array.isArray(raw)) return [];
   const out: Bite[] = [];
   for (const b of raw) {
     const r = (b ?? {}) as Record<string, unknown>;
     const text = s(r.text ?? r.body, 1500);
     if (!text) continue;
-    const fig = r.figure === undefined || r.figure === null || r.figure === '' ? NaN : Number(r.figure);
+    const figIdx = resolveFigureRef(r.figure, figures);
     const check = parseBiteCheck(r.check);
     const analogy = s(r.analogy ?? r.alltagsbild ?? r.vergleich, 320);
     const takeaway = s(r.takeaway ?? r.merksatz ?? r.merkregel, 260);
@@ -554,7 +595,7 @@ export function parseBites(raw: unknown, figures: number): Bite[] {
       ...(takeaway ? { takeaway } : {}),
       ...(pitfall ? { pitfall } : {}),
       ...(simpler ? { simpler } : {}),
-      ...(Number.isInteger(fig) && fig >= 0 && fig < figures ? { figure: fig } : {}),
+      ...(figIdx !== undefined ? { figure: figIdx } : {}),
       ...(check ? { check } : {}),
     });
     if (out.length >= 6) break;
@@ -806,20 +847,79 @@ export const solvedCount = (p: PracticeSet) => taskList(p).filter((_, k) => p.pr
 /** Core tasks of a set (without the extra ones Pip added). */
 export const problemCount = (p: PracticeSet) => taskList(p).filter((_, k) => !p.progress[k]?.extra).length;
 
-/** Up to two pictures of an explanation: each either a diagram description or {diagram, caption}. Pure – tested. */
-export function parseFigures(raw: unknown): { diagram: Diagram; caption?: string }[] {
-  if (!Array.isArray(raw)) return [];
-  const out: { diagram: Diagram; caption?: string }[] = [];
-  for (const f of raw) {
-    const o = (f ?? {}) as Record<string, unknown>;
-    const d = parseDiagram(o.diagram ?? o);
-    if (!d) continue;
-    const caption = s(o.caption ?? (o.diagram as Record<string, unknown> | undefined)?.caption, 200);
-    const narration = arr(o.narration, 10).map((x) => x.slice(0, 200));
-    out.push({ diagram: d, ...(caption ? { caption } : {}), ...(narration.length ? { narration } : {}) });
-    if (out.length === 3) break;
+/** Parses one single figure object (`{ diagram, caption, narration }` or a direct diagram). Pure – tested. */
+export function parseSingleFigure(raw: unknown): PracticeFigure | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const d = parseDiagram(o.diagram ?? o);
+  if (!d) return null;
+  const id = s(o.id, 40) || undefined;
+  const caption = s(o.caption ?? (o.diagram as Record<string, unknown> | undefined)?.caption, 200);
+  const narration = arr(o.narration, 10).map((x) => x.slice(0, 200));
+  return { ...(id ? { id } : {}), diagram: d, ...(caption ? { caption } : {}), ...(narration.length ? { narration } : {}) };
+}
+
+function parseFiguresIndexed(raw: unknown): { figures: PracticeFigure[]; mapRef: (rawRef: unknown) => number | undefined } {
+  if (!Array.isArray(raw)) return { figures: [], mapRef: () => undefined };
+  const figures: PracticeFigure[] = [];
+  const rawIdxMap = new Map<number, number>();
+  const idMap = new Map<string, number>();
+  for (let rawIdx = 0; rawIdx < raw.length; rawIdx++) {
+    const o = (raw[rawIdx] ?? {}) as Record<string, unknown>;
+    const fig = parseSingleFigure(o);
+    if (!fig) continue;
+    const finalIdx = figures.length;
+    figures.push(fig);
+    rawIdxMap.set(rawIdx, finalIdx);
+    if (fig.id) idMap.set(fig.id.toLowerCase(), finalIdx);
+    if (figures.length === 3) break;
   }
-  return out;
+  const mapRef = (rawRef: unknown): number | undefined => {
+    if (rawRef === undefined || rawRef === null || rawRef === '') return undefined;
+    if (typeof rawRef === 'string') {
+      const byId = idMap.get(rawRef.trim().toLowerCase());
+      if (byId !== undefined) return byId;
+    }
+    const n = Number(rawRef);
+    if (!Number.isInteger(n) || n < 0) return undefined;
+    return rawIdxMap.get(n) ?? (n < figures.length ? n : undefined);
+  };
+  return { figures, mapRef };
+}
+
+/** Up to three pictures of an explanation: each either a diagram description or {diagram, caption}. Pure – tested. */
+export function parseFigures(raw: unknown): PracticeFigure[] {
+  return parseFiguresIndexed(raw).figures;
+}
+
+export const VISUAL_STYLE_OPTIONS = [
+  { id: 'auto', label: 'Beste Form', hint: 'Wähle automatisch die bildhafteste, klarste Darstellungsform (Preset, scene, flow, callout, layers oder plot).' },
+  { id: 'scene', label: 'Szene', hint: 'Verwende bevorzugt "scene" oder "callout" mit Akteuren/Teilen, Bildmotiven ("icon") und beschrifteten Pfeilen.' },
+  { id: 'flow', label: 'Ablauf', hint: 'Verwende bevorzugt "flow", "cycle" oder "layers" mit schrittweiser "narration".' },
+  { id: 'compare', label: 'Vergleich', hint: 'Verwende bevorzugt "compare" (mit "icon"), "balance" oder "venn" zur klaren Gegenüberstellung.' },
+  { id: 'plot', label: 'Kurve & Zahlen', hint: 'Verwende bevorzugt "plot", "axes", "bars" oder "numberline" mit Achsen und Einheiten.' },
+] as const;
+
+/** Prompt for on-demand „Als Grafik erklären“ on a bite, worked example, or mistake explanation. Pure – tested. */
+export function visualForSectionPrompt(
+  topic: string,
+  domain: Domain,
+  sectionTitle: string,
+  sectionText: string,
+  style = 'auto',
+  level = '',
+): Prompt {
+  const st = VISUAL_STYLE_OPTIONS.find((x) => x.id === style) ?? VISUAL_STYLE_OPTIONS[0];
+  return {
+    system: `Du erstellst EINE anschauliche, sofort verständliche Grafik im Studyflix-Erklärvideo-Stil zu einem Lernabschnitt${level ? ` (Niveau: ${level})` : ''}. ${LANG_RULE}
+${st.hint}
+${FIGURE_RULE}
+${presetPromptHint(domain, `${topic} ${sectionTitle}`)}
+Antworte ausschließlich mit EINEM JSON-Objekt im Format {"caption":"…","narration":["Schritt 1 …","Schritt 2 …"],"diagram":{…}} (ohne Array drumherum).`,
+    user: `THEMA: ${topic}\nABSCHNITT: ${sectionTitle || 'Erklärung'}\n\nINHALT:\n${sectionText.slice(0, 2600)}`,
+    maxTokens: 1600,
+    json: true,
+  };
 }
 
 /** Pictures for lessons: when and how (animated presets & Studyflix-style visual templates first, plus optional custom SVG sketch). */

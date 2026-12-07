@@ -29,7 +29,7 @@ import {
 } from '../../lib/tasks';
 import { useResolvedTheme } from '../../lib/theme';
 import { playUi } from '../../lib/uiSound';
-import { IconCheck, IconSend } from '../Icons';
+import { IconCheck, IconClose, IconSend } from '../Icons';
 import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './PracticeSetView';
 
 const seedOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -56,7 +56,12 @@ export function GradeBox({ grade }: { grade: CaseGrade }) {
             </span>
             <span>
               <b>{c.criterion}</b>
-              {c.feedback && <> – {c.feedback}</>}
+              {c.feedback && (
+                <>
+                  {' '}
+                  – <CardContent text={c.feedback} className="inline" />
+                </>
+              )}
             </span>
           </li>
         ))}
@@ -110,19 +115,25 @@ export function EstimateTaskView({ ctx, task }: { ctx: TaskCtx; task: EstimateTa
           </small>
         </div>
       </div>
-      <div className="row-gap">
-        <CheckButton ctx={ctx} right={result === 'right'} onCheck={check} />
-      </div>
+      {result !== 'right' && (
+        <div className="row-gap">
+          <CheckButton ctx={ctx} right={false} onCheck={check} />
+        </div>
+      )}
       <Verdict
         ok={result === null ? null : result === 'right'}
-        text={result === 'close' ? `Nah dran – etwas ${value > task.answer ? 'zu hoch' : 'zu niedrig'}.` : result === 'far' ? `Noch weit weg – deutlich ${value > task.answer ? 'zu hoch' : 'zu niedrig'}.` : ''}
+        ctx={ctx}
+        text={
+          result === 'right'
+            ? `Richtig: ${num(task.answer)} ${task.unit}`.trim()
+            : result === 'close'
+              ? `Nah dran – etwas ${value > task.answer ? 'zu hoch' : 'zu niedrig'}.`
+              : result === 'far'
+                ? `Noch weit weg – deutlich ${value > task.answer ? 'zu hoch' : 'zu niedrig'}.`
+                : ''
+        }
+        explain={result === 'right' ? task.explain : undefined}
       />
-      {result === 'right' && (
-        <p className="muted small">
-          Richtig: {num(task.answer)} {task.unit}
-        </p>
-      )}
-      {result === 'right' && <Explain text={task.explain} />}
       {hintsOf(ctx, task.hints)}
       <TaskFooter noNext ctx={ctx} solution={<p className="practice-steps">{`${num(task.answer)} ${task.unit}`}</p>} card={() => [task.prompt, `${num(task.answer)} ${task.unit}${task.explain ? '\n\n' + task.explain : ''}`]} />
     </div>
@@ -150,6 +161,7 @@ export function LabelTaskView({ ctx, task }: { ctx: TaskCtx; task: LabelTask }) 
   const bank = terms.filter((t) => !given.includes(t));
   /** Puts a term on box k; one already there goes to where the term came from (or back to the bank). */
   const place = (term: string, k: number) => {
+    playUi('step');
     setGiven((g) => {
       const n = [...g];
       const from = n.indexOf(term);
@@ -161,7 +173,7 @@ export function LabelTaskView({ ctx, task }: { ctx: TaskCtx; task: LabelTask }) 
     setMarks(null);
     setPick(null);
   };
-  const unplace = (k: number) => (setGiven((g) => g.map((x, j) => (j === k ? '' : x))), setMarks(null));
+  const unplace = (k: number) => (playUi('step'), setGiven((g) => g.map((x, j) => (j === k ? '' : x))), setMarks(null));
   const slotAt = (x: number, y: number) => {
     const el = document.elementFromPoint(x, y)?.closest('[data-slot]');
     return el && boxRef.current?.contains(el) ? Number(el.getAttribute('data-slot')) : null;
@@ -279,11 +291,12 @@ export function LabelTaskView({ ctx, task }: { ctx: TaskCtx; task: LabelTask }) 
           </div>,
           document.body,
         )}
-      <div className="row-gap">
-        <CheckButton ctx={ctx} right={right} onCheck={check} disabled={given.some((g) => !g)} />
-      </div>
-      <Verdict ok={marks ? right : null} text={marks && !right ? `${marks.filter(Boolean).length} von ${marks.length} richtig beschriftet.` : ''} />
-      {right && <Explain text={task.explain} />}
+      {!right && (
+        <div className="row-gap">
+          <CheckButton ctx={ctx} right={false} onCheck={check} disabled={given.some((g) => !g)} />
+        </div>
+      )}
+      <Verdict ok={marks ? right : null} ctx={ctx} text={marks && !right ? `${marks.filter(Boolean).length} von ${marks.length} richtig beschriftet.` : ''} explain={right ? task.explain : undefined} />
       {hintsOf(ctx, task.hints)}
       <TaskFooter noNext ctx={ctx} solution={<ol className="practice-steps">{task.labels.map((l) => <li key={l}>{l}</li>)}</ol>} card={() => [task.prompt, task.labels.map((l, k) => `${k + 1}. ${l}`).join('\n')]} />
     </div>
@@ -351,11 +364,12 @@ export function SheetTaskView({ ctx, task }: { ctx: TaskCtx; task: SheetTask }) 
         </table>
       </div>
       <p className="muted small">Zahl oder Formel eingeben, z. B. =B2*C2 oder =SUMME(D2:D4).</p>
-      <div className="row-gap">
-        <CheckButton ctx={ctx} right={right} onCheck={check} disabled={toFill.every((k) => !given[k]?.trim())} />
-      </div>
-      <Verdict ok={marks ? right : null} text={marks && !right ? `${Object.values(marks).filter(Boolean).length} von ${toFill.length} Zellen richtig.` : ''} />
-      {right && <Explain text={task.explain} />}
+      {!right && (
+        <div className="row-gap">
+          <CheckButton ctx={ctx} right={false} onCheck={check} disabled={toFill.every((k) => !given[k]?.trim())} />
+        </div>
+      )}
+      <Verdict ok={marks ? right : null} ctx={ctx} text={marks && !right ? `${Object.values(marks).filter(Boolean).length} von ${toFill.length} Zellen richtig.` : ''} explain={right ? task.explain : undefined} />
       {hintsOf(ctx, task.hints)}
       <TaskFooter
         noNext
@@ -392,14 +406,34 @@ export function ScenarioTaskView({ ctx, task }: { ctx: TaskCtx; task: ScenarioTa
     const w = scenarioWalk(task, next);
     if (w.done) host.progress(i, { tries: prog.tries + 1, ...(scenarioPassed(task, w.score) ? { solved: true } : { last: w.steps.map((s) => s.choice.text).join(' → '), mistake: undefined }) });
   };
+  useEffect(() => {
+    if (ended || shown !== null || !walk.here) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement;
+      if (el.closest?.('input, textarea, select, [contenteditable="true"], .cheat-sheet, .modal-backdrop')) return;
+      if (/^[1-9]$/.test(e.key)) {
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < walk.here!.choices.length) {
+          e.preventDefault();
+          choose(idx);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ended, shown, walk.here]);
   return (
     <div className="practice-task scenario">
       <CardContent text={task.prompt} className="practice-problem" />
       {shown !== null && last ? (
         <div className={'scenario-feedback ' + (last.choice.score >= 2 ? 'ok' : last.choice.score === 1 ? 'part' : 'bad')}>
-          <p className="muted small">Du hast gewählt: {last.choice.text}</p>
+          <p className="muted small">
+            Du hast gewählt: <CardContent text={last.choice.text} className="inline" />
+          </p>
           {last.choice.feedback && <CardContent text={last.choice.feedback} />}
-          <button type="button" className="btn primary sm" onClick={() => setShown(null)}>
+          <button type="button" className="btn primary sm" data-primary onClick={() => setShown(null)}>
             {walk.done ? 'Zum Ergebnis' : 'Weiter'}
           </button>
         </div>
@@ -432,14 +466,17 @@ export function ScenarioTaskView({ ctx, task }: { ctx: TaskCtx; task: ScenarioTa
         walk.here && (
           <div className="scenario-node">
             <CardContent text={walk.here.text} className="scenario-text" />
-            <div className="practice-choices">
+            <div className="choice-grid">
               {walk.here.choices.map((c, k) => (
-                <button key={k} type="button" className="btn outline scenario-choice" onClick={() => choose(k)}>
-                  {c.text}
+                <button key={k} type="button" className="choice-card scenario-choice" onClick={() => choose(k)}>
+                  <span className="choice-key">{k + 1}</span>
+                  <span className="grow">
+                    <CardContent text={c.text} className="inline" />
+                  </span>
                 </button>
               ))}
             </div>
-            <small className="muted">Entscheidung {walk.steps.length + 1}</small>
+            <small className="muted">Entscheidung {walk.steps.length + 1} · Tasten 1–{walk.here.choices.length}</small>
           </div>
         )
       )}
@@ -448,7 +485,11 @@ export function ScenarioTaskView({ ctx, task }: { ctx: TaskCtx; task: ScenarioTa
         noNext={passed && ended}
         ctx={ctx}
         canShow={walk.done}
-        solution={<p className="practice-steps">Bester Weg: {max} Punkte. {task.explain ?? ''}</p>}
+        solution={
+          <p className="practice-steps">
+            Bester Weg: {max} Punkte.{task.explain ? <> <CardContent text={task.explain} className="inline" /></> : null}
+          </p>
+        }
         card={() => [task.prompt, task.explain ?? walk.steps.map((s) => `${s.choice.text}: ${s.choice.feedback}`).join('\n')]}
       />
     </div>
@@ -509,7 +550,7 @@ export function RoleplayTaskView({ ctx, task }: { ctx: TaskCtx; task: RoleplayTa
         <b>Situation</b>
         <CardContent text={task.scenario} />
         <p className="small">
-          <b>Dein Ziel:</b> {task.goal}
+          <b>Dein Ziel:</b> <CardContent text={task.goal} className="inline" />
         </p>
       </div>
       <div className="rp-chat" aria-live="polite">
@@ -660,7 +701,6 @@ export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotError
     if (idx === task.errorIndex) {
       setStepFound(true);
       if (!hasFixes) {
-        playUi('right');
         host.progress(i, { tries: prog.tries + 1, solved: true });
       } else {
         playUi('tick');
@@ -676,7 +716,6 @@ export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotError
     if (prog.solved || !hasFixes || !stepFound) return;
     setFixPick(idx);
     if (idx === task.correctFix) {
-      playUi('right');
       host.progress(i, { tries: prog.tries + 1, solved: true });
     } else {
       if (!wrongFixes.includes(idx)) setWrongFixes((w) => [...w, idx]);
@@ -684,6 +723,28 @@ export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotError
       host.progress(i, { tries: prog.tries + 1, last: task.fixes?.[idx] });
     }
   };
+
+  useEffect(() => {
+    if (prog.solved) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement;
+      if (el.closest?.('input, textarea, select, [contenteditable="true"], .cheat-sheet, .modal-backdrop')) return;
+      if (/^[1-9]$/.test(e.key)) {
+        const idx = Number(e.key) - 1;
+        if (!stepFound && idx >= 0 && idx < task.steps.length) {
+          e.preventDefault();
+          pickStep(idx);
+        } else if (hasFixes && stepFound && idx >= 0 && idx < (task.fixes?.length ?? 0)) {
+          e.preventDefault();
+          pickFix(idx);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prog.solved, stepFound, hasFixes, task.steps.length, task.fixes?.length]);
 
   return (
     <div className="practice-task spot-task">
@@ -715,28 +776,34 @@ export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotError
           <p className="muted small" style={{ margin: '2px 0 6px' }}>
             <b>Schritt {task.errorIndex + 1}</b> erkannt — warum ist er falsch bzw. wie behebst du ihn?
           </p>
-          {task.fixes!.map((fx, idx) => {
-            const isRight = (prog.solved || fixPick === task.correctFix) && idx === task.correctFix;
-            const isWrong = wrongFixes.includes(idx);
-            return (
-              <button
-                key={idx}
-                type="button"
-                className={`btn outline spot-fix-btn${isRight ? ' right' : isWrong ? ' wrong' : ''}`}
-                disabled={prog.solved || fixPick === task.correctFix}
-                onClick={() => pickFix(idx)}
-              >
-                <CardContent text={fx} className="inline" />
-              </button>
-            );
-          })}
+          <div className="choice-grid">
+            {task.fixes!.map((fx, idx) => {
+              const isRight = (prog.solved || fixPick === task.correctFix) && idx === task.correctFix;
+              const isWrong = wrongFixes.includes(idx);
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  className={`choice-card spot-fix-btn${isRight ? ' right' : isWrong ? ' wrong' : ''}`}
+                  disabled={prog.solved || fixPick === task.correctFix || isWrong}
+                  onClick={() => pickFix(idx)}
+                >
+                  <span className="choice-key">{idx + 1}</span>
+                  <span className="grow">
+                    <CardContent text={fx} className="inline" />
+                  </span>
+                  {isRight && <IconCheck size={15} className="choice-state-ico" />}
+                  {isWrong && <IconClose size={15} className="choice-state-ico" />}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {prog.solved && <Verdict ok text="Fehler gefunden & verstanden!" />}
-      {prog.solved && <Explain text={task.explain} />}
+      {prog.solved && <Verdict ok ctx={ctx} text="Fehler gefunden & verstanden!" explain={task.explain} />}
       {!prog.solved && wrongSteps.length > 0 && !stepFound && (
-        <Verdict ok={false} text={`Schritt ${wrongSteps[wrongSteps.length - 1] + 1} ist korrekt – schau genau nach dem eigentlichen Fehler.`} />
+        <Verdict ok={false} ctx={ctx} text={`Schritt ${wrongSteps[wrongSteps.length - 1] + 1} ist korrekt – schau genau nach dem eigentlichen Fehler.`} />
       )}
       {hintsOf(ctx, task.hints)}
       <TaskFooter

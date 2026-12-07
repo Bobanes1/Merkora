@@ -5,6 +5,7 @@
  */
 import { buildAutopilotPlan, type AutopilotBudget } from './autopilot';
 import { estimateStudyMinutes } from './deckTools';
+import { countdownText, examSkills, upcomingExams } from './exams';
 import { dueBucket, type HomeworkDoc } from './homework';
 import { nextLesson, skillProgress, weakLessons, type Skill } from './skills';
 import type { Data } from './store';
@@ -18,6 +19,7 @@ export type SkillCheckHint = {
   title: string;
   kind: 'weak' | 'review' | 'next';
   lessonTitle?: string;
+  examNote?: string;
   estMinutes: number;
 };
 
@@ -114,7 +116,41 @@ export function buildDailyPlan(data: Data, hwDocs: HomeworkDoc[] = [], budget: D
     const b = dueBucket(h, today);
     return b === 'overdue' || b === 'today';
   });
-  const skillChecks = dueSkillChecks(data.skills ?? [], now);
+
+  // Prioritize skills linked to upcoming exams (nearest exam first)
+  const examSkillInfo = new Map<string, { examTitle: string; countdown: string }>();
+  for (const ex of upcomingExams(data, now)) {
+    for (const sk of examSkills(data, ex)) {
+      if (!examSkillInfo.has(sk.id)) {
+        examSkillInfo.set(sk.id, { examTitle: ex.title, countdown: countdownText(ex, now) });
+      }
+    }
+  }
+
+  const baseChecks = dueSkillChecks(data.skills ?? [], now);
+  const seenSkillIds = new Set(baseChecks.map((c) => c.skillId));
+  for (const sk of data.skills ?? []) {
+    if (seenSkillIds.has(sk.id) || !examSkillInfo.has(sk.id)) continue;
+    const nxt = nextLesson(sk);
+    const prog = skillProgress(sk);
+    if (nxt && prog.done < prog.total) {
+      baseChecks.push({ skillId: sk.id, title: sk.title, kind: 'next', lessonTitle: nxt.lesson.title, estMinutes: 7 });
+      seenSkillIds.add(sk.id);
+    }
+  }
+
+  const kindPrio: Record<SkillCheckHint['kind'], number> = { weak: 0, review: 1, next: 2 };
+  const skillChecks = baseChecks
+    .map((sc) => {
+      const ex = examSkillInfo.get(sc.skillId);
+      return ex ? { ...sc, examNote: `${ex.examTitle} (${ex.countdown})` } : sc;
+    })
+    .sort((a, b) => {
+      const ae = a.examNote ? 0 : 1;
+      const be = b.examNote ? 0 : 1;
+      if (ae !== be) return ae - be;
+      return kindPrio[a.kind] - kindPrio[b.kind];
+    });
 
   const reserveForHw = dueHw.length > 0 ? Math.min(10, Math.floor(budget * 0.35)) : 0;
   const reserveForSkill = skillChecks.length > 0 ? Math.min(7, Math.floor(budget * 0.25)) : 0;
@@ -143,7 +179,7 @@ export function buildDailyPlan(data: Data, hwDocs: HomeworkDoc[] = [], budget: D
       id: `plan-skill-${sc.skillId}`,
       kind: 'skill',
       title: sc.kind === 'weak' ? `Schwäche festigen: ${sc.title}` : sc.kind === 'review' ? `Wiederholung: ${sc.title}` : `Weiterüben: ${sc.title}`,
-      subtitle: sc.lessonTitle ?? 'Skill-Check',
+      subtitle: sc.examNote ? `${sc.examNote} · ${sc.lessonTitle ?? 'Skill-Lektion'}` : (sc.lessonTitle ?? 'Skill-Check'),
       estMinutes: sc.estMinutes,
       skillId: sc.skillId,
       to: `/skills/${sc.skillId}`,

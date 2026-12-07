@@ -6,6 +6,7 @@ import { AppLayout } from './components/AppLayout';
 import { ConsentBanner } from './components/Consent';
 import { Toaster } from './components/Jobs';
 import { AnkiDropHost } from './components/AnkiDropHost';
+import { GlobalSelectEnhancer } from './components/GlobalSelectEnhancer';
 import Dashboard from './pages/Dashboard';
 import Library from './pages/Library';
 import Setup from './pages/Setup';
@@ -106,6 +107,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </Suspense>
+      <GlobalSelectEnhancer />
       {!inStandalone && (
         <>
           <ConsentBanner />

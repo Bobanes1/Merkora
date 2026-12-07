@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playUi } from '../../lib/uiSound';
-import { IconBulb, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPlus, IconSparkle } from '../../components/Icons';
+import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPlus, IconSparkle } from '../../components/Icons';
+import { buildOfflineChoices, computeCardSessionStats } from '../../lib/cardQuiz';
 import { CardContent, lookOf } from '../../components/CardContent';
 import { DrawPad } from '../../components/DrawPad';
 import { Confetti, Mascot, praise, type Mood } from '../../components/Mascot';
@@ -100,7 +101,10 @@ export default function LearnTab({
   const [showKeys, setShowKeys] = useState(false);
   const [done, setDone] = useState(0);
   const [typed, setTyped] = useState('');
-  const [typeMode, setTypeMode] = useState(false);
+  const [answerMode, setAnswerMode] = useState<'flip' | 'mc' | 'type'>('flip');
+  const typeMode = answerMode === 'type';
+  const mcMode = answerMode === 'mc';
+  const [mcPick, setMcPick] = useState<number | null>(null);
   const [grade, setGrade] = useState<Grade | null>(null);
   const [explain, setExplain] = useState('');
   const [busy, setBusy] = useState('');
@@ -119,7 +123,7 @@ export default function LearnTab({
   const [actionRec, setActionRec] = useState<Rating | null>(null);
   const autoRead = useStore((s) => !!s.data.settings.speechAuto);
   // Pip's reactions: streaks, cards that finally sit, half time, last cards …
-  const [run, setRun] = useState({ streak: 0, misses: 0, firstTry: 0, seen: new Set<string>() });
+  const [run, setRun] = useState({ streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0, seen: new Set<string>() });
   const [say, setSay] = useState<{ text?: string; big: boolean }>({ big: false });
   // "Rückgängig": everything needed to take the last rating back (one step)
   type Undo = {
@@ -182,6 +186,7 @@ export default function LearnTab({
     setFlipped(false);
     setShowHint(false);
     setTyped('');
+    setMcPick(null);
     setGrade(null);
     setExplain('');
     setAnalogy('');
@@ -200,7 +205,7 @@ export default function LearnTab({
     setModeLabel(label);
     setDone(0);
     setMissedIds([]);
-    setRun({ streak: 0, misses: 0, firstTry: 0, seen: new Set() });
+    setRun({ streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0, seen: new Set() });
     setLastRating(null);
     setUndo(null);
     setSay({ text: pipGreeting(new Date().getHours(), ids.length), big: false });
@@ -279,10 +284,26 @@ export default function LearnTab({
   }, [autoRead, card?.id, flipped]);
   useEffect(() => () => stopSpeaking(), []);
 
+  const activeTransferPreview = !!(transferOn && card?.transferQ && card.srs.interval >= 7);
+  const mcChoices = useMemo(
+    () => (card && mcMode && !activeTransferPreview && !gq ? buildOfflineChoices(card, activeCards, fromBack, seedOf(card.id) + roundSeed) : null),
+    [card, mcMode, activeTransferPreview, gq, activeCards, fromBack, roundSeed],
+  );
+  const canMcDeck = activeCards.length >= 4;
+  const pickMc = useCallback(
+    (idx: number) => {
+      if (!mcChoices || flipped || mcPick !== null || idx < 0 || idx >= mcChoices.options.length) return;
+      setMcPick(idx);
+      setFlipped(true);
+      const ok = idx === mcChoices.correctIdx;
+      playUi(ok ? (run.streak + 1 >= 2 ? 'combo' : 'right') : 'wrong');
+    },
+    [mcChoices, flipped, mcPick, run.streak],
+  );
+
   const rate = useCallback(
     (r: Rating) => {
       if (!card) return;
-      if (r > 1) playUi('tick');
       // Practice mode only moves the schedule for cards that are actually due.
       const scheduled = mode === 'due' || card.srs.due <= Date.now();
       let at: number;
@@ -301,9 +322,12 @@ export default function LearnTab({
       setQueue((q) => (comesBack ? [...q.slice(1), q[0]] : q.slice(1)));
       if (!comesBack) setDone((n) => n + 1);
       const streak = r >= 3 ? run.streak + 1 : 0;
+      if (r >= 3 && streak >= 2) playUi('combo');
+      else if (r > 1) playUi('tick');
+      const bestStreak = Math.max(run.bestStreak, streak);
       const misses = r === 1 ? run.misses + 1 : 0;
       const first = !run.seen.has(card.id);
-      setRun({ streak, misses, firstTry: run.firstTry + (first && r >= 3 ? 1 : 0), seen: new Set(run.seen).add(card.id) });
+      setRun({ streak, bestStreak, misses, firstTry: run.firstTry + (first && r >= 3 ? 1 : 0), xpEarned: run.xpEarned + xp, seen: new Set(run.seen).add(card.id) });
       const doneNow = done + (comesBack ? 0 : 1);
       const reaction = pipReaction({
         rating: r,
@@ -355,9 +379,15 @@ export default function LearnTab({
       if (editingCard || showPad || showKeys) return;
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || (e.target as HTMLElement).isContentEditable) return;
-      if (e.key === ' ' && card) {
+      if (e.key === ' ' && card && (!mcMode || !mcChoices || flipped)) {
         e.preventDefault();
         setFlipped(true);
+      } else if (mcMode && mcChoices && !flipped && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
+        pickMc(Number(e.key) - 1);
+      } else if (flipped && mcPick !== null && mcChoices && e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'BUTTON') {
+        e.preventDefault();
+        rate(mcPick === mcChoices.correctIdx ? 3 : 1);
       } else if (flipped && ['1', '2', '3', '4'].includes(e.key)) rate(Number(e.key) as Rating);
       else if (card && (e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey) toggleMark(deck.id, card.id);
       else if (card && (e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey) (e.preventDefault(), setEditingCard(true));
@@ -367,7 +397,7 @@ export default function LearnTab({
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [card, flipped, rate, deck.id, takeBack, editingCard, showPad, showKeys]);
+  }, [card, flipped, rate, pickMc, mcMode, mcChoices, mcPick, deck.id, takeBack, editingCard, showPad, showKeys]);
   // phone: after turning, the card follows the finger – right = „Gut“, left = „Nochmal“
   const swipeProps = useSwipe(phone && flipped && !typeMode, rate);
 
@@ -526,6 +556,33 @@ export default function LearnTab({
           </p>
         )}
 
+        {mode !== null && done > 0 && (() => {
+          const st = computeCardSessionStats(done, run.firstTry, run.bestStreak, run.xpEarned);
+          return (
+            <div className="lesson-end-stats learn-end-stats">
+              <div className="lesson-stat-tile">
+                <small>Auf Anhieb</small>
+                <b>
+                  {st.firstTry}/{st.done}
+                </b>
+                <span>{st.accuracyPct} %</span>
+              </div>
+              <div className="lesson-stat-tile xp">
+                <small>Verdiente XP</small>
+                <b>+{st.xpEarned} XP</b>
+                <span>FSRS gesichert</span>
+              </div>
+              <div className={`lesson-stat-tile${st.bestStreak >= 2 ? ' streak' : ''}`}>
+                <small>Beste Serie</small>
+                <b>
+                  {st.bestStreak >= 2 ? '🔥 ' : ''}
+                  {st.bestStreak}×
+                </b>
+                <span>in Folge</span>
+              </div>
+            </div>
+          );
+        })()}
         {mode !== null && missedCards.length > 0 && (
           <WeaknessRecap
             items={missedCards.map((c) => ({ deck, card: c }))}
@@ -661,6 +718,12 @@ export default function LearnTab({
           <i style={{ width: `${(done / Math.max(1, total)) * 100}%` }} />
         </span>
         <span className="muted small">{modeLabel || (mode === 'due' ? 'Fällige Karten' : 'Freies Üben')}</span>
+        {run.streak >= 2 && (
+          <span key={`ls-${run.streak}`} className="lesson-streak-pill" title="Serie in Folge">
+            🔥 {run.streak}×
+          </span>
+        )}
+        {run.xpEarned > 0 && <span className="lesson-xp-pill">+{run.xpEarned} XP</span>}
         {undoBtn}
         {hasKey('chat') && !phone && (
           <button
@@ -743,7 +806,7 @@ export default function LearnTab({
         ref={cardRef}
         key={`${card.id}-${flipped ? 'b' : 'f'}`}
         className={`flashcard ${flipped ? 'flipped flip-in' : 'card-in'}`}
-        onClick={() => !typeMode && setFlipped(true)}
+        onClick={() => !typeMode && (!mcMode || !mcChoices) && setFlipped(true)}
         {...swipeProps}
       >
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
@@ -826,6 +889,45 @@ export default function LearnTab({
         />
       )}
 
+      {mcMode && mcChoices && (
+        <div className="mc-card-wrap">
+          <div className="choice-grid">
+            {mcChoices.options.map((opt, idx) => {
+              const isRight = flipped && idx === mcChoices.correctIdx;
+              const isWrong = flipped && mcPick === idx && idx !== mcChoices.correctIdx;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  className={'choice-card' + (isRight ? ' right' : isWrong ? ' wrong' : mcPick === idx ? ' picked' : '')}
+                  disabled={flipped}
+                  onClick={() => pickMc(idx)}
+                >
+                  <span className="choice-key">{idx + 1}</span>
+                  <span className="grow">{opt}</span>
+                  {isRight && <IconCheck size={15} className="choice-state-ico" />}
+                  {isWrong && <IconClose size={15} className="choice-state-ico" />}
+                </button>
+              );
+            })}
+          </div>
+          {flipped && mcPick !== null && (
+            <div className={`task-feedback-sheet ${mcPick === mcChoices.correctIdx ? 'ok' : 'bad'}`} role="status">
+              <Mascot mood={mcPick === mcChoices.correctIdx ? (run.streak + 1 >= 2 ? 'cheer' : 'happy') : 'think'} size={38} />
+              <div className="tf-copy min0 grow">
+                <b>{mcPick === mcChoices.correctIdx ? (run.streak + 1 >= 2 ? `🔥 ${run.streak + 1}× Serie!` : 'Richtig!') : 'Noch nicht ganz'}</b>
+                <p className="tf-sub">
+                  {mcPick === mcChoices.correctIdx ? 'Direkt mit „Gut“ übernehmen oder unten fein bewerten.' : `Richtig wäre: ${mcChoices.options[mcChoices.correctIdx]}`}
+                </p>
+              </div>
+              <button type="button" className="btn primary tf-next" data-primary onClick={() => rate(mcPick === mcChoices.correctIdx ? 3 : 1)}>
+                {mcPick === mcChoices.correctIdx ? 'Weiter (Gut) ›' : 'Weiter (Nochmal) ›'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {typeMode && !flipped && (
         <div className="type-answer">
           <textarea className="input" rows={3} placeholder="Schreib deine Antwort …" value={typed} onChange={(e) => setTyped(e.target.value)} />
@@ -902,16 +1004,31 @@ export default function LearnTab({
           })}
         </div>
       ) : (
-        <div className="row-gap center">
-          {!typeMode && (
+        <div className="learn-action-bar">
+          {!typeMode && (!mcMode || !mcChoices) && (
             <button type="button" className="btn primary" onClick={() => setFlipped(true)}>
               Antwort zeigen
             </button>
           )}
-          <label className="switch">
-            <input type="checkbox" checked={typeMode} onChange={(e) => setTypeMode(e.target.checked)} />
-            <span>Antwort eintippen</span>
-          </label>
+          <div className="seg compact learn-mode-bar" role="radiogroup" aria-label="Antwortmodus">
+            <button type="button" role="radio" aria-checked={answerMode === 'flip'} className={answerMode === 'flip' ? 'on' : ''} onClick={() => setAnswerMode('flip')}>
+              Umdrehen
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={answerMode === 'mc'}
+              className={answerMode === 'mc' ? 'on' : ''}
+              disabled={!canMcDeck}
+              title={canMcDeck ? '4 Antwort-Optionen offline aus diesem Deck (Tasten 1–4)' : 'Mindestens 4 Karten im Deck nötig'}
+              onClick={() => setAnswerMode('mc')}
+            >
+              Multiple Choice
+            </button>
+            <button type="button" role="radio" aria-checked={answerMode === 'type'} className={answerMode === 'type' ? 'on' : ''} onClick={() => setAnswerMode('type')}>
+              Eintippen
+            </button>
+          </div>
         </div>
       )}
       {flipped && hasKey('chat') && (

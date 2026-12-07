@@ -219,7 +219,7 @@ function OptionButtons({ options, onPick, disabled }: { options: string[]; onPic
     <div className="practice-choices row">
       {options.map((o) => (
         <button key={o} type="button" className="btn outline" onClick={() => onPick(o)} disabled={disabled}>
-          {o}
+          <CardContent text={o} className="inline" />
         </button>
       ))}
     </div>

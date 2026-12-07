@@ -253,8 +253,30 @@ export function normalizeDiagram(raw: unknown): unknown {
     const t = String(o.type ?? '').toLowerCase().trim().replace(/[\s_]+/g, '-');
     const alias = TYPE_ALIASES[t] ?? TYPE_ALIASES[t.replace(/-/g, '')];
     const hasStructuredData =
-      Array.isArray(o.parts ?? o.labels ?? o.items ?? o.layers ?? o.vectors ?? o.actors ?? o.rings ?? o.waves ?? o.levels ?? o.steps ?? o.columns) ||
-      !!(o.left && o.right);
+      Array.isArray(
+        o.parts ??
+          o.labels ??
+          o.items ??
+          o.layers ??
+          o.vectors ??
+          o.actors ??
+          o.rings ??
+          o.waves ??
+          o.levels ??
+          o.steps ??
+          o.columns ??
+          o.nodes ??
+          o.links ??
+          o.sets ??
+          o.bars ??
+          o.slices ??
+          o.events ??
+          o.functions ??
+          o.marks ??
+          o.causes ??
+          o.branches ??
+          o.cells,
+      ) || !!(o.left && o.right);
     if (!hasStructuredData) {
       // If the AI passed a preset id directly as "type" (e.g. {"type":"sonnensystem"} or {"type":"anatomie"} without structured fields)
       const directPreset = resolveVisualPreset(t);
@@ -789,14 +811,19 @@ export function sanitizeSvg(raw: unknown, widthHint?: unknown, heightHint?: unkn
     if (!SVG_ALLOWED_TAGS.has(tag)) return '';
     const canonTag = SVG_TAG_CASE[tag] ?? tag;
     if (close) return `</${canonTag}>`;
-    if (SVG_SHAPE_TAGS.has(tag)) shapes++;
     const safeAttrs: string[] = [];
+    let hasEmptyPath = false;
     const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
     let m: RegExpExecArray | null;
     while ((m = attrRe.exec(rawAttrs))) {
       const k = m[1].toLowerCase();
       let v = (m[2] ?? m[3] ?? '').trim();
       if (k.startsWith('on') || !SVG_ALLOWED_ATTRS.has(k)) continue;
+      if (k === 'd' && tag === 'path' && !v) hasEmptyPath = true;
+      if (k === 'font-size') {
+        const fs = Number.parseFloat(v);
+        if (Number.isFinite(fs)) v = String(Math.max(10, Math.min(28, Math.round(fs * 10) / 10)));
+      }
       if (k === 'class') {
         v = v.split(/\s+/).filter((c) => SVG_SAFE_CLASSES.has(c)).join(' ');
         if (!v) continue;
@@ -810,6 +837,8 @@ export function sanitizeSvg(raw: unknown, widthHint?: unknown, heightHint?: unkn
       const canonAttr = SVG_ATTR_CASE[k] ?? k;
       safeAttrs.push(`${canonAttr}="${v.replace(/"/g, '&quot;')}"`);
     }
+    if (tag === 'path' && !safeAttrs.some((a) => a.startsWith('d="'))) hasEmptyPath = true;
+    if (SVG_SHAPE_TAGS.has(tag) && !hasEmptyPath) shapes++;
     return `<${canonTag}${safeAttrs.length ? ' ' + safeAttrs.join(' ') : ''}${selfClose ? '/' : ''}>`;
   });
   return shapes >= 2 ? { svg: out.trim(), width, height } : null;

@@ -153,6 +153,11 @@ export default function Tools() {
   const [focusRoom, setFocusRoom] = useState(false);
 
   useEffect(() => {
+    const label = tab === 'hub' ? 'Merkora Tools' : getToolMeta(tab)?.label ?? 'Merkora Tools';
+    document.title = `${label} – Merkora`;
+  }, [tab]);
+
+  useEffect(() => {
     if (params.get('tab') === 'homework') {
       const doc = params.get('doc');
       navigate(doc ? `/homework?doc=${encodeURIComponent(doc)}` : '/homework', { replace: true });

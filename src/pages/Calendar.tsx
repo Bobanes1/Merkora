@@ -5,7 +5,8 @@ import { ExamDialog } from '../components/ExamDialog';
 import { IconChevron, IconClose, IconDownload, IconEdit, IconPlay, IconPlus, IconTarget, IconTrash } from '../components/Icons';
 import { ConfirmModal } from '../components/Modal';
 import { StudySession, weakestFirst, type SessionItem } from '../components/StudySession';
-import { countdownText, dailyPlan, examAt, examCards, examDecks, pastExams, readiness, toIcs, upcomingExams, examForecast, forecastText } from '../lib/exams';
+import { buildExamAutopilot, countdownText, dailyPlan, examAt, examCards, examDecks, pastExams, readiness, toIcs, upcomingExams, examForecast, forecastText } from '../lib/exams';
+import { skillProgress } from '../lib/skills';
 import { dueCountsByDay } from '../lib/appExtras';
 import { useHomeworkDocs } from '../lib/useHomework';
 import { levelOf } from '../lib/srs';
@@ -25,6 +26,7 @@ function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: 
   const [weightVal, setWeightVal] = useState(exam.gradeWeight ? String(exam.gradeWeight) : '');
   const r = readiness(data, exam);
   const plan = dailyPlan(data, exam);
+  const autopilot = buildExamAutopilot(data, exam);
   const forecast = examForecast(examCards(data, exam), data.reviews, examAt(exam));
   const decks = examDecks(data, exam).filter((d) => !d.archived);
   const when = new Date(examAt(exam)).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -41,13 +43,19 @@ function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: 
           <IconChevron size={14} className="exam-chev" />
           <h3>{exam.title}</h3>
           <span className="pill-count">{countdownText(exam)}</span>
+          {(r.total > 0 || autopilot.skillLessonsTotal > 0) && (
+            <span className={`exam-ampel ${autopilot.status}`}>{autopilot.statusLabel}</span>
+          )}
         </button>
-        {decks.length > 0 && (
+        {(decks.length > 0 || autopilot.skills.length > 0) && (
           <div className="exam-ready">
             <span className="bar">
-              <i style={{ width: `${r.percent}%` }} />
+              <i style={{ width: `${autopilot.percentReady}%` }} />
             </span>
-            <small>{r.percent}% vorbereitet</small>
+            <small>
+              {autopilot.percentReady}% vorbereitet
+              {autopilot.skillLessonsOpen > 0 ? ` · ${autopilot.skillLessonsOpen} Skill-Lektionen offen` : ''}
+            </small>
           </div>
         )}
         {open && (
@@ -57,32 +65,67 @@ function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: 
               {exam.time ? `, ${exam.time} Uhr` : ''}
               {exam.note ? ` · ${exam.note}` : ''}
             </p>
-            {decks.length ? (
+            {(decks.length > 0 || autopilot.skills.length > 0) ? (
               <>
                 <p className="small">
-                  {plan.left > 0 ? (
+                  {decks.length > 0 && (
+                    plan.left > 0 ? (
+                      <>
+                        Heute noch <b>{plan.left} Karten</b> ({plan.doneToday} geschafft) · {r.open} von {r.total} Karten offen
+                      </>
+                    ) : (
+                      <>Karten-Tagesziel erreicht ✓ · {r.open} von {r.total} Karten offen</>
+                    )
+                  )}
+                  {decks.length > 0 && autopilot.skillLessonsOpen > 0 && ' · '}
+                  {autopilot.skillLessonsOpen > 0 && (
                     <>
-                      Heute noch <b>{plan.left} Karten</b> ({plan.doneToday} geschafft)
+                      <b>{autopilot.skillLessonsPerDay} Skill-Lektion{autopilot.skillLessonsPerDay === 1 ? '' : 'en'}/Tag</b> ({autopilot.skillLessonsOpen} offen)
                     </>
-                  ) : (
-                    <>Tagesziel erreicht ✓</>
-                  )}{' '}
-                  · {r.open} von {r.total} Karten noch nicht sicher
+                  )}
                 </p>
-                <p className={'small fc-text ' + forecast.kind}>{forecastText(forecast)}</p>
+                {decks.length > 0 && <p className={'small fc-text ' + forecast.kind}>{forecastText(forecast)}</p>}
                 {whole && <p className="muted small">Ganze Kurse oder Ordner – neue Decks darin zählen automatisch mit.</p>}
-                <div className="exam-deck-links">
-                  {decks.map((d) => (
-                    <Link key={d.id} to={deckUrl(data, d, 'learn')} className="chip">
-                      {d.name}
-                    </Link>
-                  ))}
-                </div>
+                {(decks.length > 0 || autopilot.skills.length > 0) && (
+                  <div className="exam-deck-links">
+                    {decks.map((d) => (
+                      <Link key={d.id} to={deckUrl(data, d, 'learn')} className="chip">
+                        {d.name}
+                      </Link>
+                    ))}
+                    {autopilot.skills.map((sk) => {
+                      const sp = skillProgress(sk);
+                      return (
+                        <Link key={sk.id} to={`/skills/${sk.id}`} className="chip skill-chip">
+                          ⚡ {sk.title} ({sp.done}/{sp.total})
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+                {autopilot.milestones.length > 0 && (
+                  <ul className="exam-milestones" aria-label="Rückwärts-Meilensteine">
+                    {autopilot.milestones.map((m) => (
+                      <li key={m.label}>
+                        <span className="exam-ms-date">
+                          {new Date(m.date).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}
+                        </span>
+                        <b>{m.label}</b>
+                        <span className="muted">{m.summary}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </>
             ) : (
-              <p className="muted small">Noch keine Decks verknüpft.</p>
+              <p className="muted small">Noch keine Decks oder Skills verknüpft.</p>
             )}
             <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+              {autopilot.nextSkillLesson && (
+                <Link to={`/skills/${autopilot.nextSkillLesson.skill.id}`} className="btn outline sm">
+                  <IconPlay size={12} /> Skill-Lektion starten
+                </Link>
+              )}
               {decks[0] && (
                 <Link to={deckUrl(data, decks[0], 'exam')} className="btn outline sm">
                   <IconTarget size={14} /> Probeprüfung

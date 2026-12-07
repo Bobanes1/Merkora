@@ -933,21 +933,21 @@ html.phone .files-chip {
 .practice-item .grow { display: grid; min-width: 0; }
 .practice-item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .practice-bar { width: 90px; flex: none; }
-.badge { display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: var(--r-full); background: var(--primary-soft); color: var(--primary); }
-.badge.java { background: var(--warn-soft); color: var(--warn-ink); }
+.badge { display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 3px 10px; border-radius: var(--r-full); background: color-mix(in srgb, var(--c3, var(--primary)) 14%, var(--surface-2)); color: color-mix(in srgb, var(--c3, var(--primary)) 78%, var(--ink)); border: 1px solid color-mix(in srgb, var(--c3, var(--primary)) 28%, var(--line)); }
+.badge.java { background: color-mix(in srgb, var(--c3, var(--primary)) 14%, var(--surface-2)); color: color-mix(in srgb, var(--c3, var(--primary)) 78%, var(--ink)); border-color: color-mix(in srgb, var(--c3, var(--primary)) 28%, var(--line)); }
 .practice-intro { margin: 8px 0; }
-.practice-example { margin-top: 12px; padding: 12px; border-radius: var(--r-md); background: var(--surface-2); display: grid; gap: 8px; }
+.practice-example { margin-top: 0; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); display: grid; gap: 10px; }
 .practice-example .btn { justify-self: start; }
 .practice-step { display: flex; gap: 10px; align-items: baseline; }
-.practice-step > span { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 0.75rem; font-weight: 700; display: grid; place-items: center; }
+.practice-step > span { flex: none; width: 22px; height: 22px; border-radius: 50%; background: color-mix(in srgb, var(--c3, var(--primary)) 20%, var(--surface)); border: 1px solid color-mix(in srgb, var(--c3, var(--primary)) 45%, var(--line)); color: color-mix(in srgb, var(--c3, var(--primary)) 82%, var(--ink)); font-size: 0.75rem; font-weight: 700; display: grid; place-items: center; }
 .practice-nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
 .practice-nav button:not(.btn) { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: inherit; font-weight: 700; cursor: pointer; display: grid; place-items: center; }
 .practice-nav button:not(.btn).on { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
 .practice-nav button:not(.btn).done { background: var(--ok-soft); color: var(--ok-ink); border-color: var(--ok); }
 .practice-nav .right { text-align: right; }
-.practice-task { display: grid; gap: 10px; }
+.practice-task { display: grid; gap: 12px; }
 .practice-task h3 { margin: 0; }
-.practice-problem { font-size: 1.02rem; }
+.practice-problem { font-size: 1.08rem; line-height: 1.5; font-weight: 500; }
 .practice-choices { display: grid; gap: 6px; }
 .practice-choices .btn { justify-content: flex-start; text-align: left; }
 .practice-hints { display: grid; gap: 6px; }
@@ -1022,8 +1022,9 @@ html.phone .files-chip {
 .tk-com { color: var(--muted); font-style: italic; }
 .tk-ann { color: var(--tk-ann); }
 pre.code { margin: 8px 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); font-size: 13px; line-height: 1.5; overflow-x: auto; white-space: pre; text-align: left; }
-.card-content code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; padding: 1px 4px; border-radius: 4px; background: var(--surface-2); }
-.card-content pre.code code { padding: 0; background: none; }
+.card-content code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.9em; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--surface-2) 88%, var(--ink) 12%); border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); }
+.card-content pre.code code { padding: 0; border: 0; background: none; font-size: inherit; }
+.card-content strong { font-weight: 650; color: var(--ink); }
 .code-output { display: grid; gap: 4px; }
 .code-output pre { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); white-space: pre-wrap; font-size: 13px; }
 .code-output pre.err { background: var(--bad-soft); color: var(--bad-ink); }

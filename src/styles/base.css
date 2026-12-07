@@ -68,6 +68,13 @@ body {
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   line-height: 1.43;
+  /* Prevent Manrope OpenType ligatures from turning literal "(c)" into "©" */
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0;
+}
+.katex {
+  font-variant-ligatures: normal;
+  font-feature-settings: normal;
 }
 button,
 input,
@@ -140,11 +147,16 @@ textarea.input {
   line-height: 1.5;
 }
 select.input {
+  -webkit-appearance: none;
   appearance: none;
+  cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23757575' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   padding-right: 36px;
+}
+select::picker-icon {
+  display: none;
 }
 select.input.placeholder {
   color: var(--muted);
@@ -3023,45 +3035,107 @@ a.deck-row:hover {
   z-index: 120;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-width: min(380px, calc(100vw - 32px));
+  gap: 10px;
+  max-width: min(430px, calc(100vw - 32px));
 }
 .toast {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 12px 12px 16px;
-  border-radius: var(--r-lg);
-  /* fixed dark colours: --ink is light in dark mode, which made white text unreadable */
-  background: #0e4744;
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: var(--shadow-pop);
-  font-size: 13px;
-  line-height: 1.45;
-  animation: toast-in 0.25s ease-out;
+  gap: 11px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 92%, var(--ink) 8%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--line-strong, var(--line)) 90%, transparent);
+  box-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.45), inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
+  font-size: 13.5px;
+  line-height: 1.4;
+  animation: toast-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .toast.bad {
-  background: #7a1f1f;
+  background: color-mix(in srgb, #e05252 11%, var(--surface));
+  border-color: color-mix(in srgb, #e05252 45%, var(--line));
 }
-.toast span {
-  flex: 1;
+.toast-ico {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line);
 }
-.toast a {
-  font-weight: 700;
-  color: #b9ebe9;
-  text-decoration: underline;
+.toast-ico.ok {
+  background: color-mix(in srgb, var(--ok) 15%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--ok) 38%, var(--line));
+  color: var(--ok-ink);
 }
-.toast .icon-btn {
-  color: rgba(255, 255, 255, 0.85);
+.toast-ico.undo {
+  background: color-mix(in srgb, var(--c3, #8b5cf6) 15%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--c3, #8b5cf6) 38%, var(--line));
+  color: color-mix(in srgb, var(--c3, #c4b5fd) 85%, var(--ink));
 }
-.toast .icon-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+.toast-ico.bad {
+  background: color-mix(in srgb, #e05252 16%, var(--surface-2));
+  border-color: color-mix(in srgb, #e05252 42%, var(--line));
+  color: #f87171;
+}
+.toast-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--ink);
+}
+.toast-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.toast-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--c3, #8b5cf6) 38%, var(--line));
+  background: color-mix(in srgb, var(--c3, #7c3aed) 16%, var(--surface-2));
+  color: color-mix(in srgb, var(--c3, #c4b5fd) 85%, var(--ink));
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
+}
+.toast-action:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--c3, #7c3aed) 28%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--c3, #a78bfa) 72%, transparent);
+  box-shadow: 0 0 16px -3px color-mix(in srgb, var(--c3, #8b5cf6) 55%, transparent);
+  color: var(--ink);
+}
+.toast-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  display: inline-grid;
+  place-items: center;
+}
+.toast-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
 }
 @keyframes toast-in {
   from {
-    transform: translateY(12px);
+    transform: translateY(10px) scale(0.98);
     opacity: 0;
   }
 }

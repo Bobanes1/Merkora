@@ -4,8 +4,9 @@ import { Link } from 'react-router-dom';
 import { groupTotals, levelCounts, masteryPercent, statsTree, streak, type DeckStat, type StatTotals } from '../lib/stats';
 import { bestStreak, ratingBreakdown, statsToCsv, timeOfDayStats, weekdayStats } from '../lib/appExtras';
 import { deckUrl, dueCards, setSettings, useData } from '../lib/store';
-import { IconCards, IconChevronDown, IconDownload, IconFlame, IconFolder } from '../components/Icons';
+import { IconCards, IconChevronDown, IconDownload, IconFlame, IconFolder, IconPractice } from '../components/Icons';
 import { bestStreakAll, skillDays } from '../lib/skills';
+import { collectHolisticActivity, readAllStudioLogs, summarizeSkillsStats } from '../lib/holisticStats';
 import { DAY, dayKey, download, startOfDay } from '../lib/util';
 import { WeekReview } from '../components/WeekReview';
 import { analyzeChronotype } from '../lib/chronotype';
@@ -31,6 +32,7 @@ const fmtDay = (t: number) => new Date(t).toLocaleDateString('de-DE', { weekday:
 export default function Stats() {
   const data = useData();
   const [showArchived, setShowArchived] = useState(false);
+  const [hmFilter, setHmFilter] = useState<'all' | 'cards' | 'skills'>('all');
   // /stats#aquarium (from the start page or a „new inhabitant“ message) jumps to the aquarium
   useEffect(() => {
     if (window.location.hash === '#aquarium') window.setTimeout(() => document.getElementById('aquarium')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
@@ -62,38 +64,24 @@ export default function Stats() {
     return [...valid].sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0))[0];
   }, [todStats]);
 
-  const studioSummary = useMemo(() => {
-    try {
-      const readLog = (key: string) => {
-        const raw = localStorage.getItem(key);
-        if (!raw) return null;
-        return JSON.parse(raw) as { practiceLog?: { totalMinutes?: number; totalStrokes?: number; streakDays?: number } };
-      };
-      const cl = readLog('clavea.v1')?.practiceLog;
-      const sc = readLog('sketchcraft.v1')?.practiceLog;
-      return {
-        claveaMin: Math.round(cl?.totalMinutes ?? 0),
-        claveaStreak: Math.round(cl?.streakDays ?? 0),
-        sketchStrokes: Math.round(sc?.totalStrokes ?? 0),
-        sketchStreak: Math.round(sc?.streakDays ?? 0),
-      };
-    } catch {
-      return { claveaMin: 0, claveaStreak: 0, sketchStrokes: 0, sketchStreak: 0 };
-    }
-  }, []);
+  const studioLogs = useMemo(() => readAllStudioLogs(), []);
+  const holisticMap = useMemo(() => collectHolisticActivity(data), [data]);
+  const skillsSummary = useMemo(() => summarizeSkillsStats(data.skills ?? [], now), [data.skills, today]);
 
-  // ---- year heatmap (53 weeks, Monday first)
-  const perDay = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of data.reviews) m.set(dayKey(r.at), (m.get(dayKey(r.at)) ?? 0) + 1);
-    return m;
-  }, [data.reviews]);
+  // ---- year heatmap (53 weeks, Monday first) across cards + skills
   const weekday = (new Date(today).getDay() + 6) % 7;
   const start = today - (52 * 7 + weekday) * DAY;
   const days = Array.from({ length: 52 * 7 + weekday + 1 }, (_, i) => start + i * DAY);
-  const maxDay = Math.max(1, ...days.map((d) => perDay.get(dayKey(d)) ?? 0));
+  const hmCount = (d: number) => {
+    const entry = holisticMap.get(dayKey(d));
+    if (!entry) return 0;
+    if (hmFilter === 'cards') return entry.cards;
+    if (hmFilter === 'skills') return entry.skillTasks;
+    return entry.total;
+  };
+  const maxDay = Math.max(1, ...days.map(hmCount));
   const level = (n: number) => (n === 0 ? 0 : Math.min(4, Math.ceil((n / maxDay) * 4)));
-  const activeDays = days.filter((d) => (perDay.get(dayKey(d)) ?? 0) > 0).length;
+  const activeDays = days.filter((d) => hmCount(d) > 0).length;
 
   // ---- forecast: active cards due per day, next 30 days (overdue counts today)
   const forecast = Array.from({ length: 30 }, (_, i) => {
@@ -238,7 +226,7 @@ export default function Stats() {
 
       <WeekReview always />
 
-      {(bestTod || bottleneckDeck || studioSummary.claveaMin > 0 || studioSummary.sketchStrokes > 0) && (
+      {(bestTod || bottleneckDeck || studioLogs.length > 0) && (
         <section className="panel stats-diag-card" aria-label="Lern-Diagnose">
           <div className="panel-head">
             <h2>Lern-Diagnose &amp; nächster Hebel</h2>
@@ -266,18 +254,60 @@ export default function Stats() {
                 </div>
               </div>
             )}
-            {(studioSummary.claveaMin > 0 || studioSummary.sketchStrokes > 0) && (
+            {studioLogs.length > 0 && (
               <div className="stats-diag-item">
-                <small className="muted">Kreativ-Studios</small>
-                <b>
-                  {studioSummary.claveaMin > 0 ? `Clavea: ${studioSummary.claveaMin} Min.` : ''}
-                  {studioSummary.claveaMin > 0 && studioSummary.sketchStrokes > 0 ? ' · ' : ''}
-                  {studioSummary.sketchStrokes > 0 ? `Sketchcraft: ${studioSummary.sketchStrokes} Striche` : ''}
-                </b>
+                <small className="muted">Kreativ- &amp; Praxis-Studios</small>
+                <b>{studioLogs.map((s) => `${s.label.replace(' Studio', '')}: ${s.metricText}`).join(' · ')}</b>
                 <span className="muted small">Lokal aus deinen Studio-Apps erfasst</span>
               </div>
             )}
           </div>
+        </section>
+      )}
+
+      {(skillsSummary.totalSkills > 0 || studioLogs.length > 0) && (
+        <section className="panel" aria-label="Skills und Studios">
+          <div className="panel-head">
+            <h2>
+              <IconPractice size={18} /> Skills &amp; Praxis-Studios
+            </h2>
+            <small className="muted">
+              {skillsSummary.masteredLessons}/{skillsSummary.totalLessons} Lektionen · {skillsSummary.solvedTasks} Aufgaben gelöst
+              {skillsSummary.bestStreak > 0 ? ` · Top-Serie ${skillsSummary.bestStreak}T` : ''}
+            </small>
+          </div>
+          {skillsSummary.items.length > 0 && (
+            <div className="stats-skills-grid">
+              {skillsSummary.items.map((sk) => (
+                <Link key={sk.id} to={`/skills/${sk.id}`} className="stats-skill-card">
+                  <div className="row-between">
+                    <b>{sk.title}</b>
+                    <small className="muted">
+                      {sk.done}/{sk.total} Lektionen
+                    </small>
+                  </div>
+                  <div className="lesson-progress-track">
+                    <div className="lesson-progress-fill" style={{ width: `${Math.round(sk.share * 100)}%` }} />
+                  </div>
+                  <small className="muted">
+                    {sk.streak > 0 ? `🔥 ${sk.streak} Tage Serie` : 'Bereit zum Üben'}
+                    {sk.weakCount > 0 ? ` · ${sk.weakCount} schwach` : ''}
+                  </small>
+                </Link>
+              ))}
+            </div>
+          )}
+          {studioLogs.length > 0 && (
+            <div className="stats-studio-chips">
+              {studioLogs.map((st) => (
+                <Link key={st.id} to={st.to} className="stats-studio-chip">
+                  <b>{st.label}</b>
+                  <span>{st.metricText}</span>
+                  {st.streakDays > 0 && <small>{st.streakDays}T Serie</small>}
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -291,19 +321,48 @@ export default function Stats() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Lernaktivität im letzten Jahr</h2>
-          <small className="muted">{activeDays} Lerntage</small>
+          <div>
+            <h2>Lernaktivität im letzten Jahr</h2>
+            <small className="muted">
+              {activeDays} Lerntage · {hmFilter === 'all' ? 'Karten & Skills' : hmFilter === 'cards' ? 'nur Karten' : 'nur Skills'}
+            </small>
+          </div>
+          <div className="hm-filters seg compact" role="radiogroup" aria-label="Aktivitätsfilter">
+            {(
+              [
+                ['all', 'Alle'],
+                ['cards', 'Karten'],
+                ['skills', 'Skills'],
+              ] as const
+            ).map(([k, label]) => (
+              <button key={k} type="button" role="radio" aria-checked={hmFilter === k} className={hmFilter === k ? 'on' : ''} onClick={() => setHmFilter(k)}>
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="heatmap-scroll">
-          <div className="heatmap" role="img" aria-label={`Wiederholungen pro Tag, ${activeDays} Lerntage im letzten Jahr`}>
+          <div className="heatmap" role="img" aria-label={`Aktivität pro Tag, ${activeDays} Lerntage im letzten Jahr`}>
             {days.map((d) => {
-              const n = perDay.get(dayKey(d)) ?? 0;
+              const k = dayKey(d);
+              const entry = holisticMap.get(k);
+              const n = hmCount(d);
               return (
                 <span
                   key={d}
                   className={`hm l${level(n)}`}
                   tabIndex={-1}
-                  onMouseEnter={(e) => tip.show(e, <><b>{n} Wiederholungen</b><br />{fmtDay(d)}</>)}
+                  onMouseEnter={(e) =>
+                    tip.show(
+                      e,
+                      <>
+                        <b>{n} Einheiten</b> ({entry?.cards ?? 0} Karten · {entry?.skillTasks ?? 0} Skill-Aufgaben)
+                        {entry?.xp ? ` · ${entry.xp} XP` : ''}
+                        <br />
+                        {fmtDay(d)}
+                      </>,
+                    )
+                  }
                   onMouseLeave={tip.hide}
                 />
               );

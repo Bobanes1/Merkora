@@ -1,0 +1,264 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { IconCheck } from './Icons';
+
+type ParsedItem =
+  | { kind: 'group'; key: string; label: string }
+  | { kind: 'option'; key: string; value: string; label: string; disabled: boolean };
+
+function isEligibleSelect(el: EventTarget | null): el is HTMLSelectElement {
+  return (
+    el instanceof HTMLSelectElement &&
+    !el.disabled &&
+    !el.multiple &&
+    el.size <= 1 &&
+    !el.hasAttribute('data-native-select')
+  );
+}
+
+function readSelectItems(sel: HTMLSelectElement): ParsedItem[] {
+  const out: ParsedItem[] = [];
+  let idx = 0;
+  for (const child of Array.from(sel.children)) {
+    if (child instanceof HTMLOptGroupElement) {
+      if (child.label) out.push({ kind: 'group', key: `g-${idx++}`, label: child.label });
+      for (const opt of Array.from(child.children)) {
+        if (opt instanceof HTMLOptionElement) {
+          out.push({
+            kind: 'option',
+            key: `o-${idx++}`,
+            value: opt.value,
+            label: opt.textContent?.trim() || opt.label || opt.value,
+            disabled: child.disabled || opt.disabled,
+          });
+        }
+      }
+    } else if (child instanceof HTMLOptionElement) {
+      out.push({
+        kind: 'option',
+        key: `o-${idx++}`,
+        value: child.value,
+        label: child.textContent?.trim() || child.label || child.value,
+        disabled: child.disabled,
+      });
+    }
+  }
+  return out;
+}
+
+function commitSelectValue(sel: HTMLSelectElement, nextValue: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+  if (setter) setter.call(sel, nextValue);
+  else sel.value = nextValue;
+  sel.dispatchEvent(new Event('input', { bubbles: true }));
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/**
+ * Global enhancer that replaces every ugly native OS <select> popup across the entire app
+ * (including Settings, Modals, Tools, ChessLab, Clavea, Sketchcraft & Keyflow) with Merkora's sleek .mk-select-menu.
+ */
+export function GlobalSelectEnhancer() {
+  const [activeSel, setActiveSel] = useState<HTMLSelectElement | null>(null);
+  const [items, setItems] = useState<ParsedItem[]>([]);
+  const [currentVal, setCurrentVal] = useState('');
+  const [highlightIdx, setHighlightIdx] = useState(-1);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number }>({ left: 0, top: 0, width: 220 });
+  const activeSelRef = useRef<HTMLSelectElement | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const closeMenu = useCallback((refocus = false) => {
+    const prev = activeSelRef.current;
+    if (prev) prev.removeAttribute('data-mk-open');
+    activeSelRef.current = null;
+    setActiveSel(null);
+    if (refocus && prev?.isConnected) prev.focus();
+  }, []);
+
+  const openMenu = useCallback((sel: HTMLSelectElement) => {
+    if (activeSelRef.current && activeSelRef.current !== sel) {
+      activeSelRef.current.removeAttribute('data-mk-open');
+    }
+    const parsed = readSelectItems(sel);
+    if (!parsed.length) return;
+    sel.setAttribute('data-mk-open', '1');
+    activeSelRef.current = sel;
+    setItems(parsed);
+    setCurrentVal(sel.value);
+    const selOptIdx = parsed.findIndex((it) => it.kind === 'option' && it.value === sel.value && !it.disabled);
+    const firstEnabled = parsed.findIndex((it) => it.kind === 'option' && !it.disabled);
+    setHighlightIdx(selOptIdx >= 0 ? selOptIdx : firstEnabled);
+    setActiveSel(sel);
+  }, []);
+
+  const updatePos = useCallback(() => {
+    const sel = activeSelRef.current;
+    if (!sel || !sel.isConnected) {
+      closeMenu(false);
+      return;
+    }
+    const rect = sel.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.min(Math.max(rect.width, 196), vw - 16);
+    const estH = Math.min(280, items.length * 36 + 14);
+    const menuH = menuRef.current?.offsetHeight || estH;
+    const spaceBelow = vh - rect.bottom - 8;
+    const top =
+      spaceBelow >= menuH || spaceBelow >= rect.top - 8
+        ? Math.min(rect.bottom + 6, vh - menuH - 8)
+        : Math.max(8, rect.top - menuH - 6);
+    const left = Math.max(8, Math.min(rect.left, vw - width - 8));
+    setPos({ left, top: Math.max(8, top), width });
+  }, [closeMenu, items.length]);
+
+  useLayoutEffect(() => {
+    if (!activeSel) return;
+    updatePos();
+    const raf = requestAnimationFrame(() => {
+      updatePos();
+      menuRef.current?.querySelector<HTMLElement>('.mk-select-opt.on')?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeSel, updatePos]);
+
+  // Capture mouse/keyboard triggers on any native <select> in the app
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (!isEligibleSelect(e.target)) return;
+      const sel = e.target;
+      e.preventDefault();
+      sel.focus();
+      if (activeSelRef.current === sel) closeMenu(false);
+      else openMenu(sel);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const cur = activeSelRef.current;
+      if (cur) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          closeMenu(true);
+          return;
+        }
+        if (e.key === 'Tab') {
+          closeMenu(false);
+          return;
+        }
+        const enabledIndices = items
+          .map((it, idx) => (it.kind === 'option' && !it.disabled ? idx : -1))
+          .filter((idx) => idx >= 0);
+        if (!enabledIndices.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          e.stopPropagation();
+          const curPos = enabledIndices.indexOf(highlightIdx);
+          const nextPos =
+            e.key === 'ArrowDown'
+              ? (curPos + 1) % enabledIndices.length
+              : (curPos - 1 + enabledIndices.length) % enabledIndices.length;
+          setHighlightIdx(enabledIndices[nextPos]);
+          return;
+        }
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          const picked = items[highlightIdx];
+          if (picked && picked.kind === 'option' && !picked.disabled) {
+            commitSelectValue(cur, picked.value);
+          }
+          closeMenu(true);
+          return;
+        }
+      } else if (isEligibleSelect(e.target)) {
+        if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          openMenu(e.target);
+        }
+      }
+    };
+
+    document.addEventListener('mousedown', onMouseDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [closeMenu, highlightIdx, items, openMenu]);
+
+  // Outside click + resize/scroll repositioning while open
+  useEffect(() => {
+    if (!activeSel) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (menuRef.current?.contains(target) || activeSelRef.current?.contains(target)) return;
+      closeMenu(false);
+    };
+    const onRepos = (e: Event) => {
+      if (e.type === 'scroll' && menuRef.current?.contains(e.target as Node)) return;
+      updatePos();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('resize', onRepos);
+    window.addEventListener('scroll', onRepos, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('resize', onRepos);
+      window.removeEventListener('scroll', onRepos, true);
+    };
+  }, [activeSel, closeMenu, updatePos]);
+
+  useEffect(() => () => closeMenu(false), [closeMenu]);
+
+  if (!activeSel) return null;
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      className="mk-select-menu"
+      role="listbox"
+      aria-label={activeSel.getAttribute('aria-label') ?? 'Auswahl'}
+      style={{ left: `${pos.left}px`, top: `${pos.top}px`, width: `${pos.width}px` }}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {items.map((it, idx) => {
+        if (it.kind === 'group') {
+          return (
+            <div key={it.key} className="mk-select-group-label" role="presentation">
+              {it.label}
+            </div>
+          );
+        }
+        const selected = it.value === currentVal;
+        const hl = idx === highlightIdx;
+        return (
+          <button
+            key={it.key}
+            type="button"
+            role="option"
+            aria-selected={selected}
+            disabled={it.disabled}
+            className={`mk-select-opt${selected ? ' on' : ''}${hl ? ' hl' : ''}`}
+            onMouseEnter={() => setHighlightIdx(idx)}
+            onClick={() => {
+              if (it.disabled) return;
+              commitSelectValue(activeSel, it.value);
+              closeMenu(true);
+            }}
+          >
+            <span className="mk-select-opt-main">
+              <span className="mk-select-opt-copy">
+                <span>{it.label}</span>
+              </span>
+            </span>
+            {selected && <IconCheck size={14} className="mk-select-check" />}
+          </button>
+        );
+      })}
+    </div>,
+    document.body,
+  );
+}

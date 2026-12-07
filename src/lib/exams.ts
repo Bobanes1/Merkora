@@ -1,5 +1,6 @@
 /** Exam dates: countdown, readiness, daily plan and scheduling that never pushes a card past the exam. */
 import { levelOf, type Srs } from './srs';
+import { nextLesson, skillProgress, type Skill } from './skills';
 import { masteryPercent } from './stats';
 import type { Card, Data, Deck, Exam } from './store';
 import { DAY, dayKey, startOfDay } from './util';
@@ -159,4 +160,169 @@ export function forecastShort(f: Forecast): string {
   if (f.kind === 'none') return 'Noch keine Prognose';
   if (f.kind === 'ok') return `Im Plan · fertig ca. ${date(f.at)}`;
   return `Zu langsam · ca. ${f.needPerDay} Wdh./Tag nötig`;
+}
+
+// ---------- Exam Autopilot: backward planning with cards + skills + traffic light ----------
+
+export function examSkills(data: { skills?: Skill[] }, e: Pick<Exam, 'skillIds'>): Skill[] {
+  const ids = new Set(e.skillIds ?? []);
+  if (!ids.size) return [];
+  return (data.skills ?? []).filter((sk) => ids.has(sk.id));
+}
+
+export type ExamAutopilotStatus = 'green' | 'yellow' | 'red';
+
+export type ExamMilestone = {
+  label: string;
+  date: number;
+  summary: string;
+};
+
+export type ExamAutopilot = {
+  daysLeft: number;
+  cardsOpen: number;
+  cardsTotal: number;
+  cardsPerDay: number;
+  cardsLeftToday: number;
+  cardsDoneToday: number;
+  skills: Skill[];
+  skillLessonsOpen: number;
+  skillLessonsTotal: number;
+  skillLessonsPerDay: number;
+  nextSkillLesson: { skill: Skill; stageTitle: string; lessonTitle: string } | null;
+  percentReady: number;
+  status: ExamAutopilotStatus;
+  statusLabel: string;
+  milestones: ExamMilestone[];
+};
+
+const STATUS_LABEL: Record<ExamAutopilotStatus, string> = {
+  green: 'Im Plan',
+  yellow: 'Tempo erhöhen',
+  red: 'Rückstand',
+};
+
+/**
+ * Combines deck readiness, open skill lessons, recent review pace, and days remaining
+ * into an actionable traffic-light assessment and backward study milestones.
+ */
+export function buildExamAutopilot(
+  data: Pick<Data, 'decks' | 'reviews'> & { skills?: Skill[] },
+  e: Exam,
+  now = Date.now(),
+): ExamAutopilot {
+  const daysLeft = Math.max(0, daysUntil(e, now));
+  const span = Math.max(1, daysLeft);
+  const r = readiness(data, e);
+  const plan = dailyPlan(data, e, now);
+  const forecast = examForecast(examCards(data, e), data.reviews, examAt(e), now);
+  const skills = examSkills(data, e);
+
+  let skillLessonsOpen = 0;
+  let skillLessonsTotal = 0;
+  let skillDone = 0;
+  let nextSkillLesson: ExamAutopilot['nextSkillLesson'] = null;
+
+  for (const sk of skills) {
+    const p = skillProgress(sk);
+    skillLessonsTotal += p.total;
+    skillDone += p.done;
+    skillLessonsOpen += Math.max(0, p.total - p.done);
+    if (!nextSkillLesson) {
+      const nxt = nextLesson(sk);
+      if (nxt) {
+        nextSkillLesson = { skill: sk, stageTitle: nxt.stage.name, lessonTitle: nxt.lesson.title };
+      }
+    }
+  }
+
+  const cardsPerDay = r.open > 0 || plan.doneToday > 0 ? Math.max(plan.due, Math.ceil((r.open + plan.doneToday) / span)) : 0;
+  const skillLessonsPerDay = skillLessonsOpen > 0 ? Math.ceil(skillLessonsOpen / span) : 0;
+
+  const totalUnits = r.total + skillLessonsTotal;
+  const doneUnits = Math.max(0, r.total - r.open) + skillDone;
+  const percentReady =
+    r.total > 0 && skillLessonsTotal === 0
+      ? r.percent
+      : totalUnits > 0
+        ? Math.round((doneUnits / totalUnits) * 100)
+        : 0;
+
+  const hasRemaining = r.open > 0 || skillLessonsOpen > 0;
+  let status: ExamAutopilotStatus = 'green';
+  if (hasRemaining) {
+    const isRed =
+      forecast.kind === 'late' ||
+      cardsPerDay > 45 ||
+      skillLessonsPerDay > 3 ||
+      (daysLeft <= 2 && percentReady < 85) ||
+      (daysLeft <= 5 && percentReady < 45);
+    if (isRed) {
+      status = 'red';
+    } else if (
+      plan.left > 0 ||
+      skillLessonsPerDay >= 2 ||
+      cardsPerDay >= 20 ||
+      (daysLeft <= 7 && percentReady < 75)
+    ) {
+      status = 'yellow';
+    }
+  }
+
+  const milestones: ExamMilestone[] = [];
+  const todayStart = startOfDay(now);
+  const examStart = startOfDay(examAt(e));
+
+  if (daysLeft <= 1) {
+    milestones.push({
+      label: daysLeft === 0 ? 'Heute' : 'Morgen',
+      date: examAt(e),
+      summary: hasRemaining
+        ? `Endspurt: ${r.open ? `${r.open} Karten` : ''}${r.open && skillLessonsOpen ? ' & ' : ''}${skillLessonsOpen ? `${skillLessonsOpen} Lektionen` : ''}`
+        : 'Alles wiederholt – bereit für die Prüfung',
+    });
+  } else {
+    const firstOffset = Math.max(1, Math.min(daysLeft - 1, Math.round(daysLeft * 0.55)));
+    const reviewOffset = Math.max(1, daysLeft - Math.max(1, Math.floor(daysLeft * 0.2)));
+    milestones.push({
+      label: 'Stoff & Lektionen',
+      date: todayStart + firstOffset * DAY,
+      summary:
+        skillLessonsOpen > 0
+          ? `${skillLessonsOpen} Skill-${skillLessonsOpen === 1 ? 'Lektion' : 'Lektionen'}${r.open ? ` + ${r.open} offene Karten` : ''} abhaken`
+          : r.open > 0
+            ? `${r.open} offene Karten auf „Vertraut“ bringen`
+            : 'Grundstoff abgeschlossen',
+    });
+    if (reviewOffset > firstOffset && reviewOffset < daysLeft) {
+      milestones.push({
+        label: 'Generalprobe',
+        date: todayStart + reviewOffset * DAY,
+        summary: 'Probeprüfung & schwache Karten festigen',
+      });
+    }
+    milestones.push({
+      label: 'Prüfungstag',
+      date: examStart,
+      summary: `${e.title} · locker wiederholen`,
+    });
+  }
+
+  return {
+    daysLeft,
+    cardsOpen: r.open,
+    cardsTotal: r.total,
+    cardsPerDay,
+    cardsLeftToday: plan.left,
+    cardsDoneToday: plan.doneToday,
+    skills,
+    skillLessonsOpen,
+    skillLessonsTotal,
+    skillLessonsPerDay,
+    nextSkillLesson,
+    percentReady,
+    status,
+    statusLabel: STATUS_LABEL[status],
+    milestones,
+  };
 }

@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { CardContent } from '../CardContent';
-import { IconArrowDown, IconArrowUp, IconGrip } from '../Icons';
+import { IconArrowDown, IconArrowUp, IconCheck, IconClose, IconGrip } from '../Icons';
 import { completeJson, LANG_RULE } from '../../lib/ai';
+import { playUi } from '../../lib/uiSound';
 import {
   caseGradePrompt,
   fullGrade,
@@ -27,7 +28,6 @@ import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './Practic
 const seedOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 /** Points with a German decimal comma (4,5). */
 const pts = (n: number) => String(n).replace('.', ',');
-const Explain = ({ text }: { text?: string }) => (text ? <CardContent text={text} className="practice-explain" /> : null);
 
 /** Put in order: drag (mouse, finger, pen) or arrows. */
 export function OrderTaskView({ ctx, task }: { ctx: TaskCtx; task: OrderTask }) {
@@ -75,12 +75,14 @@ export function OrderTaskView({ ctx, task }: { ctx: TaskCtx; task: OrderTask }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list]);
   const move = (from: number, to: number) => {
+    if (to < 0 || to >= list.length || from === to) return;
     rememberTops();
+    playUi('step');
     setList((cur) => {
       if (to < 0 || to >= cur.length || from === to) return cur;
       const next = [...cur];
-      const [x] = next.splice(from, 1);
-      next.splice(to, 0, x);
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item);
       return next;
     });
     setMarks(null);
@@ -187,11 +189,12 @@ export function OrderTaskView({ ctx, task }: { ctx: TaskCtx; task: OrderTask }) 
           </li>
         ))}
       </ol>
-      <div className="row-gap">
-        <CheckButton ctx={ctx} right={right} onCheck={check} />
-      </div>
-      <Verdict ok={marks ? right : null} text={marks && !right ? `${marks.filter(Boolean).length} von ${marks.length} stehen richtig.` : ''} />
-      {right && <Explain text={task.explain} />}
+      {!right && (
+        <div className="row-gap">
+          <CheckButton ctx={ctx} right={false} onCheck={check} />
+        </div>
+      )}
+      <Verdict ok={marks ? right : null} ctx={ctx} text={marks && !right ? `${marks.filter(Boolean).length} von ${marks.length} stehen richtig.` : ''} explain={right ? task.explain : undefined} />
       <Hints hints={task.hints} used={prog.hints} onMore={() => host.progress(i, { hints: prog.hints + 1 })} />
       <TaskFooter noNext
         ctx={ctx}
@@ -226,6 +229,7 @@ export function ClassifyTaskView({ ctx, task }: { ctx: TaskCtx; task: ClassifyTa
 
   const put = (k: number, g: number) => {
     if (locked) return;
+    playUi('step');
     setChosen((c) => c.map((x, j) => (j === k ? g : x)));
     setMarks(null);
     setPick(null);
@@ -317,31 +321,39 @@ export function ClassifyTaskView({ ctx, task }: { ctx: TaskCtx; task: ClassifyTa
           </div>
         )}
         <div className="classify-boxes" style={{ ['--groups' as string]: task.groups.length }}>
-          {task.groups.map((g, gi) => (
-            <div key={g} className={'classify-box' + (over === gi ? ' over' : '')} data-group={gi} onClick={() => tapGroup(gi)}>
-              <div className="classify-box-head">
-                <span className="classify-num">{gi + 1}</span> <CardContent text={g} className="inline" />
+          {task.groups.map((g, gi) => {
+            const boxCards = order.filter((k) => chosen[k] === gi);
+            return (
+              <div key={g} className={'classify-box' + (over === gi ? ' over' : '')} data-group={gi} onClick={() => tapGroup(gi)}>
+                <div className="classify-box-head">
+                  <span className="classify-num">{gi + 1}</span>
+                  <span className="grow">
+                    <CardContent text={g} className="inline" />
+                  </span>
+                  {boxCards.length > 0 && <span className="classify-count">{boxCards.length}</span>}
+                </div>
+                <div className="classify-box-cards">
+                  {boxCards.map(card)}
+                  {!boxCards.length && <span className="classify-empty">{pick !== null ? 'Hier ablegen' : 'Hierher ziehen'}</span>}
+                </div>
+                {pick !== null && (
+                  <button type="button" className="sr-only" onClick={() => put(pick, gi)}>
+                    In „{g}“ einordnen
+                  </button>
+                )}
               </div>
-              <div className="classify-box-cards">
-                {order.filter((k) => chosen[k] === gi).map(card)}
-                {!order.some((k) => chosen[k] === gi) && <span className="classify-empty">{pick !== null ? 'Hier ablegen' : 'Hierher ziehen'}</span>}
-              </div>
-              {pick !== null && (
-                <button type="button" className="sr-only" onClick={() => put(pick, gi)}>
-                  In „{g}“ einordnen
-                </button>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
       {!locked && <small className="muted label-help">Zieh die Karten in die passende Gruppe – oder tippe erst eine Karte, dann die Gruppe (Tasten 1–{task.groups.length}).</small>}
-      <div className="row-gap">
-        <CheckButton ctx={ctx} right={right} onCheck={check} disabled={chosen.some((c) => c < 0)} />
-        {!right && chosen.some((c) => c < 0) && <span className="muted small">Ordne zuerst alles zu.</span>}
-      </div>
-      <Verdict ok={marks ? right : null} text={marks && !right ? `${marks.filter(Boolean).length} von ${marks.length} richtig – zieh die roten Karten um.` : ''} />
-      {right && <Explain text={task.explain} />}
+      {!right && (
+        <div className="row-gap">
+          <CheckButton ctx={ctx} right={false} onCheck={check} disabled={chosen.some((c) => c < 0)} />
+          {chosen.some((c) => c < 0) && <span className="muted small">Ordne zuerst alles zu.</span>}
+        </div>
+      )}
+      <Verdict ok={marks ? right : null} ctx={ctx} text={marks && !right ? `${marks.filter(Boolean).length} von ${marks.length} richtig – zieh die roten Karten um.` : ''} explain={right ? task.explain : undefined} />
       <Hints hints={task.hints} used={prog.hints} onMore={() => host.progress(i, { hints: prog.hints + 1 })} />
       <TaskFooter noNext
         ctx={ctx}
@@ -401,12 +413,14 @@ export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) 
 
   const put = (w: number, gap: number) => {
     if (right) return;
+    playUi('step');
     setPlaced((p) => p.map((x, k) => (k === gap ? w : x === w ? -1 : x)));
     setMarks(null);
     setSel(null);
   };
   const takeOut = (gap: number) => {
     if (right) return;
+    playUi('step');
     setPlaced((p) => p.map((x, k) => (k === gap ? -1 : x)));
     setMarks(null);
   };
@@ -493,11 +507,12 @@ export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) 
         </div>
       )}
       {!right && <small className="muted label-help">Zieh die Wörter in die Lücken – oder tippe ein Wort an. Eine gefüllte Lücke antippen nimmt das Wort wieder heraus.</small>}
-      <div className="row-gap">
-        <CheckButton ctx={ctx} right={right} onCheck={check} disabled={placed.some((w) => w < 0)} />
-      </div>
-      <Verdict ok={marks ? right : null} text={marks && !right ? `${marks.filter(Boolean).length} von ${marks.length} Lücken richtig – tausch die roten aus.` : ''} />
-      {right && <Explain text={task.explain} />}
+      {!right && (
+        <div className="row-gap">
+          <CheckButton ctx={ctx} right={false} onCheck={check} disabled={placed.some((w) => w < 0)} />
+        </div>
+      )}
+      <Verdict ok={marks ? right : null} ctx={ctx} text={marks && !right ? `${marks.filter(Boolean).length} von ${marks.length} Lücken richtig – tausch die roten aus.` : ''} explain={right ? task.explain : undefined} />
       <Hints hints={task.hints} used={prog.hints} onMore={() => host.progress(i, { hints: prog.hints + 1 })} />
       <TaskFooter noNext
         ctx={ctx}
@@ -524,29 +539,72 @@ export function MultiTaskView({ ctx, task }: { ctx: TaskCtx; task: MultiTask }) 
   const { prog, host, i } = ctx;
   const [chosen, setChosen] = useState<number[]>(prog.solved ? task.correct : []);
   const [result, setResult] = useState<boolean | null>(prog.solved ? true : null);
-  const toggle = (k: number) => (setChosen((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k])), setResult(null));
+  const toggle = (k: number) => {
+    if (result === true) return;
+    setChosen((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]));
+    setResult(null);
+  };
   const check = () => {
     const r = checkMulti(task, chosen).right;
     setResult(r);
     host.progress(i, { tries: prog.tries + 1, ...(r ? { solved: true } : { last: 'gewählt: ' + (chosen.map((k) => task.options[k]).join('; ') || 'nichts'), mistake: undefined }) });
   };
+  useEffect(() => {
+    if (result === true) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement;
+      if (el.closest?.('input, textarea, select, [contenteditable="true"], .cheat-sheet, .modal-backdrop')) return;
+      if (/^[1-9]$/.test(e.key)) {
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < task.options.length) {
+          e.preventDefault();
+          toggle(idx);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, task.options.length]);
   return (
     <div className="practice-task">
       <CardContent text={task.prompt} className="practice-problem" />
-      <p className="muted small">Mehrere Antworten können richtig sein.</p>
-      <div className="practice-choices">
-        {task.options.map((o, k) => (
-          <label key={k} className={'check-row multi-opt' + (result !== null && chosen.includes(k) ? (task.correct.includes(k) ? ' ok' : ' bad') : '')}>
-            <input type="checkbox" checked={chosen.includes(k)} onChange={() => toggle(k)} />
-            <CardContent text={o} className="inline" />
-          </label>
-        ))}
+      <p className="muted small">Mehrere Antworten können richtig sein (Tasten 1–{task.options.length}).</p>
+      <div className="choice-grid">
+        {task.options.map((o, k) => {
+          const picked = chosen.includes(k);
+          const isRight = result !== null && picked && task.correct.includes(k);
+          const isWrong = result !== null && picked && !task.correct.includes(k);
+          return (
+            <button
+              key={k}
+              type="button"
+              role="checkbox"
+              aria-checked={picked}
+              className={'choice-card multi-card' + (isRight ? ' right' : isWrong ? ' wrong' : picked ? ' picked' : '')}
+              disabled={result === true}
+              onClick={() => toggle(k)}
+            >
+              <span className="choice-key">{k + 1}</span>
+              <span className={'choice-check' + (picked ? ' on' : '')} aria-hidden="true">
+                {picked && <IconCheck size={12} />}
+              </span>
+              <span className="grow">
+                <CardContent text={o} className="inline" />
+              </span>
+              {isRight && <IconCheck size={15} className="choice-state-ico" />}
+              {isWrong && <IconClose size={15} className="choice-state-ico" />}
+            </button>
+          );
+        })}
       </div>
-      <div className="row-gap">
-        <CheckButton ctx={ctx} right={result === true} onCheck={check} disabled={!chosen.length} />
-      </div>
-      <Verdict ok={result} text={result === false ? `Es sind ${task.correct.length} richtige Antworten.` : ''} />
-      {result && <Explain text={task.explain} />}
+      {result !== true && (
+        <div className="row-gap">
+          <CheckButton ctx={ctx} right={false} onCheck={check} disabled={!chosen.length} />
+        </div>
+      )}
+      <Verdict ok={result} ctx={ctx} text={result === false ? `Es sind ${task.correct.length} richtige Antworten.` : ''} explain={result ? task.explain : undefined} />
       <Hints hints={task.hints} used={prog.hints} onMore={() => host.progress(i, { hints: prog.hints + 1 })} />
       <TaskFooter noNext
         ctx={ctx}

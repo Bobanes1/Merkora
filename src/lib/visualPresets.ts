@@ -1905,6 +1905,758 @@ export const VISUAL_PRESETS: VisualPreset[] = [
       </g>
     `,
   },
+
+  // ==================== 31. AUSSAGENLOGIK & JUNKTOREN ====================
+  {
+    id: 'aussagenlogik',
+    title: 'Aussagenlogik & Junktoren',
+    summary: 'Wahrheitswerte, Negation, UND, ODER & Implikation',
+    aliases: ['logik', 'junktoren', 'wahrheitstafel', 'implikation', 'aussage'],
+    tags: ['aussagenlogik', 'logik', 'aussage', 'wahrheitswert', 'negation', 'konjunktion', 'disjunktion', 'implikation', 'und', 'oder', 'wahr', 'falsch'],
+    domains: ['math', 'java', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'aussage', label: 'Aussagen A & B', note: 'Eine Aussage ist eindeutig wahr (1) oder falsch (0) – Fragen oder Befehle sind keine Aussagen.' },
+      { id: 'negation', label: 'Negation (¬A)', note: 'Kehrt den Wahrheitswert um: aus wahr (1) wird falsch (0) und umgekehrt.' },
+      { id: 'und', label: 'Konjunktion (A ∧ B)', note: 'Nur wahr, wenn BEIDE Aussagen wahr sind (wie zwei Schalter in Reihe).' },
+      { id: 'oder', label: 'Disjunktion (A ∨ B)', note: 'Wahr, sobald MINDESTENS EINE Aussage wahr ist (inklusive beide).' },
+      { id: 'implikation', label: 'Implikation (A → B)', note: 'Nur dann falsch, wenn eine wahre Prämisse A auf ein falsches B führt (1 → 0 = falsch).' },
+    ],
+    states: [
+      { id: 'tt', name: 'A = 1, B = 1', note: 'Beide wahr: ¬A = 0, A ∧ B = 1, A ∨ B = 1, A → B = 1.' },
+      { id: 'tf', name: 'A = 1, B = 0', note: 'A wahr, B falsch: genau der kritische Fall für A → B (= 0)!' },
+      { id: 'ft', name: 'A = 0, B = 1', note: 'Ex falso quodlibet: Aus falschem A folgt immer wahr (A → B = 1).' },
+      { id: 'ff', name: 'A = 0, B = 0', note: 'Beide falsch: ¬A = 1, A ∧ B = 0, A ∨ B = 0, A → B = 1.' },
+    ],
+    render: (p, o) => {
+      const idx = o.state ?? 0;
+      const [A, B] = [
+        [true, true],
+        [true, false],
+        [false, true],
+        [false, false],
+      ][Math.min(3, Math.max(0, idx))];
+      const negA = !A;
+      const andV = A && B;
+      const orV = A || B;
+      const impV = !A || B;
+      const bit = (v: boolean) => (v ? '1 (Wahr)' : '0 (Falsch)');
+      const badge = (x: number, y: number, w: number, v: boolean) =>
+        `<rect x="${x}" y="${y}" width="${w}" height="24" rx="12" fill="${v ? p.tealSoft : p.berrySoft}" stroke="${v ? p.teal : p.berry}" stroke-width="1.6"/><text x="${x + w / 2}" y="${y + 12}" font-size="11.5" font-weight="800" fill="${v ? p.teal : p.berry}" text-anchor="middle" dominant-baseline="central">${bit(v)}</text>`;
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.tealSoft}" stroke="${p.teal}" stroke-opacity="0.22"/>
+      <!-- Inputs A and B -->
+      <g ${partAttrs('aussage', o.highlight)}>
+        <rect x="24" y="54" width="128" height="96" rx="14" fill="${p.bg}" stroke="${p.blue}" stroke-width="2.2"/>
+        <text x="88" y="80" font-size="14" font-weight="800" fill="${p.text}" text-anchor="middle">Aussage A</text>
+        ${badge(38, 98, 100, A)}
+        <rect x="24" y="182" width="128" height="96" rx="14" fill="${p.bg}" stroke="${p.blue}" stroke-width="2.2"/>
+        <text x="88" y="208" font-size="14" font-weight="800" fill="${p.text}" text-anchor="middle">Aussage B</text>
+        ${badge(38, 226, 100, B)}
+      </g>
+      <!-- Flows -->
+      <path class="ps-flow-fast" d="M152 96 L216 58" fill="none" stroke="${A ? p.teal : p.berry}" stroke-width="2.4" stroke-dasharray="7 5"/>
+      <path class="ps-flow-fast" d="M152 102 L216 126" fill="none" stroke="${A ? p.teal : p.berry}" stroke-width="2.4" stroke-dasharray="7 5"/>
+      <path class="ps-flow-fast" d="M152 224 L216 142" fill="none" stroke="${B ? p.teal : p.berry}" stroke-width="2.4" stroke-dasharray="7 5"/>
+      <path class="ps-flow-fast" d="M152 230 L216 208" fill="none" stroke="${B ? p.teal : p.berry}" stroke-width="2.4" stroke-dasharray="7 5"/>
+      <path class="ps-flow-fast" d="M152 242 L216 278" fill="none" stroke="${B ? p.teal : p.berry}" stroke-width="2.4" stroke-dasharray="7 5"/>
+      <!-- Junction boxes -->
+      <g ${partAttrs('negation', o.highlight)}>
+        <rect x="218" y="24" width="356" height="62" rx="12" fill="${p.bg}" stroke="${p.violet}" stroke-width="2"/>
+        <text x="238" y="50" font-size="15" font-weight="800" fill="${p.violet}">¬A</text>
+        <text x="280" y="50" font-size="12.5" font-weight="700" fill="${p.text}">Negation (nicht A)</text>
+        <text x="280" y="70" font-size="11" fill="${p.muted}">kehrt den Wahrheitswert um</text>
+        ${badge(454, 43, 104, negA)}
+      </g>
+      <g ${partAttrs('und', o.highlight)}>
+        <rect x="218" y="98" width="356" height="62" rx="12" fill="${p.bg}" stroke="${p.teal}" stroke-width="2"/>
+        <text x="234" y="124" font-size="15" font-weight="800" fill="${p.teal}">A ∧ B</text>
+        <text x="292" y="124" font-size="12.5" font-weight="700" fill="${p.text}">UND (Konjunktion)</text>
+        <text x="292" y="144" font-size="11" fill="${p.muted}">nur wahr, wenn beide 1 sind</text>
+        ${badge(454, 117, 104, andV)}
+      </g>
+      <g ${partAttrs('oder', o.highlight)}>
+        <rect x="218" y="172" width="356" height="62" rx="12" fill="${p.bg}" stroke="${p.blue}" stroke-width="2"/>
+        <text x="234" y="198" font-size="15" font-weight="800" fill="${p.blue}">A ∨ B</text>
+        <text x="292" y="198" font-size="12.5" font-weight="700" fill="${p.text}">ODER (Disjunktion)</text>
+        <text x="292" y="218" font-size="11" fill="${p.muted}">wahr, sobald mindestens eine 1 ist</text>
+        ${badge(454, 191, 104, orV)}
+      </g>
+      <g ${partAttrs('implikation', o.highlight)}>
+        <rect x="218" y="246" width="356" height="68" rx="12" fill="${p.bg}" stroke="${p.amber}" stroke-width="2.2"/>
+        <text x="234" y="274" font-size="15" font-weight="800" fill="${p.amber}">A → B</text>
+        <text x="292" y="274" font-size="12.5" font-weight="700" fill="${p.text}">Implikation (Wenn A, dann B)</text>
+        <text x="292" y="294" font-size="11" fill="${p.muted}">nur falsch bei A = 1 und B = 0</text>
+        ${badge(454, 268, 104, impV)}
+      </g>
+    `;
+    },
+  },
+
+  // ==================== 32. NORMALVERTEILUNG & SIGMA ====================
+  {
+    id: 'normalverteilung',
+    title: 'Normalverteilung & Sigma-Regeln',
+    summary: 'Glockenkurve um μ mit 68,3 % / 95,4 % / 99,7 %',
+    aliases: ['gauss', 'glockenkurve', 'sigma', 'standardabweichung', 'normal'],
+    tags: ['normalverteilung', 'gauss', 'glockenkurve', 'sigma', 'standardabweichung', 'statistik', 'mittelwert', 'wahrscheinlichkeit', 'varianz'],
+    domains: ['math', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'mu', label: 'Erwartungswert μ', note: 'Symmetrieachse in der Mitte: hier fallen Mittelwert, Median und Modus zusammen.' },
+      { id: 'sigma1', label: '±1σ (68,3 %)', note: 'Rund zwei Drittel aller Werte liegen innerhalb einer Standardabweichung vom Mittelwert.' },
+      { id: 'sigma2', label: '±2σ (95,4 %)', note: 'Im Bereich ±2σ liegen über 95 % – außerhalb liegen bereits seltene Ausreißer.' },
+      { id: 'sigma3', label: '±3σ (99,7 %)', note: 'Fast alle denkbaren Messwerte (99,7 %) fallen in das Drei-Sigma-Intervall.' },
+    ],
+    states: [
+      { id: 's1', name: '±1σ (68,3 %)', note: 'Die inneren ±1σ rund um μ enthalten bereits 68,3 % der gesamten Fläche.' },
+      { id: 's2', name: '±2σ (95,4 %)', note: '±2σ decken 95,4 % ab – typischer Referenzbereich vor Signifikanzgrenzen.' },
+      { id: 's3', name: '±3σ (99,7 %)', note: '±3σ erfassen 99,7 %; die Ränder jenseits ±3σ sind extrem selten (0,3 %).' },
+    ],
+    render: (p, o) => {
+      const st = o.state ?? 0;
+      const base = 250;
+      const cx = 300;
+      const sPx = 68;
+      const gauss = (z: number) => Math.exp(-0.5 * z * z);
+      const pts = (zA: number, zB: number, steps = 40) => {
+        const arr: string[] = [];
+        for (let i = 0; i <= steps; i++) {
+          const z = zA + ((zB - zA) * i) / steps;
+          const x = (cx + z * sPx).toFixed(1);
+          const y = (base - gauss(z) * 168).toFixed(1);
+          arr.push(`${x},${y}`);
+        }
+        return arr;
+      };
+      const span = st === 0 ? 1 : st === 1 ? 2 : 3;
+      const areaPts = [`${(cx - span * sPx).toFixed(1)},${base}`, ...pts(-span, span, 48), `${(cx + span * sPx).toFixed(1)},${base}`].join(' ');
+      const fullCurve = pts(-3.5, 3.5, 70).map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt}`).join(' ');
+      const pctTxt = st === 0 ? '68,3 %' : st === 1 ? '95,4 %' : '99,7 %';
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.blueSoft}" stroke="${p.blue}" stroke-opacity="0.22"/>
+      <!-- Baseline -->
+      <line x1="36" y1="${base}" x2="564" y2="${base}" stroke="${p.text}" stroke-width="1.8"/>
+      <!-- Shaded active area -->
+      <g ${partAttrs(st === 0 ? 'sigma1' : st === 1 ? 'sigma2' : 'sigma3', o.highlight)}>
+        <polygon points="${areaPts}" fill="${p.teal}" fill-opacity="0.28"/>
+      </g>
+      <!-- Bell curve -->
+      <path d="${fullCurve}" fill="none" stroke="${p.teal}" stroke-width="3.2" stroke-linecap="round"/>
+      <!-- Sigma lines & labels -->
+      ${[-3, -2, -1, 0, 1, 2, 3]
+        .map((z) => {
+          const x = cx + z * sPx;
+          const h = gauss(z) * 168;
+          const lbl = z === 0 ? 'μ' : `${z > 0 ? '+' : ''}${z}σ`;
+          return `<line x1="${x}" y1="${base}" x2="${x}" y2="${(base - h).toFixed(1)}" stroke="${z === 0 ? p.amber : p.muted}" stroke-width="${z === 0 ? 2.2 : 1.3}" ${z === 0 ? '' : 'stroke-dasharray="4 4"'}/>
+            <text x="${x}" y="${base + 20}" font-size="12" font-weight="${z === 0 ? '800' : '700'}" fill="${z === 0 ? p.amber : p.text}" text-anchor="middle">${lbl}</text>`;
+        })
+        .join('')}
+      <g ${partAttrs('mu', o.highlight)}>
+        <circle class="ps-pulse" cx="${cx}" cy="${base - 168}" r="5.5" fill="${p.amber}" stroke="${p.bg}" stroke-width="2"/>
+        ${pill(cx - 56, 30, 112, `Mitte μ (${pctTxt})`, p.amber, p.bg, p.text)}
+      </g>
+      <g ${partAttrs('sigma1', o.highlight)}>${pill(48, 286, 136, '±1σ ≈ 68,3 %', st === 0 ? p.teal : p.muted, st === 0 ? p.tealNode : p.bg, p.text)}</g>
+      <g ${partAttrs('sigma2', o.highlight)}>${pill(232, 286, 136, '±2σ ≈ 95,4 %', st === 1 ? p.teal : p.muted, st === 1 ? p.tealNode : p.bg, p.text)}</g>
+      <g ${partAttrs('sigma3', o.highlight)}>${pill(416, 286, 136, '±3σ ≈ 99,7 %', st === 2 ? p.teal : p.muted, st === 2 ? p.tealNode : p.bg, p.text)}</g>
+    `;
+    },
+  },
+
+  // ==================== 33. HYPOTHESENTEST ====================
+  {
+    id: 'hypothesentest',
+    title: 'Hypothesentest: Fehler 1. & 2. Art',
+    summary: 'H₀ vs. H₁, Signifikanzniveau α, Fehler β & Power',
+    aliases: ['signifikanz', 'fehler1art', 'fehler2art', 'alpha', 'beta', 'p_wert'],
+    tags: ['hypothesentest', 'signifikanz', 'alpha', 'beta', 'fehler', 'nullhypothese', 'statistik', 'power', 'pwert'],
+    domains: ['math', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'h0', label: 'Nullhypothese H₀', note: 'Verteilung unter der Annahme „kein Effekt / Zufall“.' },
+      { id: 'alpha', label: 'α-Fehler (1. Art)', note: 'H₀ wird fälschlich verworfen (Fehlalarm), obwohl H₀ in Wahrheit stimmt.' },
+      { id: 'beta', label: 'β-Fehler (2. Art)', note: 'Ein echter Effekt H₁ wird übersehen, weil der Wert unter der Grenze bleibt.' },
+      { id: 'power', label: 'Teststärke (1 − β)', note: 'Wahrscheinlichkeit, einen tatsächlich vorhandenen Effekt sauber zu entdecken.' },
+    ],
+    states: [
+      { id: 'a5', name: 'α = 5 % (Standard)', note: 'Übliche Grenze: β und Power bleiben meist ausgewogen.' },
+      { id: 'a1', name: 'α = 1 % (Streng)', note: 'Weniger Fehlalarme (α sinkt), aber der β-Fehler wächst spürbar!' },
+    ],
+    render: (p, o) => {
+      const strict = (o.state ?? 0) === 1;
+      const critX = strict ? 352 : 306;
+      const base = 248;
+      const c0 = 216, c1 = 368, s = 54;
+      const curvePath = (center: number, from = 40, to = 560) => {
+        const arr: string[] = [];
+        for (let x = from; x <= to; x += 6) {
+          const z = (x - center) / s;
+          const y = base - Math.exp(-0.5 * z * z) * 155;
+          arr.push(`${x === from ? 'M' : 'L'}${x},${y.toFixed(1)}`);
+        }
+        return arr.join(' ');
+      };
+      const tailPoly = (center: number, fromX: number, toX: number) => {
+        const pts: string[] = [`${fromX},${base}`];
+        for (let x = fromX; x <= toX; x += 4) {
+          const z = (x - center) / s;
+          pts.push(`${x},${(base - Math.exp(-0.5 * z * z) * 155).toFixed(1)}`);
+        }
+        pts.push(`${toX},${base}`);
+        return pts.join(' ');
+      };
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.violetSoft}" stroke="${p.violet}" stroke-opacity="0.22"/>
+      <line x1="36" y1="${base}" x2="564" y2="${base}" stroke="${p.text}" stroke-width="1.8"/>
+      <g ${partAttrs('power', o.highlight)}>
+        <polygon points="${tailPoly(c1, critX, 550)}" fill="${p.teal}" fill-opacity="0.26"/>
+      </g>
+      <g ${partAttrs('beta', o.highlight)}>
+        <polygon points="${tailPoly(c1, 180, critX)}" fill="${p.amber}" fill-opacity="0.34"/>
+      </g>
+      <g ${partAttrs('alpha', o.highlight)}>
+        <polygon points="${tailPoly(c0, critX, 420)}" fill="${p.berry}" fill-opacity="0.45"/>
+      </g>
+      <g ${partAttrs('h0', o.highlight)}>
+        <path d="${curvePath(c0, 44, 420)}" fill="none" stroke="${p.blue}" stroke-width="3"/>
+        <text x="${c0}" y="68" font-size="13" font-weight="800" fill="${p.blue}" text-anchor="middle">H₀ (kein Effekt)</text>
+      </g>
+      <path d="${curvePath(c1, 180, 556)}" fill="none" stroke="${p.teal}" stroke-width="3"/>
+      <text x="${c1 + 32}" y="68" font-size="13" font-weight="800" fill="${p.teal}" text-anchor="middle">H₁ (echter Effekt)</text>
+      <line x1="${critX}" y1="44" x2="${critX}" y2="${base + 8}" stroke="${p.berry}" stroke-width="2.4" stroke-dasharray="6 4"/>
+      <text x="${critX}" y="34" font-size="11.5" font-weight="800" fill="${p.berry}" text-anchor="middle">kritische Grenze (${strict ? 'α = 1 %' : 'α = 5 %'})</text>
+      <g ${partAttrs('beta', o.highlight)}>${pill(64, 278, 136, 'β-Fehler (übersehen)', p.amber, p.bg, p.text)}</g>
+      <g ${partAttrs('alpha', o.highlight)}>${pill(226, 278, 148, 'α-Fehler (Fehlalarm)', p.berry, p.bg, p.text)}</g>
+      <g ${partAttrs('power', o.highlight)}>${pill(400, 278, 140, 'Power (1 − β)', p.teal, p.bg, p.text)}</g>
+    `;
+    },
+  },
+
+  // ==================== 34. ABLEITUNG ALS TANGENTENSTEIGUNG ====================
+  {
+    id: 'ableitung',
+    title: 'Ableitung als Tangentensteigung',
+    summary: 'Lokale Änderungsrate f\'(x), Sekante → Tangente & Extremum',
+    aliases: ['differenzial', 'tangente', 'steigung', 'extremum', 'hochpunkt'],
+    tags: ['ableitung', 'tangente', 'steigung', 'differenzieren', 'extrempunkt', 'hochpunkt', 'analysis', 'kurvendiskussion'],
+    domains: ['math'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'kurve', label: 'Funktion f(x)', note: 'Die Ausgangskurve: Steigung wechselt je nach Position x zwischen steigend, null und fallend.' },
+      { id: 'tangente', label: 'Tangente an Punkt P', note: 'Berührt die Kurve genau in einem Punkt – ihre Steigung ist der Wert von f\'(x₀).' },
+      { id: 'steigung', label: 'Steigungsdreieck Δy/Δx', note: 'Aus dem Differenzenquotienten Δy/Δx entsteht im Grenzwert Δx → 0 die Ableitung.' },
+      { id: 'extremum', label: 'Hochpunkt (f\' = 0)', note: 'Am Gipfel verläuft die Tangente exakt waagerecht – notwendige Bedingung für Extrema.' },
+    ],
+    states: [
+      { id: 'pos', name: 'Steigend (f\' > 0)', note: 'Links vom Gipfel geht es bergauf: Tangente zeigt nach oben, f\'(x) > 0.' },
+      { id: 'zero', name: 'Gipfel (f\' = 0)', note: 'Direkt im Hochpunkt ist die Steigung 0 – die Tangente liegt waagerecht.' },
+      { id: 'neg', name: 'Fallend (f\' < 0)', note: 'Rechts vom Gipfel geht es bergab: negative Steigung, f\'(x) < 0.' },
+    ],
+    render: (p, o) => {
+      const st = o.state ?? 0;
+      const fn = (t: number) => 228 - 148 * Math.exp(-Math.pow((t - 310) / 115, 2));
+      const dfn = (t: number) => fn(t + 1) - fn(t - 1);
+      const x0 = st === 0 ? 215 : st === 1 ? 310 : 405;
+      const y0 = fn(x0);
+      const slope = dfn(x0) / 2;
+      const tx1 = x0 - 90, ty1 = y0 - slope * 90;
+      const tx2 = x0 + 90, ty2 = y0 + slope * 90;
+      const path = Array.from({ length: 65 }, (_, i) => {
+        const x = 60 + i * 7.5;
+        return `${i === 0 ? 'M' : 'L'}${x},${fn(x).toFixed(1)}`;
+      }).join(' ');
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.tealSoft}" stroke="${p.teal}" stroke-opacity="0.22"/>
+      <!-- Axes -->
+      <line x1="56" y1="258" x2="548" y2="258" stroke="${p.muted}" stroke-width="1.6"/>
+      <line x1="68" y1="36" x2="68" y2="266" stroke="${p.muted}" stroke-width="1.6"/>
+      <text x="546" y="274" font-size="11.5" font-weight="700" fill="${p.muted}" text-anchor="end">x</text>
+      <text x="56" y="46" font-size="11.5" font-weight="700" fill="${p.muted}" text-anchor="end">f(x)</text>
+      <!-- Curve -->
+      <g ${partAttrs('kurve', o.highlight)}>
+        <path d="${path}" fill="none" stroke="${p.teal}" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+      <!-- Slope triangle if not flat -->
+      ${st !== 1 ? `
+      <g ${partAttrs('steigung', o.highlight)}>
+        <polygon points="${x0},${y0.toFixed(1)} ${x0 + 58},${y0.toFixed(1)} ${x0 + 58},${(y0 + slope * 58).toFixed(1)}" fill="${p.amber}" fill-opacity="0.25" stroke="${p.amber}" stroke-width="1.6"/>
+        <text x="${x0 + 29}" y="${(y0 + (st === 0 ? 15 : -8)).toFixed(1)}" font-size="11" font-weight="800" fill="${p.amber}" text-anchor="middle">Δx</text>
+        <text x="${x0 + 66}" y="${(y0 + slope * 29).toFixed(1)}" font-size="11" font-weight="800" fill="${p.amber}">Δy</text>
+      </g>` : ''}
+      <!-- Tangent -->
+      <g ${partAttrs('tangente', o.highlight)}>
+        <line x1="${tx1}" y1="${ty1.toFixed(1)}" x2="${tx2}" y2="${ty2.toFixed(1)}" stroke="${p.berry}" stroke-width="3" stroke-linecap="round"/>
+        <circle class="ps-pulse" cx="${x0}" cy="${y0.toFixed(1)}" r="6" fill="${p.berry}" stroke="${p.bg}" stroke-width="2"/>
+      </g>
+      <g ${partAttrs('extremum', o.highlight)}>
+        <circle cx="310" cy="${fn(310).toFixed(1)}" r="4.5" fill="${p.violet}" stroke="${p.bg}" stroke-width="1.6"/>
+        ${pill(242, 34, 136, 'Hochpunkt (f\' = 0)', st === 1 ? p.berry : p.violet, p.bg, p.text)}
+      </g>
+      ${pill(170, 286, 260, st === 0 ? 'Steigend: f\'(x₀) > 0' : st === 1 ? 'Waagerecht: f\'(x₀) = 0' : 'Fallend: f\'(x₀) < 0', p.berry, p.bg, p.text)}
+    `;
+    },
+  },
+
+  // ==================== 35. INTEGRAL ALS FLÄCHE ====================
+  {
+    id: 'integral',
+    title: 'Integral als orientierte Fläche',
+    summary: 'Von der Rechtecksumme (Obersumme) zur exakten Kurvenfläche',
+    aliases: ['flaeche', 'stammfunktion', 'riemann', 'aufleitung'],
+    tags: ['integral', 'flaeche', 'stammfunktion', 'riemann', 'untersumme', 'obersumme', 'analysis'],
+    domains: ['math'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'grenzen', label: 'Grenzen a und b', note: 'Das bestimmte Integral ∫ₐᵇ f(x) dx misst die Fläche exakt zwischen a und b.' },
+      { id: 'rechtecke', label: 'Rechtecksummen', note: 'Schmale Rechtecke (Δx · f(xᵢ)) nähern die Fläche immer besser an, je feiner Δx wird.' },
+      { id: 'flaeche', label: 'Exakte Fläche ∫ f(x) dx', note: 'Im Grenzwert n → ∞ wird die Rechtecksumme zum exakten Integral F(b) − F(a).' },
+      { id: 'vorzeichen', label: 'Orientierte Fläche', note: 'Flächen über der x-Achse zählen positiv (+), unter der x-Achse negativ (−).' },
+    ],
+    states: [
+      { id: 'coarse', name: '4 Rechtecke (grob)', note: 'Bei breiten Streifen bleiben sichtbare Stufen-Fehler übrig.' },
+      { id: 'fine', name: '12 Rechtecke (feiner)', note: 'Kleinere Breite Δx verringert den Abstand zur echten Kurve deutlich.' },
+      { id: 'exact', name: 'Exaktes Integral', note: 'Für Δx → 0 schmiegt sich die Fläche lückenlos unter f(x).' },
+    ],
+    render: (p, o) => {
+      const st = o.state ?? 0;
+      const base = 248;
+      const f = (x: number) => 226 - (65 + 48 * Math.sin((x - 90) / 72) + 32 * Math.cos((x - 90) / 140));
+      const xA = 128, xB = 468;
+      const nBars = st === 0 ? 4 : st === 1 ? 12 : 0;
+      const bars = nBars
+        ? Array.from({ length: nBars }, (_, i) => {
+            const w = (xB - xA) / nBars;
+            const x = xA + i * w;
+            const y = f(x + w / 2);
+            return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(w - 1.5).toFixed(1)}" height="${(base - y).toFixed(1)}" rx="2" fill="${p.teal}" fill-opacity="0.3" stroke="${p.teal}" stroke-width="1.3"/>`;
+          }).join('')
+        : '';
+      const exactPoly = [`${xA},${base}`, ...Array.from({ length: 45 }, (_, i) => {
+        const x = xA + ((xB - xA) * i) / 44;
+        return `${x.toFixed(1)},${f(x).toFixed(1)}`;
+      }), `${xB},${base}`].join(' ');
+      const curve = Array.from({ length: 65 }, (_, i) => {
+        const x = 68 + i * 7.4;
+        return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${f(x).toFixed(1)}`;
+      }).join(' ');
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.tealSoft}" stroke="${p.teal}" stroke-opacity="0.22"/>
+      <line x1="56" y1="${base}" x2="546" y2="${base}" stroke="${p.text}" stroke-width="1.8"/>
+      <line x1="74" y1="38" x2="74" y2="262" stroke="${p.muted}" stroke-width="1.5"/>
+      <g ${partAttrs(st === 2 ? 'flaeche' : 'rechtecke', o.highlight)}>
+        ${st === 2 ? `<polygon points="${exactPoly}" fill="${p.teal}" fill-opacity="0.34"/>` : bars}
+      </g>
+      <path d="${curve}" fill="none" stroke="${p.blue}" stroke-width="3.2"/>
+      <g ${partAttrs('grenzen', o.highlight)}>
+        <line x1="${xA}" y1="62" x2="${xA}" y2="${base + 10}" stroke="${p.amber}" stroke-width="2.2" stroke-dasharray="5 4"/>
+        <line x1="${xB}" y1="62" x2="${xB}" y2="${base + 10}" stroke="${p.amber}" stroke-width="2.2" stroke-dasharray="5 4"/>
+        <text x="${xA}" y="${base + 26}" font-size="13" font-weight="800" fill="${p.amber}" text-anchor="middle">a</text>
+        <text x="${xB}" y="${base + 26}" font-size="13" font-weight="800" fill="${p.amber}" text-anchor="middle">b</text>
+      </g>
+      <g ${partAttrs('vorzeichen', o.highlight)}>
+        ${pill(144, 286, 312, '∫ₐᵇ f(x) dx = F(b) − F(a)  (+ über Achse)', p.teal, p.bg, p.text)}
+      </g>
+    `;
+    },
+  },
+
+  // ==================== 36. OSI-SCHICHTEN & DATENPAKET ====================
+  {
+    id: 'osi_paket',
+    title: 'OSI-Schichten & Datenpaket-Reise',
+    summary: 'Wie Daten schichtweise verpackt (Kapselung) und versendet werden',
+    aliases: ['osi', 'tcpip', 'kapselung', 'datenpaket', 'netzwerkschichten'],
+    tags: ['osi', 'tcp', 'ip', 'netzwerk', 'protokoll', 'kapselung', 'paket', 'header', 'ethernet', 'routing'],
+    domains: ['java', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'anwendung', label: 'Anwendung (HTTP/DNS)', note: 'Erzeugt die eigentlichen Nutzdaten (z. B. Webseiten-Anfrage oder E-Mail).' },
+      { id: 'transport', label: 'Transport (TCP/UDP)', note: 'Zerlegt Daten in Segmente und versieht sie mit Quell-/Ziel-Portnummer.' },
+      { id: 'netzwerk', label: 'Netzwerk (IP-Paket)', note: 'Fügt Quell- und Ziel-IP hinzu, damit Router den Weg durch das Netz finden.' },
+      { id: 'bituebertragung', label: 'Leitung (Frame & Bits)', note: 'MAC-Adresse + Prüfsumme für die physische Übertragung per Kabel oder WLAN.' },
+    ],
+    states: [
+      { id: 'encap', name: '1. Kapselung', note: 'Beim Sender erhält jede Schicht abwärts einen eigenen Header um die Daten.' },
+      { id: 'wire', name: '2. Übertragung', note: 'Das fertig gepackte Frame reist über Router & Leitung zum Ziel.' },
+      { id: 'decap', name: '3. Entpacken', note: 'Beim Empfänger liest jede Schicht ihren Header und gibt den Rest nach oben.' },
+    ],
+    render: (p, o) => {
+      const st = o.state ?? 0;
+      const stack = (x: number, title: string, activeIdx: number) => {
+        const layers = [
+          { id: 'anwendung', lbl: 'Anwendung (Daten)', col: p.violet },
+          { id: 'transport', lbl: 'Transport (TCP + Port)', col: p.blue },
+          { id: 'netzwerk', lbl: 'Vermittlung (IP)', col: p.teal },
+          { id: 'bituebertragung', lbl: 'Sicherung (MAC + Bits)', col: p.amber },
+        ];
+        return `<text x="${x + 82}" y="38" font-size="13" font-weight="800" fill="${p.text}" text-anchor="middle">${title}</text>` +
+          layers
+            .map((l, k) => {
+              const y = 52 + k * 54;
+              const on = activeIdx === k;
+              return `<g ${partAttrs(l.id, o.highlight)}><rect x="${x}" y="${y}" width="164" height="44" rx="10" fill="${on ? p.tealNode : p.bg}" stroke="${l.col}" stroke-width="${on ? 2.8 : 1.8}"/><text x="${x + 82}" y="${y + 22}" font-size="11.5" font-weight="700" fill="${p.text}" text-anchor="middle" dominant-baseline="central">${l.lbl}</text></g>`;
+            })
+            .join('');
+      };
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.blueSoft}" stroke="${p.blue}" stroke-opacity="0.22"/>
+      ${stack(24, 'Sender', st === 0 ? 1 : -1)}
+      ${stack(412, 'Empfänger', st === 2 ? 0 : -1)}
+      <!-- Center packet visualization -->
+      <path class="${st === 1 ? 'ps-flow-fast' : 'ps-flow'}" d="M192 232 C240 280 360 280 408 232" fill="none" stroke="${p.teal}" stroke-width="3" stroke-dasharray="7 5"/>
+      <g class="ps-bob">
+        <rect x="210" y="132" width="180" height="72" rx="12" fill="${p.bg}" stroke="${p.teal}" stroke-width="2.4"/>
+        <text x="300" y="152" font-size="11.5" font-weight="800" fill="${p.text}" text-anchor="middle">Versand-Paket</text>
+        <rect x="220" y="164" width="34" height="28" rx="5" fill="${p.amberSoft}" stroke="${p.amber}"/><text x="237" y="182" font-size="10" font-weight="800" fill="${p.text}" text-anchor="middle">MAC</text>
+        <rect x="256" y="164" width="28" height="28" rx="5" fill="${p.tealSoft}" stroke="${p.teal}"/><text x="270" y="182" font-size="10" font-weight="800" fill="${p.text}" text-anchor="middle">IP</text>
+        <rect x="286" y="164" width="34" height="28" rx="5" fill="${p.blueSoft}" stroke="${p.blue}"/><text x="303" y="182" font-size="10" font-weight="800" fill="${p.text}" text-anchor="middle">TCP</text>
+        <rect x="322" y="164" width="58" height="28" rx="5" fill="${p.violetSoft}" stroke="${p.violet}"/><text x="351" y="182" font-size="10" font-weight="800" fill="${p.text}" text-anchor="middle">Daten</text>
+      </g>
+      ${pill(178, 286, 244, st === 0 ? 'Abwärts: Header hinzufügen' : st === 1 ? 'Unterwegs: Router lesen nur IP' : 'Aufwärts: Header auspacken', p.teal, p.bg, p.text)}
+    `;
+    },
+  },
+
+  // ==================== 37. GIT BRANCHING & MERGE ====================
+  {
+    id: 'git_branching',
+    title: 'Git: Commits, Branching & Merge',
+    summary: 'Sauber auf Feature-Branches entwickeln und wieder zusammenführen',
+    aliases: ['git', 'versionierung', 'branch', 'merge', 'commit'],
+    tags: ['git', 'branch', 'merge', 'commit', 'github', 'versionierung', 'informatik', 'software'],
+    domains: ['java', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'main', label: 'Hauptzweig (main)', note: 'Bleibt immer stabil und funktionsfähig – jeder Commit ist ein Schnappschuss.' },
+      { id: 'feature', label: 'Feature-Branch', note: 'Eigener Arbeitszweig: hier kannst du experimentieren, ohne main zu stören.' },
+      { id: 'commit', label: 'Commit (Schnappschuss)', note: 'Speichert geänderte Dateien mit Nachricht und Verweis auf den Vorgänger.' },
+      { id: 'merge', label: 'Merge-Commit', note: 'Führt die Änderungen beider Zweige wieder sauber in main zusammen.' },
+    ],
+    states: [
+      { id: 'branch', name: '1. Branch anlegen', note: 'git switch -c feature – ein neuer Zeiger startet ab C2.' },
+      { id: 'work', name: '2. Commits bauen', note: 'Auf feature entstehen F1 & F2 parallel zu main.' },
+      { id: 'merge', name: '3. Merge in main', note: 'git merge feature verbindet beide Linien zum neuen Stand M.' },
+    ],
+    render: (p, o) => {
+      const st = o.state ?? 0;
+      const node = (x: number, y: number, lbl: string, stroke: string, fill: string) =>
+        `<circle cx="${x}" cy="${y}" r="18" fill="${fill}" stroke="${stroke}" stroke-width="2.8"/><text x="${x}" y="${y}" font-size="12" font-weight="800" fill="${p.text}" text-anchor="middle" dominant-baseline="central">${lbl}</text>`;
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.tealSoft}" stroke="${p.teal}" stroke-opacity="0.22"/>
+      <!-- main rail -->
+      <g ${partAttrs('main', o.highlight)}>
+        <line x1="88" y1="110" x2="${st === 2 ? 500 : 340}" y2="110" stroke="${p.teal}" stroke-width="4"/>
+        ${pill(32, 42, 74, 'main', p.teal, p.tealNode, p.text)}
+      </g>
+      <g ${partAttrs('commit', o.highlight)}>
+        ${node(96, 110, 'C1', p.teal, p.bg)}
+        ${node(208, 110, 'C2', p.teal, p.bg)}
+        ${st >= 1 ? node(340, 110, 'C3', p.teal, p.bg) : ''}
+      </g>
+      <!-- feature rail -->
+      <g ${partAttrs('feature', o.highlight)}>
+        <path d="M208 128 C236 196 250 218 282 218 L${st >= 1 ? 394 : 282} 218" fill="none" stroke="${p.violet}" stroke-width="3.6"/>
+        ${node(282, 218, 'F1', p.violet, p.bg)}
+        ${st >= 1 ? node(394, 218, 'F2', p.violet, p.bg) : ''}
+        ${pill(st >= 1 ? 350 : 238, 254, 88, 'feature', p.violet, p.violetNode, p.text)}
+      </g>
+      <!-- merge -->
+      ${st === 2 ? `
+      <g ${partAttrs('merge', o.highlight)}>
+        <path class="ps-flow-fast" d="M412 210 C450 184 468 148 486 126" fill="none" stroke="${p.amber}" stroke-width="3.2" stroke-dasharray="7 5"/>
+        <circle class="ps-pulse" cx="496" cy="110" r="21" fill="${p.amberNode}" stroke="${p.amber}" stroke-width="3"/>
+        <text x="496" y="110" font-size="13" font-weight="800" fill="${p.text}" text-anchor="middle" dominant-baseline="central">M</text>
+        ${pill(446, 42, 100, 'HEAD → main', p.amber, p.bg, p.text)}
+      </g>` : ''}
+      ${pill(144, 294, 312, st === 0 ? 'Neuer Zweig ab C2 isoliert neue Arbeit' : st === 1 ? 'Beide Zweige entwickeln unabhängig weiter' : 'Merge vereint Feature + main in Commit M', p.teal, p.bg, p.text)}
+    `;
+    },
+  },
+
+  // ==================== 38. SORTIERVERFAHREN: BUBBLE VS. MERGE ====================
+  {
+    id: 'sortieren',
+    title: 'Sortierverfahren: Bubble Sort vs. Merge Sort',
+    summary: 'Benachbartes Tauschen O(n²) vs. Teile-und-Herrsche O(n log n)',
+    aliases: ['sortieren', 'bubblesort', 'mergesort', 'quicksort', 'komplexitaet'],
+    tags: ['sortieren', 'sortierverfahren', 'bubblesort', 'mergesort', 'quicksort', 'algorithmus', 'komplexitaet', 'laufzeit'],
+    domains: ['java', 'math'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'bubble', label: 'Bubble Sort O(n²)', note: 'Vergleicht Nachbarn paarweise und tauscht – große Werte „blubbern“ nach rechts.' },
+      { id: 'merge', label: 'Merge Sort O(n log n)', note: 'Halbiert die Liste rekursiv und verschmilzt bereits sortierte Teillisten extrem schnell.' },
+      { id: 'komplexitaet', label: 'Laufzeit-Unterschied', note: 'Bei 10.000 Elementen braucht O(n²) ~100 Mio. Schritte, O(n log n) nur ~130.000!' },
+    ],
+    states: [
+      { id: 's0', name: 'Unsortiert', note: 'Gleiche Ausgangsliste [7, 3, 9, 2, 5] auf beiden Seiten.' },
+      { id: 's1', name: 'Zwischenschritt', note: 'Bubble schiebt ein Element; Merge sortiert halbe Teillisten parallel.' },
+      { id: 's2', name: 'Fertig sortiert', note: 'Ergebnis gleich [2, 3, 5, 7, 9] – aber Merge Sort skaliert drastisch besser.' },
+    ],
+    render: (p, o) => {
+      const st = o.state ?? 0;
+      const bVals = st === 0 ? [7, 3, 9, 2, 5] : st === 1 ? [3, 7, 2, 5, 9] : [2, 3, 5, 7, 9];
+      const mVals = st === 0 ? [7, 3, 9, 2, 5] : st === 1 ? [3, 7, 2, 5, 9] : [2, 3, 5, 7, 9];
+      const bars = (vals: number[], x0: number, col: string, hiPair?: number[]) =>
+        vals
+          .map((v, i) => {
+            const x = x0 + i * 40;
+            const h = v * 14;
+            const y = 212 - h;
+            const hot = hiPair?.includes(i);
+            return `<rect x="${x}" y="${y}" width="28" height="${h}" rx="6" fill="${hot ? p.amber : col}" fill-opacity="${hot ? 0.9 : 0.72}"/><text x="${x + 14}" y="230" font-size="11.5" font-weight="800" fill="${p.text}" text-anchor="middle">${v}</text>`;
+          })
+          .join('');
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.tealSoft}" stroke="${p.teal}" stroke-opacity="0.22"/>
+      <g ${partAttrs('bubble', o.highlight)}>
+        <rect x="24" y="28" width="256" height="224" rx="14" fill="${p.bg}" stroke="${p.berry}" stroke-width="2.2"/>
+        <text x="152" y="54" font-size="13.5" font-weight="800" fill="${p.berry}" text-anchor="middle">Bubble Sort · O(n²)</text>
+        ${bars(bVals, 56, p.berry, st === 1 ? [3, 4] : undefined)}
+      </g>
+      <g ${partAttrs('merge', o.highlight)}>
+        <rect x="320" y="28" width="256" height="224" rx="14" fill="${p.bg}" stroke="${p.teal}" stroke-width="2.2"/>
+        <text x="448" y="54" font-size="13.5" font-weight="800" fill="${p.teal}" text-anchor="middle">Merge Sort · O(n log n)</text>
+        ${bars(mVals, 352, p.teal, st === 1 ? [0, 1] : undefined)}
+        ${st === 1 ? `<line x1="430" y1="74" x2="430" y2="232" stroke="${p.amber}" stroke-width="2" stroke-dasharray="4 4"/>` : ''}
+      </g>
+      <g ${partAttrs('komplexitaet', o.highlight)}>
+        ${pill(94, 276, 412, st === 2 ? 'Beide sortiert – Merge Sort bis zu 750× schneller bei großen Listen!' : 'Vergleich: Paarweise tauschen vs. Liste halbieren & verschmelzen', p.amber, p.bg, p.text)}
+      </g>
+    `;
+    },
+  },
+
+  // ==================== 39. CLIENT-SERVER & REST-API ====================
+  {
+    id: 'rest_api',
+    title: 'Client-Server & REST-API',
+    summary: 'HTTP-Methoden (GET/POST), JSON-Daten & Statuscodes',
+    aliases: ['api', 'rest', 'http', 'client_server', 'json'],
+    tags: ['rest', 'api', 'http', 'client', 'server', 'json', 'get', 'post', 'statuscode', 'web'],
+    domains: ['java', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'client', label: 'Client (App / Browser)', note: 'Stellt gezielte HTTP-Anfragen an eine URL (Endpunkt) und zeigt die Antwort an.' },
+      { id: 'request', label: 'HTTP-Request', note: 'Methode (GET, POST, PUT, DELETE) + Pfad (/kurse) + optionaler JSON-Body.' },
+      { id: 'server', label: 'API-Server & Logik', note: 'Prüft Rechte, liest oder schreibt in der Datenbank und baut die Antwort.' },
+      { id: 'response', label: 'Response & Statuscode', note: '200 OK = Erfolg, 201 Created = angelegt, 404 Not Found = Ressource fehlt.' },
+    ],
+    states: [
+      { id: 'get', name: 'GET (Lesen)', note: 'Client fragt Daten ab → Server liefert 200 OK mit JSON.' },
+      { id: 'post', name: 'POST (Erstellen)', note: 'Client sendet neuen Datensatz im JSON-Body → 201 Created.' },
+      { id: 'err', name: '404 Nicht gefunden', note: 'Unbekannte ID oder URL → Server meldet sauber 404 Not Found.' },
+    ],
+    render: (p, o) => {
+      const st = o.state ?? 0;
+      const reqTxt = st === 0 ? 'GET /api/kurse' : st === 1 ? 'POST /api/kurse' : 'GET /api/kurs/99';
+      const resTxt = st === 0 ? '200 OK · [{id:1…}]' : st === 1 ? '201 Created · {id:4}' : '404 Not Found';
+      const resCol = st === 2 ? p.berry : p.teal;
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.blueSoft}" stroke="${p.blue}" stroke-opacity="0.22"/>
+      <g ${partAttrs('client', o.highlight)}>
+        <rect x="28" y="88" width="142" height="148" rx="16" fill="${p.bg}" stroke="${p.blue}" stroke-width="2.4"/>
+        <rect x="44" y="106" width="110" height="70" rx="8" fill="${p.blueSoft}" stroke="${p.blue}" stroke-width="1.4"/>
+        <circle cx="99" cy="141" r="14" fill="${p.blue}" fill-opacity="0.25"/>
+        <text x="99" y="204" font-size="14" font-weight="800" fill="${p.text}" text-anchor="middle">Client</text>
+        <text x="99" y="222" font-size="11" fill="${p.muted}" text-anchor="middle">Browser / App</text>
+      </g>
+      <g ${partAttrs('server', o.highlight)}>
+        <rect x="430" y="88" width="142" height="148" rx="16" fill="${p.bg}" stroke="${p.teal}" stroke-width="2.4"/>
+        <rect x="448" y="108" width="106" height="22" rx="5" fill="${p.tealSoft}" stroke="${p.teal}" stroke-width="1.4"/>
+        <rect x="448" y="138" width="106" height="22" rx="5" fill="${p.tealSoft}" stroke="${p.teal}" stroke-width="1.4"/>
+        <rect x="448" y="168" width="106" height="22" rx="5" fill="${p.tealSoft}" stroke="${p.teal}" stroke-width="1.4"/>
+        <text x="501" y="216" font-size="14" font-weight="800" fill="${p.text}" text-anchor="middle">API-Server</text>
+      </g>
+      <g ${partAttrs('request', o.highlight)}>
+        <path class="ps-flow-fast" d="M178 128 L420 128" fill="none" stroke="${p.blue}" stroke-width="3.2" stroke-dasharray="7 5"/>
+        ${pill(216, 94, 168, reqTxt, p.blue, p.bg, p.text)}
+      </g>
+      <g ${partAttrs('response', o.highlight)}>
+        <path class="ps-flow-fast" d="M420 198 L178 198" fill="none" stroke="${resCol}" stroke-width="3.2" stroke-dasharray="7 5"/>
+        ${pill(210, 208, 180, resTxt, resCol, p.bg, p.text)}
+      </g>
+      ${pill(144, 282, 312, st === 2 ? 'Statuscodes 4xx/5xx zeigen klar die Ursache' : 'Zustandsloser Austausch mit klarem JSON-Vertrag', resCol, p.bg, p.text)}
+    `;
+    },
+  },
+
+  // ==================== 40. BILANZ & GuV ====================
+  {
+    id: 'bilanz_guv',
+    title: 'Bilanz & Gewinn-und-Verlust-Rechnung',
+    summary: 'Aktiva (Mittelverwendung) = Passiva (Mittelherkunft) im Gleichgewicht',
+    aliases: ['bilanz', 'guv', 'aktiva', 'passiva', 'buchfuehrung'],
+    tags: ['bilanz', 'guv', 'aktiva', 'passiva', 'eigenkapital', 'fremdkapital', 'buchfuehrung', 'rechnungswesen', 'bwl'],
+    domains: ['general', 'law'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'aktiva', label: 'Aktiva (Vermögen)', note: 'Wohin floss das Geld? Anlagevermögen (Maschinen) + Umlaufvermögen (Kasse, Bank).' },
+      { id: 'passiva', label: 'Passiva (Kapital)', note: 'Woher stammt das Geld? Eigenkapital der Eigentümer + Fremdkapital (Kredite).' },
+      { id: 'eigenkapital', label: 'Eigenkapital & Gewinn', note: 'Das Reinvermögen – ein Jahresüberschuss aus der GuV erhöht direkt das Eigenkapital.' },
+      { id: 'guv', label: 'GuV (Ertrag − Aufwand)', note: 'Zeitraumrechnung des Geschäftsjahres: Überschuss stärkt die Passivseite.' },
+    ],
+    states: [
+      { id: 'bal', name: 'Ausgangsbilanz', note: 'Bilanzsumme immer identisch: Aktiva 100.000 € = Passiva 100.000 €.' },
+      { id: 'win', name: 'Nach Gewinn (+20 T€)', note: 'Der Gewinn erhöht Kasse/Bank (Aktiva) UND Eigenkapital (Passiva) um 20 T€!' },
+    ],
+    render: (p, o) => {
+      const win = (o.state ?? 0) === 1;
+      const sum = win ? '120 T€' : '100 T€';
+      const ek = win ? '60 T€ (+20 Gewinn)' : '40 T€';
+      const um = win ? '50 T€ (+20 Kasse)' : '30 T€';
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.amberSoft}" stroke="${p.amber}" stroke-opacity="0.22"/>
+      <!-- T-Account divider -->
+      <line x1="32" y1="62" x2="568" y2="62" stroke="${p.text}" stroke-width="2.6"/>
+      <line x1="300" y1="30" x2="300" y2="232" stroke="${p.text}" stroke-width="2.6"/>
+      <g ${partAttrs('aktiva', o.highlight)}>
+        <text x="166" y="48" font-size="15" font-weight="800" fill="${p.teal}" text-anchor="middle">AKTIVA (Vermögen)</text>
+        <rect x="42" y="76" width="240" height="58" rx="10" fill="${p.bg}" stroke="${p.teal}" stroke-width="2"/>
+        <text x="58" y="100" font-size="12.5" font-weight="800" fill="${p.text}">Anlagevermögen</text>
+        <text x="58" y="120" font-size="11.5" fill="${p.muted}">Maschinen & Gebäude · 70 T€</text>
+        <rect x="42" y="146" width="240" height="58" rx="10" fill="${p.bg}" stroke="${p.teal}" stroke-width="2"/>
+        <text x="58" y="170" font-size="12.5" font-weight="800" fill="${p.text}">Umlaufvermögen</text>
+        <text x="58" y="190" font-size="11.5" fill="${win ? p.teal : p.muted}">Kasse, Bank, Lager · ${um}</text>
+      </g>
+      <g ${partAttrs('passiva', o.highlight)}>
+        <text x="434" y="48" font-size="15" font-weight="800" fill="${p.blue}" text-anchor="middle">PASSIVA (Kapital)</text>
+        <g ${partAttrs('eigenkapital', o.highlight)}>
+          <rect x="318" y="76" width="240" height="58" rx="10" fill="${p.bg}" stroke="${p.amber}" stroke-width="2.2"/>
+          <text x="334" y="100" font-size="12.5" font-weight="800" fill="${p.text}">Eigenkapital</text>
+          <text x="334" y="120" font-size="11.5" fill="${win ? p.amber : p.muted}">${ek}</text>
+        </g>
+        <rect x="318" y="146" width="240" height="58" rx="10" fill="${p.bg}" stroke="${p.blue}" stroke-width="2"/>
+        <text x="334" y="170" font-size="12.5" font-weight="800" fill="${p.text}">Fremdkapital</text>
+        <text x="334" y="190" font-size="11.5" fill="${p.muted}">Kredite & Lieferanten · 60 T€</text>
+      </g>
+      ${pill(104, 218, 124, `Summe: ${sum}`, p.teal, p.tealNode, p.text)}
+      ${pill(372, 218, 124, `Summe: ${sum}`, p.blue, p.blueNode, p.text)}
+      <g ${partAttrs('guv', o.highlight)}>
+        <rect x="76" y="256" width="448" height="58" rx="12" fill="${p.bg}" stroke="${p.amber}" stroke-width="2"/>
+        <text x="300" y="279" font-size="13" font-weight="800" fill="${p.amber}" text-anchor="middle">GuV: Erträge − Aufwendungen = Jahresergebnis</text>
+        <text x="300" y="299" font-size="11.5" fill="${p.muted}" text-anchor="middle">${win ? '90 T€ Ertrag − 70 T€ Aufwand = +20 T€ Gewinn → stärkt beide Seiten!' : 'Verändert das Eigenkapital und hält die Bilanz immer in der Waage.'}</text>
+      </g>
+    `;
+    },
+  },
+
+  // ==================== 41. ZINSESZINS VS. LINEARER ZINS ====================
+  {
+    id: 'zinseszins',
+    title: 'Zinseszins vs. Linearer Zins',
+    summary: 'Warum mitverzinste Erträge langfristig exponentiell abheben',
+    aliases: ['zins', 'zinseszins', 'exponentiell', 'rendite', 'kapital'],
+    tags: ['zinseszins', 'zins', 'exponentiell', 'rendite', 'kapital', 'wachstum', 'finanzen', 'anlage', 'sparen'],
+    domains: ['math', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'startkapital', label: 'Startkapital K₀', note: 'Zu Beginn sind beide Verläufe identisch – erst die Laufzeit schafft den Abstand.' },
+      { id: 'linear', label: 'Linearer Zins', note: 'Zinsen werden jedes Jahr nur auf K₀ berechnet – konstante Gerade ohne Steigungszuwachs.' },
+      { id: 'exponentiell', label: 'Zinseszins K₀·(1+p)ⁿ', note: 'Frühere Zinsen verdienen selbst neue Zinsen – die Kurve krümmt sich steil nach oben.' },
+      { id: 'hebel', label: 'Zeit-Hebel', note: 'In langen Zeiträumen (15–30 Jahre) übersteigen die Zinseszinsen oft das Startkapital.' },
+    ],
+    states: [
+      { id: 'y5', name: 'Nach 5 Jahren', note: 'Am Anfang liegen lineare und exponentielle Kurve noch dicht beisammen.' },
+      { id: 'y15', name: 'Nach 15 Jahren', note: 'Der Abstand wird spürbar – Zinseszins gewinnt zunehmend Fahrt.' },
+      { id: 'y30', name: 'Nach 30 Jahren', note: 'Bei 6 % Zins: linear 280 % vs. Zinseszins 574 % – mehr als doppelt so viel!' },
+    ],
+    render: (p, o) => {
+      const st = o.state ?? 0;
+      const years = st === 0 ? 5 : st === 1 ? 15 : 30;
+      const xOf = (n: number) => 80 + (n / 30) * 460;
+      const yOf = (val: number) => 250 - ((val - 100) / 500) * 185;
+      const lin = (n: number) => 100 + 6 * n;
+      const exp = (n: number) => 100 * Math.pow(1.06, n);
+      const xEnd = xOf(years);
+      const linPath = `M${xOf(0)},${yOf(100)} L${xOf(30)},${yOf(lin(30))}`;
+      const expPath = Array.from({ length: 31 }, (_, n) => `${n === 0 ? 'M' : 'L'}${xOf(n).toFixed(1)},${yOf(exp(n)).toFixed(1)}`).join(' ');
+      return `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.tealSoft}" stroke="${p.teal}" stroke-opacity="0.22"/>
+      <line x1="80" y1="250" x2="548" y2="250" stroke="${p.text}" stroke-width="1.8"/>
+      <line x1="80" y1="42" x2="80" y2="256" stroke="${p.text}" stroke-width="1.8"/>
+      <g ${partAttrs('linear', o.highlight)}>
+        <path d="${linPath}" fill="none" stroke="${p.blue}" stroke-width="3" stroke-dasharray="6 4"/>
+        <text x="480" y="${yOf(lin(30)) + 20}" font-size="12" font-weight="800" fill="${p.blue}">Linear</text>
+      </g>
+      <g ${partAttrs('exponentiell', o.highlight)}>
+        <path d="${expPath}" fill="none" stroke="${p.teal}" stroke-width="3.6" stroke-linecap="round"/>
+        <text x="480" y="${yOf(exp(27)) - 10}" font-size="12.5" font-weight="800" fill="${p.teal}">Zinseszins</text>
+      </g>
+      <g ${partAttrs('startkapital', o.highlight)}>
+        <circle cx="${xOf(0)}" cy="${yOf(100)}" r="5" fill="${p.amber}"/>
+        <text x="68" y="${yOf(100) + 4}" font-size="11.5" font-weight="800" fill="${p.amber}" text-anchor="end">K₀</text>
+      </g>
+      <g ${partAttrs('hebel', o.highlight)}>
+        <line x1="${xEnd}" y1="${yOf(lin(years)).toFixed(1)}" x2="${xEnd}" y2="${yOf(exp(years)).toFixed(1)}" stroke="${p.amber}" stroke-width="2.8"/>
+        <circle cx="${xEnd}" cy="${yOf(lin(years)).toFixed(1)}" r="5" fill="${p.blue}"/>
+        <circle class="ps-pulse" cx="${xEnd}" cy="${yOf(exp(years)).toFixed(1)}" r="6" fill="${p.teal}" stroke="${p.bg}" stroke-width="2"/>
+        ${pill(134, 282, 332, `Nach ${years} J. (6 %): Linear ${Math.round(lin(years))} € vs. Zinseszins ${Math.round(exp(years))} €`, p.amber, p.bg, p.text)}
+      </g>
+    `;
+    },
+  },
+
+  // ==================== 42. GEDÄCHTNISMODELL (ATKINSON-SHIFFRIN) ====================
+  {
+    id: 'gedaechtnismodell',
+    title: 'Drei-Speicher-Modell des Gedächtnisses',
+    summary: 'Wie Wissen über Aufmerksamkeit & Wiederholung im Langzeitspeicher landet',
+    aliases: ['gedaechtnis', 'lernen', 'arbeitsgedaechtnis', 'langzeitgedaechtnis', 'atkinson'],
+    tags: ['gedaechtnis', 'gedaechtnismodell', 'arbeitsgedaechtnis', 'langzeitgedaechtnis', 'kurzzeitgedaechtnis', 'psychologie', 'lernen', 'wiederholen', 'vergessen'],
+    domains: ['general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'sensorisch', label: 'Sensorisches Register', note: 'Hält Sinneseindrücke nur Sekundenbruchteile – nur Beachtetes wandert weiter.' },
+      { id: 'arbeitsgedaechtnis', label: 'Arbeitsgedächtnis', note: 'Begrenzter Zwischenspeicher (~4–7 Einheiten, ~20 Sek.) – hier verarbeitest du aktiv.' },
+      { id: 'langzeit', label: 'Langzeitgedächtnis', note: 'Nahezu unbegrenzt – Verknüpfungen, Bilder und Spaced Repetition verankern Wissen dauerhaft.' },
+      { id: 'abruf', label: 'Abruf & Aktivierung', note: 'Aktives Erinnern (Karteikarten/Üben) verstärkt die Abrufspuren enorm.' },
+    ],
+    render: (p, o) => `
+      <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.violetSoft}" stroke="${p.violet}" stroke-opacity="0.22"/>
+      <g ${partAttrs('sensorisch', o.highlight)}>
+        <rect x="24" y="88" width="144" height="128" rx="14" fill="${p.bg}" stroke="${p.blue}" stroke-width="2.2"/>
+        <text x="96" y="120" font-size="13.5" font-weight="800" fill="${p.blue}" text-anchor="middle">Sensorisch</text>
+        <text x="96" y="144" font-size="11.5" font-weight="700" fill="${p.text}" text-anchor="middle">0,5 – 2 Sek.</text>
+        <text x="96" y="168" font-size="11" fill="${p.muted}" text-anchor="middle">Filtert alle</text>
+        <text x="96" y="184" font-size="11" fill="${p.muted}" text-anchor="middle">Sinneseindrücke</text>
+      </g>
+      <path class="ps-flow-fast" d="M170 152 L222 152" fill="none" stroke="${p.teal}" stroke-width="3" stroke-dasharray="7 5"/>
+      <text x="196" y="138" font-size="10.5" font-weight="800" fill="${p.teal}" text-anchor="middle">Fokus</text>
+      <g ${partAttrs('arbeitsgedaechtnis', o.highlight)}>
+        <rect x="224" y="88" width="152" height="128" rx="14" fill="${p.bg}" stroke="${p.amber}" stroke-width="2.4"/>
+        <text x="300" y="120" font-size="13.5" font-weight="800" fill="${p.amber}" text-anchor="middle">Arbeits-Speicher</text>
+        <text x="300" y="144" font-size="11.5" font-weight="700" fill="${p.text}" text-anchor="middle">~4–7 Blöcke · 20 s</text>
+        <text x="300" y="168" font-size="11" fill="${p.muted}" text-anchor="middle">Aktives Denken</text>
+        <text x="300" y="184" font-size="11" fill="${p.muted}" text-anchor="middle">& Verknüpfen</text>
+      </g>
+      <path class="ps-flow-fast" d="M378 138 L430 138" fill="none" stroke="${p.teal}" stroke-width="3" stroke-dasharray="7 5"/>
+      <text x="404" y="124" font-size="10.5" font-weight="800" fill="${p.teal}" text-anchor="middle">Kodieren</text>
+      <g ${partAttrs('langzeit', o.highlight)}>
+        <rect x="432" y="88" width="144" height="128" rx="14" fill="${p.bg}" stroke="${p.teal}" stroke-width="2.4"/>
+        <text x="504" y="120" font-size="13.5" font-weight="800" fill="${p.teal}" text-anchor="middle">Langzeit-Speicher</text>
+        <text x="504" y="144" font-size="11.5" font-weight="700" fill="${p.text}" text-anchor="middle">Unbegrenzt</text>
+        <text x="504" y="168" font-size="11" fill="${p.muted}" text-anchor="middle">Netze, Bilder</text>
+        <text x="504" y="184" font-size="11" fill="${p.muted}" text-anchor="middle">& Routinen</text>
+      </g>
+      <g ${partAttrs('abruf', o.highlight)}>
+        <path class="ps-flow" d="M504 218 C470 272 340 272 300 218" fill="none" stroke="${p.violet}" stroke-width="2.8" stroke-dasharray="7 5"/>
+        ${pill(174, 276, 252, 'Aktiver Abruf festigt die Speicher-Spur!', p.violet, p.bg, p.text)}
+      </g>
+    `,
+  },
 ];
 
 export const VISUAL_PRESET_IDS = VISUAL_PRESETS.map((p) => p.id);
@@ -1921,7 +2673,7 @@ export function resolveVisualPreset(raw?: string): VisualPreset | null {
   }
   for (const pr of VISUAL_PRESETS) {
     const pid = norm(pr.id);
-    if (k.length >= 4 && (pid.includes(k) || k.includes(pid) || pr.aliases.some((a) => a.length >= 4 && k.includes(norm(a))))) {
+    if (k.length >= 4 && (k.includes(pid) || pr.aliases.some((a) => a.length >= 4 && k.includes(norm(a))))) {
       return pr;
     }
   }
@@ -1945,6 +2697,23 @@ export function relevantPresetsFor(domain: string, topic = '', limit = 9): Visua
   });
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
   return scored.slice(0, limit).map((x) => x.pr);
+}
+
+/** Auto-matches the strongest animated preset for a lesson topic when the AI omitted figures. Pure – tested. */
+export function matchVisualPresetForTopic(domain: string, topic: string): VisualPreset | null {
+  const words = norm(topic);
+  if (!words) return null;
+  let best: { pr: VisualPreset; score: number } | null = null;
+  for (const pr of VISUAL_PRESETS) {
+    let kwScore = 0;
+    if (words.includes(norm(pr.id))) kwScore += 12;
+    for (const a of pr.aliases) if (a.length >= 4 && words.includes(norm(a))) kwScore += 8;
+    for (const t of pr.tags) if (t.length >= 4 && words.includes(norm(t))) kwScore += 5;
+    if (kwScore < 8) continue;
+    const total = kwScore + (pr.domains.includes(domain as VisualPreset['domains'][number]) ? 1 : 0);
+    if (!best || total > best.score) best = { pr, score: total };
+  }
+  return best?.pr ?? null;
 }
 
 /** Compact prompt snippet listing the best matching full-canvas animated presets for this lesson. */

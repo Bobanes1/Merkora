@@ -24,6 +24,7 @@ import { simulatePendulum, simulateProjectile, thinLensSolve } from '../lib/phys
 import { addCards, addXp, useStore } from '../lib/store';
 import { playUi } from '../lib/uiSound';
 import { notify } from '../lib/undo';
+import { CardContent } from './CardContent';
 import { IconCheck, IconPlay, IconRefresh, IconSparkle } from './Icons';
 
 const LazyThreeViewport = lazy(() => import('./tools/Three3DViewport'));
@@ -444,7 +445,7 @@ export function LabMissionRunner({ spec, compact = false, onSolved }: Props) {
         )}
       </div>
 
-      <p className="mr-brief">{spec.brief}</p>
+      <CardContent text={spec.brief} className="mr-brief" />
 
       {/* ==================== ENGINE INTERACTION STAGE ==================== */}
       <div className="mr-stage">
@@ -886,7 +887,7 @@ export function LabMissionRunner({ spec, compact = false, onSolved }: Props) {
         </button>
       </div>
 
-      {showHint && <div className="mr-hint">{spec.hint}</div>}
+      {showHint && <CardContent text={spec.hint} className="mr-hint" />}
 
       {outcome && (
         <div className={`mr-outcome ${outcome.passed ? 'ok' : 'fail'}`}>

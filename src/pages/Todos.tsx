@@ -238,6 +238,9 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
     decks: data.decks.map((d) => ({ id: d.id, name: d.name, leeches: d.cards.filter(isLeech).length })),
     todos: all.filter((t) => !t.doneAt),
   });
+  useEffect(() => {
+    if (!embedded) document.title = 'To-dos – Merkora';
+  }, [embedded]);
   const filterOn = !!(search.trim() || deckFilter || prioFilter);
 
   return (

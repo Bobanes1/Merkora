@@ -134,6 +134,26 @@ export function changedVars(trace: TraceStep[], k: number): string[] {
   return Object.keys(now).filter((v) => now[v] !== before[v]);
 }
 
+/** Extracts inspectable top-level / final-trace variable names so running code without print() still shows values. */
+export function inspectProgramVars(program: Pick<Program, 'code' | 'trace'>): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (name: string) => {
+    if (!/^[A-Za-z_]\w*$/.test(name) || seen.has(name) || out.length >= 6) return;
+    seen.add(name);
+    out.push(name);
+  };
+  const lastStep = program.trace[program.trace.length - 1];
+  if (lastStep?.vars) {
+    for (const k of Object.keys(lastStep.vars)) add(k);
+  }
+  for (const line of program.code.split('\n')) {
+    const m = /^(?:(?:const|let|var)\s+)?([A-Za-z_]\w*)\s*=(?!=)/.exec(line);
+    if (m) add(m[1]);
+  }
+  return out;
+}
+
 // ---------- case sketch ----------
 export type SketchKind = 'vertrag' | 'anspruch' | 'uebereignung' | 'sonstiges';
 export type Sketch = { parties: { id: string; name: string; role: string }[]; links: { from: string; to: string; label: string; kind: SketchKind }[]; question?: string };

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { addExam, updateExam, type Exam } from '../lib/store';
+import { addExam, updateExam, useStore, type Exam } from '../lib/store';
 import { dayKey } from '../lib/util';
 import { DatePicker } from './DatePicker';
 import { ScopePicker, type Scope } from './DeckPicker';
@@ -7,15 +7,20 @@ import { Modal } from './Modal';
 
 /** Create or edit an exam and choose the decks it covers. */
 export function ExamDialog({ exam, presetDeckId, presetDate, onClose }: { exam?: Exam; presetDeckId?: string; presetDate?: string; onClose: () => void }) {
+  const skills = useStore((s) => s.data.skills ?? []);
   const [title, setTitle] = useState(exam?.title ?? '');
   const [date, setDate] = useState(exam?.date ?? presetDate ?? dayKey(Date.now() + 14 * 86_400_000));
   const [time, setTime] = useState(exam?.time ?? '');
   const [note, setNote] = useState(exam?.note ?? '');
   const [scope, setScope] = useState<Scope>({ deckIds: exam?.deckIds ?? (presetDeckId ? [presetDeckId] : []), courseIds: exam?.courseIds, folderIds: exam?.folderIds });
+  const [skillIds, setSkillIds] = useState<string[]>(exam?.skillIds ?? []);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     ref.current?.focus();
   }, []);
+
+  const toggleSkill = (id: string) =>
+    setSkillIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const ok = title.trim() && /^\d{4}-\d{2}-\d{2}$/.test(date);
   const save = () => {
@@ -28,6 +33,7 @@ export function ExamDialog({ exam, presetDeckId, presetDate, onClose }: { exam?:
       deckIds: scope.deckIds,
       courseIds: scope.courseIds?.length ? scope.courseIds : undefined,
       folderIds: scope.folderIds?.length ? scope.folderIds : undefined,
+      skillIds: skillIds.length ? skillIds : undefined,
     };
     if (exam) updateExam(exam.id, patch);
     else addExam(patch);
@@ -78,6 +84,29 @@ export function ExamDialog({ exam, presetDeckId, presetDate, onClose }: { exam?:
       <span className="field-label">Was kommt dran?</span>
       <p className="muted small scope-hint">Hakst du einen ganzen Kurs oder Ordner an, gehören auch Decks dazu, die du später noch hinzufügst.</p>
       <ScopePicker value={scope} onChange={setScope} whole />
+      {skills.length > 0 && (
+        <>
+          <span className="field-label">Verknüpfte Skills (optional)</span>
+          <div className="exam-skill-picker">
+            {skills.map((sk) => {
+              const active = skillIds.includes(sk.id);
+              return (
+                <button
+                  key={sk.id}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={active}
+                  className={'chip' + (active ? ' active' : '')}
+                  onClick={() => toggleSkill(sk.id)}
+                >
+                  {active ? '✓ ' : '+ '}
+                  {sk.title}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
       <label className="field-label" htmlFor="exam-note">
         Notiz (optional)
       </label>

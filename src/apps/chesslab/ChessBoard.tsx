@@ -3,7 +3,7 @@
  * - Custom crisp SVG Staunton silhouettes (never broken by OS font differences)
  * - Legal target dots & capture rings, last-move highlight, check indicator, SVG hint arrow, and promotion picker
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   findKing,
   getLegalMoves,
@@ -101,6 +101,11 @@ export function ChessBoard({
 }: Props) {
   const [selectedSq, setSelectedSq] = useState<number | null>(null);
   const [promoPending, setPromoPending] = useState<ChessMove[] | null>(null);
+
+  useEffect(() => {
+    setSelectedSq(null);
+    setPromoPending(null);
+  }, [position]);
 
   const legalMoves = useMemo(() => (interactive ? getLegalMoves(position) : []), [position, interactive]);
   const selectedTargets = useMemo(() => {

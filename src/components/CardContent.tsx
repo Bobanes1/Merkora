@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { highlightJava, looksLikeJava } from '../lib/javaHighlight';
 import { sanitize } from '../lib/content';
 import { mediaUrl } from '../lib/db';
-import { hasMath, repairMath, splitMath, unwrapMath } from '../lib/emphasis';
+import { hasMath, repairMath, splitInlineRich, splitMath, unwrapMath, type InlineRichNode } from '../lib/emphasis';
 import type { Card, Deck } from '../lib/store';
 import { useResolvedTheme } from '../lib/theme';
 import { parseDiagram, PALETTES, renderDiagram, type DiagramView } from '../lib/diagram';
@@ -296,8 +296,9 @@ export function CardContent({ text, html, className = '', look }: { text: string
   }, [clean, html, styled, css, cls, dark]);
   if (!html) {
     const repaired = repairMath(text);
-    if (hasMath(repaired)) return <MathText text={repaired} className={className} />;
-    return <div className={`card-content plain ${className}`}>{repaired}</div>;
+    const inlineMode = /\binline\b/.test(className);
+    if (/[`*_\\$]/.test(repaired)) return <PlainRichText text={repaired} className={className} />;
+    return inlineMode ? <span className={`card-content plain ${className}`}>{repaired}</span> : <div className={`card-content plain ${className}`}>{repaired}</div>;
   }
   return <div ref={ref} className={`card-content rich ${styled ? 'anki-look' : ''} ${className}`} />;
 }
@@ -337,11 +338,31 @@ export function MathSpan({ tex, display }: { tex: string; display?: boolean }) {
   return <span ref={ref} className={display ? 'math-block' : 'math-inline'} />;
 }
 
-function MathText({ text, className }: { text: string; className: string }) {
-  const pieces = useMemo(() => splitMath(text), [text]);
-  return (
-    <div className={`card-content plain ${className}`}>
-      {pieces.map((p, k) => (p.math ? <MathSpan key={k} tex={p.inner} display={p.display} /> : p.text))}
-    </div>
+function renderRichNodes(nodes: InlineRichNode[], prefix: string, inlineMode = false): ReactNode[] {
+  return nodes.map((n, k) => {
+    const key = `${prefix}-${k}`;
+    if (n.kind === 'text') return n.text;
+    if (n.kind === 'code') return <code key={key}>{n.text}</code>;
+    if (n.kind === 'codeblock')
+      return inlineMode ? (
+        <code key={key}>{n.text}</code>
+      ) : (
+        <pre key={key} className="code">
+          <code>{n.text}</code>
+        </pre>
+      );
+    if (n.kind === 'math') return <MathSpan key={key} tex={n.tex} display={n.display} />;
+    if (n.kind === 'strong') return <strong key={key}>{renderRichNodes(n.children, key, inlineMode)}</strong>;
+    return <em key={key}>{renderRichNodes(n.children, key, inlineMode)}</em>;
+  });
+}
+
+function PlainRichText({ text, className }: { text: string; className: string }) {
+  const nodes = useMemo(() => splitInlineRich(text), [text]);
+  const inlineMode = /\binline\b/.test(className);
+  return inlineMode ? (
+    <span className={`card-content plain ${className}`}>{renderRichNodes(nodes, 'r', true)}</span>
+  ) : (
+    <div className={`card-content plain ${className}`}>{renderRichNodes(nodes, 'r', false)}</div>
   );
 }

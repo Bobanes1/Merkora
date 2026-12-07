@@ -70,6 +70,9 @@ export default function ChesslabApp() {
   const [chSolved, setChSolved] = useState(false);
   const [chMistakes, setChMistakes] = useState(0);
   const [chHintArrow, setChHintArrow] = useState<{ from: number; to: number } | null>(null);
+  const [chUsedHint, setChUsedHint] = useState(false);
+  const [chBusy, setChBusy] = useState(false);
+  const chTimerRef = useRef<number | null>(null);
 
   // Openings tab state
   const [openingId, setOpeningId] = useState(CHESS_OPENINGS[0].id);
@@ -78,6 +81,8 @@ export default function ChesslabApp() {
   const [opLastMove, setOpLastMove] = useState<{ from: number; to: number } | null>(null);
   const [opNote, setOpNote] = useState('');
   const [opErr, setOpErr] = useState('');
+  const [opBusy, setOpBusy] = useState(false);
+  const opTimerRef = useRef<number | null>(null);
 
   // VS AI tab state
   const [aiPos, setAiPos] = useState<ChessPosition>(() => parseFen(INITIAL_FEN));
@@ -90,7 +95,11 @@ export default function ChesslabApp() {
     document.title = 'ChessLab – Taktik, Eröffnungen & Schach-Akademie';
     const onFs = () => setIsFs(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFs);
-    return () => document.removeEventListener('fullscreenchange', onFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      if (chTimerRef.current !== null) window.clearTimeout(chTimerRef.current);
+      if (opTimerRef.current !== null) window.clearTimeout(opTimerRef.current);
+    };
   }, []);
 
   const toggleFullscreen = async () => {
@@ -120,7 +129,11 @@ export default function ChesslabApp() {
 
   // Sync Lesson or Puzzle challenge board
   const currentChallenge = tab === 'puzzles' ? activePuzzle : activeLesson;
-  useEffect(() => {
+  const resetChallengeState = () => {
+    if (chTimerRef.current !== null) {
+      window.clearTimeout(chTimerRef.current);
+      chTimerRef.current = null;
+    }
     setChPos(parseFen(currentChallenge.fen));
     setChStep(0);
     setChLastMove(null);
@@ -128,10 +141,21 @@ export default function ChesslabApp() {
     setChSolved(false);
     setChMistakes(0);
     setChHintArrow(null);
+    setChUsedHint(false);
+    setChBusy(false);
+  };
+
+  useEffect(() => {
+    resetChallengeState();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentChallenge, tab, pathView]);
 
   // Sync Opening rehearsal board (if opening is for Black, auto-play White's 1st move!)
   const startOpeningDrill = (op = activeOpening) => {
+    if (opTimerRef.current !== null) {
+      window.clearTimeout(opTimerRef.current);
+      opTimerRef.current = null;
+    }
     let p = parseFen(INITIAL_FEN);
     let step = 0;
     let last: { from: number; to: number } | null = null;
@@ -150,6 +174,7 @@ export default function ChesslabApp() {
     setOpLastMove(last);
     setOpNote(note);
     setOpErr('');
+    setOpBusy(false);
   };
 
   useEffect(() => {
@@ -158,18 +183,21 @@ export default function ChesslabApp() {
   }, [activeOpening]);
 
   const handleChallengeMove = (move: ChessMove) => {
-    if (chSolved) return;
+    if (chSolved || chBusy) return;
     const expectedUci = currentChallenge.solution[chStep];
     if (!expectedUci) return;
     const uci = moveToUci(move);
-    if (uci !== expectedUci) {
+    let next = applyMove(chPos, move);
+    const isFinalMatePly =
+      Boolean(currentChallenge.expectMate) && chStep === currentChallenge.solution.length - 1;
+    const accepted = uci === expectedUci || (isFinalMatePly && getGameStatus(next) === 'checkmate');
+    if (!accepted) {
       setChMistakes((m) => m + 1);
       setChFeedback({ ok: false, msg: 'Nicht der stärkste Zug – schau genau nach Schach, Fesselung oder Gabel.' });
       return;
     }
 
     setChHintArrow(null);
-    let next = applyMove(chPos, move);
     let nextStep = chStep + 1;
     let last = { from: move.from, to: move.to };
 
@@ -179,9 +207,11 @@ export default function ChesslabApp() {
       const reply = findLegalMove(next, replyUci);
       setChPos(next);
       setChLastMove(last);
+      setChBusy(true);
       setChFeedback({ ok: true, msg: 'Stark! Gegner zieht …' });
 
-      window.setTimeout(() => {
+      chTimerRef.current = window.setTimeout(() => {
+        chTimerRef.current = null;
         if (reply) {
           next = applyMove(next, reply);
           last = { from: reply.from, to: reply.to };
@@ -190,6 +220,7 @@ export default function ChesslabApp() {
         setChPos(next);
         setChStep(nextStep);
         setChLastMove(last);
+        setChBusy(false);
         if (nextStep >= currentChallenge.solution.length) {
           completeChallenge();
         } else {
@@ -208,18 +239,18 @@ export default function ChesslabApp() {
   const completeChallenge = () => {
     setChSolved(true);
     if (tab === 'learn') {
-      const stars = chMistakes === 0 && !chHintArrow ? 3 : chMistakes <= 1 ? 2 : 1;
+      const stars = chMistakes === 0 && !chUsedHint ? 3 : chMistakes <= 1 ? 2 : 1;
       recordChessLesson(activeLesson.id, stars);
       setChFeedback({ ok: true, msg: `Geschafft! ${stars} ★ erhalten.` });
     } else {
-      const firstTry = chMistakes === 0 && !chHintArrow;
+      const firstTry = chMistakes === 0 && !chUsedHint;
       recordChessPuzzle(activePuzzle.id, firstTry, 18);
       setChFeedback({ ok: true, msg: firstTry ? 'Perfekt gelöst! (+18 Rating)' : 'Gelöst! (+4 Rating)' });
     }
   };
 
   const handleOpeningMove = (move: ChessMove) => {
-    if (opStep >= activeOpening.moves.length) return;
+    if (opBusy || opStep >= activeOpening.moves.length) return;
     const expected = activeOpening.moves[opStep];
     if (moveToUci(move) !== expected.uci) {
       setOpErr('Das weicht von der Hauptvariante ab – probiere einen aktiveren Zug.');
@@ -237,7 +268,9 @@ export default function ChesslabApp() {
       setOpPos(next);
       setOpLastMove(last);
       setOpNote(note);
-      window.setTimeout(() => {
+      setOpBusy(true);
+      opTimerRef.current = window.setTimeout(() => {
+        opTimerRef.current = null;
         if (oppMove) {
           next = applyMove(next, oppMove);
           last = { from: oppMove.from, to: oppMove.to };
@@ -248,6 +281,7 @@ export default function ChesslabApp() {
         setOpStep(nextIdx);
         setOpLastMove(last);
         setOpNote(note);
+        setOpBusy(false);
         if (nextIdx >= activeOpening.moves.length) {
           recordChessOpening(activeOpening.id);
         }
@@ -450,7 +484,7 @@ export default function ChesslabApp() {
               orientation={currentChallenge.orientation}
               theme={settings.boardTheme}
               showCoords={settings.showCoords}
-              interactive={!chSolved}
+              interactive={!chSolved && !chBusy}
               lastMove={chLastMove}
               hintSquares={chHintArrow}
               onMove={handleChallengeMove}
@@ -512,7 +546,10 @@ export default function ChesslabApp() {
                       onClick={() => {
                         const uci = currentChallenge.solution[chStep];
                         const m = uci ? findLegalMove(chPos, uci) : null;
-                        if (m) setChHintArrow({ from: m.from, to: m.to });
+                        if (m) {
+                          setChHintArrow({ from: m.from, to: m.to });
+                          setChUsedHint(true);
+                        }
                       }}
                     >
                       Tipp anzeigen
@@ -521,14 +558,7 @@ export default function ChesslabApp() {
                   <button
                     type="button"
                     className="ch-btn ghost sm"
-                    onClick={() => {
-                      setChPos(parseFen(currentChallenge.fen));
-                      setChStep(0);
-                      setChLastMove(null);
-                      setChFeedback(null);
-                      setChSolved(false);
-                      setChHintArrow(null);
-                    }}
+                    onClick={resetChallengeState}
                   >
                     <IconRefresh size={13} /> Reset
                   </button>
@@ -561,7 +591,7 @@ export default function ChesslabApp() {
               orientation={activeOpening.side}
               theme={settings.boardTheme}
               showCoords={settings.showCoords}
-              interactive={opStep < activeOpening.moves.length}
+              interactive={!opBusy && opStep < activeOpening.moves.length}
               lastMove={opLastMove}
               onMove={handleOpeningMove}
             />
@@ -641,11 +671,13 @@ export default function ChesslabApp() {
                         : 'Matt · Weiß siegt'
                       : aiStatus === 'stalemate'
                         ? 'Patt (Remis)'
-                        : aiThinking
-                          ? 'KI denkt …'
-                          : aiPos.turn === settings.playAs
-                            ? 'Dein Zug'
-                            : 'KI am Zug'}
+                        : aiStatus === 'draw'
+                          ? 'Remis'
+                          : aiThinking
+                            ? 'KI denkt …'
+                            : aiPos.turn === settings.playAs
+                              ? 'Dein Zug'
+                              : 'KI am Zug'}
                   </span>
                 </div>
 

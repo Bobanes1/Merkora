@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSwipe } from './useSwipe';
 import { ASK_SIDES, asksBack, sidesFor, type AskSide } from '../lib/askSide';
@@ -26,7 +26,8 @@ import { addXp, deckUrl, dueCards, getState, logReview, reviewCard, setSettings,
 import { undoable } from '../lib/undo';
 import { pipGreeting, pipReaction } from '../lib/pipLines';
 import { CardContent, lookOf } from './CardContent';
-import { IconBulb, IconClose, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPractice, IconSparkle } from './Icons';
+import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPractice, IconSparkle } from './Icons';
+import { buildOfflineChoices, computeCardSessionStats } from '../lib/cardQuiz';
 import { FocusButton } from './Pomodoro';
 import { PdfSourceDrawer } from './PdfStudio';
 import { pdfFiles } from '../lib/deckFiles';
@@ -89,10 +90,14 @@ export function StudySession({
   title,
   items,
   onExit,
+  nextStep,
+  onFinish,
 }: {
   title: string;
   items: SessionItem[];
   onExit: () => void;
+  nextStep?: { label: string; to: string };
+  onFinish?: (doneCount: number) => void;
 }) {
   const data = useStore((s) => s.data);
   const [queue, setQueue] = useState(items);
@@ -104,7 +109,10 @@ export function StudySession({
   const [scratch, setScratch] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
-  const [typeMode, setTypeMode] = useState(false);
+  const [answerMode, setAnswerMode] = useState<'flip' | 'mc' | 'type'>('flip');
+  const typeMode = answerMode === 'type';
+  const mcMode = answerMode === 'mc';
+  const [mcPick, setMcPick] = useState<number | null>(null);
   const [typed, setTyped] = useState('');
   const [grade, setGrade] = useState<{ score: Rating; verdict: string; feedback: string } | null>(null);
   const [actionRec, setActionRec] = useState<Rating | null>(null);
@@ -115,7 +123,10 @@ export function StudySession({
   const [leechBanner, setLeechBanner] = useState(false);
   const [mood, setMood] = useState<Mood>('wave');
   const [moodSay, setMoodSay] = useState<string>(() => pipGreeting(new Date().getHours(), items.length));
-  const runStats = useRef({ streak: 0, misses: 0, firstTry: 0 });
+  const [liveStreak, setLiveStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [xpEarned, setXpEarned] = useState(0);
+  const runStats = useRef({ streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0 });
   const phone = usePhone();
   const [undo, setUndo] = useState<{ deckId: string; cardId: string; prevSrs: Card['srs']; at: number; xp: number; queue: SessionItem[]; done: number } | null>(null);
   const [side, setSide] = useState<AskSide>('front');
@@ -138,6 +149,7 @@ export function StudySession({
     setFlipped(false);
     setShowHint(false);
     setTyped('');
+    setMcPick(null);
     setGrade(null);
     setActionRec(null);
     setExplain('');
@@ -145,6 +157,30 @@ export function StudySession({
     setError('');
     setLeechBanner(false);
   };
+
+  const mcPool = useMemo(() => {
+    if (deck && deck.cards.filter((c) => !c.suspended).length >= 4) return deck.cards;
+    return items
+      .map((it) => data.decks.find((d) => d.id === it.deckId)?.cards.find((c) => c.id === it.cardId))
+      .filter((c): c is Card => !!c);
+  }, [deck, items, data.decks]);
+
+  const mcChoices = useMemo(() => {
+    if (!card || !mcMode) return null;
+    const fromBack = asksBack(side, card.id, seed);
+    return buildOfflineChoices(card, mcPool, fromBack, seed + card.id.length * 13);
+  }, [card, mcMode, mcPool, side, seed]);
+
+  const pickMc = useCallback(
+    (idx: number) => {
+      if (!mcChoices || flipped || mcPick !== null || idx < 0 || idx >= mcChoices.options.length) return;
+      setMcPick(idx);
+      setFlipped(true);
+      const ok = idx === mcChoices.correctIdx;
+      playUi(ok ? (runStats.current.streak + 1 >= 2 ? 'combo' : 'right') : 'wrong');
+    },
+    [mcChoices, flipped, mcPick],
+  );
 
   const rate = useCallback(
     (r: Rating) => {
@@ -156,7 +192,6 @@ export function StudySession({
       addXp(xp);
       setUndo({ deckId: deck.id, cardId: card.id, prevSrs: card.srs, at, xp, queue, done });
       countAnswerTime();
-      playUi(r === 1 ? 'wrong' : 'right');
       const back = r === 1;
       const hadMissed = missed.some((x) => x.deckId === deck.id && x.cardId === card.id);
       if (back) {
@@ -168,8 +203,14 @@ export function StudySession({
       } else {
         if (!hadMissed) runStats.current.firstTry += 1;
         runStats.current.streak += 1;
+        runStats.current.bestStreak = Math.max(runStats.current.bestStreak, runStats.current.streak);
         runStats.current.misses = 0;
       }
+      runStats.current.xpEarned += xp;
+      setLiveStreak(runStats.current.streak);
+      setBestStreak(runStats.current.bestStreak);
+      setXpEarned(runStats.current.xpEarned);
+      playUi(r === 1 ? 'wrong' : runStats.current.streak >= 2 ? 'combo' : 'right');
       const nextDone = back ? done : done + 1;
       const remaining = back ? queue.length : Math.max(0, queue.length - 1);
       const say = pipReaction({
@@ -186,10 +227,13 @@ export function StudySession({
       else if (r >= 3) setMoodSay(praise(nextDone));
       else setMoodSay('');
       setQueue((q) => (back ? [...q.slice(1), q[0]] : q.slice(1)));
-      if (!back) setDone(nextDone);
+      if (!back) {
+        setDone(nextDone);
+        if (remaining === 0) onFinish?.(nextDone);
+      }
       resetCardExtras();
     },
-    [card, deck, queue, done, missed],
+    [card, deck, queue, done, missed, onFinish],
   );
   const swipeProps = useSwipe(phone && flipped && !editing && !scratch && !typeMode, rate);
 
@@ -220,9 +264,15 @@ export function StudySession({
       if (editing || scratch || showHelp) return;
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT' || (e.target as HTMLElement).isContentEditable) return;
-      if (e.key === ' ' && card) {
+      if (e.key === ' ' && card && (!mcMode || !mcChoices || flipped)) {
         e.preventDefault();
         setFlipped(true);
+      } else if (mcMode && mcChoices && !flipped && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
+        pickMc(Number(e.key) - 1);
+      } else if (flipped && mcPick !== null && mcChoices && e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'BUTTON') {
+        e.preventDefault();
+        rate(mcPick === mcChoices.correctIdx ? 3 : 1);
       } else if (flipped && ['1', '2', '3', '4'].includes(e.key)) rate(Number(e.key) as Rating);
       else if ((e.key === 'z' || e.key === 'Z') && !e.ctrlKey && !e.metaKey && !e.altKey) takeBack();
       else if ((e.key === 'h' || e.key === 'H') && card?.hint && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -241,7 +291,7 @@ export function StudySession({
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [card, flipped, rate, takeBack, editing, scratch, showHelp]);
+  }, [card, flipped, rate, pickMc, mcMode, mcChoices, mcPick, takeBack, editing, scratch, showHelp]);
 
   const head = (
     <div className="session-head">
@@ -249,6 +299,12 @@ export function StudySession({
       <span className="muted small">
         {done} / {done + queue.length}
       </span>
+      {liveStreak >= 2 && (
+        <span key={`ss-${liveStreak}`} className="lesson-streak-pill" title="Serie in Folge">
+          🔥 {liveStreak}×
+        </span>
+      )}
+      {xpEarned > 0 && <span className="lesson-xp-pill">+{xpEarned} XP</span>}
       <span className="grow" />
       {undoBtn}
       {card && deck && (
@@ -306,6 +362,8 @@ export function StudySession({
       return p.total === 0 || p.done < p.total;
     });
 
+    const endStats = computeCardSessionStats(done, runStats.current.firstTry, bestStreak, xpEarned);
+
     return (
       <div className="panel session">
         {head}
@@ -313,6 +371,30 @@ export function StudySession({
           {done > 0 && <Confetti count={40} />}
           <Mascot who="pip" mood={done ? 'cheer' : 'wave'} size={76} />
           <b>{done ? `Geschafft! ${done} ${done === 1 ? 'Karte' : 'Karten'} wiederholt.` : 'Keine Karten in dieser Runde.'}</b>
+          {done > 0 && (
+            <div className="lesson-end-stats learn-end-stats">
+              <div className="lesson-stat-tile">
+                <small>Auf Anhieb</small>
+                <b>
+                  {endStats.firstTry}/{endStats.done}
+                </b>
+                <span>{endStats.accuracyPct} %</span>
+              </div>
+              <div className="lesson-stat-tile xp">
+                <small>Verdiente XP</small>
+                <b>+{endStats.xpEarned} XP</b>
+                <span>FSRS gesichert</span>
+              </div>
+              <div className={`lesson-stat-tile${endStats.bestStreak >= 2 ? ' streak' : ''}`}>
+                <small>Beste Serie</small>
+                <b>
+                  {endStats.bestStreak >= 2 ? '🔥 ' : ''}
+                  {endStats.bestStreak}×
+                </b>
+                <span>in Folge</span>
+              </div>
+            </div>
+          )}
           {missedCards.length > 0 && (
             <WeaknessRecap
               items={missedCards.map((x) => ({ deck: x.deck, card: x.card }))}
@@ -321,21 +403,36 @@ export function StudySession({
                 setQueue(missedCards.map((x) => x.item));
                 setDone(0);
                 setMissed([]);
+                runStats.current = { streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0 };
+                setLiveStreak(0);
+                setBestStreak(0);
+                setXpEarned(0);
                 resetCardExtras();
                 setUndo(null);
               }}
             />
           )}
           <div className="session-next-row">
-            <button type="button" className="btn primary" onClick={onExit}>
-              Fertig
-            </button>
+            {nextStep ? (
+              <>
+                <Link to={nextStep.to} className="btn primary" onClick={onExit}>
+                  <IconPlay size={14} /> Weiter im Tagesplan: {nextStep.label}
+                </Link>
+                <button type="button" className="btn outline" onClick={onExit}>
+                  Zurück zu Start
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn primary" onClick={onExit}>
+                Fertig
+              </button>
+            )}
             {nextDueDeck && (
               <Link to={deckUrl(data, nextDueDeck, 'learn')} className="btn outline" onClick={onExit}>
                 <IconPlay size={14} /> Nächstes Deck: {nextDueDeck.name} ({nextDueCount})
               </Link>
             )}
-            {activeSkill && (
+            {!nextStep && activeSkill && (
               <Link to={`/skills/${activeSkill.id}`} className="btn ghost" onClick={onExit}>
                 <IconPractice size={14} /> Weiter bei „{activeSkill.title}“
               </Link>
@@ -431,7 +528,7 @@ export function StudySession({
         </div>
       )}
       <Mascot className="learn-mascot" who="pip" mood={mood} pulse={done + queue.length} size={56} say={moodSay || undefined} />
-      <div className={`flashcard ${flipped ? 'flipped' : ''}`} onClick={() => !typeMode && setFlipped(true)} {...swipeProps}>
+      <div className={`flashcard ${flipped ? 'flipped' : ''}`} onClick={() => !typeMode && (!mcMode || !mcChoices) && setFlipped(true)} {...swipeProps}>
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
           Frage <SpeakButton text={say(displayQ)} label="Frage vorlesen" className="icon-btn fc-speak" />
@@ -488,6 +585,45 @@ export function StudySession({
           </span>
         )}
       </div>
+
+      {mcMode && mcChoices && (
+        <div className="mc-card-wrap">
+          <div className="choice-grid">
+            {mcChoices.options.map((opt, idx) => {
+              const isRight = flipped && idx === mcChoices.correctIdx;
+              const isWrong = flipped && mcPick === idx && idx !== mcChoices.correctIdx;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  className={'choice-card' + (isRight ? ' right' : isWrong ? ' wrong' : mcPick === idx ? ' picked' : '')}
+                  disabled={flipped}
+                  onClick={() => pickMc(idx)}
+                >
+                  <span className="choice-key">{idx + 1}</span>
+                  <span className="grow">{opt}</span>
+                  {isRight && <IconCheck size={15} className="choice-state-ico" />}
+                  {isWrong && <IconClose size={15} className="choice-state-ico" />}
+                </button>
+              );
+            })}
+          </div>
+          {flipped && mcPick !== null && (
+            <div className={`task-feedback-sheet ${mcPick === mcChoices.correctIdx ? 'ok' : 'bad'}`} role="status">
+              <Mascot mood={mcPick === mcChoices.correctIdx ? (liveStreak + 1 >= 2 ? 'cheer' : 'happy') : 'think'} size={38} />
+              <div className="tf-copy min0 grow">
+                <b>{mcPick === mcChoices.correctIdx ? (liveStreak + 1 >= 2 ? `🔥 ${liveStreak + 1}× Serie!` : 'Richtig!') : 'Noch nicht ganz'}</b>
+                <p className="tf-sub">
+                  {mcPick === mcChoices.correctIdx ? 'Direkt mit „Gut“ übernehmen oder unten fein bewerten.' : `Richtig wäre: ${mcChoices.options[mcChoices.correctIdx]}`}
+                </p>
+              </div>
+              <button type="button" className="btn primary tf-next" data-primary onClick={() => rate(mcPick === mcChoices.correctIdx ? 3 : 1)}>
+                {mcPick === mcChoices.correctIdx ? 'Weiter (Gut) ›' : 'Weiter (Nochmal) ›'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {typeMode && !flipped && (
         <div className="type-answer">
@@ -567,16 +703,31 @@ export function StudySession({
           )}
         </>
       ) : (
-        <div className="row-gap center">
-          {!typeMode && (
+        <div className="learn-action-bar">
+          {!typeMode && (!mcMode || !mcChoices) && (
             <button type="button" className="btn primary" onClick={() => setFlipped(true)}>
               Antwort zeigen
             </button>
           )}
-          <label className="switch">
-            <input type="checkbox" checked={typeMode} onChange={(e) => setTypeMode(e.target.checked)} />
-            <span>Antwort eintippen</span>
-          </label>
+          <div className="seg compact learn-mode-bar" role="radiogroup" aria-label="Antwortmodus">
+            <button type="button" role="radio" aria-checked={answerMode === 'flip'} className={answerMode === 'flip' ? 'on' : ''} onClick={() => setAnswerMode('flip')}>
+              Umdrehen
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={answerMode === 'mc'}
+              className={answerMode === 'mc' ? 'on' : ''}
+              disabled={mcPool.filter((c) => !c.suspended).length < 4}
+              title={mcPool.filter((c) => !c.suspended).length >= 4 ? '4 Antwort-Optionen offline aus diesem Deck (Tasten 1–4)' : 'Mindestens 4 Karten nötig'}
+              onClick={() => setAnswerMode('mc')}
+            >
+              Multiple Choice
+            </button>
+            <button type="button" role="radio" aria-checked={answerMode === 'type'} className={answerMode === 'type' ? 'on' : ''} onClick={() => setAnswerMode('type')}>
+              Eintippen
+            </button>
+          </div>
         </div>
       )}
 

@@ -293,10 +293,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <NavLink to="/skills" title={t('nav.skills')} className={({ isActive }) => `nav-link nav-c3 ${isActive ? 'active' : ''}`}>
             <IconPractice /> <span className="nav-text">{t('nav.skills')}</span>
           </NavLink>
+          <SidebarToolbar onNavigate={close} />
           <NavLink to="/stats" title={t('nav.stats')} className={({ isActive }) => `nav-link nav-c5 ${isActive ? 'active' : ''}`}>
             <IconChart /> <span className="nav-text">{t('nav.stats')}</span>
           </NavLink>
-          <SidebarToolbar onNavigate={close} />
           <NavLink to="/settings" title={t('nav.settings')} className={({ isActive }) => `nav-link nav-c6 ${isActive ? 'active' : ''}`}>
             <IconSettings /> <span className="nav-text">{t('nav.settings')}</span>
           </NavLink>

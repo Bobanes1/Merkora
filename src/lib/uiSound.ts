@@ -5,14 +5,20 @@ import { getState, subscribe } from './store';
 
 const levelNow = () => playerLevel(totalXp(getState().data)).level;
 
-export type UiSound = 'tick' | 'right' | 'wrong' | 'level' | 'unlock';
+export type UiSound = 'tick' | 'step' | 'right' | 'combo' | 'wrong' | 'level' | 'unlock';
 
 /** Notes of each sound: [start in s, frequency, length in s, wave]. */
 const NOTES: Record<UiSound, [number, number, number, OscillatorType][]> = {
   tick: [[0, 1320, 0.06, 'sine']],
+  step: [[0, 880, 0.045, 'sine']],
   right: [
     [0, 659.3, 0.12, 'sine'],
     [0.09, 987.8, 0.18, 'sine'],
+  ],
+  combo: [
+    [0, 659.3, 0.1, 'sine'],
+    [0.07, 880, 0.12, 'sine'],
+    [0.15, 1174.7, 0.2, 'sine'],
   ],
   wrong: [
     [0, 233.1, 0.16, 'triangle'],

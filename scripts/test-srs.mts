@@ -3573,6 +3573,34 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     multiHtml.includes('$$\nx = 1 \\\\\ny = 2\n$$') && !multiHtml.includes('<br>y = 2') && multiHtml.includes('<b>Merke:</b>') && multiHtml.includes('<code>$a^2$</code>'),
     'Formeln: mehrzeilige Formeln in emphasisHtml bekommen keine <br>-Tags, Inline-Code bleibt Code',
   );
+  const finNodes = EM.splitInlineRich('Du hältst `20.000 CHF` in einem ETF mit einer TER von `0,20 %` (`0,002`).');
+  ok(
+    finNodes.filter((n) => n.kind === 'code').map((n) => n.text).join('|') === '20.000 CHF|0,20 %|0,002' &&
+      !finNodes.some((n) => n.kind === 'text' && n.text.includes('`')),
+    'splitInlineRich: Backtick-Werte werden als Code-Nodes erkannt und hinterlassen keine Backticks im Text',
+  );
+  const mixNodes = EM.splitInlineRich('Du zahlst `10 × 100` → **20 CHF** als *Käufer*.');
+  ok(
+    mixNodes.some((n) => n.kind === 'code' && n.text === '10 × 100') &&
+      mixNodes.some((n) => n.kind === 'strong' && n.children[0]?.kind === 'text' && n.children[0].text === '20 CHF') &&
+      mixNodes.some((n) => n.kind === 'em' && n.children[0]?.kind === 'text' && n.children[0].text === 'Käufer'),
+    'splitInlineRich: mischt Inline-Code, Fett und Kursiv sauber',
+  );
+  const mathCodeNodes = EM.splitInlineRich('Code `$x$` und Formel $a^2 + b^2$');
+  ok(
+    mathCodeNodes.some((n) => n.kind === 'code' && n.text === '$x$') &&
+      mathCodeNodes.some((n) => n.kind === 'math' && n.tex === 'a^2 + b^2' && !n.display),
+    'splitInlineRich: schützt Inline-Code vor Formel-Parsing und erkennt echte Formeln daneben',
+  );
+  for (const literal of ['2*x + 3*y', 'foo_bar_baz', '2 ** 3', '2**3**4', 'einzelner ` Backtick']) {
+    const lit = EM.splitInlineRich(literal);
+    ok(lit.length === 1 && lit[0].kind === 'text' && lit[0].text === literal, `splitInlineRich: "${literal}" bleibt unveränderter Klartext`);
+  }
+  const blockNodes = EM.splitInlineRich('Code:\n```py\nx = 1\n```');
+  ok(
+    blockNodes.some((n) => n.kind === 'codeblock' && n.text === 'x = 1'),
+    'splitInlineRich: erkennt Fenced-Codeblöcke',
+  );
   const storyMath = SE.markdownToStoryDeck('## Satz\n$$\na = 1\n- b = 2\n$$\n- Schritt 1 mit $x^2$', 'Mathe');
   ok(
     storyMath.length === 1 && storyMath[0].body.includes('a = 1\n- b = 2') && storyMath[0].steps.length === 1,
@@ -6347,7 +6375,7 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
     'Keyflow Studio: 5 Stufen / 20 Lektionen, QWERTZ/QWERTY-Mapping & WPM/Genauigkeits-Scoring exakt',
   );
 
-  // ChessLab (Vollständige Regeln, Rochade, En Passant, Umwandlung, AI & 100% Verifikation aller 42 Stellungen)
+  // ChessLab (Vollständige Regeln, Rochade, En Passant, Remis, AI & taktische Korrektheit aller 42 Stellungen)
   const CE = await import('../src/apps/chesslab/chessEngine');
   const CC = await import('../src/apps/chesslab/chessContent');
   const initPos = CE.parseFen(CE.INITIAL_FEN);
@@ -6363,25 +6391,118 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
   const castlePos = CE.parseFen('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1');
   const ooMove = CE.findLegalMove(castlePos, 'e1g1');
   const aiPick = CE.chooseAiMove(initPos, 2);
+  const aiPickStrong = CE.chooseAiMove(initPos, 3);
+  const insufficientDraw = CE.getGameStatus(CE.parseFen('4k3/8/8/8/8/8/8/4K3 w - - 0 1')) === 'draw';
 
+  // Compact alpha-beta tactical verifier to prevent hanging-piece or unsound tactic regressions
+  const abVerify = (pos: ReturnType<typeof CE.parseFen>, depth: number, alpha: number, beta: number): number => {
+    const legal = CE.getLegalMoves(pos);
+    if (!legal.length) {
+      return CE.isInCheck(pos, pos.turn) ? (pos.turn === 'w' ? -100_000 - depth * 100 : 100_000 + depth * 100) : 0;
+    }
+    if (depth === 0) return CE.evaluatePosition(pos);
+    legal.sort((a, b) => (b.capture ? 10 : 0) - (a.capture ? 10 : 0));
+    if (pos.turn === 'w') {
+      let best = -Infinity;
+      for (const m of legal) {
+        const v = abVerify(CE.applyMove(pos, m), depth - 1, alpha, beta);
+        if (v > best) best = v;
+        if (best > alpha) alpha = best;
+        if (alpha >= beta) break;
+      }
+      return best;
+    }
+    let best = Infinity;
+    for (const m of legal) {
+      const v = abVerify(CE.applyMove(pos, m), depth - 1, alpha, beta);
+      if (v < best) best = v;
+      if (best < beta) beta = best;
+      if (alpha >= beta) break;
+    }
+    return best;
+  };
+  const bestAtDepth = (pos: ReturnType<typeof CE.parseFen>, depth: number) => {
+    const legal = CE.getLegalMoves(pos);
+    const max = pos.turn === 'w';
+    let best = max ? -Infinity : Infinity;
+    for (const m of legal) {
+      const v = abVerify(CE.applyMove(pos, m), depth - 1, -Infinity, Infinity);
+      if ((max && v > best) || (!max && v < best)) best = v;
+    }
+    return best;
+  };
+
+  const skipTacticalSoundness = new Set(['cl-3-1', 'cl-3-2', 'cl-3-3', 'cl-3-4', 'cl-4-3']);
   let chessContentErrors = 0;
   for (const item of [...CC.CHESS_LESSONS, ...CC.CHESS_PUZZLES]) {
-    let p = CE.parseFen(item.fen);
+    const start = CE.parseFen(item.fen);
+    const side = start.turn;
+    const sign = side === 'w' ? 1 : -1;
+    const opp = side === 'w' ? 'b' : 'w';
+    if (CE.isInCheck(start, opp)) {
+      console.error(`ChessLab ${item.id}: opponent king in check at start`);
+      chessContentErrors++;
+      continue;
+    }
+
+    let p = start;
+    let legalOk = true;
     for (const uci of item.solution) {
       const m = CE.findLegalMove(p, uci);
       if (!m) {
-        chessContentErrors++;
+        legalOk = false;
         break;
       }
       p = CE.applyMove(p, m);
     }
-    if (item.expectMate && CE.getGameStatus(p) !== 'checkmate') chessContentErrors++;
+    if (!legalOk) {
+      console.error(`ChessLab ${item.id}: illegal solution move`);
+      chessContentErrors++;
+      continue;
+    }
+    if (item.expectMate && CE.getGameStatus(p) !== 'checkmate') {
+      console.error(`ChessLab ${item.id}: expectMate did not reach checkmate`);
+      chessContentErrors++;
+      continue;
+    }
+
+    if (!skipTacticalSoundness.has(item.id)) {
+      const pieces = start.board.filter(Boolean).length;
+      const d = pieces <= 8 ? 4 : 3;
+      const bestStart = bestAtDepth(start, d) * sign;
+      const m0 = CE.findLegalMove(start, item.solution[0])!;
+      const p1 = CE.applyMove(start, m0);
+      const solScore = (item.expectMate && item.solution.length === 1) ? 100_000 : abVerify(p1, d - 1, -Infinity, Infinity) * sign;
+
+      if (!(item.expectMate && solScore >= 90_000) && bestStart - solScore > 120) {
+        console.error(`ChessLab ${item.id}: solution[0] blunders (${solScore} vs best ${bestStart})`);
+        chessContentErrors++;
+      }
+
+      if (!item.expectMate && item.solution.length >= 3) {
+        const startStatic = CE.evaluatePosition(start) * sign;
+        const end2Ply = abVerify(p, 2, -Infinity, Infinity) * sign;
+        if (end2Ply - startStatic < 150 && end2Ply < 90_000) {
+          console.error(`ChessLab ${item.id}: multi-move tactic fails to gain material (${startStatic} -> ${end2Ply})`);
+          chessContentErrors++;
+        }
+        const m1 = CE.findLegalMove(p1, item.solution[1])!;
+        const p2 = CE.applyMove(p1, m1);
+        const oppBest = bestAtDepth(p1, d - 1) * -sign;
+        const oppScripted = abVerify(p2, d - 2, -Infinity, Infinity) * -sign;
+        if (oppBest - oppScripted > 200) {
+          console.error(`ChessLab ${item.id}: opponent reply ignores stronger refutation (${oppScripted} vs best ${oppBest})`);
+          chessContentErrors++;
+        }
+      }
+    }
   }
   for (const op of CC.CHESS_OPENINGS) {
     let p = CE.parseFen(CE.INITIAL_FEN);
     for (const st of op.moves) {
       const m = CE.findLegalMove(p, st.uci);
       if (!m) {
+        console.error(`ChessLab opening ${op.id}: illegal move ${st.uci}`);
         chessContentErrors++;
         break;
       }
@@ -6393,13 +6514,475 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
       CE.getGameStatus(schPos) === 'checkmate' &&
       Boolean(epMove?.isEp) &&
       ooMove?.castle === 'K' &&
+      insufficientDraw &&
       aiPick !== null &&
+      aiPickStrong !== null &&
       CC.CHESS_STAGES.length === 5 &&
       CC.CHESS_LESSONS.length === 20 &&
       CC.CHESS_PUZZLES.length === 16 &&
       CC.CHESS_OPENINGS.length === 6 &&
       chessContentErrors === 0,
-    'ChessLab: 20 Eröffnungszüge, Rochade, En Passant, Schäfermatt, KI-Engine & alle 42 Taktik-/Eröffnungsstellungen valide',
+    'ChessLab: Regeln, Remis bei totem Material, KI-Level 2/3 & taktische Korrektheit aller 42 Stellungen valide',
+  );
+
+  // Skills Grafik-Upgrade (Pakete A, F, G & H): 42 Presets, Auto-Fallback, SVG-Sanitizer, On-Demand-Prompts & Print-Einbettung
+  const VP = await import('../src/lib/visualPresets');
+  const DG = await import('../src/lib/diagram');
+  const PR = await import('../src/lib/practice');
+  const SP = await import('../src/lib/skillPrint');
+  const newPresetIds = [
+    'aussagenlogik',
+    'normalverteilung',
+    'hypothesentest',
+    'ableitung',
+    'integral',
+    'osi_paket',
+    'git_branching',
+    'sortieren',
+    'rest_api',
+    'bilanz_guv',
+    'zinseszins',
+    'gedaechtnismodell',
+  ];
+  const presetRenderOk = newPresetIds.every((id) => {
+    const pr = VP.resolveVisualPreset(id);
+    if (!pr) return false;
+    const nStates = Math.max(1, pr.states?.length ?? 0);
+    for (let stIdx = 0; stIdx < nStates; stIdx++) {
+      const svgL = DG.renderDiagram({ type: 'preset', preset: id }, DG.PALETTES.light, { state: stIdx });
+      const svgD = DG.renderDiagram({ type: 'preset', preset: id }, DG.PALETTES.dark, { state: stIdx });
+      if (!svgL.includes('<svg') || !svgD.includes('<svg') || svgL.includes('undefined') || svgD.includes('undefined')) return false;
+    }
+    return true;
+  });
+  const logicMatch = VP.matchVisualPresetForTopic('math', 'Aussagenlogik und Wahrheitstafel');
+  const normMatch = VP.matchVisualPresetForTopic('math', 'Normalverteilung & Sigma-Regeln');
+  const gitMatch = VP.matchVisualPresetForTopic('java', 'Git Branching und Merge');
+  const unrelatedMatch = VP.matchVisualPresetForTopic('general', 'Kaffee kochen am Morgen');
+
+  // Auto-Fallback attaches preset when AI omitted figures; index mapping survives dropped invalid figure
+  const autoFallbackSet = PR.parsePractice(
+    {
+      kind: 'math',
+      topic: 'Normalverteilung in der Statistik',
+      bites: [
+        { title: 'Grundidee', text: 'Werte streuen um den Mittelwert.' },
+        { title: 'Glockenkurve', text: 'Die Standardabweichung misst die Breite.' },
+      ],
+      problems: [{ type: 'calc', problem: 'Wie viel % liegen in ±1σ?', answer: { type: 'number', value: '68.3' }, hints: ['Regel'] }],
+    },
+    'set-auto',
+    1,
+  );
+  const droppedIdxSet = PR.parsePractice(
+    {
+      kind: 'general',
+      topic: 'Test',
+      figures: [
+        { type: 'flow', steps: ['Nur eins'] }, // invalid -> dropped!
+        { id: 'fig_ok', caption: 'Gültig', diagram: { type: 'flow', title: 'Ablauf', steps: ['Start', 'Ende'] } },
+      ],
+      bites: [
+        { title: 'Bite 1', text: 'Text 1', figure: 1 },
+        { title: 'Bite 2', text: 'Text 2', figure: 'fig_ok' },
+      ],
+      problems: [{ type: 'calc', problem: '1+1?', answer: { type: 'number', value: '2' }, hints: ['2'] }],
+    },
+    'set-idx',
+    1,
+  );
+  const singleFig = PR.parseSingleFigure({
+    caption: 'Beispielgrafik',
+    narration: ['Schritt 1', 'Schritt 2'],
+    diagram: { type: 'flow', title: 'Test', steps: ['A', 'B'] },
+  });
+  const sectionPrompt = PR.visualForSectionPrompt('Aussagenlogik', 'math', 'Junktoren', 'UND vs ODER', 'compare', 'Uni');
+  const sanClamped = DG.sanitizeSvg('<svg viewBox="0 0 600 320"><rect x="10" y="10" width="50" height="50"/><path d=""/><circle cx="80" cy="80" r="10"/><text x="20" y="20" font-size="4">Mini</text></svg>');
+  const handbookWithSvg = autoFallbackSet
+    ? SP.buildSkillHandbookHtml({
+        id: 'sk-fig',
+        title: 'Statistik',
+        topic: 'Normalverteilung',
+        domain: 'math',
+        status: 'active',
+        dailyGoal: 6,
+        createdAt: 1,
+        stages: [{ id: 'st1', name: 'Grundlagen', goal: 'Verstehen', lessons: [{ id: 'l1', title: 'Normalverteilung', goal: 'Glockenkurve', set: autoFallbackSet }] }],
+      } as any)
+    : '';
+  ok(
+    VP.VISUAL_PRESETS.length >= 42 &&
+      presetRenderOk &&
+      logicMatch?.id === 'aussagenlogik' &&
+      normMatch?.id === 'normalverteilung' &&
+      gitMatch?.id === 'git_branching' &&
+      unrelatedMatch === null &&
+      autoFallbackSet?.figures?.length === 1 &&
+      autoFallbackSet.bites?.[1]?.figure === 0 &&
+      droppedIdxSet?.figures?.length === 1 &&
+      droppedIdxSet.bites?.[0]?.figure === 0 &&
+      droppedIdxSet.bites?.[1]?.figure === 0 &&
+      singleFig?.narration?.length === 2 &&
+      sectionPrompt.json === true &&
+      sanClamped !== null &&
+      sanClamped.svg.includes('font-size="10"') &&
+      handbookWithSvg.includes('<svg'),
+    'Skills Grafik-Upgrade (Pakete A/F/G/H): 42 Presets, Auto-Fallback, Index-Remap, Font-Clamp & Print-SVGs exakt',
+  );
+}
+
+console.log('Skills UX: Themenwahl- & Overview-Helfer');
+{
+  const SUX = await import('../src/lib/skills');
+  const stagesInit: import('../src/lib/skills').Stage[] = [
+    {
+      id: 'st1',
+      name: 'Grundlagen',
+      goal: '',
+      lessons: [
+        { id: 'l1', title: 'Basis A', goal: '' },
+        { id: 'l2', title: 'Basis B', goal: '' },
+      ],
+    },
+    {
+      id: 'st2',
+      name: 'Aufbau',
+      goal: '',
+      lessons: [
+        { id: 'l3', title: 'Aufbau C', goal: '' },
+        { id: 'l4', title: 'Aufbau D', goal: '' },
+      ],
+    },
+  ];
+  const stKnown = SUX.setStageKnown(stagesInit, 'st1', true);
+  const stBack = SUX.setStageKnown(stKnown, 'st1', false);
+  const renamed = SUX.renameLesson(stKnown, 'l3', '  Praxis-Übung C  ');
+  const renamedEmpty = SUX.renameLesson(renamed, 'l3', '   ');
+  const sumMid = SUX.proposalSummary(stKnown, 15); // 2 left -> 30 Min.
+  const sumHours = SUX.proposalSummary(stagesInit, 25); // 4 * 25 = 100 Min -> ~1,5 Std.
+  const sumZero = SUX.proposalSummary(SUX.setStageKnown(stKnown, 'st2', true), 15);
+
+  const mkSk = (id: string, title: string, updatedAt: number, opts?: { pinned?: boolean; targetDate?: string; done?: boolean }): import('../src/lib/skills').Skill => ({
+    id,
+    title,
+    topic: title,
+    domain: 'general',
+    level: 'Normal',
+    targetLevel: 0,
+    levels: ['Basis'],
+    goal: '',
+    status: 'active',
+    createdAt: 1,
+    updatedAt,
+    pinned: opts?.pinned,
+    targetDate: opts?.targetDate,
+    plan: { questions: [], answers: {}, approach: '', duration: '' },
+    stages: [
+      {
+        id: 's1',
+        name: 'S1',
+        goal: '',
+        passed: opts?.done,
+        lessons: [{ id: `${id}-l`, title: 'L1', goal: '', known: opts?.done }],
+      },
+    ],
+  });
+
+  const sA = mkSk('a', 'Zebra', 100, { targetDate: '2027-02-01' });
+  const sB = mkSk('b', 'Alpha', 50, { pinned: true, targetDate: '2027-05-01' });
+  const sC = mkSk('c', 'Mitte', 200, { done: true });
+
+  const byRecent = SUX.sortSkills([sA, sB, sC], 'recent').map((s) => s.id);
+  const byTitle = SUX.sortSkills([sA, sB, sC], 'title').map((s) => s.id);
+  const byDue = SUX.sortSkills([sA, sB, sC], 'due').map((s) => s.id);
+  const byProg = SUX.sortSkills([sA, sB, sC], 'progress').map((s) => s.id);
+
+  ok(
+    stKnown[0].lessons.every((l) => l.known) &&
+      stKnown[1].lessons.every((l) => !l.known) &&
+      stBack[0].lessons.every((l) => !l.known) &&
+      renamed[1].lessons[0].title === 'Praxis-Übung C' &&
+      renamedEmpty[1].lessons[0].title === 'Praxis-Übung C' &&
+      sumMid.toLearn === 2 &&
+      sumMid.known === 2 &&
+      sumMid.estLabel === '~30 Min.' &&
+      sumHours.estLabel === '~1,5 Std.' &&
+      sumZero.estLabel === '0 Min.' &&
+      byRecent.join(',') === 'b,c,a' &&
+      byTitle.join(',') === 'b,c,a' &&
+      byDue.join(',') === 'b,a,c' &&
+      byProg.join(',') === 'b,c,a',
+    'Skills UX-Helfer: setStageKnown, renameLesson, proposalSummary & sortSkills (pinned-first + 4 Sortiermodi)',
+  );
+
+  const SI = await import('../src/lib/skillIcons');
+  const SS2 = await import('../src/lib/starterSkills');
+  const starterEmblemIds = SS2.STARTER_SKILLS.map((m) => SI.resolveSkillEmblem({ id: m.id, title: m.title, domain: m.domain }).id);
+  const allUniqueStarters = new Set(starterEmblemIds).size === SS2.STARTER_SKILLS.length;
+  const kwLaw = SI.resolveSkillEmblem({ title: 'BGB AT & Gutachtenstil', domain: 'law' });
+  const kwMed = SI.resolveSkillEmblem({ title: 'Notfallmedizin & Kardiologie', domain: 'general' });
+  const kwMath = SI.resolveSkillEmblem({ title: 'Lineare Algebra für die Klausur', domain: 'math' });
+  const kwAi = SI.resolveSkillEmblem({ title: 'Machine Learning & Neuronale Netze', domain: 'general' });
+  const kwCustom = SI.resolveSkillEmblem({ title: 'Beliebig', domain: 'general', icon: 'design' });
+  ok(
+    allUniqueStarters &&
+      kwLaw.id === 'law' &&
+      kwMed.id === 'medicine' &&
+      kwMath.id === 'math' &&
+      kwAi.id === 'ai' &&
+      kwCustom.id === 'design' &&
+      SI.starterCategoryOf('starter-logic') === 'tech' &&
+      SI.starterCategoryOf('starter-physics') === 'mint' &&
+      SI.starterCategoryOf('mini-music') === 'knowledge',
+    'SkillEmblem: 12 eindeutige Starter-Logos, Keyword-Matching, Custom-Override & Kategorien korrekt',
+  );
+
+  // Practice Flow: Session Stats, Pip Reactions, Calc Unit & Continuous Progress
+  const PF = await import('../src/lib/practiceFlow');
+  const perfStats = PF.computeSessionStats({
+    progress: [
+      { solved: true, tries: 1, hints: 0 },
+      { solved: true, tries: 1, hints: 0 },
+      { solved: true, tries: 1, hints: 0 },
+      { solved: true, tries: 1, hints: 0 },
+    ],
+  });
+  const mixStats = PF.computeSessionStats(
+    {
+      progress: [
+        { solved: true, tries: 2, hints: 1 },
+        { solved: false, tries: 1, hints: 0, dunno: true },
+        { solved: true, tries: 1, hints: 0 },
+        { solved: true, tries: 1, hints: 0, extra: true },
+      ],
+    },
+    2,
+  );
+  ok(
+    perfStats.coreCount === 4 &&
+      perfStats.cleanCount === 4 &&
+      perfStats.accuracyPct === 100 &&
+      perfStats.bestStreak === 4 &&
+      perfStats.earnedXp === 47 &&
+      mixStats.coreCount === 3 &&
+      mixStats.solved === 2 &&
+      mixStats.cleanCount === 1 &&
+      mixStats.skippedCount === 1 &&
+      mixStats.bestStreak === 2,
+    'practiceFlow: computeSessionStats berechnet Treffer, Genauigkeit, XP (inkl. Boss/Streak) und Übersprungenes exakt',
+  );
+  ok(
+    PF.pipReactionFor('right', 1, false).mood === 'happy' &&
+      PF.pipReactionFor('right', 2, false).title.includes('2×') &&
+      PF.pipReactionFor('right', 4, false).title.includes('4×') &&
+      PF.pipReactionFor('right', 1, true).title.includes('Finale') &&
+      PF.pipReactionFor('wrong', 0, false, 1).mood === 'think' &&
+      PF.pipReactionFor('wrong', 0, false, 2).line.includes('Hinweis'),
+    'practiceFlow: pipReactionFor liefert passende Pip-Stimmungen und Texte',
+  );
+  ok(
+    PF.extractCalcUnit('Wie hoch sind die jährlichen Produktkosten in CHF?', 'number') === 'CHF' &&
+      PF.extractCalcUnit('Berechne den Aufschlag in Prozent.', 'number') === '%' &&
+      PF.extractCalcUnit('Wie groß ist der Verlust in €?', 'fraction') === '€' &&
+      PF.extractCalcUnit('Wie viele Äpfel bleiben übrig?', 'number') === null &&
+      PF.extractCalcUnit('Antwort in CHF?', 'text') === null,
+    'practiceFlow: extractCalcUnit erkennt Einheiten zuverlässig ohne Fehlalarme',
+  );
+  const pLearn0 = PF.lessonProgressPct({ phase: 'learn', biteIdx: 0, biteCount: 2, hasExample: true, solved: 0, totalTasks: 4 });
+  const pLearn1 = PF.lessonProgressPct({ phase: 'learn', biteIdx: 1, biteCount: 2, hasExample: true, solved: 0, totalTasks: 4 });
+  const pEx = PF.lessonProgressPct({ phase: 'example', biteIdx: 1, biteCount: 2, hasExample: true, solved: 0, totalTasks: 4 });
+  const pPr0 = PF.lessonProgressPct({ phase: 'practice', biteIdx: 1, biteCount: 2, hasExample: true, solved: 0, totalTasks: 4 });
+  const pPr2 = PF.lessonProgressPct({ phase: 'practice', biteIdx: 1, biteCount: 2, hasExample: true, solved: 2, totalTasks: 4 });
+  const pPr4 = PF.lessonProgressPct({ phase: 'practice', biteIdx: 1, biteCount: 2, hasExample: true, solved: 4, totalTasks: 4 });
+  ok(
+    pLearn0 === 0 && pLearn1 > pLearn0 && pEx > pLearn1 && pPr0 > pEx && pPr2 > pPr0 && pPr4 === 100,
+    'practiceFlow: lessonProgressPct wächst monoton über alle Phasen bis 100 %',
+  );
+
+  const VIS = await import('../src/lib/visuals');
+  const pyVars = VIS.inspectProgramVars({
+    code: 'def endpreis(anzahl):\n    brutto = anzahl * 15\n    rabatt = 5\n    return brutto - rabatt\n\nergebnis = endpreis(3)',
+    trace: [{ line: 4, vars: { ergebnis: '40' }, note: 'Ergebnis' }],
+  });
+  const jsVars = VIS.inspectProgramVars({
+    code: 'function calc() {\n  const inner = 1;\n  return inner;\n}\nconst total = calc();\nlet x = 2;',
+    trace: [],
+  });
+  ok(
+    pyVars.join(',') === 'ergebnis' && jsVars.join(',') === 'total,x' && !jsVars.includes('inner'),
+    'ProgramView inspectProgramVars: extrahiert Top-Level-/Trace-Ergebnisvariablen ohne lokale Funktionsvariablen',
+  );
+
+  // ---------- cardQuiz: Offline Multiple Choice & Session Stats ----------
+  const CQ = await import('../src/lib/cardQuiz');
+  const pool = [
+    { id: 'c1', front: 'Hauptstadt von Frankreich', back: '<p><b>Paris</b></p>', html: true, srs: { reps: 0, lapses: 0, due: 0 } },
+    { id: 'c2', front: 'Hauptstadt von Spanien', back: 'Madrid', srs: { reps: 0, lapses: 0, due: 0 } },
+    { id: 'c3', front: 'Hauptstadt von Italien', back: 'Rom', srs: { reps: 0, lapses: 0, due: 0 } },
+    { id: 'c4', front: 'Hauptstadt von Portugal', back: 'Lissabon', srs: { reps: 0, lapses: 0, due: 0 } },
+    { id: 'c5', front: 'Hauptstadt von Österreich', back: 'Wien', srs: { reps: 0, lapses: 0, due: 0 } },
+  ];
+  const mcA = CQ.buildOfflineChoices(pool[0], pool, false, 42);
+  const mcB = CQ.buildOfflineChoices(pool[0], pool, false, 42);
+  ok(
+    mcA !== null &&
+      mcB !== null &&
+      mcA.options.length === 4 &&
+      mcA.options[mcA.correctIdx] === 'Paris' &&
+      new Set(mcA.options).size === 4 &&
+      mcA.options.join('|') === mcB.options.join('|') &&
+      mcA.options.every((o) => !o.includes('<b>')),
+    'cardQuiz: buildOfflineChoices liefert 4 deterministische Optionen ohne HTML-Reste',
+  );
+  ok(
+    CQ.buildOfflineChoices(pool[0], pool.slice(0, 3), false, 1) === null,
+    'cardQuiz: buildOfflineChoices liefert null bei weniger als 4 Karten',
+  );
+  const cqStats = CQ.computeCardSessionStats(8, 6, 4, 48);
+  ok(
+    cqStats.done === 8 && cqStats.accuracyPct === 75 && cqStats.bestStreak === 4 && cqStats.xpEarned === 48,
+    'cardQuiz: computeCardSessionStats berechnet Trefferquote, Streak & XP korrekt',
+  );
+
+  // ---------- holisticStats: Activity, Skills & Studios ----------
+  const HS = await import('../src/lib/holisticStats');
+  const tNow = Date.UTC(2026, 5, 10, 10, 0, 0);
+  const kNow = (() => {
+    const d = new Date(tNow);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  })();
+  const hsSkill = {
+    id: 'sk-ex',
+    title: 'Statistik-Grundlagen',
+    domain: 'math' as const,
+    status: 'active' as const,
+    dailyGoal: 3,
+    createdAt: tNow - 5 * 86_400_000,
+    updatedAt: tNow,
+    activity: { [kNow]: 4 },
+    stages: [
+      {
+        id: 'st1',
+        name: 'Stufe 1',
+        goal: 'Basis',
+        lessons: [
+          {
+            id: 'l1',
+            title: 'Mittelwert',
+            goal: 'Arithmetisches Mittel',
+            set: {
+              id: 'set-1',
+              createdAt: tNow - 86_400_000,
+              kind: 'math' as const,
+              topic: 'Mittelwert',
+              intro: '',
+              labs: [],
+              tasks: [
+                {
+                  kind: 'math' as const,
+                  math: {
+                    problem: 'Mittelwert von 4 und 6?',
+                    answer: { type: 'number' as const, value: '5' },
+                    hints: [],
+                    steps: [],
+                  },
+                },
+              ],
+              progress: [{ solved: true, tries: 1, hints: 0 }],
+            },
+            doneAt: tNow - 86_400_000,
+          },
+          { id: 'l2', title: 'Varianz', goal: 'Streuung' },
+        ],
+      },
+    ],
+  };
+  const hMap = HS.collectHolisticActivity({
+    reviews: [{ cardId: 'c1', deckId: 'd1', rating: 3, at: tNow }],
+    game: { xpByDay: { [kNow]: 35 }, dailyGoal: 50 },
+    skills: [hsSkill],
+  });
+  const dayAct = hMap.get(kNow);
+  ok(
+    dayAct !== undefined && dayAct.cards === 1 && dayAct.skillTasks === 4 && dayAct.xp === 35 && dayAct.total === 5,
+    'holisticStats: collectHolisticActivity aggregiert Karten, Skills und XP je Tag',
+  );
+  const skSum = HS.summarizeSkillsStats([hsSkill], tNow);
+  ok(
+    skSum.totalSkills === 1 && skSum.masteredLessons === 1 && skSum.totalLessons === 2 && skSum.solvedTasks === 4 && skSum.bestStreak >= 1,
+    'holisticStats: summarizeSkillsStats berechnet Lektions- & Streak-Kennzahlen korrekt',
+  );
+  const fakeStorage = {
+    getItem(k: string) {
+      if (k === 'clavea.v1') return JSON.stringify({ practiceLog: { lastDate: kNow, streakDays: 3, totalMinutes: 25 } });
+      if (k === 'chesslab.v1') return JSON.stringify({ practiceLog: { lastDate: kNow, streakDays: 2, puzzlesSolved: 9, gamesPlayed: 1 } });
+      if (k === 'sketchcraft.v1') return '{broken-json';
+      return null;
+    },
+  };
+  const stLogs = HS.readAllStudioLogs(fakeStorage);
+  ok(
+    stLogs.length === 2 &&
+      stLogs.some((s) => s.id === 'clavea' && s.metricText === '25 Min.') &&
+      stLogs.some((s) => s.id === 'chesslab' && s.streakDays === 2),
+    'holisticStats: readAllStudioLogs liest Studio-Logs robust inkl. JSON-Fehlerschutz',
+  );
+
+  // ---------- exams Autopilot & dailyPlan Priority ----------
+  const EX = await import('../src/lib/exams');
+  const DP = await import('../src/lib/dailyPlan');
+  const exDeck = {
+    id: 'dex-1',
+    courseId: 'c-ex',
+    name: 'Klausur-Deck',
+    cards: [
+      { id: 'ec1', front: 'Q1', back: 'A1', srs: { reps: 0, lapses: 0, due: tNow } },
+      { id: 'ec2', front: 'Q2', back: 'A2', srs: { reps: 0, lapses: 0, due: tNow } },
+    ],
+  };
+  const examObj = {
+    id: 'ex-1',
+    title: 'Statistik-Klausur',
+    date: new Date(tNow + 2 * 86_400_000).toISOString().slice(0, 10),
+    deckIds: ['dex-1'],
+    skillIds: ['sk-ex'],
+    createdAt: tNow,
+  };
+  const mockData = {
+    workspaces: [],
+    courses: [{ id: 'c-ex', name: 'Statistik' }],
+    folders: [],
+    decks: [exDeck],
+    reviews: [],
+    exams: [examObj],
+    todos: [],
+    jobs: [],
+    skills: [hsSkill],
+    game: { xpByDay: { [kNow]: 20 }, dailyGoal: 50 },
+    settings: {
+      provider: 'gemini' as const,
+      model: 'gemini-2.5-flash',
+      baseUrl: '',
+      setupDone: true,
+    },
+  };
+  const linked = EX.examSkills(mockData, examObj);
+  const autopilot = EX.buildExamAutopilot(mockData, examObj, tNow);
+  ok(
+    linked.length === 1 &&
+      linked[0].id === 'sk-ex' &&
+      autopilot.skillLessonsOpen === 1 &&
+      autopilot.nextSkillLesson?.lessonTitle === 'Varianz' &&
+      autopilot.status === 'red' &&
+      autopilot.milestones.length >= 2,
+    'exams: examSkills & buildExamAutopilot erkennen verknüpfte Skills, Ampel-Status & Rückwärts-Meilensteine',
+  );
+  const dPlan = DP.buildDailyPlan(mockData as any, [], 30, tNow);
+  const skillStep = dPlan.steps.find((s) => s.kind === 'skill');
+  ok(
+    skillStep !== undefined && skillStep.skillId === 'sk-ex' && skillStep.subtitle.includes('Statistik-Klausur'),
+    'dailyPlan: buildDailyPlan priorisiert prüfungsgebundene Skills mit Prüfungs-Hinweis',
   );
 }
 

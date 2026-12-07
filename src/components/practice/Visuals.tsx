@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { CardContent } from '../CardContent';
-import { IconChevron, IconPause, IconPlay, IconRefresh, IconStop } from '../Icons';
+import { IconCards, IconChevron, IconClose, IconPause, IconPlay, IconPopout, IconRefresh, IconStop } from '../Icons';
 import { highlightCode } from '../../lib/javaHighlight';
 import { playNote } from '../../lib/musicAudio';
-import { runJs, runPython, runSql } from '../../lib/codeRun';
+import { pythonLoaded, runJs, runPython, runSql } from '../../lib/codeRun';
 import { runJavaLocal } from '../../lib/javaRun';
 import { diagramBoxCount, PALETTES, renderDiagram, type Diagram } from '../../lib/diagram';
 import { resolveVisualPreset } from '../../lib/visualPresets';
@@ -11,6 +12,7 @@ import { useResolvedTheme } from '../../lib/theme';
 import { CODE_LANG_LABEL } from '../../lib/practice';
 import {
   changedVars,
+  inspectProgramVars,
   layoutScore,
   markedParts,
   ROLE_LABEL,
@@ -196,15 +198,47 @@ export function ProgramView({ program }: { program: Program }) {
     setOut(null);
     try {
       if (program.lang === 'javascript' || program.lang === 'python') {
-        const r = program.lang === 'python' ? await runPython(program.code, []) : await runJs(program.code, []);
-        setOut(r.timedOut ? { text: '', error: 'Das Programm hat zu lange gebraucht und wurde gestoppt.' } : { text: r.logs, error: r.compileError });
+        const vars = inspectProgramVars(program);
+        const r = program.lang === 'python' ? await runPython(program.code, vars) : await runJs(program.code, vars);
+        if (r.timedOut) {
+          setOut({ text: '', error: 'Das Programm hat zu lange gebraucht und wurde gestoppt.' });
+        } else if (r.compileError) {
+          setOut({ text: r.logs.trim(), error: r.compileError });
+        } else if (r.logs.trim()) {
+          setOut({ text: r.logs.trim(), note: `Live in ${CODE_LANG_LABEL[program.lang]} ausgeführt` });
+        } else {
+          const varLines = vars
+            .map((name, idx) => {
+              const res = r.results[idx];
+              return res?.ok && res.v !== undefined ? `${name} = ${res.v}` : null;
+            })
+            .filter((line): line is string => !!line);
+          if (varLines.length > 0) {
+            setOut({
+              text: varLines.join('\n'),
+              note: `Live in ${CODE_LANG_LABEL[program.lang]} ausgeführt (Ergebnis-Variablen)`,
+            });
+          } else {
+            setOut({
+              text: program.output?.trim() ?? '',
+              note: 'Ohne Fehler ausgeführt (keine Konsolenausgabe).',
+            });
+          }
+        }
       } else if (program.lang === 'sql') {
         const r = await runSql(program.schema ?? '', program.code);
-        setOut('error' in r ? { text: '', error: r.error } : { text: [r.columns.join(' | '), ...r.rows.map((x) => x.map((v) => (v === null ? 'NULL' : String(v))).join(' | '))].join('\n') });
+        setOut(
+          'error' in r
+            ? { text: '', error: r.error }
+            : {
+                text: [r.columns.join(' | '), ...r.rows.map((x) => x.map((v) => (v === null ? 'NULL' : String(v))).join(' | '))].join('\n'),
+                ...(r.rows.length === 0 ? { note: 'Abfrage ausgeführt (0 Zeilen).' } : {}),
+              },
+        );
       } else {
         const r = await runJavaLocal(program.code).catch(() => 'no-java' as const);
         if (r === 'no-java') setOut({ text: program.output, note: 'Kein Java auf diesem Gerät – das ist die Ausgabe laut Pip.' });
-        else setOut({ text: r.stdout, error: r.stderr.trim() || undefined });
+        else setOut({ text: r.stdout || program.output || '', error: r.stderr.trim() || undefined, ...(!r.stdout && !r.stderr.trim() ? { note: 'Ohne Fehler ausgeführt (keine Konsolenausgabe).' } : {}) });
       }
     } catch (e) {
       setOut({ text: program.output, note: (e as Error).message + ' – das ist die Ausgabe laut Pip.' });
@@ -225,9 +259,9 @@ export function ProgramView({ program }: { program: Program }) {
           </div>
         ))}
       </pre>
-      <div className="row-gap">
-        <button type="button" className="btn outline sm" onClick={() => void run()} disabled={busy}>
-          <IconPlay size={14} /> {busy ? 'Läuft …' : 'Ausführen'}
+      <div className="row-gap program-actions">
+        <button type="button" className="btn primary sm" onClick={() => void run()} disabled={busy}>
+          <IconPlay size={14} /> {busy ? (program.lang === 'python' && !pythonLoaded() ? 'Python lädt …' : 'Läuft …') : 'Ausführen'}
         </button>
         {program.trace.length > 0 && (
           <>
@@ -279,7 +313,10 @@ export function ProgramView({ program }: { program: Program }) {
           )}
         </div>
       )}
-      {out && (out.text || out.error) && (
+      {busy && program.lang === 'python' && !pythonLoaded() && (
+        <small className="muted program-loading">Python-Laufzeit wird beim ersten Start geladen …</small>
+      )}
+      {out && (out.text || out.error || out.note) && (
         <div className="code-output">
           {out.text && <pre>{out.text}</pre>}
           {out.error && <pre className="err">{out.error}</pre>}
@@ -436,7 +473,19 @@ export function TablesView({ tables }: { tables: Table[] }) {
 
 // ---------- a picture of the explanation ----------
 /** A Studyflix-style animated graphic of the explanation (with replay, state switches, interactive clickable parts + guided tour on `preset`/`illustration`, and step-by-step narration mode). */
-export function BuildFigure({ diagram, caption, narration }: { diagram: Diagram; caption?: string; narration?: string[] }) {
+export function BuildFigure({
+  diagram,
+  caption,
+  narration,
+  onSaveCard,
+  inLightbox = false,
+}: {
+  diagram: Diagram;
+  caption?: string;
+  narration?: string[];
+  onSaveCard?: () => string | void;
+  inLightbox?: boolean;
+}) {
   const theme = useResolvedTheme();
   const [figRef, seen] = useInView<HTMLElement>();
   const preset = useMemo(() => (diagram.type === 'preset' ? resolveVisualPreset(diagram.preset) : undefined), [diagram]);
@@ -464,6 +513,8 @@ export function BuildFigure({ diagram, caption, narration }: { diagram: Diagram;
   const [touring, setTouring] = useState(false);
   const [storyStep, setStoryStep] = useState<number | null>(null);
   const [storyPlaying, setStoryPlaying] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const [savedMsg, setSavedMsg] = useState('');
 
   useEffect(() => {
     setFocus(initialFocus);
@@ -472,7 +523,17 @@ export function BuildFigure({ diagram, caption, narration }: { diagram: Diagram;
     setTouring(false);
     setStoryStep(null);
     setStoryPlaying(false);
+    setSavedMsg('');
   }, [diagram, initialFocus]);
+
+  useEffect(() => {
+    if (!zoomed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomed(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomed]);
 
   const active = states ? Math.min(stateIdx, states.length - 1) : undefined;
 
@@ -597,10 +658,45 @@ export function BuildFigure({ diagram, caption, narration }: { diagram: Diagram;
             )}
           </div>
         )}
-        <button type="button" className="icon-btn figure-replay" title="Animation nochmal abspielen" aria-label="Animation nochmal abspielen" onClick={replay}>
-          <IconRefresh size={14} />
-        </button>
+        <div className="figure-actions">
+          {!inLightbox && (
+            <button
+              type="button"
+              className="icon-btn figure-action-btn"
+              title="Grafik groß anzeigen"
+              aria-label="Grafik groß anzeigen"
+              onClick={() => setZoomed(true)}
+            >
+              <IconPopout size={14} />
+            </button>
+          )}
+          {onSaveCard && (
+            <button
+              type="button"
+              className="icon-btn figure-action-btn"
+              title={savedMsg || 'Grafik als Karteikarte speichern'}
+              aria-label="Grafik als Karteikarte speichern"
+              onClick={() => {
+                const res = onSaveCard();
+                setSavedMsg(typeof res === 'string' && res ? res : 'Gespeichert');
+                window.setTimeout(() => setSavedMsg(''), 2200);
+              }}
+            >
+              <IconCards size={14} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-btn figure-replay"
+            title="Animation nochmal abspielen"
+            aria-label="Animation nochmal abspielen"
+            onClick={replay}
+          >
+            <IconRefresh size={14} />
+          </button>
+        </div>
       </div>
+      {savedMsg && <div className="figure-saved-toast">{savedMsg}</div>}
       {/* our own SVG with escaped labels / strictly sanitized illustration – safe to insert */}
       <div
         key={mountKey}
@@ -686,6 +782,25 @@ export function BuildFigure({ diagram, caption, narration }: { diagram: Diagram;
         </p>
       )}
       {caption && <figcaption>{caption}</figcaption>}
+      {zoomed &&
+        !inLightbox &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="figure-lightbox-back" role="dialog" aria-modal="true" aria-label="Grafik vergrößert" onClick={() => setZoomed(false)}>
+            <div className="figure-lightbox" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                className="icon-btn figure-lightbox-close"
+                aria-label="Schließen"
+                onClick={() => setZoomed(false)}
+              >
+                <IconClose size={18} />
+              </button>
+              <BuildFigure diagram={diagram} caption={caption} narration={narration} inLightbox />
+            </div>
+          </div>,
+          document.body,
+        )}
     </figure>
   );
 }

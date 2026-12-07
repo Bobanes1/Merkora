@@ -471,6 +471,13 @@ export function getLegalMoves(pos: ChessPosition, fromSq?: number): ChessMove[] 
   return pseudo.filter((m) => !isInCheck(applyMove(pos, m), side));
 }
 
+function getLegalTacticalMoves(pos: ChessPosition): ChessMove[] {
+  const side = pos.turn;
+  return generatePseudoMoves(pos)
+    .filter((m) => m.capture || m.promo)
+    .filter((m) => !isInCheck(applyMove(pos, m), side));
+}
+
 export function findLegalMove(pos: ChessPosition, uci: string): ChessMove | null {
   const clean = uci.trim().toLowerCase();
   if (clean.length < 4) return null;
@@ -484,12 +491,25 @@ export function findLegalMove(pos: ChessPosition, uci: string): ChessMove | null
 
 export type GameStatus = 'playing' | 'checkmate' | 'stalemate' | 'draw';
 
+function hasInsufficientMaterial(pos: ChessPosition): boolean {
+  let wMinor = 0;
+  let bMinor = 0;
+  for (const p of pos.board) {
+    if (!p || p.type === 'k') continue;
+    if (p.type === 'p' || p.type === 'r' || p.type === 'q') return false;
+    if (p.color === 'w') wMinor++;
+    else bMinor++;
+  }
+  return wMinor + bMinor <= 1;
+}
+
 export function getGameStatus(pos: ChessPosition): GameStatus {
   if (pos.halfmove >= 100) return 'draw';
   const legal = getLegalMoves(pos);
   if (legal.length === 0) {
     return isInCheck(pos, pos.turn) ? 'checkmate' : 'stalemate';
   }
+  if (hasInsufficientMaterial(pos)) return 'draw';
   return 'playing';
 }
 
@@ -533,7 +553,17 @@ export function evaluatePosition(pos: ChessPosition): number {
   for (let sq = 0; sq < 64; sq++) {
     const p = pos.board[sq];
     if (!p) continue;
-    const val = PIECE_VAL[p.type] + (p.type === 'k' ? 0 : centerBonus(sq));
+    let val = PIECE_VAL[p.type] + (p.type === 'k' ? 0 : centerBonus(sq));
+    if (p.type === 'p') {
+      const r = Math.floor(sq / 8);
+      const f = sq % 8;
+      if (p.color === 'w') {
+        if (r <= 3) val += (4 - r) * 12 + (r === 1 ? 30 : 0);
+      } else {
+        if (r >= 4) val += (r - 3) * 12 + (r === 6 ? 30 : 0);
+      }
+      if ((f === 3 || f === 4) && (r === 3 || r === 4)) val += 15;
+    }
     score += p.color === 'w' ? val : -val;
   }
   return score;
@@ -547,7 +577,34 @@ function orderMoves(moves: ChessMove[]): ChessMove[] {
   });
 }
 
-function alphaBeta(pos: ChessPosition, depth: number, alpha: number, beta: number): number {
+function quiesce(pos: ChessPosition, alpha: number, beta: number, qDepth: number): number {
+  const standPat = evaluatePosition(pos);
+  if (qDepth <= 0) return standPat;
+
+  if (pos.turn === 'w') {
+    if (standPat >= beta) return beta;
+    if (standPat > alpha) alpha = standPat;
+    const tactical = orderMoves(getLegalTacticalMoves(pos));
+    for (const m of tactical) {
+      const score = quiesce(applyMove(pos, m), alpha, beta, qDepth - 1);
+      if (score >= beta) return beta;
+      if (score > alpha) alpha = score;
+    }
+    return alpha;
+  } else {
+    if (standPat <= alpha) return alpha;
+    if (standPat < beta) beta = standPat;
+    const tactical = orderMoves(getLegalTacticalMoves(pos));
+    for (const m of tactical) {
+      const score = quiesce(applyMove(pos, m), alpha, beta, qDepth - 1);
+      if (score <= alpha) return alpha;
+      if (score < beta) beta = score;
+    }
+    return beta;
+  }
+}
+
+function alphaBeta(pos: ChessPosition, depth: number, alpha: number, beta: number, useQuiesce: boolean): number {
   const legal = orderMoves(getLegalMoves(pos));
   if (legal.length === 0) {
     if (isInCheck(pos, pos.turn)) {
@@ -556,12 +613,12 @@ function alphaBeta(pos: ChessPosition, depth: number, alpha: number, beta: numbe
     }
     return 0;
   }
-  if (depth === 0) return evaluatePosition(pos);
+  if (depth === 0) return useQuiesce ? quiesce(pos, alpha, beta, 2) : evaluatePosition(pos);
 
   if (pos.turn === 'w') {
     let best = -Infinity;
     for (const m of legal) {
-      const v = alphaBeta(applyMove(pos, m), depth - 1, alpha, beta);
+      const v = alphaBeta(applyMove(pos, m), depth - 1, alpha, beta, useQuiesce);
       if (v > best) best = v;
       if (best > alpha) alpha = best;
       if (alpha >= beta) break;
@@ -570,7 +627,7 @@ function alphaBeta(pos: ChessPosition, depth: number, alpha: number, beta: numbe
   } else {
     let best = Infinity;
     for (const m of legal) {
-      const v = alphaBeta(applyMove(pos, m), depth - 1, alpha, beta);
+      const v = alphaBeta(applyMove(pos, m), depth - 1, alpha, beta, useQuiesce);
       if (v < best) best = v;
       if (best < beta) beta = best;
       if (alpha >= beta) break;
@@ -586,15 +643,39 @@ export function chooseAiMove(pos: ChessPosition, level: 1 | 2 | 3 = 2): ChessMov
   const depth = level === 1 ? 0 : level === 2 ? 1 : 2;
   const maximizing = pos.turn === 'w';
 
-  const scored = legal.map((m) => {
-    const score = alphaBeta(applyMove(pos, m), depth, -Infinity, Infinity);
-    return { move: m, score };
-  });
-  scored.sort((a, b) => (maximizing ? b.score - a.score : a.score - b.score));
-
-  if (level === 1 && scored.length > 1) {
-    const pick = scored.slice(0, Math.min(3, scored.length));
-    return pick[Math.floor(Math.random() * pick.length)].move;
+  if (level === 1) {
+    const scored = legal.map((m) => ({
+      move: m,
+      score: alphaBeta(applyMove(pos, m), depth, -Infinity, Infinity, false),
+    }));
+    scored.sort((a, b) => (maximizing ? b.score - a.score : a.score - b.score));
+    if (scored.length > 1) {
+      const pick = scored.slice(0, Math.min(3, scored.length));
+      return pick[Math.floor(Math.random() * pick.length)].move;
+    }
+    return scored[0].move;
   }
-  return scored[0].move;
+
+  let bestMove = legal[0];
+  let bestScore = maximizing ? -Infinity : Infinity;
+  let alpha = -Infinity;
+  let beta = Infinity;
+
+  for (const m of legal) {
+    const score = alphaBeta(applyMove(pos, m), depth, alpha, beta, true);
+    if (maximizing) {
+      if (score > bestScore) {
+        bestScore = score;
+        bestMove = m;
+      }
+      if (score > alpha) alpha = score;
+    } else {
+      if (score < bestScore) {
+        bestScore = score;
+        bestMove = m;
+      }
+      if (score < beta) beta = score;
+    }
+  }
+  return bestMove;
 }

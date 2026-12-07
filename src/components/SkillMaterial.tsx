@@ -6,6 +6,7 @@ import { updateSkill, useData, type DeckFile } from '../lib/store';
 import { CreateWithAI } from './CreateWithAI';
 import { FileViewer } from './FileViewer';
 import { IconCards, IconClose, IconNote, IconUpload } from './Icons';
+import { SelectMenu } from './SelectMenu';
 
 /**
  * „Dein Material“: original documents of a skill + linked course/module selector
@@ -61,22 +62,22 @@ export function SkillMaterial({ skill }: { skill: Skill }) {
 
       {data.courses.length > 0 && (
         <div className="skill-course-row">
-          <label className="field-label" htmlFor={`sk-crs-${skill.id}`} style={{ margin: 0 }}>
+          <span className="field-label" style={{ margin: 0 }}>
             Verknüpftes Modul:
-          </label>
-          <select
-            id={`sk-crs-${skill.id}`}
-            className="input"
+          </span>
+          <SelectMenu
+            ariaLabel="Verknüpftes Modul"
             value={skill.courseId ?? ''}
-            onChange={(e) => updateSkill(skill.id, { courseId: e.target.value || undefined })}
-          >
-            <option value="">Keinem Modul zugeordnet</option>
-            {data.courses.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: 'Keinem Modul zugeordnet' },
+              ...data.courses.map((c, idx) => ({
+                value: c.id,
+                label: c.name,
+                dotColor: `var(--c${(idx % 6) + 1})`,
+              })),
+            ]}
+            onChange={(val) => updateSkill(skill.id, { courseId: val || undefined })}
+          />
         </div>
       )}
 

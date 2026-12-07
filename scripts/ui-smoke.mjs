@@ -294,6 +294,28 @@ async function main() {
         console.log(`  ok   Cockpit Anpassen-Modal (${mv.left}..${mv.right} / ${mv.iw})`);
       }
     }
+    const ligCheck = await client.send('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        await document.fonts.ready;
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;left:-9999px;top:0;font-size:20px;visibility:hidden;white-space:nowrap;';
+        box.innerHTML = '<span>(a)</span><span>(c)</span><span>©</span>';
+        document.body.appendChild(box);
+        const [a, c, copy] = [...box.querySelectorAll('span')].map((el) => Math.round(el.getBoundingClientRect().width * 10) / 10);
+        const fvl = getComputedStyle(document.body).fontVariantLigatures;
+        box.remove();
+        return { a, c, copy, fvl, ok: fvl === 'none' && c > copy * 1.25 };
+      })()`,
+    });
+    const lv = ligCheck.result?.value || {};
+    if (!lv.ok) {
+      failures++;
+      console.error('  FAIL (c)-Ligatur-Regression:', lv);
+    } else {
+      console.log(`  ok   (c) ohne ©-Ligatur (fvl=${lv.fvl}, (c)=${lv.c}px > ©=${lv.copy}px, (a)=${lv.a}px)`);
+    }
     client.drainEvents('Runtime.exceptionThrown');
 
     const routes = [

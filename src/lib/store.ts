@@ -250,6 +250,8 @@ export type Exam = {
   /** Whole courses / folders: every deck in them belongs to the exam, also decks added later. */
   courseIds?: string[];
   folderIds?: string[];
+  /** Linked Skills for this exam (for combined exam autopilot & daily plan priority). */
+  skillIds?: string[];
   note?: string;
   /** Optional achieved grade & weight synced with the Grade Calculator. */
   grade?: number | null;

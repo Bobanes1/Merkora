@@ -9,6 +9,7 @@ import { ExamDialog } from '../components/ExamDialog';
 import {
   IconCalendar,
   IconCards,
+  IconCheck,
   IconChevron,
   IconChecklist,
   IconDoc,
@@ -26,7 +27,7 @@ import { Mascot } from '../components/Mascot';
 import { usePhone } from '../lib/phone';
 import { pokeMove, type PokeMove } from '../lib/pipLines';
 import { NoKeyHint } from '../components/NoKey';
-import { countdownText, dailyPlan, examAt, examCards, examForecast, forecastText, readiness, upcomingExams } from '../lib/exams';
+import { buildExamAutopilot, countdownText, dailyPlan, examAt, examCards, examForecast, forecastText, readiness, upcomingExams } from '../lib/exams';
 import { pathProgress, playerLevel, totalXp, xpStreak, xpToday } from '../lib/path';
 import { masteryPercent, streak } from '../lib/stats';
 import { applyStreakProtection, deckUrl, dueCards, setSettings, useStore, type Deck } from '../lib/store';
@@ -106,8 +107,33 @@ export default function Dashboard() {
   // phone: only the essentials (due decks, to-dos, next exam)
   const phone = usePhone();
   const [exam, setExam] = useState(false);
-  const [session, setSession] = useState<{ title: string; items: SessionItem[] } | null>(null);
+  const [session, setSession] = useState<{
+    title: string;
+    items: SessionItem[];
+    stepId?: string;
+    nextStep?: { label: string; to: string };
+  } | null>(null);
   const [planBudget, setPlanBudget] = useState<DailyPlanBudget>(30);
+  const [doneSteps, setDoneSteps] = useState<Record<string, boolean>>(() => {
+    try {
+      const k = dayKey(Date.now());
+      const raw = JSON.parse(localStorage.getItem('merkora.dailyDone') || 'null') as { date?: string; done?: Record<string, boolean> } | null;
+      return raw?.date === k && raw.done ? raw.done : {};
+    } catch {
+      return {};
+    }
+  });
+  const markStepDone = (id: string, value = true) => {
+    setDoneSteps((prev) => {
+      const next = { ...prev, [id]: value };
+      try {
+        localStorage.setItem('merkora.dailyDone', JSON.stringify({ date: dayKey(Date.now()), done: next }));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
   const { docs: hwDocs } = useHomeworkDocs();
   useEffect(() => {
     document.title = 'Start – Merkora';
@@ -168,10 +194,40 @@ export default function Dashboard() {
   if (session) {
     return (
       <div className="page">
-        <StudySession title={session.title} items={session.items} onExit={() => setSession(null)} />
+        <StudySession
+          title={session.title}
+          items={session.items}
+          nextStep={session.nextStep}
+          onFinish={() => {
+            if (session.stepId) markStepDone(session.stepId, true);
+          }}
+          onExit={() => setSession(null)}
+        />
       </div>
     );
   }
+
+  const nextFollowStep = dailyPlaylist.steps.find((s) => s.kind !== 'cards' && !doneSteps[s.id]);
+  const nextFollowArg =
+    nextFollowStep && nextFollowStep.kind !== 'cards'
+      ? { label: `Weiter: ${nextFollowStep.title}`, to: nextFollowStep.to }
+      : undefined;
+  const donePlanCount = dailyPlaylist.steps.filter((s) => doneSteps[s.id]).length;
+  const startDailyRound = () => {
+    const first = dailyPlaylist.steps.find((s) => !doneSteps[s.id]) ?? dailyPlaylist.steps[0];
+    if (!first) return;
+    if (first.kind === 'cards') {
+      setSession({
+        title: `Tagesrunde (${planBudget} Min.)`,
+        items: first.cards,
+        stepId: first.id,
+        nextStep: nextFollowArg,
+      });
+    } else {
+      markStepDone(first.id, true);
+      navigate(first.to);
+    }
+  };
 
   return (
     <div className="home">
@@ -218,37 +274,70 @@ export default function Dashboard() {
                 <div className="daily-plan-head">
                   <div>
                     <b>{t('dash.dailyPlan')}</b>
-                    <small className="muted"> · ca. {dailyPlaylist.totalMinutes} Min. (Karten, Skills &amp; Aufgaben)</small>
+                    <small className="muted">
+                      {' '}
+                      · ca. {dailyPlaylist.totalMinutes} Min. · {donePlanCount}/{dailyPlaylist.steps.length} erledigt
+                    </small>
                   </div>
-                  <div className="seg compact" role="radiogroup" aria-label="Zeitbudget">
-                    {([15, 30, 45] as const).map((m) => (
-                      <button key={m} type="button" role="radio" aria-checked={planBudget === m} className={planBudget === m ? 'on' : ''} onClick={() => setPlanBudget(m)}>
-                        {m} Min.
-                      </button>
-                    ))}
+                  <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                    <div className="seg compact" role="radiogroup" aria-label="Zeitbudget">
+                      {([15, 30, 45] as const).map((m) => (
+                        <button key={m} type="button" role="radio" aria-checked={planBudget === m} className={planBudget === m ? 'on' : ''} onClick={() => setPlanBudget(m)}>
+                          {m} Min.
+                        </button>
+                      ))}
+                    </div>
+                    <button type="button" className="btn primary sm" onClick={startDailyRound}>
+                      <IconPlay size={12} /> {donePlanCount === dailyPlaylist.steps.length ? 'Nochmal starten' : 'Tagesrunde starten'}
+                    </button>
                   </div>
                 </div>
+                <div className="daily-plan-progress" aria-hidden="true">
+                  <i style={{ width: `${Math.round((donePlanCount / dailyPlaylist.steps.length) * 100)}%` }} />
+                </div>
                 <div className="daily-plan-steps">
-                  {dailyPlaylist.steps.map((step) => (
-                    <div key={step.id} className={`daily-plan-step kind-${step.kind}`}>
-                      <span className="daily-plan-ico" aria-hidden="true">
-                        {step.kind === 'cards' ? <IconCards size={15} /> : step.kind === 'skill' ? <IconPractice size={15} /> : <IconDoc size={15} />}
-                      </span>
-                      <div className="grow min0">
-                        <b>{step.title}</b>
-                        <small className="muted">{step.subtitle} · ~{step.estMinutes} Min.</small>
-                      </div>
-                      {step.kind === 'cards' ? (
-                        <button type="button" className="btn outline sm" onClick={() => setSession({ title: `Lernplan (${planBudget} Min.)`, items: step.cards })}>
-                          <IconPlay size={12} /> Starten
+                  {dailyPlaylist.steps.map((step) => {
+                    const isDone = !!doneSteps[step.id];
+                    return (
+                      <div key={step.id} className={`daily-plan-step kind-${step.kind}${isDone ? ' is-done' : ''}`}>
+                        <button
+                          type="button"
+                          className={`daily-step-check${isDone ? ' checked' : ''}`}
+                          aria-label={isDone ? `${step.title} als offen markieren` : `${step.title} abhaken`}
+                          onClick={() => markStepDone(step.id, !isDone)}
+                        >
+                          {isDone ? <IconCheck size={13} /> : null}
                         </button>
-                      ) : (
-                        <Link to={step.to} className="btn outline sm">
-                          <IconPlay size={12} /> Öffnen
-                        </Link>
-                      )}
-                    </div>
-                  ))}
+                        <span className="daily-plan-ico" aria-hidden="true">
+                          {step.kind === 'cards' ? <IconCards size={15} /> : step.kind === 'skill' ? <IconPractice size={15} /> : <IconDoc size={15} />}
+                        </span>
+                        <div className="grow min0">
+                          <b>{step.title}</b>
+                          <small className="muted">{step.subtitle} · ~{step.estMinutes} Min.</small>
+                        </div>
+                        {step.kind === 'cards' ? (
+                          <button
+                            type="button"
+                            className="btn outline sm"
+                            onClick={() =>
+                              setSession({
+                                title: `Lernplan (${planBudget} Min.)`,
+                                items: step.cards,
+                                stepId: step.id,
+                                nextStep: nextFollowArg,
+                              })
+                            }
+                          >
+                            <IconPlay size={12} /> Starten
+                          </button>
+                        ) : (
+                          <Link to={step.to} className="btn outline sm" onClick={() => markStepDone(step.id, true)}>
+                            <IconPlay size={12} /> Öffnen
+                          </Link>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             )}
@@ -296,7 +385,9 @@ export default function Dashboard() {
                   const e = exams[0];
                   const r = readiness(data, e);
                   const p = dailyPlan(data, e);
+                  const ap = buildExamAutopilot(data, e, now);
                   const f = examForecast(examCards(data, e), data.reviews, examAt(e));
+                  const hasScope = r.total > 0 || ap.skillLessonsTotal > 0;
                   return (
                     <Link to="/tools?tab=exams" className="home-tile t-exam" title={r.total && (f.kind === 'ok' || f.kind === 'late') ? forecastText(f) : e.title}>
                       <span className="home-tile-icon">
@@ -305,8 +396,16 @@ export default function Dashboard() {
                       <b>Prüfung · {countdownText(e)}</b>
                       <span className="home-tile-text">{e.title}</span>
                       <small>
-                        {r.total > 0 && (f.kind === 'ok' || f.kind === 'late') && <i className={'tile-dot ' + f.kind} />}
-                        {r.total ? (p.left ? `heute ${p.left} ${p.left === 1 ? 'Karte' : 'Karten'}` : 'Tagesziel erreicht') : 'keine Decks'}
+                        {hasScope && <i className={`tile-dot ${ap.status}`} />}
+                        {hasScope ? (
+                          <>
+                            {ap.statusLabel}
+                            {p.left > 0 ? ` · ${p.left} Karten` : r.total > 0 ? ' · Karten erledigt' : ''}
+                            {ap.skillLessonsOpen > 0 ? ` · ${ap.skillLessonsPerDay} Skill/Tag` : ''}
+                          </>
+                        ) : (
+                          'keine Decks oder Skills'
+                        )}
                         {exams.length > 1 ? ` · +${exams.length - 1} weitere` : ''}
                       </small>
                     </Link>
