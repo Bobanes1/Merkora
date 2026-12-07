@@ -11,7 +11,7 @@ import { LANG_RULE, type Prompt } from './ai';
 import { parseFormulaLab, parseProgram, parseScore, parseSketch, parseSyntax, parseTables, type FormulaLab, type Program, type Score, type Sentence, type Sketch, type Table } from './visuals';
 import { FORMULA_RULE } from './ai';
 import { repairMath } from './emphasis';
-import { matchModel3DForTopic, MODEL3D_PROMPT_HINT, MODELS_3D } from './models3d';
+import { findModel3D, matchModel3DForTopic, MODEL3D_PROMPT_HINT, MODELS_3D } from './models3d';
 import { matchVisualPresetForTopic, presetPromptHint } from './visualPresets';
 import type { ChemistryLabTab } from './chemistryLab';
 import type { PhysicsLabTab } from './physicsSim';
@@ -257,7 +257,7 @@ export function parseLab(raw: unknown): LabSpec | null {
     case 'model3d':
     case '3d': {
       const modelId = s(r.modelId ?? r.model ?? r.id, 40).toLowerCase();
-      const def = MODELS_3D.find((m) => m.id === modelId);
+      const def = findModel3D(modelId);
       if (!def) return null;
       const rawVar = s(r.variantId ?? r.variant, 40).toLowerCase();
       const variantId = rawVar && def.variants?.some((v) => v.id === rawVar) ? rawVar : undefined;

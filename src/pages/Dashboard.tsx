@@ -43,6 +43,8 @@ import { useT } from '../lib/i18n';
 import { useHomeworkDocs } from '../lib/useHomework';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
 import { CockpitLauncher } from '../components/CockpitLauncher';
+import { HomeCustomizeModal } from '../components/HomeCustomizeModal';
+import { resolveHomeLayout, type HomeWidgetId } from '../lib/homeLayout';
 
 /** Streak, today's XP and level as one quiet line under the greeting (goals are set in the settings). */
 function HeroStats({ serie }: { serie: number }) {
@@ -107,6 +109,7 @@ export default function Dashboard() {
   // phone: only the essentials (due decks, to-dos, next exam)
   const phone = usePhone();
   const [exam, setExam] = useState(false);
+  const [homeCustOpen, setHomeCustOpen] = useState(false);
   const [session, setSession] = useState<{
     title: string;
     items: SessionItem[];
@@ -189,7 +192,7 @@ export default function Dashboard() {
     .filter((s) => s.status === 'active' && !plannedSkillIds.has(s.id))
     .sort((a, b) => b.updatedAt - a.updatedAt)[0];
   const skillNext = tileSkill ? { skill: tileSkill, lesson: nextLesson(tileSkill)?.lesson.title, prog: skillProgress(tileSkill) } : null;
-  const cockpitHidden = !!data.settings.cockpitHidden;
+  const homeLayout = resolveHomeLayout(data.settings);
 
   if (session) {
     return (
@@ -264,196 +267,253 @@ export default function Dashboard() {
 
         {!apiKey && data.settings.provider !== 'custom' && data.settings.provider !== 'local' && !data.settings.noKeyHintClosed && <NoKeyHint />}
 
-        {!phone && <WeekReview />}
-
         <div className="home-panel">
-            {!cockpitHidden && <CockpitLauncher />}
+            {(() => {
+              const hidden = homeLayout.hidden;
+              const isVisible = (id: HomeWidgetId) => !hidden.has(id);
 
-            {dailyPlaylist.steps.length > 0 && (
-              <section className="daily-plan-card" aria-label={t('dash.dailyPlan')}>
-                <div className="daily-plan-head">
-                  <div>
-                    <b>{t('dash.dailyPlan')}</b>
-                    <small className="muted">
-                      {' '}
-                      · ca. {dailyPlaylist.totalMinutes} Min. · {donePlanCount}/{dailyPlaylist.steps.length} erledigt
-                    </small>
-                  </div>
-                  <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-                    <div className="seg compact" role="radiogroup" aria-label="Zeitbudget">
-                      {([15, 30, 45] as const).map((m) => (
-                        <button key={m} type="button" role="radio" aria-checked={planBudget === m} className={planBudget === m ? 'on' : ''} onClick={() => setPlanBudget(m)}>
-                          {m} Min.
-                        </button>
-                      ))}
+              const renderStandaloneWidget = (id: 'pomodoro' | 'todos') =>
+                id === 'pomodoro' ? (
+                  <section key="pomodoro" className="home-widget" data-mode="pomodoro">
+                    <div className="home-widget-head">
+                      <div className="home-widget-title">
+                        <span className="home-widget-ico" aria-hidden="true">
+                          <IconTimer size={15} />
+                        </span>
+                        <h2>{t('dash.focus')}</h2>
+                      </div>
+                      <Link to="/tools?tab=pomodoro" className="small-link">
+                        Großer Timer <IconChevron size={12} />
+                      </Link>
                     </div>
-                    <button type="button" className="btn primary sm" onClick={startDailyRound}>
-                      <IconPlay size={12} /> {donePlanCount === dailyPlaylist.steps.length ? 'Nochmal starten' : 'Tagesrunde starten'}
+                    <PomodoroTool compact skip={false} />
+                  </section>
+                ) : (
+                  <section key="todos" className="home-widget">
+                    <div className="home-widget-head">
+                      <div className="home-widget-title">
+                        <span className="home-widget-ico nav-c5" aria-hidden="true">
+                          <IconChecklist size={15} />
+                        </span>
+                        <h2>{t('dash.todos')}</h2>
+                      </div>
+                      <Link to="/tools?tab=todos" className="small-link">
+                        Alle To-dos <IconChevron size={12} />
+                      </Link>
+                    </div>
+                    <HomeTodos />
+                  </section>
+                );
+
+              const nodes: React.ReactNode[] = [];
+              const order = homeLayout.order;
+              for (let i = 0; i < order.length; i++) {
+                const id = order[i];
+                if (!isVisible(id)) continue;
+
+                if (id === 'weekReview') {
+                  if (!phone) nodes.push(<WeekReview key="weekReview" />);
+                  continue;
+                }
+                if (id === 'cockpit') {
+                  nodes.push(<CockpitLauncher key="cockpit" />);
+                  continue;
+                }
+                if (id === 'dailyPlan') {
+                  if (dailyPlaylist.steps.length > 0) {
+                    nodes.push(
+                      <section key="dailyPlan" className="daily-plan-card" aria-label={t('dash.dailyPlan')}>
+                        <div className="daily-plan-head">
+                          <div>
+                            <b>{t('dash.dailyPlan')}</b>
+                            <small className="muted">
+                              {' '}
+                              · ca. {dailyPlaylist.totalMinutes} Min. · {donePlanCount}/{dailyPlaylist.steps.length} erledigt
+                            </small>
+                          </div>
+                          <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                            <div className="seg compact" role="radiogroup" aria-label="Zeitbudget">
+                              {([15, 30, 45] as const).map((m) => (
+                                <button key={m} type="button" role="radio" aria-checked={planBudget === m} className={planBudget === m ? 'on' : ''} onClick={() => setPlanBudget(m)}>
+                                  {m} Min.
+                                </button>
+                              ))}
+                            </div>
+                            <button type="button" className="btn primary sm" onClick={startDailyRound}>
+                              <IconPlay size={12} /> {donePlanCount === dailyPlaylist.steps.length ? 'Nochmal starten' : 'Tagesrunde starten'}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="daily-plan-progress" aria-hidden="true">
+                          <i style={{ width: `${Math.round((donePlanCount / dailyPlaylist.steps.length) * 100)}%` }} />
+                        </div>
+                        <div className="daily-plan-steps">
+                          {dailyPlaylist.steps.map((step) => {
+                            const isDone = !!doneSteps[step.id];
+                            return (
+                              <div key={step.id} className={`daily-plan-step kind-${step.kind}${isDone ? ' is-done' : ''}`}>
+                                <button
+                                  type="button"
+                                  className={`daily-step-check${isDone ? ' checked' : ''}`}
+                                  aria-label={isDone ? `${step.title} als offen markieren` : `${step.title} abhaken`}
+                                  onClick={() => markStepDone(step.id, !isDone)}
+                                >
+                                  {isDone ? <IconCheck size={13} /> : null}
+                                </button>
+                                <span className="daily-plan-ico" aria-hidden="true">
+                                  {step.kind === 'cards' ? <IconCards size={15} /> : step.kind === 'skill' ? <IconPractice size={15} /> : <IconDoc size={15} />}
+                                </span>
+                                <div className="grow min0">
+                                  <b>{step.title}</b>
+                                  <small className="muted">{step.subtitle} · ~{step.estMinutes} Min.</small>
+                                </div>
+                                {step.kind === 'cards' ? (
+                                  <button
+                                    type="button"
+                                    className="btn outline sm"
+                                    onClick={() =>
+                                      setSession({
+                                        title: `Lernplan (${planBudget} Min.)`,
+                                        items: step.cards,
+                                        stepId: step.id,
+                                        nextStep: nextFollowArg,
+                                      })
+                                    }
+                                  >
+                                    <IconPlay size={12} /> Starten
+                                  </button>
+                                ) : (
+                                  <Link to={step.to} className="btn outline sm" onClick={() => markStepDone(step.id, true)}>
+                                    <IconPlay size={12} /> Öffnen
+                                  </Link>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>,
+                    );
+                  }
+                  continue;
+                }
+                if (id === 'tiles') {
+                  nodes.push(
+                    <div key="tiles" className="home-tiles">
+                      {pathDeck && (
+                        <Link to={deckUrl(data, pathDeck.deck, 'path') + '&play=1'} className="home-tile t-path" title={`Lernpfad: ${pathDeck.deck.name}`}>
+                          <span className="home-tile-icon">
+                            <IconStar size={18} />
+                          </span>
+                          <b>{t('dash.path')}</b>
+                          <span className="home-tile-text">{pathDeck.deck.name}</span>
+                          <small>
+                            {pathDeck.p.done}/{pathDeck.p.total} Stationen · {pathDeck.p.stars} ★
+                          </small>
+                        </Link>
+                      )}
+                      {phone && isVisible('todos') && (
+                        <Link to="/tools?tab=todos" className="home-tile t-todo">
+                          <span className="home-tile-icon">
+                            <IconChecklist size={18} />
+                          </span>
+                          <b>To-dos</b>
+                          <span className="home-tile-text">{todosToday.length ? todosToday.slice(0, 2).map((td) => td.text).join(' · ') : 'Nichts fällig'}</span>
+                          <small>{todosToday.length ? `${todosToday.length} für heute` : 'Nächste Schritte planen'}</small>
+                        </Link>
+                      )}
+                      {skillNext && (
+                        <Link to={`/skills/${skillNext.skill.id}`} className="home-tile t-skill" title={skillNext.lesson ? `Lektion: ${skillNext.lesson}` : 'Stufentest wartet'}>
+                          <span className="home-tile-icon">
+                            <IconPractice size={18} />
+                          </span>
+                          <b>{t('dash.continue')}</b>
+                          <span className="home-tile-text">{skillNext.skill.title}</span>
+                          <span className="bar mini" aria-hidden="true" style={{ width: '100%', margin: '2px 0' }}>
+                            <i style={{ width: `${Math.round(skillNext.prog.share * 100)}%` }} />
+                          </span>
+                          <small>
+                            {skillNext.prog.done}/{skillNext.prog.total} Lektionen · heute {skillToday(skillNext.skill).done}/{skillToday(skillNext.skill).goal}
+                            {skillStreak(skillNext.skill) > 0 && ` · Serie ${skillStreak(skillNext.skill)}`}
+                          </small>
+                        </Link>
+                      )}
+                      {exams[0] ? (
+                        (() => {
+                          const e = exams[0];
+                          const r = readiness(data, e);
+                          const p = dailyPlan(data, e);
+                          const ap = buildExamAutopilot(data, e, now);
+                          const f = examForecast(examCards(data, e), data.reviews, examAt(e));
+                          const hasScope = r.total > 0 || ap.skillLessonsTotal > 0;
+                          return (
+                            <Link to="/tools?tab=exams" className="home-tile t-exam" title={r.total && (f.kind === 'ok' || f.kind === 'late') ? forecastText(f) : e.title}>
+                              <span className="home-tile-icon">
+                                <IconCalendar size={18} />
+                              </span>
+                              <b>Prüfung · {countdownText(e)}</b>
+                              <span className="home-tile-text">{e.title}</span>
+                              <small>
+                                {hasScope && <i className={`tile-dot ${ap.status}`} />}
+                                {hasScope ? (
+                                  <>
+                                    {ap.statusLabel}
+                                    {p.left > 0 ? ` · ${p.left} Karten` : r.total > 0 ? ' · Karten erledigt' : ''}
+                                    {ap.skillLessonsOpen > 0 ? ` · ${ap.skillLessonsPerDay} Skill/Tag` : ''}
+                                  </>
+                                ) : (
+                                  'keine Decks oder Skills'
+                                )}
+                                {exams.length > 1 ? ` · +${exams.length - 1} weitere` : ''}
+                              </small>
+                            </Link>
+                          );
+                        })()
+                      ) : (
+                        <button type="button" className="home-tile t-exam" onClick={() => setExam(true)}>
+                          <span className="home-tile-icon">
+                            <IconPlus size={18} />
+                          </span>
+                          <b>Prüfung</b>
+                          <span className="home-tile-text">Prüfung eintragen</span>
+                          <small>Merkora plant bis zum Termin</small>
+                        </button>
+                      )}
+                    </div>,
+                  );
+                  continue;
+                }
+                if ((id === 'pomodoro' || id === 'todos') && !phone) {
+                  const otherId: HomeWidgetId = id === 'pomodoro' ? 'todos' : 'pomodoro';
+                  if (order[i + 1] === otherId && isVisible(otherId)) {
+                    nodes.push(
+                      <div key="home-widgets-pair" className="home-widgets">
+                        {renderStandaloneWidget(id)}
+                        {renderStandaloneWidget(otherId)}
+                      </div>,
+                    );
+                    i++;
+                  } else {
+                    nodes.push(
+                      <div key={`home-widget-${id}`} className="home-widgets">
+                        {renderStandaloneWidget(id)}
+                      </div>,
+                    );
+                  }
+                }
+              }
+
+              if (nodes.length === 0) {
+                return (
+                  <div className="panel" style={{ textAlign: 'center', padding: 24 }}>
+                    <p className="muted" style={{ marginTop: 0 }}>Alle Startseiten-Bereiche sind ausgeblendet.</p>
+                    <button type="button" className="btn primary sm" onClick={() => setHomeCustOpen(true)}>
+                      Startseite anpassen
                     </button>
                   </div>
-                </div>
-                <div className="daily-plan-progress" aria-hidden="true">
-                  <i style={{ width: `${Math.round((donePlanCount / dailyPlaylist.steps.length) * 100)}%` }} />
-                </div>
-                <div className="daily-plan-steps">
-                  {dailyPlaylist.steps.map((step) => {
-                    const isDone = !!doneSteps[step.id];
-                    return (
-                      <div key={step.id} className={`daily-plan-step kind-${step.kind}${isDone ? ' is-done' : ''}`}>
-                        <button
-                          type="button"
-                          className={`daily-step-check${isDone ? ' checked' : ''}`}
-                          aria-label={isDone ? `${step.title} als offen markieren` : `${step.title} abhaken`}
-                          onClick={() => markStepDone(step.id, !isDone)}
-                        >
-                          {isDone ? <IconCheck size={13} /> : null}
-                        </button>
-                        <span className="daily-plan-ico" aria-hidden="true">
-                          {step.kind === 'cards' ? <IconCards size={15} /> : step.kind === 'skill' ? <IconPractice size={15} /> : <IconDoc size={15} />}
-                        </span>
-                        <div className="grow min0">
-                          <b>{step.title}</b>
-                          <small className="muted">{step.subtitle} · ~{step.estMinutes} Min.</small>
-                        </div>
-                        {step.kind === 'cards' ? (
-                          <button
-                            type="button"
-                            className="btn outline sm"
-                            onClick={() =>
-                              setSession({
-                                title: `Lernplan (${planBudget} Min.)`,
-                                items: step.cards,
-                                stepId: step.id,
-                                nextStep: nextFollowArg,
-                              })
-                            }
-                          >
-                            <IconPlay size={12} /> Starten
-                          </button>
-                        ) : (
-                          <Link to={step.to} className="btn outline sm" onClick={() => markStepDone(step.id, true)}>
-                            <IconPlay size={12} /> Öffnen
-                          </Link>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-            <div className="home-tiles">
-              {pathDeck && (
-                <Link to={deckUrl(data, pathDeck.deck, 'path') + '&play=1'} className="home-tile t-path" title={`Lernpfad: ${pathDeck.deck.name}`}>
-                  <span className="home-tile-icon">
-                    <IconStar size={18} />
-                  </span>
-                  <b>{t('dash.path')}</b>
-                  <span className="home-tile-text">{pathDeck.deck.name}</span>
-                  <small>
-                    {pathDeck.p.done}/{pathDeck.p.total} Stationen · {pathDeck.p.stars} ★
-                  </small>
-                </Link>
-              )}
-              {phone && (
-                <Link to="/tools?tab=todos" className="home-tile t-todo">
-                  <span className="home-tile-icon">
-                    <IconChecklist size={18} />
-                  </span>
-                  <b>To-dos</b>
-                  <span className="home-tile-text">{todosToday.length ? todosToday.slice(0, 2).map((t) => t.text).join(' · ') : 'Nichts fällig'}</span>
-                  <small>{todosToday.length ? `${todosToday.length} für heute` : 'Nächste Schritte planen'}</small>
-                </Link>
-              )}
-              {skillNext && (
-                <Link to={`/skills/${skillNext.skill.id}`} className="home-tile t-skill" title={skillNext.lesson ? `Lektion: ${skillNext.lesson}` : 'Stufentest wartet'}>
-                  <span className="home-tile-icon">
-                    <IconPractice size={18} />
-                  </span>
-                  <b>{t('dash.continue')}</b>
-                  <span className="home-tile-text">{skillNext.skill.title}</span>
-                  <span className="bar mini" aria-hidden="true" style={{ width: '100%', margin: '2px 0' }}>
-                    <i style={{ width: `${Math.round(skillNext.prog.share * 100)}%` }} />
-                  </span>
-                  <small>
-                    {skillNext.prog.done}/{skillNext.prog.total} Lektionen · heute {skillToday(skillNext.skill).done}/{skillToday(skillNext.skill).goal}
-                    {skillStreak(skillNext.skill) > 0 && ` · Serie ${skillStreak(skillNext.skill)}`}
-                  </small>
-                </Link>
-              )}
-              {exams[0] ? (
-                (() => {
-                  const e = exams[0];
-                  const r = readiness(data, e);
-                  const p = dailyPlan(data, e);
-                  const ap = buildExamAutopilot(data, e, now);
-                  const f = examForecast(examCards(data, e), data.reviews, examAt(e));
-                  const hasScope = r.total > 0 || ap.skillLessonsTotal > 0;
-                  return (
-                    <Link to="/tools?tab=exams" className="home-tile t-exam" title={r.total && (f.kind === 'ok' || f.kind === 'late') ? forecastText(f) : e.title}>
-                      <span className="home-tile-icon">
-                        <IconCalendar size={18} />
-                      </span>
-                      <b>Prüfung · {countdownText(e)}</b>
-                      <span className="home-tile-text">{e.title}</span>
-                      <small>
-                        {hasScope && <i className={`tile-dot ${ap.status}`} />}
-                        {hasScope ? (
-                          <>
-                            {ap.statusLabel}
-                            {p.left > 0 ? ` · ${p.left} Karten` : r.total > 0 ? ' · Karten erledigt' : ''}
-                            {ap.skillLessonsOpen > 0 ? ` · ${ap.skillLessonsPerDay} Skill/Tag` : ''}
-                          </>
-                        ) : (
-                          'keine Decks oder Skills'
-                        )}
-                        {exams.length > 1 ? ` · +${exams.length - 1} weitere` : ''}
-                      </small>
-                    </Link>
-                  );
-                })()
-              ) : (
-                <button type="button" className="home-tile t-exam" onClick={() => setExam(true)}>
-                  <span className="home-tile-icon">
-                    <IconPlus size={18} />
-                  </span>
-                  <b>Prüfung</b>
-                  <span className="home-tile-text">Prüfung eintragen</span>
-                  <small>Merkora plant bis zum Termin</small>
-                </button>
-              )}
-            </div>
-            {!phone && (
-              <div className="home-widgets">
-                <section className="home-widget" data-mode="pomodoro">
-                  <div className="home-widget-head">
-                    <div className="home-widget-title">
-                      <span className="home-widget-ico" aria-hidden="true">
-                        <IconTimer size={15} />
-                      </span>
-                      <h2>{t('dash.focus')}</h2>
-                    </div>
-                    <Link to="/tools?tab=pomodoro" className="small-link">
-                      Großer Timer <IconChevron size={12} />
-                    </Link>
-                  </div>
-                  <PomodoroTool compact skip={false} />
-                </section>
-                <section className="home-widget">
-                  <div className="home-widget-head">
-                    <div className="home-widget-title">
-                      <span className="home-widget-ico nav-c5" aria-hidden="true">
-                        <IconChecklist size={15} />
-                      </span>
-                      <h2>{t('dash.todos')}</h2>
-                    </div>
-                    <Link to="/tools?tab=todos" className="small-link">
-                      Alle To-dos <IconChevron size={12} />
-                    </Link>
-                  </div>
-                  <HomeTodos />
-                </section>
-              </div>
-            )}
+                );
+              }
+              return nodes;
+            })()}
             {phone && dueDecks.length > 0 && (
               <FoldPanel
                 className="home-due"
@@ -469,10 +529,16 @@ export default function Dashboard() {
                 </div>
               </FoldPanel>
             )}
+            <div className="home-customize-bar">
+              <button type="button" className="btn ghost sm" onClick={() => setHomeCustOpen(true)}>
+                Startseite anpassen
+              </button>
+            </div>
         </div>
       </div>
 
       {exam && <ExamDialog onClose={() => setExam(false)} />}
+      {homeCustOpen && <HomeCustomizeModal onClose={() => setHomeCustOpen(false)} />}
     </div>
   );
 }

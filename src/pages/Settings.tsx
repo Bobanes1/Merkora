@@ -18,11 +18,12 @@ import { SyncPanel } from '../components/SyncPanel';
 import { ApkUpdatePanel } from '../components/ApkUpdate';
 import { JavaSetup } from '../components/JavaSetup';
 import { BackupsPanel, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SnapshotsPanel, StreakProtectionPanel, SlideFigureSettings } from '../components/SettingsExtras';
-import { AddonsManager } from '../components/AddonsManager';
+import { AddonsManager, LocalAiPanel } from '../components/AddonsManager';
+import { buildHomeWidgetPatch, HOME_WIDGETS, resolveHomeLayout } from '../lib/homeLayout';
 
 const AREAS = [
   { id: 'ki', label: 'KI', icon: IconSparkle, color: 'nav-c3' },
-  { id: 'addons', label: 'Add-ons', icon: IconDownload, color: 'nav-c1' },
+  { id: 'addons', label: 'Extra-Apps', icon: IconDownload, color: 'nav-c1' },
   { id: 'lernen', label: 'Lernen', icon: IconCards, color: 'nav-c2' },
   { id: 'darstellung', label: 'Darstellung', icon: IconMoon, color: 'nav-c6' },
   { id: 'daten', label: 'Daten & Sync', icon: IconRefresh, color: 'nav-c5' },
@@ -257,8 +258,12 @@ export default function Settings() {
         {settings.provider === 'local' ? (
           <div className="lai-web-box" style={{ marginTop: 10 }}>
             <b>Lokale KI aktiv (kein API-Key nötig):</b> Modelle lädst und verwaltest du direkt unter{' '}
-            <button type="button" className="link-btn" onClick={() => setTab('addons')}>
-              Add-ons &amp; Lokale KI →
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => document.getElementById('local-ai')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            >
+              Merkora Lokale KI ↓
             </button>
           </div>
         ) : (
@@ -388,12 +393,14 @@ export default function Settings() {
         {SLIDE_FIGURES && <SlideFigureSettings />}
       </section>
 
+      <LocalAiPanel />
+
       {SECOND_MODEL && <ChatModelPanel />}
       </div>
 
       <div id="addons" className="settings-area">
-      <h2 className="settings-area-title">Add-ons</h2>
-      <AddonsManager onOpenAiTab={() => setTab('ki')} />
+      <h2 className="settings-area-title">Extra-Apps</h2>
+      <AddonsManager />
       </div>
 
       <div id="lernen" className="settings-area">
@@ -482,15 +489,39 @@ export default function Settings() {
             </div>
           </details>
           <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
-            <span className="field-label">Schnellstart-Cockpit</span>
-            <label className="check-row small">
-              <input
-                type="checkbox"
-                checked={!settings.cockpitHidden}
-                onChange={(e) => setSettings({ cockpitHidden: !e.target.checked })}
-              />
-              <span>Schnellstart-Cockpit auf der Startseite anzeigen</span>
-            </label>
+            <span className="field-label">Startseite &amp; Bereiche</span>
+            {(() => {
+              const { hidden } = resolveHomeLayout(settings);
+              const customized =
+                !!settings.cockpitHidden ||
+                (settings.homeHidden?.length ?? 0) > 0 ||
+                (settings.homeOrder?.length ?? 0) > 0;
+              return (
+                <>
+                  {HOME_WIDGETS.map((w) => (
+                    <label key={w.id} className="check-row small">
+                      <input
+                        type="checkbox"
+                        checked={!hidden.has(w.id)}
+                        onChange={(e) => setSettings(buildHomeWidgetPatch(settings, w.id, e.target.checked))}
+                      />
+                      <span>{w.label} auf der Startseite anzeigen</span>
+                    </label>
+                  ))}
+                  {customized && (
+                    <div>
+                      <button
+                        type="button"
+                        className="btn outline sm"
+                        onClick={() => setSettings({ homeHidden: undefined, homeOrder: undefined, cockpitHidden: false })}
+                      >
+                        Startseiten-Layout zurücksetzen
+                      </button>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
             {settings.cockpitItems !== undefined && (
               <div>
                 <button
@@ -498,7 +529,7 @@ export default function Settings() {
                   className="btn outline sm"
                   onClick={() => setSettings({ cockpitItems: undefined })}
                 >
-                  Schnellstart auf Standard zurücksetzen
+                  Schnellstart-Kacheln zurücksetzen
                 </button>
               </div>
             )}

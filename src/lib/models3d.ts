@@ -1448,3 +1448,6 @@ export const PACK_3D_MODELS: Model3DDef[] = [
     build: buildGearbox,
   },
 ];
+
+export const ALL_MODELS_3D: Model3DDef[] = [...MODELS_3D, ...PACK_3D_MODELS];
+export const findModel3D = (id: string): Model3DDef | undefined => ALL_MODELS_3D.find((m) => m.id === id);

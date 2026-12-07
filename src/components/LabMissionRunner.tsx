@@ -18,7 +18,7 @@ import {
   type MissionCheckOutcome,
 } from '../lib/labMissions';
 import { buildTruthTable, type LogicCircuit, type LogicNodeKind } from '../lib/logicSim';
-import { MODELS_3D } from '../lib/models3d';
+import { findModel3D, MODELS_3D } from '../lib/models3d';
 import { simulateNetworkAction, type NetActionKind, type NetLink, type NetNode } from '../lib/netTopology';
 import { simulatePendulum, simulateProjectile, thinLensSolve } from '../lib/physicsSim';
 import { addCards, addXp, useStore } from '../lib/store';
@@ -259,7 +259,7 @@ export function LabMissionRunner({ spec, compact = false, onSolved }: Props) {
 
   // ---- Derived visual computations ----
   const modelDef = useMemo(
-    () => (spec.kind === 'model3d' ? MODELS_3D.find((m) => m.id === spec.modelId) ?? MODELS_3D[0] : null),
+    () => (spec.kind === 'model3d' ? findModel3D(spec.modelId) ?? MODELS_3D[0] : null),
     [spec],
   );
   const modelScene = useMemo(

@@ -5770,6 +5770,7 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
 
   // Add-on Hub & Phasen 1-5 (Lokale KI-Helpers, Pack-Store, Fach-Packs, Gesetze/Wörterbuch, 3D-Atlas Pro, Linux-Sandbox)
   const AD = await import('../src/lib/addons');
+  const AI = await import('../src/lib/ai');
   const AU = await import('../src/lib/aiUsage');
   const CP = await import('../src/lib/contentPacks');
   const RP = await import('../src/lib/referencePacks');
@@ -5781,26 +5782,33 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
       AD.formatSizeMb(4800) === '4,7 GB' &&
       AD.ADDON_PACKS.length === 14 &&
       new Set(AD.ADDON_PACKS.map((p) => p.id)).size === 14 &&
-      AU.approxPricePer1M('local', 'qwen2.5-7b-q4')[0] === 0,
-    'Add-on Hub Phase 1: Hardware-Ampel, Speicher-Formatierung, 14 eindeutige Pakete (inkl. 4 Extra-Apps) & 0 € Lokale-KI-Kosten',
+      AU.approxPricePer1M('local', 'qwen3.8-27b-q4')[0] === 0 &&
+      AI.PROVIDERS.local.defaultModel === 'qwen3.5-4b-q4' &&
+      AI.PROVIDERS.local.models.length === 6 &&
+      ['ministral-3-8b-q4', 'gemma-4-12b-q4', 'gemma-4-26b-a4b-q4', 'qwen3.8-27b-q4'].every((id) =>
+        AI.PROVIDERS.local.models.includes(id),
+      ),
+    'Add-on Hub Phase 1: Hardware-Ampel, Speicher-Formatierung, 14 eindeutige Pakete (inkl. 4 Extra-Apps) & Qwen 3.5/3.8 + Ministral 3 + Gemma 4 (0 €)',
   );
 
-  AD.installPack('pack-med-pro');
-  AD.installPack('pack-law-dach');
-  AD.installPack('pack-cyber-it');
-  AD.installPack('pack-lang-travel');
   const installedList = AD.loadInstalledPackIds();
   const extraCases = CP.getExtraCases(installedList);
   const extraMissions = CP.getExtraMissions(installedList);
   const extraDialogs = CP.getExtraDialogs(installedList);
+  const afterDisable = AD.uninstallPack('pack-med-pro');
+  const afterEnable = AD.installPack('pack-med-pro');
   ok(
-    installedList.includes('pack-med-pro') &&
+    AD.DEFAULT_ENABLED_PACK_IDS.length === 10 &&
+      AD.DEFAULT_ENABLED_PACK_IDS.every((id) => !id.startsWith('app-')) &&
+      installedList.length === 10 &&
+      installedList.includes('pack-med-pro') &&
       extraCases.length === 6 &&
       extraMissions.length === 3 &&
       extraDialogs.length === 4 &&
       AD.totalInstalledPacksMb(installedList) > 10 &&
-      AD.uninstallPack('pack-med-pro').length === 3,
-    'Inhalts-Packs Phase 2: Installation, Deinstallation & Expansion von Fällen (+6), Missionen (+3) und Dialogen (+4)',
+      afterDisable.length === 9 &&
+      afterEnable.length === 10,
+    'Inhalts-Packs Phase 2: Alle 10 kleinen Packs standardmäßig aktiv (+6 Fälle, +3 Missionen, +4 Dialoge), ohne Extra-Apps & umschaltbar',
   );
 
   const CS2 = await import('../src/lib/caseSim');
@@ -5828,11 +5836,14 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
   const M3D = await import('../src/lib/models3d');
   ok(
     M3D.PACK_3D_MODELS.length === 3 &&
+      Boolean(M3D.findModel3D('kidney')) &&
+      Boolean(M3D.findModel3D('eye')) &&
+      Boolean(M3D.findModel3D('gearbox')) &&
       M3D.PACK_3D_MODELS.every((m) => {
         const sc = m.build(0.5);
         return sc.primitives.length > 5 && sc.hotspots.length >= 3;
       }),
-    '3D-Atlas Pro Phase 4: Niere, Auge & animiertes Planetengetriebe erzeugen vollständige 3D-Szenen & Hotspots',
+    '3D-Atlas Pro Phase 4: Niere, Auge & animiertes Planetengetriebe erzeugen vollständige 3D-Szenen & Hotspots (inkl. findModel3D)',
   );
 
   let lxState = LX.createInitialLinuxState();
@@ -6983,6 +6994,35 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
   ok(
     skillStep !== undefined && skillStep.skillId === 'sk-ex' && skillStep.subtitle.includes('Statistik-Klausur'),
     'dailyPlan: buildDailyPlan priorisiert prüfungsgebundene Skills mit Prüfungs-Hinweis',
+  );
+
+  // ---------- homeLayout: Dashboard personalization & presets ----------
+  const HL = await import('../src/lib/homeLayout');
+  const defLayout = HL.resolveHomeLayout({});
+  const legLayout = HL.resolveHomeLayout({ cockpitHidden: true, homeOrder: ['todos', 'pomodoro'] });
+  const pHideTodos = HL.buildHomeWidgetPatch({ cockpitHidden: true }, 'todos', false);
+  const pShowCockpit = HL.buildHomeWidgetPatch(pHideTodos, 'cockpit', true);
+  const movedUp = HL.moveHomeWidget([...HL.DEFAULT_HOME_ORDER], 'todos', -1);
+  const clamped = HL.moveHomeWidget([...HL.DEFAULT_HOME_ORDER], 'weekReview', -1);
+  const reordered = HL.reorderHomeWidget([...HL.DEFAULT_HOME_ORDER], 'todos', 1);
+  const reorderedClamp = HL.reorderHomeWidget([...HL.DEFAULT_HOME_ORDER], 'weekReview', 99);
+  ok(
+    defLayout.order.join(',') === HL.DEFAULT_HOME_ORDER.join(',') &&
+      defLayout.hidden.size === 0 &&
+      legLayout.hidden.has('cockpit') &&
+      legLayout.order[0] === 'todos' &&
+      legLayout.order.length === HL.DEFAULT_HOME_ORDER.length &&
+      pHideTodos.cockpitHidden === true &&
+      pHideTodos.homeHidden?.includes('todos') === true &&
+      pShowCockpit.cockpitHidden === false &&
+      pShowCockpit.homeHidden?.includes('cockpit') === false &&
+      movedUp[4] === 'todos' &&
+      movedUp[5] === 'pomodoro' &&
+      clamped[0] === 'weekReview' &&
+      reordered.length === HL.DEFAULT_HOME_ORDER.length &&
+      reordered[1] === 'todos' &&
+      reorderedClamp[HL.DEFAULT_HOME_ORDER.length - 1] === 'weekReview',
+    'homeLayout: resolveHomeLayout (inkl. cockpitHidden), buildHomeWidgetPatch, moveHomeWidget & reorderHomeWidget korrekt',
   );
 }
 

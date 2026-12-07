@@ -1,0 +1,115 @@
+/**
+ * Customizable Dashboard widget visibility, ordering & presets.
+ * Pure & Node-safe – tested in scripts/test-srs.mts.
+ */
+
+export type HomeWidgetId = 'weekReview' | 'cockpit' | 'dailyPlan' | 'tiles' | 'pomodoro' | 'todos';
+
+export const DEFAULT_HOME_ORDER: HomeWidgetId[] = ['weekReview', 'cockpit', 'dailyPlan', 'tiles', 'pomodoro', 'todos'];
+
+const VALID_IDS = new Set<string>(DEFAULT_HOME_ORDER);
+
+export const HOME_WIDGETS: { id: HomeWidgetId; label: string; desc: string }[] = [
+  { id: 'cockpit', label: 'Schnellstart', desc: 'Deine angehefteten Kurse, Skills, Tools & Extra-Apps' },
+  { id: 'dailyPlan', label: 'Lernplan für heute', desc: 'Geführte Tagesrunde mit Zeitbudget & Fortschritt' },
+  { id: 'tiles', label: 'Lernpfad, Skill & Prüfung', desc: 'Schnellzugriff-Kacheln zum Weitermachen' },
+  { id: 'pomodoro', label: 'Fokus-Timer (Pomodoro)', desc: 'Kompakter Timer direkt auf der Startseite' },
+  { id: 'todos', label: 'To-dos', desc: 'Aufgaben direkt auf der Startseite abhaken & ergänzen' },
+  { id: 'weekReview', label: 'Wochenrückblick', desc: 'Wöchentliche Lernbilanz am Sonntag & Montag' },
+];
+
+export type HomePreset = {
+  id: 'default' | 'focus' | 'minimal';
+  label: string;
+  hidden: HomeWidgetId[];
+  order: HomeWidgetId[];
+};
+
+export const HOME_PRESETS: HomePreset[] = [
+  {
+    id: 'default',
+    label: 'Standard · Alle',
+    hidden: [],
+    order: [...DEFAULT_HOME_ORDER],
+  },
+  {
+    id: 'focus',
+    label: 'Fokus & Planung',
+    hidden: ['cockpit', 'weekReview'],
+    order: ['dailyPlan', 'pomodoro', 'todos', 'tiles', 'cockpit', 'weekReview'],
+  },
+  {
+    id: 'minimal',
+    label: 'Minimalistisch',
+    hidden: ['cockpit', 'pomodoro', 'todos', 'weekReview'],
+    order: [...DEFAULT_HOME_ORDER],
+  },
+];
+
+export type HomeLayoutSettings = {
+  homeHidden?: HomeWidgetId[];
+  homeOrder?: HomeWidgetId[];
+  cockpitHidden?: boolean;
+};
+
+/** Resolves normalized widget order and hidden set (respecting legacy `cockpitHidden`). */
+export function resolveHomeLayout(settings: HomeLayoutSettings): { order: HomeWidgetId[]; hidden: Set<HomeWidgetId> } {
+  const order: HomeWidgetId[] = [];
+  const seen = new Set<HomeWidgetId>();
+  for (const id of settings.homeOrder ?? []) {
+    if (VALID_IDS.has(id) && !seen.has(id)) {
+      order.push(id);
+      seen.add(id);
+    }
+  }
+  for (const id of DEFAULT_HOME_ORDER) {
+    if (!seen.has(id)) order.push(id);
+  }
+
+  const hidden = new Set<HomeWidgetId>();
+  for (const id of settings.homeHidden ?? []) {
+    if (VALID_IDS.has(id)) hidden.add(id);
+  }
+  if (settings.cockpitHidden) hidden.add('cockpit');
+
+  return { order, hidden };
+}
+
+/** Computes a settings patch toggling `id` visibility and keeping `cockpitHidden` synchronized. */
+export function buildHomeWidgetPatch(
+  settings: HomeLayoutSettings,
+  id: HomeWidgetId,
+  visible: boolean,
+): Pick<HomeLayoutSettings, 'homeHidden' | 'cockpitHidden'> {
+  const { hidden } = resolveHomeLayout(settings);
+  if (visible) hidden.delete(id);
+  else hidden.add(id);
+  const nextHidden = Array.from(hidden);
+  return {
+    homeHidden: nextHidden.length ? nextHidden : undefined,
+    cockpitHidden: hidden.has('cockpit'),
+  };
+}
+
+/** Moves a widget one step up (-1) or down (+1) in the order array. */
+export function moveHomeWidget(order: HomeWidgetId[], id: HomeWidgetId, dir: -1 | 1): HomeWidgetId[] {
+  const idx = order.indexOf(id);
+  if (idx < 0) return [...order];
+  const nextIdx = idx + dir;
+  if (nextIdx < 0 || nextIdx >= order.length) return [...order];
+  const out = [...order];
+  [out[idx], out[nextIdx]] = [out[nextIdx], out[idx]];
+  return out;
+}
+
+/** Moves `id` to `toIndex` (clamped) in the order array. */
+export function reorderHomeWidget(order: HomeWidgetId[], id: HomeWidgetId, toIndex: number): HomeWidgetId[] {
+  const fromIdx = order.indexOf(id);
+  if (fromIdx < 0) return [...order];
+  const target = Math.max(0, Math.min(order.length - 1, toIndex));
+  if (fromIdx === target) return [...order];
+  const out = [...order];
+  const [item] = out.splice(fromIdx, 1);
+  out.splice(target, 0, item);
+  return out;
+}

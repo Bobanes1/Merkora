@@ -11,11 +11,12 @@ import {
   toggleCockpitItem,
   type CockpitItemKind,
 } from '../lib/cockpit';
+import { buildHomeWidgetPatch } from '../lib/homeLayout';
 import { LEARNER_DOMAINS } from '../lib/learnerBlueprints';
 import { skillProgress } from '../lib/skills';
 import { dueCards, setSettings, useStore } from '../lib/store';
 import { TOOL_CATALOG, type ToolGroupId, type ToolId } from '../lib/toolsCatalog';
-import { notify } from '../lib/undo';
+import { undoableAction } from '../lib/undo';
 import { IconCheck, IconClose, IconFolder, IconGrid, IconPractice, IconSearch, IconSparkle } from './Icons';
 import { Modal } from './Modal';
 import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './StudioLogos';
@@ -208,16 +209,6 @@ export function CockpitLauncher() {
             <button type="button" className="btn outline sm" onClick={() => setEditOpen(true)}>
               Anpassen
             </button>
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => {
-                setSettings({ cockpitHidden: true });
-                notify('Schnellstart ausgeblendet – in den Einstellungen wieder aktivierbar.');
-              }}
-            >
-              Ausblenden
-            </button>
           </div>
         </div>
 
@@ -249,6 +240,13 @@ export function CockpitLauncher() {
           onClose={() => setEditOpen(false)}
           onChange={(next) => setSettings({ cockpitItems: next })}
           onReset={() => setSettings({ cockpitItems: undefined })}
+          onHide={() => {
+            setEditOpen(false);
+            setSettings(buildHomeWidgetPatch(data.settings, 'cockpit', false));
+            undoableAction('Schnellstart ausgeblendet', () =>
+              setSettings(buildHomeWidgetPatch(data.settings, 'cockpit', true)),
+            );
+          }}
         />
       )}
     </>
@@ -261,12 +259,14 @@ function CockpitCustomizerModal({
   onClose,
   onChange,
   onReset,
+  onHide,
 }: {
   activeIds: string[];
   resolveTile: (id: string) => ResolvedTile | null;
   onClose: () => void;
   onChange: (next: string[]) => void;
   onReset: () => void;
+  onHide: () => void;
 }) {
   const data = useStore((s) => s.data);
   const [query, setQuery] = useState('');
@@ -300,9 +300,14 @@ function CockpitCustomizerModal({
       wide
       onClose={onClose}
       footer={
-        <button type="button" className="btn primary" onClick={onClose}>
-          Fertig
-        </button>
+        <>
+          <button type="button" className="btn ghost sm" style={{ marginRight: 'auto' }} onClick={onHide}>
+            Schnellstart ausblenden
+          </button>
+          <button type="button" className="btn primary" onClick={onClose}>
+            Fertig
+          </button>
+        </>
       }
     >
       <div className="ck-modal">

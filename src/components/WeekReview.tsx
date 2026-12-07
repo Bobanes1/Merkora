@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { closeWeekReview, deckUrl, recordMasterySnapshot, useData } from '../lib/store';
+import { deckUrl, recordMasterySnapshot, useData } from '../lib/store';
 import { reviewWeekKey, weekReview } from '../lib/weekly';
-import { IconClose } from './Icons';
 import { Mascot } from './Mascot';
 
 const fmtMin = (m: number) => (m < 60 ? `${m} Min.` : `${Math.floor(m / 60)} Std. ${m % 60 ? `${m % 60} Min.` : ''}`.trim());
@@ -19,12 +18,12 @@ export function MasterySnapshots() {
 
 /**
  * „Deine Woche“: cards, time, accuracy, new cards and the decks that grew most.
- * On the start page it appears on Sunday and Monday (closable); in the statistics it is always there.
+ * On the start page it appears on Sunday and Monday; in the statistics it is always there.
  */
 export function WeekReview({ always = false }: { always?: boolean }) {
   const data = useData();
   const week = reviewWeekKey();
-  if (!always && (!week || data.game.weekSeen === week)) return null;
+  if (!always && !week) return null;
   const w = weekReview(data);
   if (!always && w.reviews === 0) return null;
   const diff = w.reviews - w.prevReviews;
@@ -43,11 +42,6 @@ export function WeekReview({ always = false }: { always?: boolean }) {
         <h2>Deine Woche</h2>
         {/* on the start page Pip is already in the banner: only his line, no second Pip */}
         {!always && <span className="week-say">{say}</span>}
-        {!always && week && (
-          <button type="button" className="icon-btn" aria-label="Wochenrückblick schließen" onClick={() => closeWeekReview(week)}>
-            <IconClose size={16} />
-          </button>
-        )}
       </div>
       {always && (
         <div className="week-top">

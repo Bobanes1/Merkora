@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { parseCustom3DFile } from './modelImport';
-import { MODELS_3D, type Hotspot3D, type Model3DScene, type Vec3 } from './models3d';
+import { findModel3D, MODELS_3D, type Hotspot3D, type Model3DScene, type Vec3 } from './models3d';
 
 export type ThreeViewState = {
   modelId: string;
@@ -883,6 +883,243 @@ function buildHighSurface(ctx: BuildContext, variantId = 'saddle') {
   }
 }
 
+function buildHighKidney(ctx: BuildContext, scene: Model3DScene) {
+  const exp = scene.layerExplode ?? {};
+  const gCortex = addLayerGroup(ctx, 'cortex', exp.cortex ?? [0.4, 0, 0]);
+  const gMedulla = addLayerGroup(ctx, 'medulla', exp.medulla ?? [0.15, 0, 0.3]);
+  const gPelvis = addLayerGroup(ctx, 'pelvis', exp.pelvis ?? [-0.25, -0.1, 0.2]);
+  const gVessels = addLayerGroup(ctx, 'vessels', exp.vessels ?? [-0.55, 0.15, -0.2]);
+
+  const mCortex = regMat(ctx, pbr('#b45309', { roughness: 0.42, opacity: 0.9, clearcoat: 0.55 }));
+  const mMedulla = regMat(ctx, pbr('#e11d48', { roughness: 0.38, clearcoat: 0.35 }));
+  const mPelvis = regMat(ctx, pbr('#f59e0b', { roughness: 0.3, clearcoat: 0.55 }));
+  const mUreter = regMat(ctx, pbr('#fbbf24', { roughness: 0.34, clearcoat: 0.4 }));
+  const mArtery = regMat(ctx, pbr('#ef4444', { roughness: 0.28, clearcoat: 0.6 }));
+  const mVein = regMat(ctx, pbr('#3b82f6', { roughness: 0.3, clearcoat: 0.55 }));
+
+  // Sculpted C-curved renal cortex lobes
+  for (let i = 0; i < 13; i++) {
+    const a = -1.2 + (2.4 * i) / 12;
+    const x = Math.cos(a) * 0.92 - 0.14;
+    const y = Math.sin(a) * 1.28;
+    const r = 0.43 - Math.abs(i - 6) * 0.022;
+    const lobe = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 20), mCortex);
+    lobe.position.set(x, y, 0);
+    lobe.scale.set(1.05, 1.0, 0.72);
+    gCortex.add(lobe);
+  }
+
+  // Tapered renal pyramids radiating toward the pelvis
+  for (let i = 0; i < 6; i++) {
+    const a = -0.92 + (1.84 * i) / 5;
+    const ox = Math.cos(a) * 0.72 - 0.12;
+    const oy = Math.sin(a) * 0.94;
+    const ix = Math.cos(a) * 0.22 - 0.34;
+    const iy = Math.sin(a) * 0.32;
+    const va = new THREE.Vector3(ox, oy, 0.05);
+    const vb = new THREE.Vector3(ix, iy, 0.05);
+    const dir = new THREE.Vector3().subVectors(vb, va);
+    const len = dir.length();
+    const pyr = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.16, len, 18), mMedulla);
+    pyr.position.copy(va).add(vb).multiplyScalar(0.5);
+    pyr.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    gMedulla.add(pyr);
+  }
+
+  // Renal pelvis + minor calyces + descending ureter
+  const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.32, 24, 20), mPelvis);
+  pelvis.position.set(-0.42, 0, 0.08);
+  pelvis.scale.set(0.9, 1.18, 0.75);
+  const ureter = makeTube(
+    [
+      [-0.44, -0.1, 0.08],
+      [-0.58, -0.58, 0.1],
+      [-0.68, -1.08, 0.12],
+      [-0.72, -1.58, 0.14],
+    ],
+    0.085,
+    mUreter,
+    36,
+    14,
+  );
+  gPelvis.add(pelvis, ureter);
+
+  // Renal artery & vein entering the hilum with gentle pulse
+  const artery = makeTube(
+    [
+      [-1.55, 0.28, 0.18],
+      [-0.95, 0.22, 0.16],
+      [-0.45, 0.14, 0.12],
+    ],
+    0.068,
+    mArtery,
+    28,
+    12,
+  );
+  const vein = makeTube(
+    [
+      [-1.55, -0.08, -0.06],
+      [-0.95, -0.06, -0.05],
+      [-0.44, -0.04, -0.04],
+    ],
+    0.078,
+    mVein,
+    28,
+    12,
+  );
+  gVessels.add(artery, vein);
+
+  ctx.dynamicHooks.push((t) => {
+    const s = 1 + Math.sin(t * 2.6) * 0.045;
+    artery.scale.set(1, s, s);
+  });
+}
+
+function buildHighEye(ctx: BuildContext, scene: Model3DScene) {
+  const exp = scene.layerExplode ?? {};
+  const gSclera = addLayerGroup(ctx, 'sclera', exp.sclera ?? [0, 0.3, 0]);
+  const gOptics = addLayerGroup(ctx, 'optics', exp.optics ?? [0, 0, 0.7]);
+  const gRetina = addLayerGroup(ctx, 'retina', exp.retina ?? [0, 0, -0.65]);
+
+  const mSclera = regMat(ctx, pbr('#f8fafc', { opacity: 0.32, roughness: 0.18, clearcoat: 0.8 }));
+  const mCornea = regMat(ctx, pbr('#e0f2fe', { opacity: 0.28, roughness: 0.06, clearcoat: 1.0 }));
+  const mIris = regMat(ctx, pbr('#0284c7', { roughness: 0.32, clearcoat: 0.45 }));
+  const mPupil = regMat(ctx, pbr('#090d16', { roughness: 0.15 }));
+  const mLens = regMat(ctx, pbr('#a5f3fc', { opacity: 0.84, roughness: 0.08, clearcoat: 0.95 }));
+  const mVitreous = regMat(ctx, pbr('#38bdf8', { opacity: 0.16, roughness: 0.12 }));
+  const mRetina = regMat(ctx, pbr('#fb7185', { roughness: 0.42, clearcoat: 0.25, side: THREE.DoubleSide }));
+  const mFovea = regMat(ctx, pbr('#facc15', { roughness: 0.35 }));
+  const mNerve = regMat(ctx, pbr('#facc15', { roughness: 0.38, clearcoat: 0.3 }));
+
+  // Outer sclera globe & anterior transparent cornea dome
+  const sclera = new THREE.Mesh(new THREE.SphereGeometry(1.06, 36, 28), mSclera);
+  const cornea = new THREE.Mesh(new THREE.SphereGeometry(0.48, 28, 22), mCornea);
+  cornea.position.set(0, 0, 0.92);
+  cornea.scale.set(1, 1, 0.62);
+  gSclera.add(sclera, cornea);
+
+  // Optical apparatus: Iris torus ring, dark pupil & accommodating biconvex lens
+  const irisRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.12, 18, 40), mIris);
+  irisRing.position.set(0, 0, 0.86);
+  irisRing.scale.set(1, 1, 0.28);
+  const pupil = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 28), mPupil);
+  pupil.rotation.x = Math.PI / 2;
+  pupil.position.set(0, 0, 0.865);
+  const lens = new THREE.Mesh(new THREE.SphereGeometry(0.32, 28, 22), mLens);
+  lens.position.set(0, 0, 0.6);
+  lens.scale.set(1, 1, 0.52);
+  gOptics.add(irisRing, pupil, lens);
+
+  // Inner vitreous humor, hemispherical retina lining, macula & optic nerve
+  const vitreous = new THREE.Mesh(new THREE.SphereGeometry(0.86, 28, 22), mVitreous);
+  vitreous.position.set(0, 0, -0.04);
+  const retinaCup = new THREE.Mesh(
+    new THREE.SphereGeometry(0.9, 36, 24, 0, Math.PI * 2, 0.32 * Math.PI, 0.68 * Math.PI),
+    mRetina,
+  );
+  retinaCup.rotation.x = Math.PI / 2;
+  const fovea = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 14), mFovea);
+  fovea.position.set(-0.08, 0.06, -0.86);
+  const nerve = makeTube(
+    [
+      [0.2, -0.1, -0.88],
+      [0.3, -0.16, -1.28],
+      [0.42, -0.24, -1.68],
+    ],
+    0.135,
+    mNerve,
+    24,
+    14,
+  );
+  gRetina.add(vitreous, retinaCup, fovea, nerve);
+
+  ctx.dynamicHooks.push((t) => {
+    const k = 1 + Math.sin(t * 1.5) * 0.1;
+    lens.scale.set(1, 1, 0.52 * k);
+  });
+}
+
+function makeGearMesh(radius: number, teeth: number, thickness: number, boreRadius: number, mat: THREE.Material): THREE.Group {
+  const gear = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thickness, Math.max(20, teeth * 2)), mat);
+  body.rotation.x = Math.PI / 2;
+  gear.add(body);
+  if (boreRadius > 0) {
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(boreRadius, boreRadius, thickness * 1.18, 18), mat);
+    hub.rotation.x = Math.PI / 2;
+    gear.add(hub);
+  }
+  const toothH = radius * 0.22;
+  const toothW = (Math.PI * 2 * radius) / (teeth * 2.25);
+  const toothGeom = new THREE.BoxGeometry(toothW, toothH, thickness * 0.92);
+  for (let i = 0; i < teeth; i++) {
+    const a = (Math.PI * 2 * i) / teeth;
+    const tooth = new THREE.Mesh(toothGeom, mat);
+    tooth.position.set(Math.cos(a) * (radius + toothH * 0.42), Math.sin(a) * (radius + toothH * 0.42), 0);
+    tooth.rotation.z = a - Math.PI / 2;
+    gear.add(tooth);
+  }
+  return gear;
+}
+
+function buildHighGearbox(ctx: BuildContext, scene: Model3DScene) {
+  const exp = scene.layerExplode ?? {};
+  const gSun = addLayerGroup(ctx, 'sun', exp.sun ?? [0, 0, 0.5]);
+  const gPlanets = addLayerGroup(ctx, 'planets', exp.planets ?? [0, 0, 0.1]);
+  const gRing = addLayerGroup(ctx, 'ring', exp.ring ?? [0, 0, -0.5]);
+
+  const mSun = regMat(ctx, pbr('#f59e0b', { metalness: 0.72, roughness: 0.25, clearcoat: 0.35 }));
+  const mPlanet = regMat(ctx, pbr('#38bdf8', { metalness: 0.68, roughness: 0.28, clearcoat: 0.3 }));
+  const mCarrier = regMat(ctx, pbr('#94a3b8', { metalness: 0.78, roughness: 0.26 }));
+  const mRing = regMat(ctx, pbr('#6366f1', { metalness: 0.68, roughness: 0.28, clearcoat: 0.3 }));
+
+  const sunGear = makeGearMesh(0.42, 12, 0.26, 0.14, mSun);
+  gSun.add(sunGear);
+
+  const carrier = new THREE.Group();
+  const planetGears: THREE.Group[] = [];
+  for (let p = 0; p < 3; p++) {
+    const a = (Math.PI * 2 * p) / 3;
+    const cx = Math.cos(a) * 0.8;
+    const cy = Math.sin(a) * 0.8;
+    const pGear = makeGearMesh(0.27, 8, 0.22, 0.08, mPlanet);
+    pGear.position.set(cx, cy, 0);
+    carrier.add(pGear);
+    planetGears.push(pGear);
+
+    const arm = makeCylinderBetween([0, 0, 0.22], [cx, cy, 0.22], 0.045, mCarrier, 12);
+    if (arm) carrier.add(arm);
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.34, 14), mCarrier);
+    pin.rotation.x = Math.PI / 2;
+    pin.position.set(cx, cy, 0.08);
+    carrier.add(pin);
+  }
+  const centerHub = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.32, 18), mCarrier);
+  centerHub.rotation.x = Math.PI / 2;
+  centerHub.position.set(0, 0, 0.12);
+  carrier.add(centerHub);
+  gPlanets.add(carrier);
+
+  // Outer hollow ring gear with inward-facing teeth
+  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.24, 0.14, 18, 48), mRing);
+  outerRing.scale.set(1, 1, 0.9);
+  gRing.add(outerRing);
+  const rToothGeom = new THREE.BoxGeometry(0.08, 0.12, 0.22);
+  for (let i = 0; i < 24; i++) {
+    const a = (Math.PI * 2 * i) / 24;
+    const rt = new THREE.Mesh(rToothGeom, mRing);
+    rt.position.set(Math.cos(a) * 1.12, Math.sin(a) * 1.12, 0);
+    rt.rotation.z = a - Math.PI / 2;
+    gRing.add(rt);
+  }
+
+  ctx.dynamicHooks.push((t) => {
+    sunGear.rotation.z = t * 1.65;
+    carrier.rotation.z = t * 0.52;
+    for (const pg of planetGears) pg.rotation.z = -t * 1.13;
+  });
+}
+
 /** Converts any generic Primitive3D scene (e.g., molecules, crystals, geometry, or imported PDB/XYZ/OBJ) into Three.js meshes. */
 function buildFromScenePrimitives(ctx: BuildContext, scene: Model3DScene, isMolecular: boolean) {
   const exp = scene.layerExplode ?? {};
@@ -1288,7 +1525,7 @@ export class ThreeStudioEngine {
         this.currentHotspots = st.custom.hotspots;
         this.resetCamera([0.32, 0.55]);
       } else {
-        const def = MODELS_3D.find((m) => m.id === st.modelId) ?? MODELS_3D[0];
+        const def = findModel3D(st.modelId) ?? MODELS_3D[0];
         const staticScene = def.build(0, st.variantId);
         this.currentHotspots = staticScene.hotspots;
 
@@ -1331,6 +1568,15 @@ export class ThreeStudioEngine {
             break;
           case 'surfaces':
             buildHighSurface(ctx, st.variantId);
+            break;
+          case 'kidney':
+            buildHighKidney(ctx, staticScene);
+            break;
+          case 'eye':
+            buildHighEye(ctx, staticScene);
+            break;
+          case 'gearbox':
+            buildHighGearbox(ctx, staticScene);
             break;
           default:
             buildFromScenePrimitives(ctx, staticScene, def.id === 'molecules' || def.id === 'crystal');

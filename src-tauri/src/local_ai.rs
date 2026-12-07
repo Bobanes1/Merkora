@@ -75,36 +75,77 @@ struct CuratedModel {
 
 const CURATED_MODELS: &[CuratedModel] = &[
     CuratedModel {
-        id: "qwen2.5-3b-q4",
-        label: "Qwen 2.5 · 3B Kompakt",
-        tier: "Kompakt",
-        size_mb: 2010,
+        id: "qwen3.5-2b-q4",
+        label: "Qwen 3.5 · 2B Ultra-Leicht",
+        tier: "Ultra-Leicht",
+        size_mb: 1222,
+        min_ram_gb: 6,
+        recommended: false,
+        desc: "Für ältere oder dünne Laptops (6–8 GB RAM, CPU) – blitzschnell für Karteikarten, Kurz-Quiz & Pip-Chat.",
+        url: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+    },
+    CuratedModel {
+        id: "qwen3.5-4b-q4",
+        label: "Qwen 3.5 · 4B Kompakt",
+        tier: "Empfohlen",
+        size_mb: 2614,
         min_ram_gb: 8,
         recommended: true,
-        desc: "Schnell auf nahezu jedem Laptop – ideal für Karteikarten, Erklärungen, Quiz & Pip-Chat.",
-        url: "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+        desc: "Bester Allrounder für fast jeden Laptop – starke Balance aus Tempo, Deutsch, Mathe, Code & JSON.",
+        url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
     },
     CuratedModel {
-        id: "qwen2.5-7b-q4",
-        label: "Qwen 2.5 · 7B Standard",
-        tier: "Empfohlen",
-        size_mb: 4680,
+        id: "ministral-3-8b-q4",
+        label: "Ministral 3 · 8B Schnell",
+        tier: "Mittelklasse",
+        size_mb: 4958,
+        min_ram_gb: 12,
+        recommended: false,
+        desc: "Mistral AI: sehr flüssiges Deutsch, präzises JSON ohne Thinking-Verzögerung (ideal ab 12–16 GB RAM / 8 GB VRAM).",
+        url: "https://huggingface.co/unsloth/Ministral-3-8B-Instruct-2512-GGUF/resolve/main/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+    },
+    CuratedModel {
+        id: "gemma-4-12b-q4",
+        label: "Gemma 4 · 12B Wissen",
+        tier: "Stark",
+        size_mb: 6792,
         min_ram_gb: 16,
         recommended: false,
-        desc: "Starke Qualität für komplette Skill-Lernpfade, JSON-Diagramme, Fallstudien & Probeprüfungen.",
-        url: "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m.gguf",
+        desc: "Google DeepMind (Apache 2.0): erstklassige Erklärungen & tiefes Fachwissen für Lernpfade, Bio, Medizin & Jura.",
+        url: "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/main/gemma-4-12b-it-Q4_K_M.gguf",
     },
     CuratedModel {
-        id: "qwen2.5-14b-q4",
-        label: "Qwen 2.5 · 14B Profi",
-        tier: "Profi",
-        size_mb: 8990,
+        id: "gemma-4-26b-a4b-q4",
+        label: "Gemma 4 · 26B MoE Turbo",
+        tier: "MoE Turbo",
+        size_mb: 16162,
         min_ram_gb: 24,
         recommended: false,
-        desc: "Höchste Offline-Qualität für komplexe Analysen, Jura, Code & Uni-Niveau (GPU ≥ 10 GB VRAM empfohlen).",
-        url: "https://huggingface.co/Qwen/Qwen2.5-14B-Instruct-GGUF/resolve/main/qwen2.5-14b-instruct-q4_k_m.gguf",
+        desc: "Mixture-of-Experts (nur 4B aktiv): Tempo eines kleinen Modells bei Oberklasse-Wissen (top für 24+ GB RAM / Apple Silicon).",
+        url: "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf",
+    },
+    CuratedModel {
+        id: "qwen3.8-27b-q4",
+        label: "Qwen 3.8 · 27B Profi",
+        tier: "Profi",
+        size_mb: 15797,
+        min_ram_gb: 24,
+        recommended: false,
+        desc: "Neuestes Qwen-3.8-Open-Weight-Modell: höchste Offline-Qualität für komplexen Code, MINT, Jura & Uni-Analysen.",
+        url: "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-Q4_K_M.gguf",
     },
 ];
+
+/// Already-downloaded older models remain usable and removable, without appearing for fresh installs.
+const LEGACY_MODELS: &[(&str, &str, u32, u32)] = &[
+    ("qwen2.5-3b-q4", "Qwen 2.5 · 3B (Älter)", 2010, 8),
+    ("qwen2.5-7b-q4", "Qwen 2.5 · 7B (Älter)", 4680, 16),
+    ("qwen2.5-14b-q4", "Qwen 2.5 · 14B (Älter)", 8990, 24),
+    ("qwen3.5-9b-q4", "Qwen 3.5 · 9B (Bestand)", 5417, 16),
+    ("qwen3.5-27b-q4", "Qwen 3.5 · 27B (Bestand)", 15965, 24),
+];
+
+const ENGINE_GEN: &str = "qwen38-gemma4-v2";
 
 #[derive(Serialize, Deserialize, Clone)]
 struct CustomModelEntry {
@@ -164,6 +205,16 @@ fn find_server_bin(dir: &Path, depth: u32) -> Option<PathBuf> {
 
 pub fn server_bin() -> Option<PathBuf> {
     find_server_bin(&engine_dir(), 0)
+}
+
+#[cfg(desktop)]
+fn engine_ready() -> bool {
+    if server_bin().is_none() {
+        return false;
+    }
+    std::fs::read_to_string(engine_dir().join(".engine-gen"))
+        .map(|s| s.trim() == ENGINE_GEN)
+        .unwrap_or(false)
 }
 
 fn detect_ram_gb() -> u32 {
@@ -267,7 +318,7 @@ pub fn detect_hardware() -> LocalAiHardware {
 }
 
 fn model_file_path(id: &str) -> Option<PathBuf> {
-    if CURATED_MODELS.iter().any(|m| m.id == id) {
+    if CURATED_MODELS.iter().any(|m| m.id == id) || LEGACY_MODELS.iter().any(|&(lid, ..)| lid == id) {
         let p = models_dir().join(format!("{id}.gguf"));
         if p.is_file() {
             return Some(p);
@@ -353,6 +404,25 @@ pub fn status() -> LocalAiStatus {
             }
         })
         .collect();
+
+    for &(id, label, size_mb, min_ram_gb) in LEGACY_MODELS {
+        let final_path = mdir.join(format!("{id}.gguf"));
+        if final_path.is_file() {
+            catalog.push(LocalAiModelInfo {
+                id: id.into(),
+                label: label.into(),
+                tier: "Bestand".into(),
+                size_mb,
+                min_ram_gb,
+                recommended: false,
+                desc: "Bereits lokal heruntergeladenes Qwen-2.5-Modell (kann weiter genutzt oder gelöscht werden).".into(),
+                installed: true,
+                partial_mb: 0,
+                custom: false,
+                path: Some(final_path.to_string_lossy().into_owned()),
+            });
+        }
+    }
 
     for c in load_custom_models() {
         let p = Path::new(&c.path);
@@ -572,7 +642,7 @@ fn pick_engine_asset<'a>(assets: &'a [GhAsset], gpu_backend: &str) -> Result<&'a
 
 #[cfg(desktop)]
 async fn ensure_engine(model_id: &str, on_progress: &impl Fn(LocalAiProgress)) -> Result<(), String> {
-    if server_bin().is_some() {
+    if engine_ready() {
         return Ok(());
     }
     let hw = detect_hardware();
@@ -645,8 +715,11 @@ async fn ensure_engine(model_id: &str, on_progress: &impl Fn(LocalAiProgress)) -
         }
         #[cfg(not(unix))]
         let _ = &exe;
+        stop_server();
         let _ = std::fs::remove_dir_all(&dest);
-        std::fs::rename(&fresh, &dest).map_err(|e| e.to_string())
+        std::fs::rename(&fresh, &dest).map_err(|e| e.to_string())?;
+        let _ = std::fs::write(dest.join(".engine-gen"), ENGINE_GEN);
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -683,7 +756,7 @@ pub async fn install_model(model_id: &str, on_progress: impl Fn(LocalAiProgress)
 
     DOWNLOAD_CANCEL.store(false, Ordering::SeqCst);
 
-    let need_engine = server_bin().is_none();
+    let need_engine = !engine_ready();
     if need_engine {
         ensure_engine(model_id, &on_progress).await?;
     }
@@ -760,7 +833,7 @@ pub fn remove_model(model_id: &str) -> Result<LocalAiStatus, String> {
             stop_server();
         }
     }
-    if CURATED_MODELS.iter().any(|m| m.id == model_id) {
+    if CURATED_MODELS.iter().any(|m| m.id == model_id) || LEGACY_MODELS.iter().any(|&(lid, ..)| lid == model_id) {
         let p = models_dir().join(format!("{model_id}.gguf"));
         let part = models_dir().join(format!("{model_id}.gguf.part"));
         let _ = std::fs::remove_file(p);
@@ -816,6 +889,9 @@ fn spawn_llama_process(bin: &Path, model_path: &Path, port: u16, token: &str, us
         .arg(token)
         .arg("--ctx-size")
         .arg("8192")
+        .arg("--jinja")
+        .arg("--chat-template-kwargs")
+        .arg("{\"enable_thinking\":false}")
         .arg("-ngl")
         .arg(if use_gpu { "99" } else { "0" })
         .stdout(std::process::Stdio::null())
@@ -841,7 +917,7 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
             .into_iter()
             .find(|m| m.installed)
             .map(|m| m.id)
-            .ok_or_else(|| "Kein lokales KI-Modell installiert. Lade zuerst ein Modell unter Einstellungen › Pakete & Lokale KI.".to_string())?
+            .ok_or_else(|| "Kein lokales KI-Modell installiert. Lade zuerst ein Modell unter Einstellungen › KI → Merkora Lokale KI.".to_string())?
     };
 
     // Fast path: already running with the requested model

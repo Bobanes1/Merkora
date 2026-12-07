@@ -22,6 +22,7 @@ import type { CourseNote } from './courseNotes';
 import type { FocusProfileId } from './focusProfiles';
 import type { UiLang } from './i18n';
 import type { LearnerDomain } from './learnerBlueprints';
+import type { HomeWidgetId } from './homeLayout';
 
 export type Provider = 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom' | 'local';
 
@@ -321,6 +322,10 @@ export type Settings = {
   learnerDomains?: LearnerDomain[];
   /** Hides the entire Dashboard Lern-Cockpit when true. */
   cockpitHidden?: boolean;
+  /** Dashboard widget IDs hidden by the user (`weekReview`, `cockpit`, `dailyPlan`, `tiles`, `pomodoro`, `todos`). */
+  homeHidden?: HomeWidgetId[];
+  /** Custom display order of Dashboard widgets. */
+  homeOrder?: HomeWidgetId[];
   /** Custom ordered Quick-Launch items (`app:*`, `tool:*`, `course:*`, `skill:*`) shown in the Cockpit. */
   cockpitItems?: string[];
   /** @deprecated Legacy Cockpit flags kept optional for saved state compatibility. */
@@ -1508,4 +1513,3 @@ export function recordMasterySnapshot(now = Date.now()) {
   if (data.game.masterySnaps?.[day]) return;
   update((d) => ({ ...d, game: { ...d.game, masterySnaps: withSnapshot(d.game.masterySnaps, day, masterySnapshot(d), now) } }));
 }
-export const closeWeekReview = (week: string) => update((d) => ({ ...d, game: { ...d.game, weekSeen: week } }));

@@ -342,10 +342,14 @@ export const ADDON_PACKS: AddonPackMeta[] = [
   },
 ];
 
-const PACKS_KEY = 'merkora.packs.v1';
+/** The 10 lightweight content, reference, 3D, studio-sound, Linux & OCR packs enabled by default. */
+export const DEFAULT_ENABLED_PACK_IDS: AddonPackId[] = ADDON_PACKS.map((p) => p.id).filter((id) => !id.startsWith('app-'));
+
+const PACKS_KEY = 'merkora.packs.v2';
+const LEGACY_PACKS_KEY = 'merkora.packs.v1';
 const VALID_PACK_IDS = new Set<string>(ADDON_PACKS.map((p) => p.id));
 const packListeners = new Set<() => void>();
-let memPacks: AddonPackId[] = [];
+let memPacks: AddonPackId[] = [...DEFAULT_ENABLED_PACK_IDS];
 
 function emitPackChange() {
   for (const fn of packListeners) {
@@ -360,9 +364,27 @@ function emitPackChange() {
 export function loadInstalledPackIds(): AddonPackId[] {
   try {
     if (typeof localStorage === 'undefined') return [...memPacks];
-    const raw = JSON.parse(localStorage.getItem(PACKS_KEY) || '[]');
-    if (!Array.isArray(raw)) return [];
-    return raw.filter((id): id is AddonPackId => typeof id === 'string' && VALID_PACK_IDS.has(id));
+    const storedV2 = localStorage.getItem(PACKS_KEY);
+    if (storedV2 !== null) {
+      const raw = JSON.parse(storedV2);
+      if (!Array.isArray(raw)) return [];
+      const valid = raw.filter((id): id is AddonPackId => typeof id === 'string' && VALID_PACK_IDS.has(id));
+      memPacks = valid;
+      return valid;
+    }
+    // First run or migration from v1: merge defaults with any previously installed v1 packs (e.g. extra apps).
+    let legacy: AddonPackId[] = [];
+    const storedV1 = localStorage.getItem(LEGACY_PACKS_KEY);
+    if (storedV1) {
+      const parsed = JSON.parse(storedV1);
+      if (Array.isArray(parsed)) {
+        legacy = parsed.filter((id): id is AddonPackId => typeof id === 'string' && VALID_PACK_IDS.has(id));
+      }
+    }
+    const merged = Array.from(new Set<AddonPackId>([...DEFAULT_ENABLED_PACK_IDS, ...legacy]));
+    memPacks = merged;
+    localStorage.setItem(PACKS_KEY, JSON.stringify(merged));
+    return merged;
   } catch {
     return [...memPacks];
   }

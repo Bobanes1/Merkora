@@ -92,13 +92,13 @@ export const PROVIDERS: Record<
   local: {
     label: 'Merkora Lokal (Offline & 0 €)',
     short: 'Lokal',
-    defaultModel: 'qwen2.5-3b-q4',
-    models: ['qwen2.5-3b-q4', 'qwen2.5-7b-q4', 'qwen2.5-14b-q4'],
+    defaultModel: 'qwen3.5-4b-q4',
+    models: ['qwen3.5-2b-q4', 'qwen3.5-4b-q4', 'ministral-3-8b-q4', 'gemma-4-12b-q4', 'gemma-4-26b-a4b-q4', 'qwen3.8-27b-q4'],
     keyUrl: '',
     keyHint: 'kein API-Key nötig (läuft lokal auf deinem Gerät)',
     baseUrl: 'http://127.0.0.1',
     steps: [
-      'Lade unten unter „Pakete & Lokale KI“ mit 1 Klick ein Modell herunter (Desktop-App).',
+      'Lade direkt unten unter „Merkora Lokale KI“ mit 1 Klick ein Modell herunter (Desktop-App).',
       'Merkora startet die KI-Engine nur dann im Hintergrund, wenn du wirklich etwas generierst.',
       'Danach lernst du 100 % offline, privat und komplett kostenlos.',
     ],

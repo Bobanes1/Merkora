@@ -997,20 +997,7 @@ function SkillTile({ skill, onRename, onPickIcon }: { skill: Skill; onRename: ()
       style={{ ['--emblem-color' as string]: emblem.color } as CSSProperties}
     >
       <div className="skill-tile-header">
-        <SkillEmblem emblem={emblem} size={44} />
-        <div className="skill-tile-head-copy">
-          <b className="skill-tile-title">{skill.title}</b>
-          <span className="tile-badges">
-            {skill.mini && <span className="badge mini-badge">Mini</span>}
-            {course && <span className="badge course-badge">{course.name}</span>}
-            {dueDate && <span className="badge course-badge">{daysUntil(dueDate)}</span>}
-            {!skill.mini && !course && !dueDate && (
-              <span className="small muted">
-                {skill.status === 'planning' ? 'Planung' : `${p.done}/${p.total} Lektionen`}
-              </span>
-            )}
-          </span>
-        </div>
+        <SkillEmblem emblem={emblem} size={42} />
         <div className="skill-tile-right">
           {skill.status !== 'planning' && <SkillProgressRing pct={pct} color={emblem.color} size={38} />}
           <span className="skill-tile-tools">
@@ -1116,6 +1103,22 @@ function SkillTile({ skill, onRename, onPickIcon }: { skill: Skill; onRename: ()
               )}
           </span>
         </div>
+      </div>
+
+      <div className="skill-tile-head-copy">
+        <b className="skill-tile-title" title={skill.title}>
+          {skill.title}
+        </b>
+        <span className="tile-badges">
+          {skill.mini && <span className="badge mini-badge">Mini</span>}
+          {course && <span className="badge course-badge">{course.name}</span>}
+          {dueDate && <span className="badge course-badge">{daysUntil(dueDate)}</span>}
+          {!skill.mini && !course && !dueDate && (
+            <span className="small muted">
+              {skill.status === 'planning' ? 'Planung' : `${p.done}/${p.total} Lektionen`}
+            </span>
+          )}
+        </span>
       </div>
 
       {skill.status === 'planning' ? (
