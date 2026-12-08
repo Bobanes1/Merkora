@@ -104,6 +104,7 @@ export function Markdown({ text }: { text: string }) {
   const st: { list: { ordered: boolean; items: string[] } | null } = { list: null };
   let para: string[] = [];
   let mathBlock: { end: string; lines: string[] } | null = null;
+  let codeBlock: string[] | null = null;
   const flushPara = () => {
     if (para.length) {
       const k = `p${blocks.length}`;
@@ -122,6 +123,25 @@ export function Markdown({ text }: { text: string }) {
   for (const raw of lines) {
     const line = raw.trimEnd();
     const trimmed = line.trim();
+    if (codeBlock) {
+      if (trimmed.startsWith('```')) {
+        blocks.push(
+          <pre key={`cb${blocks.length}`} className="code">
+            <code>{codeBlock.join('\n')}</code>
+          </pre>,
+        );
+        codeBlock = null;
+      } else {
+        codeBlock.push(line);
+      }
+      continue;
+    }
+    if (trimmed.startsWith('```')) {
+      flushPara();
+      flushList();
+      codeBlock = [];
+      continue;
+    }
     if (mathBlock) {
       mathBlock.lines.push(line);
       if (trimmed.endsWith(mathBlock.end) || (mathBlock.end === '\\]' && trimmed.endsWith('\\\\]'))) {
@@ -194,6 +214,13 @@ export function Markdown({ text }: { text: string }) {
       flushList();
       para.push(trimmed);
     }
+  }
+  if (codeBlock) {
+    blocks.push(
+      <pre key={`cb${blocks.length}`} className="code">
+        <code>{codeBlock.join('\n')}</code>
+      </pre>,
+    );
   }
   if (mathBlock) {
     const k = `mb${blocks.length}`;

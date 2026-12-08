@@ -1663,7 +1663,10 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       areas.push({ circle: [mx, lineY, 5], fill: 'accent', hue: 1 });
       lines.push({ pts: [[mx, ly + 30], [mx, lineY - 6]], muted: true });
       const lw = 120;
-      const ml = wrap(`${m.label} (${fmtNum(m.value)})`, lw - 6, 12);
+      const valStr = fmtNum(m.value);
+      const escapedVal = valStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const hasVal = new RegExp(`(?:^|[(\\s])${escapedVal}(?:$|[)\\s°%a-zA-Z])`).test(m.label);
+      const ml = wrap(hasVal ? m.label : `${m.label} (${valStr})`, lw - 6, 12);
       boxes.push({ x: Math.min(x1 - lw, Math.max(x0 - 4, mx - lw / 2)), y: ly, w: lw, h: Math.max(30, ml.length * 15), lines: ml, kind: 'label', fs: 12 });
     });
     y = lineY + (d.ranges?.length ? 82 : 30);

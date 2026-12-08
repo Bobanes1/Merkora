@@ -22,6 +22,22 @@ export function buildStatsSkill(now: number): Skill {
           topic: 'Wahrscheinlichkeit & Würfel-Experimente',
           intro: 'Experimentiere unten mit zwei Würfeln und vergleiche theoretische Werte mit deinen Würfen.',
           style: 'classic',
+          hook: {
+            title: 'Erst schätzen: Wie oft fällt ein Pasch?',
+            text: 'Du wirfst **zwei faire Würfel** gleichzeitig. Wie hoch schätzt du die Chance (in %), dass beide dieselbe Augenzahl zeigen (also `1-1`, `2-2`, …, `6-6`)?',
+            analogy: 'Egal, was der erste Würfel zeigt – entscheidend ist, wie oft der zweite genau dieselbe Zahl trifft.',
+            check: {
+              type: 'estimate',
+              q: 'Wahrscheinlichkeit für einen Pasch bei zwei fairen Würfeln:',
+              min: 1,
+              max: 50,
+              step: 0.5,
+              unit: '%',
+              answer: 16.7,
+              tolerance: 3,
+              why: '6 von 36 Paaren sind ein Pasch (`1/6 ≈ 16,7 %`)!',
+            },
+          },
           bites: [
             {
               title: 'Günstige geteilt durch Mögliche',
@@ -77,6 +93,7 @@ export function buildStatsSkill(now: number): Skill {
           tasks: [
             {
               type: 'calc',
+              afterBite: 0,
               problem: 'Wie groß ist die Wahrscheinlichkeit (als Bruch oder Dezimalzahl), mit zwei fairen Würfeln einen Pasch (zwei gleiche Zahlen) zu werfen?',
               answer: { type: 'fraction', value: '1/6', tolerance: 0.002 },
               hints: ['Es gibt 6 Pasch-Paare (1-1 bis 6-6) von insgesamt 36 Kombinationen.'],

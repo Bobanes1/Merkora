@@ -1,0 +1,170 @@
+/**
+ * Unified Brilliant-style lesson timeline: turns a PracticeSet (hook, bites, example/labs, tasks)
+ * into a single continuous sequence of interactive steps, interleaving tasks right after the
+ * concept bites that introduced them (`afterBite`) while staying 100% backwards-compatible.
+ * Pure & Node-safe – tested in scripts/test-srs.mts.
+ */
+import { bitesFrom, problemCount, taskList, type Bite, type PracticeSet } from './practice';
+
+export type LessonStep =
+  | { id: string; kind: 'hook'; bite: Bite; label: string }
+  | { id: string; kind: 'concept'; biteIndex: number; bite: Bite; label: string }
+  | { id: string; kind: 'explore'; label: string }
+  | { id: string; kind: 'task'; taskIndex: number; isBoss: boolean; label: string };
+
+export type StepStatus = 'done' | 'helped' | 'skipped' | 'open';
+
+export function buildLessonTimeline(
+  set: PracticeSet,
+  opts: { hasExample: boolean; labCount: number },
+): LessonStep[] {
+  const steps: LessonStep[] = [];
+  const bites = bitesFrom(set);
+  const tasks = taskList(set);
+  const n = problemCount(set);
+  const bossIdx =
+    typeof set.bossIndex === 'number' && set.bossIndex < n
+      ? set.bossIndex
+      : n >= 4
+        ? n - 1
+        : -1;
+
+  if (set.hook) {
+    steps.push({
+      id: 'hook',
+      kind: 'hook',
+      bite: set.hook,
+      label: set.hook.title || 'Erst probieren',
+    });
+  }
+
+  const hasExplore = opts.hasExample || opts.labCount > 0;
+  const exploreLabel = opts.labCount > 0 ? 'Ausprobieren & Beispiel' : 'Beispiel Schritt für Schritt';
+  const hasInterleave = tasks.some(
+    (t) => typeof t.afterBite === 'number' && t.afterBite >= 0 && t.afterBite < bites.length,
+  );
+
+  if (hasInterleave) {
+    const used = new Set<number>();
+    for (let b = 0; b < bites.length; b++) {
+      steps.push({
+        id: `bite-${b}`,
+        kind: 'concept',
+        biteIndex: b,
+        bite: bites[b],
+        label: bites[b].title || `Konzept ${b + 1}`,
+      });
+      for (let ti = 0; ti < tasks.length; ti++) {
+        if (used.has(ti) || ti === bossIdx) continue;
+        if (tasks[ti].afterBite === b) {
+          used.add(ti);
+          steps.push({
+            id: `task-${ti}`,
+            kind: 'task',
+            taskIndex: ti,
+            isBoss: false,
+            label: `Übung ${used.size}`,
+          });
+        }
+      }
+    }
+    if (hasExplore) {
+      steps.push({ id: 'explore', kind: 'explore', label: exploreLabel });
+    }
+    for (let ti = 0; ti < tasks.length; ti++) {
+      if (used.has(ti) || ti === bossIdx) continue;
+      used.add(ti);
+      steps.push({
+        id: `task-${ti}`,
+        kind: 'task',
+        taskIndex: ti,
+        isBoss: false,
+        label: `Übung ${used.size}`,
+      });
+    }
+    if (bossIdx >= 0 && !used.has(bossIdx) && bossIdx < tasks.length) {
+      steps.push({
+        id: `task-${bossIdx}`,
+        kind: 'task',
+        taskIndex: bossIdx,
+        isBoss: true,
+        label: 'Finale Challenge',
+      });
+    }
+    return steps;
+  }
+
+  for (let b = 0; b < bites.length; b++) {
+    steps.push({
+      id: `bite-${b}`,
+      kind: 'concept',
+      biteIndex: b,
+      bite: bites[b],
+      label: bites[b].title || `Konzept ${b + 1}`,
+    });
+  }
+  if (hasExplore) {
+    steps.push({ id: 'explore', kind: 'explore', label: exploreLabel });
+  }
+  for (let ti = 0; ti < tasks.length; ti++) {
+    const isBoss = ti === bossIdx;
+    steps.push({
+      id: `task-${ti}`,
+      kind: 'task',
+      taskIndex: ti,
+      isBoss,
+      label: isBoss ? 'Finale Challenge' : `Übung ${ti + 1}`,
+    });
+  }
+  return steps;
+}
+
+export function stepStatus(step: LessonStep, set: PracticeSet, seen: Set<string>): StepStatus {
+  if (step.kind !== 'task') {
+    return seen.has(step.id) ? 'done' : 'open';
+  }
+  const p = set.progress[step.taskIndex];
+  if (p?.solved) {
+    const helped = !!(p.hints > 0 || p.shown || p.dunno || p.guessed || p.tries > 1);
+    return helped ? 'helped' : 'done';
+  }
+  if (p?.dunno || p?.shown) return 'skipped';
+  return 'open';
+}
+
+export function effectiveSeenSteps(steps: LessonStep[], set: PracticeSet): Set<string> {
+  const seen = new Set<string>(set.seenSteps ?? []);
+  const started = set.progress.some((p) => p.solved || p.tries > 0 || p.shown || p.dunno);
+  const inPracticeOrDone = set.phase === 'practice' || started;
+  if (inPracticeOrDone && !set.seenSteps?.length) {
+    for (const s of steps) {
+      if (s.kind !== 'task') seen.add(s.id);
+    }
+  } else if (typeof set.bite === 'number' && set.bite > 0 && !set.seenSteps?.length) {
+    for (const s of steps) {
+      if (s.kind === 'hook') seen.add(s.id);
+      if (s.kind === 'concept' && s.biteIndex < set.bite) seen.add(s.id);
+    }
+  }
+  return seen;
+}
+
+export function initialStepIndex(steps: LessonStep[], set: PracticeSet): number {
+  if (!steps.length) return 0;
+  if (typeof set.step === 'number' && set.step >= 0 && set.step < steps.length) {
+    return set.step;
+  }
+  const seen = effectiveSeenSteps(steps, set);
+  const openIdx = steps.findIndex((s) => stepStatus(s, set, seen) === 'open');
+  return openIdx >= 0 ? openIdx : steps.length - 1;
+}
+
+export function timelineProgressPct(
+  steps: LessonStep[],
+  set: PracticeSet,
+  seen: Set<string>,
+): number {
+  if (!steps.length) return 0;
+  const doneCount = steps.filter((s) => stepStatus(s, set, seen) !== 'open').length;
+  return Math.max(0, Math.min(100, Math.round((doneCount / steps.length) * 100)));
+}

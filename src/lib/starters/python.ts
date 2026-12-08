@@ -23,6 +23,18 @@ export function buildPythonSkill(now: number): Skill {
           topic: 'Variablen & Ausdrücke in Python',
           intro: 'Variablen geben Werten einen Namen, Funktionen bündeln Rechenschritte wiederverwendbar.',
           style: 'classic',
+          hook: {
+            title: 'Erst tippen: Was steht am Ende in b?',
+            text: 'In Python laufen diese drei Zeilen von oben nach unten:\n```python\na = 5\nb = a\na = 9\n```\nWelchen Wert hat `b` ganz am Schluss?',
+            analogy: 'Denk an eine Zahl auf einem Zettel: Erst kopierst du die 5 auf Zettel B, danach radierst du nur Zettel A aus.',
+            check: {
+              type: 'choice',
+              q: 'Was ist `b` nach `a = 9`?',
+              options: ['5', '9', '14'],
+              correct: 0,
+              why: '`b = a` kopiert den Wert `5` in `b`. Wenn sich `a` später auf `9` ändert, bleibt `b` unverändert bei `5`!',
+            },
+          },
           bites: [
             {
               title: 'Schachteln mit Etikett',
@@ -110,6 +122,7 @@ export function buildPythonSkill(now: number): Skill {
             },
             {
               type: 'classify',
+              afterBite: 0,
               prompt: 'Ordne diese Python-Werte dem richtigen Datentyp zu.',
               groups: ['Ganzzahl (int)', 'Text (str)', 'Wahrheitswert (bool)'],
               items: [

@@ -7024,6 +7024,82 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
       reorderedClamp[HL.DEFAULT_HOME_ORDER.length - 1] === 'weekReview',
     'homeLayout: resolveHomeLayout (inkl. cockpitHidden), buildHomeWidgetPatch, moveHomeWidget & reorderHomeWidget korrekt',
   );
+
+  // ---------- lessonTimeline: Brilliant-style hook + interleaved afterBite + legacy compatibility ----------
+  const P = await import('../src/lib/practice');
+  const LT = await import('../src/lib/lessonTimeline');
+  const interleavedRaw = P.parsePractice(
+    {
+      kind: 'math',
+      topic: 'Binär',
+      hook: { title: 'Tipp', text: 'Was ist groß?', check: { type: 'tf', statement: '8 Bits = 1 Byte', answer: true } },
+      figures: [{ diagram: { type: 'flow', title: 'Ablauf', steps: ['A', 'B'] }, caption: 'Flow' }],
+      bites: [
+        { title: 'Konzept 1', text: 'Erster Gedanke', figure: 0 },
+        { title: 'Konzept 2', text: 'Zweiter Gedanke' },
+      ],
+      example: { problem: 'Bsp', steps: ['1'], answer: '42' },
+      bossIndex: 2,
+      problems: [
+        { type: 'calc', afterBite: 0, problem: 'Direkt nach Konzept 1', answer: { type: 'number', value: '5' }, hints: [], steps: [] },
+        { type: 'calc', problem: 'Nach Beispiel', answer: { type: 'number', value: '6' }, hints: [], steps: [] },
+        { type: 'calc', problem: 'Boss-Finale', answer: { type: 'number', value: '7' }, hints: [], steps: [] },
+      ],
+    },
+    'lt-1',
+    Date.now(),
+  );
+  ok(!!interleavedRaw && interleavedRaw.tasks?.[0]?.afterBite === 0, 'parseTask behält afterBite bei');
+  const steps = interleavedRaw ? LT.buildLessonTimeline(interleavedRaw, { hasExample: true, labCount: 0 }) : [];
+  const legacyRaw = P.parsePractice(
+    {
+      kind: 'math',
+      topic: 'Legacy',
+      bites: [
+        { title: 'B1', text: 'Text 1' },
+        { title: 'B2', text: 'Text 2' },
+      ],
+      problems: [
+        { type: 'calc', problem: 'P1', answer: { type: 'number', value: '1' }, hints: [], steps: [] },
+        { type: 'calc', problem: 'P2', answer: { type: 'number', value: '2' }, hints: [], steps: [] },
+      ],
+    },
+    'lt-legacy',
+    Date.now(),
+  );
+  const legacySteps = legacyRaw ? LT.buildLessonTimeline(legacyRaw, { hasExample: false, labCount: 0 }) : [];
+  const resumeIdx = interleavedRaw
+    ? LT.initialStepIndex(steps, {
+        ...interleavedRaw,
+        seenSteps: ['hook', 'bite-0'],
+        progress: [{ solved: true, tries: 1, hints: 0 }, { tries: 0, hints: 0 }, { tries: 0, hints: 0 }],
+      })
+    : -1;
+  ok(
+    steps.map((s) => s.id).join(',') === 'hook,bite-0,task-0,bite-1,explore,task-1,task-2' &&
+      steps[steps.length - 1]?.kind === 'task' &&
+      (steps[steps.length - 1] as { isBoss?: boolean }).isBoss === true &&
+      legacySteps.map((s) => s.id).join(',') === 'bite-0,bite-1,task-0,task-1' &&
+      resumeIdx === 3,
+    'lessonTimeline: Verzahnung (hook + afterBite), Legacy-Fallback & Wiederaufnahme korrekt',
+  );
+
+  // ---------- diagram numberline: don't append `(val)` twice when label already contains it ----------
+  const DG = await import('../src/lib/diagram');
+  const nlSvg = DG.renderDiagram({
+    type: 'numberline',
+    title: 'Halbtöne',
+    min: 0,
+    max: 12,
+    marks: [
+      { value: 0, label: 'Prime (0)' },
+      { value: 7, label: 'Quinte' },
+    ],
+  });
+  ok(
+    nlSvg.includes('Prime (0)') && !nlSvg.includes('(0) (0)') && nlSvg.includes('Quinte (7)'),
+    'diagram numberline: verhindert doppelte Wert-Klammern wie (0) (0)',
+  );
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

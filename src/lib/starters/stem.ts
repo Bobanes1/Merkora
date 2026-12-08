@@ -99,6 +99,7 @@ export function buildPhysicsSkill(now: number): Skill {
           tasks: [
             {
               type: 'calc',
+              afterBite: 0,
               problem: 'Eine Drohne lässt waagrecht bei $v_x = 12\\,\\text{m/s}$ ein Paket fallen; die Fallzeit beträgt $t = 2{,}5\\,\\text{s}$. Wie viele Meter fliegt es waagrecht voraus?',
               answer: { type: 'number', value: '30', tolerance: 0.1 },
               hints: ['Rechne einfach `v_x * t`.'],

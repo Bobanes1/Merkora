@@ -187,6 +187,9 @@ export type PracticeSet = {
   /** The counter-check ran: when, and how many tasks it corrected or removed. */
   checked?: { at: number; fixed: number; dropped: number };
   bite?: number;
+  /** Current step index and completed non-task step ids in the unified Brilliant timeline. */
+  step?: number;
+  seenSteps?: string[];
   /** „Grundlagen“ before the explanation: what it is about, a picture in the head, the key terms (Markdown). */
   theory?: string;
   /** The explanation once more, even simpler („Einfacher erklären“). */
@@ -351,6 +354,8 @@ export const toDomain = (v: unknown): Domain => {
 export type Task = (({ type: 'calc' } & MathProblem) | ({ type: 'code' } & JavaProblem) | ActiveTask) & {
   /** How hard: 1 = leicht, 2 = mittel, 3 = schwer (from the AI; the order adapts to it). */
   level?: number;
+  /** Optional bite index (0-based) after which this task appears directly in the Brilliant timeline. */
+  afterBite?: number;
 };
 
 /** All tasks of a set (sets from v0.9.5 kept math/java lists). */
@@ -384,8 +389,15 @@ function parseCode(o: Record<string, unknown>): ({ type: 'code' } & JavaProblem)
 /** One task of any type from the AI's JSON. */
 export function parseTask(raw: unknown): Task | null {
   const t = parseTaskOnly(raw);
-  const lv = Number((raw as { level?: unknown } | null)?.level);
-  return t && Number.isInteger(lv) && lv >= 1 && lv <= 3 ? { ...t, level: lv } : t;
+  if (!t) return null;
+  const r = (raw ?? {}) as { level?: unknown; afterBite?: unknown };
+  const lv = Number(r.level);
+  const ab = Number(r.afterBite);
+  return {
+    ...t,
+    ...(Number.isInteger(lv) && lv >= 1 && lv <= 3 ? { level: lv } : {}),
+    ...(Number.isInteger(ab) && ab >= 0 && ab < 6 ? { afterBite: ab } : {}),
+  };
 }
 function parseTaskOnly(raw: unknown): Task | null {
   const o = (raw ?? {}) as Record<string, unknown>;

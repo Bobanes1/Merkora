@@ -598,11 +598,21 @@ struct GhRelease {
 }
 
 #[cfg(desktop)]
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct GhAsset {
     name: String,
     browser_download_url: String,
     size: u64,
+}
+
+#[cfg(desktop)]
+fn pick_engine_from_releases<'a>(releases: &'a [GhRelease], gpu_backend: &str) -> Result<&'a GhAsset, String> {
+    for rel in releases {
+        if let Ok(asset) = pick_engine_asset(&rel.assets, gpu_backend) {
+            return Ok(asset);
+        }
+    }
+    Err("Kein passendes llama.cpp Release-Paket für dieses System gefunden.".into())
 }
 
 #[cfg(desktop)]
@@ -654,21 +664,39 @@ async fn ensure_engine(model_id: &str, on_progress: &impl Fn(LocalAiProgress)) -
         mb_total: 40,
     });
 
-    let rel_text = HTTP_CLIENT
-        .get("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest")
+    let list_text = HTTP_CLIENT
+        .get("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10")
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .send()
         .await
-        .map_err(|e| format!("Konnte llama.cpp Release nicht abfragen: {e}"))?
+        .map_err(|e| format!("Konnte llama.cpp Releases nicht abfragen: {e}"))?
         .error_for_status()
         .map_err(|e| format!("GitHub Release-Abfrage fehlgeschlagen: {e}"))?
         .text()
         .await
-        .map_err(|e| format!("GitHub Release konnte nicht gelesen werden: {e}"))?;
-    let rel: GhRelease = serde_json::from_str(&rel_text)
+        .map_err(|e| format!("GitHub Releases konnten nicht gelesen werden: {e}"))?;
+    let releases: Vec<GhRelease> = serde_json::from_str(&list_text)
         .map_err(|e| format!("Ungültige GitHub Release-Antwort: {e}"))?;
 
-    let asset = pick_engine_asset(&rel.assets, &hw.gpu_backend)?;
+    let asset: GhAsset = match pick_engine_from_releases(&releases, &hw.gpu_backend) {
+        Ok(a) => a.clone(),
+        Err(_) => {
+            let rel_text = HTTP_CLIENT
+                .get("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest")
+                .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+                .send()
+                .await
+                .map_err(|e| format!("Konnte llama.cpp Release nicht abfragen: {e}"))?
+                .error_for_status()
+                .map_err(|e| format!("GitHub Release-Abfrage fehlgeschlagen: {e}"))?
+                .text()
+                .await
+                .map_err(|e| format!("GitHub Release konnte nicht gelesen werden: {e}"))?;
+            let rel: GhRelease = serde_json::from_str(&rel_text)
+                .map_err(|e| format!("Ungültige GitHub Release-Antwort: {e}"))?;
+            pick_engine_asset(&rel.assets, &hw.gpu_backend)?.clone()
+        }
+    };
     let root = root_dir();
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let archive = root.join(format!("download-{}", asset.name));
@@ -1035,4 +1063,47 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
     } else {
         last_err
     })
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skips_tag_only_release_and_picks_next_binary_release() {
+        let releases = vec![
+            GhRelease {
+                assets: vec![GhAsset {
+                    name: "nightly-tag.txt".into(),
+                    browser_download_url: "https://github.com/ggml-org/llama.cpp/releases/download/v1.1.1/nightly-tag.txt".into(),
+                    size: 16,
+                }],
+            },
+            GhRelease {
+                assets: vec![
+                    GhAsset {
+                        name: "llama-b13056-bin-win-vulkan-x64.zip".into(),
+                        browser_download_url: "https://github.com/ggml-org/llama.cpp/releases/download/b13056/llama-b13056-bin-win-vulkan-x64.zip".into(),
+                        size: 50_000_000,
+                    },
+                    GhAsset {
+                        name: "llama-b13056-bin-ubuntu-x64.tar.gz".into(),
+                        browser_download_url: "https://github.com/ggml-org/llama.cpp/releases/download/b13056/llama-b13056-bin-ubuntu-x64.tar.gz".into(),
+                        size: 40_000_000,
+                    },
+                    GhAsset {
+                        name: "llama-b13056-bin-macos-arm64.tar.gz".into(),
+                        browser_download_url: "https://github.com/ggml-org/llama.cpp/releases/download/b13056/llama-b13056-bin-macos-arm64.tar.gz".into(),
+                        size: 35_000_000,
+                    },
+                ],
+            },
+        ];
+        if cfg!(all(any(target_os = "windows", target_os = "linux"), target_arch = "x86_64"))
+            || cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        {
+            let picked = pick_engine_from_releases(&releases, "vulkan").expect("should pick binary release");
+            assert!(picked.name.contains("b13056"));
+        }
+    }
 }

@@ -1936,9 +1936,11 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
   const hasNote = Boolean(lesson.note?.trim());
   return (
     <div className="practice">
-      <button type="button" className="btn ghost sm" onClick={onBack}>
-        ‹ {skill.title}
-      </button>
+      {!lesson.set && (
+        <button type="button" className="btn ghost sm" onClick={onBack}>
+          ‹ {skill.title}
+        </button>
+      )}
       {!lesson.set && (t.busy || !t.error) && <Busy kind="lesson" task={t} text={`Pip bereitet die Lektion „${lesson.title}“ vor …`} />}
       <Failed error={t.error} retry={() => void ensureLesson(skill.id, lessonId)} />
       {lesson.set && (
@@ -1947,6 +1949,18 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
           set={lesson.set}
           host={host}
           guided
+          onBack={onBack}
+          backLabel={skill.title}
+          lessonTitle={lesson.title}
+          lessonNote={lesson.note ?? ''}
+          onLessonNote={(val) =>
+            updateSkill(skill.id, (s) => ({
+              stages: s.stages.map((st) => ({
+                ...st,
+                lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, note: val || undefined } : l)),
+              })),
+            }))
+          }
           head={
             <>
               <div className="lesson-head">

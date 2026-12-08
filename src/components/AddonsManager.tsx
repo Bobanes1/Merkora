@@ -36,6 +36,8 @@ import { IconCheck, IconDownload, IconSparkle, IconTrash, IconUpload } from './I
 import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './StudioLogos';
 
 const EXTRA_APP_PACKS = ADDON_PACKS.filter((p) => p.id.startsWith('app-'));
+const errMsg = (e: unknown, fallback: string) =>
+  typeof e === 'string' && e.trim() ? e : e instanceof Error && e.message ? e.message : fallback;
 
 /** Local Open-Weight AI (llama.cpp + GGUF) download, hardware compatibility & activation panel for Settings › KI. */
 export function LocalAiPanel() {
@@ -66,7 +68,7 @@ export function LocalAiPanel() {
       setAiStatus(next);
       setAiMsg({ ok: true, text: 'Modell bereit! Jetzt komplett offline nutzbar.' });
     } catch (e) {
-      setAiMsg({ ok: false, text: (e as Error).message || 'Download abgebrochen oder fehlgeschlagen.' });
+      setAiMsg({ ok: false, text: errMsg(e, 'Download abgebrochen oder fehlgeschlagen.') });
       void refreshLocalAi();
     } finally {
       setAiBusyId(null);
@@ -82,7 +84,7 @@ export function LocalAiPanel() {
       setAiStatus(next);
       setAiMsg({ ok: true, text: 'Eigene .gguf-Modelldatei verknüpft.' });
     } catch (e) {
-      setAiMsg({ ok: false, text: (e as Error).message });
+      setAiMsg({ ok: false, text: errMsg(e, 'Eigene .gguf-Datei konnte nicht verknüpft werden.') });
     }
   };
 

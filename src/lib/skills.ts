@@ -403,24 +403,26 @@ function priorPace(skill: Skill): 'fast' | 'normal' {
 }
 
 /** Skill lessons explain in structured, memorable bites (Goldilocks length) with varied mini-checks. */
-export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN – fundiert, bildhaft und sofort erfassbar (keine Mini-Stichpunkte und keine endlose Textwand!). Feld "bites": 3–4 klar aufgebaute Häppchen (je etwa 65–110 Wörter, gesamt ~250–380 Wörter):
-[{"title":"kurzer, themenspezifischer Titel","text":"Markdown, ~65–110 Wörter, ein klarer Gedanke","analogy":"(optional, 1–2 Sätze) anschauliches Alltagsbild („Stell dir vor …“)","takeaway":"(empfohlen, 1 knackiger Satz) der Merksatz zum Behalten","pitfall":"(optional, 1 Satz) typische Falle oder häufige Verwechslung","figure":0,"check":{…}}]
+export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (Brilliant-Stil: kompakt, bildhaft, verzahnt!) – keine endlose Textwand!
+- Optionales Pflicht-Einstiegsrätsel "hook" (empfohlen vor Häppchen 1): {"title":"Erst mal tippen","text":"Alltagssituation oder kleine Knobelfrage OHNE unerklärten Fachbegriff","check":{…}} – weckt Neugier („Discover by Doing“) bevor die Erklärung beginnt.
+- Feld "bites": 3–4 knackige, klar aufgebaute Häppchen (je etwa 45–85 Wörter, gesamt ~180–300 Wörter):
+[{"title":"kurzer, themenspezifischer Titel","text":"Markdown, ~45–85 Wörter, ein klarer Gedanke","analogy":"(optional, 1 Satz) anschauliches Alltagsbild („Stell dir vor …“)","takeaway":"(empfohlen, 1 knackiger Satz) der Merksatz zum Behalten","pitfall":"(optional, 1 Satz) typische Falle","figure":0,"check":{…}}]
 - Klarer 3–4-Schritte-Bogen:
-  1. Häppchen 1 (Ankommen & Grundidee, OHNE "check"): wozu man das Thema braucht und der erste Kernbegriff verständlich erklärt + starkes "analogy" (Alltagsbild) + "takeaway".
-  2. Häppchen 2 (So funktioniert es, MIT bildhafter Grafik "figure": 0): der Kernmechanismus Schritt für Schritt, jeder neue Begriff und jede Abkürzung sofort erklärt + "takeaway" – hier passt 1 kurzer aktiver "check" zum gerade Gelesenen.
-  3. Häppchen 3 (Vertiefung, Abgrenzung oder typische Stolperfalle, gern mit 2. Grafik "figure": 1): Unterschiede, Regeln, Grenzen + "pitfall" (typische Falle) + "takeaway" – optional mit 2. kurzem "check".
-  4. Optional Häppchen 4 (Kurz-Merksatz „Auf einen Blick“, OHNE "check"): nur wenn das Thema es braucht, 2–3 knackige Merkpunkte zum Behalten.
-- Keine Doppelung: Was du in "analogy", "takeaway" oder "pitfall" schreibst, wiederholst du nicht nochmal wörtlich im "text" – so bleibt der Fließtext luftig und das Auge erfasst den Kern sofort.
-- Höchstens 2 Häppchen pro Lektion bekommen einen "check" (NIE Häppchen 1!) – die anderen sind reine Erklärung (kein "check"). Erklären geht vor Abfragen.
-- Mische die kurzen "check"-Formate – NICHT jedes Häppchen als Multiple Choice (höchstens 1× "choice" pro Lektion):
+  1. Häppchen 1 (Ankommen & Grundidee, OHNE "check"): wozu man das Thema braucht und der erste Kernbegriff verständlich erklärt + starkes "analogy" + "takeaway".
+  2. Häppchen 2 (So funktioniert es, MIT bildhafter Grafik "figure": 0): der Kernmechanismus Schritt für Schritt, jeder neue Begriff sofort erklärt + "takeaway" – hier passt 1 kurzer aktiver "check" zum gerade Gelesenen.
+  3. Häppchen 3 (Vertiefung, Abgrenzung oder typische Stolperfalle, gern mit 2. Grafik "figure": 1): Unterschiede, Regeln, Grenzen + "pitfall" + "takeaway" – optional mit 2. kurzem "check".
+  4. Optional Häppchen 4 (Kurz-Merksatz „Auf einen Blick“, OHNE "check"): nur wenn das Thema es braucht, 2–3 knackige Merkpunkte.
+- VERZAHNUNG VON THEORIE & PRAXIS ("afterBite"): Merkora verzahnt Theorie und Übung direkt Schritt für Schritt! Gib den ersten 1–2 schnellen Einstiegsaufgaben im Array "problems" optional "afterBite": 0 (direkt nach Häppchen 1) bzw. "afterBite": 1 (direkt nach Häppchen 2), damit sofort nach jedem Baustein aktiv geübt wird! WICHTIG: Eine Aufgabe mit "afterBite": k darf AUSSCHLIESSLICH Begriffe & Regeln nutzen, die bis einschließlich Häppchen k schon erklärt wurden.
+- Keine Doppelung: Was du in "analogy", "takeaway" oder "pitfall" schreibst, wiederholst du nicht nochmal wörtlich im "text".
+- Höchstens 2 Häppchen pro Lektion bekommen einen "check" (NIE Häppchen 1!) – "check" Formate abwechslungsreich mischen (höchstens 1× "choice"):
   • Wahr oder Irrtum: {"type":"tf","statement":"steile Behauptung oder typischer Irrtum","answer":false,"why":"ein Satz Auflösung"}
-  • Mini-Lücke: {"type":"gap","prompt":"Merksatz mit ___ für das Schlüsselwort","answer":["Wort","Synonym"],"options":["Wort","Ablenker 1","Ablenker 2"],"why":"ein Satz"} – "options": das richtige Wort plus 2 plausible falsche, die Person tippt eines an – die Lücke muss EINDEUTIG sein (der Satz lässt nur diesen Begriff offen); "answer" enthält ALLE richtigen Varianten (Synonyme, Ein-/Mehrzahl, genauere Fachbegriffe, ß/ss).
+  • Mini-Lücke: {"type":"gap","prompt":"Merksatz mit ___ für das Schlüsselwort","answer":["Wort","Synonym"],"options":["Wort","Ablenker 1","Ablenker 2"],"why":"ein Satz"}
   • Kurz überlegen & aufdecken: {"type":"reveal","q":"kurze Denkfrage zum Häppchen","answer":"knappe Antwort in 1–2 Sätzen","why":"optionaler Zusatz"}
   • Kurz schätzen (nur wenn die Größenordnung im Häppchen eingeordnet wurde): {"type":"estimate","q":"Schätzfrage","min":0,"max":100,"answer":37,"tolerance":5,"unit":"%","why":"ein Satz"}
   • Auswahl (höchstens 1×): {"type":"choice","q":"leichte Frage","options":["…","…","…"],"correct":1,"why":"ein Satz"}
-- Mindestens ein Häppchen – am besten das mit dem Kernzusammenhang oder der Formel – zeigt eine bildhafte Studyflix-Grafik ("figure": Index in "figures"); sein Text bezieht sich direkt darauf („In der Grafik siehst du …“).
+- Mindestens ein Häppchen zeigt eine bildhafte Studyflix-Grafik ("figure": Index in "figures").
 - Jeder Check prüft ausschließlich, was genau in DIESEM Häppchen erklärt wurde – kein Vorwissen, kein Raten.
-- "intro" ist dann nur EIN Satz Zusammenfassung; "theory" lässt du weg.`;
+- "intro" ist nur EIN Satz Zusammenfassung; "theory" lässt du weg.`;
 
 const BITE_DOMAIN_HINT: Record<Domain, string> = {
   math: 'Bei Mathe passen als Häppchen-Checks besonders "gap" (Zahl oder Begriff), "reveal" und "estimate" (nur wenn die Größenordnung im Häppchen erklärt wurde).',
@@ -576,8 +578,8 @@ export function lessonVariety(skill: Skill, stageIndex: number, lessonIndex: num
 - Gib "style": "sprint" an (KEIN "hook").
 - Feld "bites": genau 3 klare, vollständige Theorie-Abschnitte OHNE "check" (je ~60–90 Wörter, mit mindestens einer Studyflix-Grafik), die JEDEN neuen Begriff und Zusammenhang der Lektion sauber erklären, bevor die Aufgaben beginnen. Ein konkretes "example" rundet die Theorie ab.`
       : skill.mini
-        ? `LEKTIONS-STIL: "style": "classic" (4 fundierte, bildhafte Theorie-Häppchen → anschauliches Beispiel → direkt anspruchsvolles Anwenden, immer erst Theorie). Gib "style": "classic" an (KEIN "hook").`
-        : `LEKTIONS-STIL: "style": "classic" (3–4 gut merkbare Theorie-Häppchen → anschauliches Beispiel → gestuftes Üben, immer erst Theorie). Gib "style": "classic" an (KEIN "hook").`;
+        ? `LEKTIONS-STIL: "style": "classic" (kurzes Alltags-"hook" → 3–4 bildhafte Theorie-Häppchen direkt verzahnt mit kleinen Übungen ("afterBite": 0/1) → Beispiel → Transfer-Aufgaben).`
+        : `LEKTIONS-STIL: "style": "classic" (kurzes Alltags-"hook" → 3–4 kompakte Theorie-Häppchen direkt verzahnt mit Übungen ("afterBite": 0/1) → Beispiel → Transfer).`;
 
   const parts = [
     `ABWECHSLUNG & KREATIVITÄT BEI DEN AUFGABEN (${skill.domain} · Bogen „${arc.name}“):`,

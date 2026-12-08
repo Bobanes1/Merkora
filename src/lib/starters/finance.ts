@@ -23,6 +23,17 @@ export function buildFinanceSkill(now: number): Skill {
           topic: 'Aktien & ETFs',
           intro: 'Warum stecken viele Einsteiger den Großteil in einen Welt-ETF statt alles in nur eine Firma?',
           style: 'classic',
+          hook: {
+            title: 'Erst einschätzen: Ein Boot oder eine Flotte?',
+            text: 'Stell dir vor, ein bekannter Konzern meldet überraschend Insolvenz an (-95 %). Wo trifft dich derselbe Verlust von 1 Firma deutlich weniger hart?',
+            check: {
+              type: 'choice',
+              q: 'Was schützt dein Erspartes besser vor einem einzelnen Firmen-Crash?',
+              options: ['Alles in die beliebteste Top-Aktie', 'Ein breit gestreuter Welt-ETF über ~1.400 Firmen'],
+              correct: 1,
+              why: 'Bei 1.400 Firmen macht eine einzelne Pleite weniger als 0,1 % des Depots aus.',
+            },
+          },
           bites: [
             {
               title: 'Einzelnes Boot oder ganze Flotte?',
@@ -80,6 +91,7 @@ export function buildFinanceSkill(now: number): Skill {
           tasks: [
             {
               type: 'classify',
+              afterBite: 0,
               prompt: 'Ordne die Merkmale richtig zu: Einzelaktie oder Welt-ETF?',
               groups: ['Einzelaktie', 'Welt-ETF'],
               items: [

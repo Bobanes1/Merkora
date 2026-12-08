@@ -102,6 +102,7 @@ export function buildLogicSkill(now: number): Skill {
           tasks: [
             {
               type: 'calc',
+              afterBite: 0,
               problem: 'Rechne die Binärzahl `10110` ins Dezimalsystem um.',
               answer: { type: 'number', value: '22', tolerance: 0 },
               hints: ['Die Stellenwerte von links nach rechts sind 16, 8, 4, 2, 1.'],

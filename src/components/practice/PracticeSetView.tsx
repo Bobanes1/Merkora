@@ -1,15 +1,15 @@
 import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { diagramHtml, PALETTES, renderDiagram } from '../../lib/diagram';
-import { useResolvedTheme } from '../../lib/theme';
+import { diagramHtml } from '../../lib/diagram';
 import { playUi } from '../../lib/uiSound';
-import { computeSessionStats, extractCalcUnit, lessonProgressPct, pipReactionFor } from '../../lib/practiceFlow';
+import { computeSessionStats, extractCalcUnit, pipReactionFor } from '../../lib/practiceFlow';
+import { buildLessonTimeline } from '../../lib/lessonTimeline';
 import { CardContent } from '../CardContent';
 import { CodeEditor } from '../CodeEditor';
 import { Confetti, Mascot } from '../Mascot';
 import { Markdown } from '../Markdown';
 import { JavaSetup } from '../JavaSetup';
-import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconImage, IconPause, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconSpeakerOff, IconStar, IconTarget } from '../Icons';
+import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconImage, IconPlay, IconPlus, IconSparkle, IconStar, IconTarget } from '../Icons';
 import { useLearnFocus } from '../../lib/learnFocus';
 import { Lab } from '../labs/Labs';
 import { matchChemistryLabForTopic } from '../../lib/chemistryLab';
@@ -19,19 +19,16 @@ import { matchModel3DForTopic } from '../../lib/models3d';
 import { matchPhysicsLabForTopic } from '../../lib/physicsSim';
 import { matchTimelineLabForTopic } from '../../lib/timelines';
 import { completeJson, gradeAnswer, hasKey } from '../../lib/ai';
-import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
-import { useLiveSpeechHighlight } from '../useLiveSpeechHighlight';
-import { biteSpeechParts } from '../../lib/speechText';
 import { gapCheckPrompt, parseGapCheck } from '../../lib/tasks';
-import { openExternal } from '../../lib/desktop';
 import { buildHarness, harnessOffset, localJava, mapErrors, parseResults, runJavaLocal, runJavaOnline, type RunResult, type TestResult } from '../../lib/javaRun';
-import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, LESSON_FORMAT_META, nextOpen, parseHarder, parseSingleFigure, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, parseSimplerBite, simplerBitePrompt, simplerPrompt, visualForSectionPrompt, VISUAL_STYLE_OPTIONS, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeFigure, type PracticeSet, type ProblemProgress } from '../../lib/practice';
+import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, nextOpen, parseHarder, parseSingleFigure, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, simplerPrompt, visualForSectionPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeFigure, type PracticeSet, type ProblemProgress } from '../../lib/practice';
 import { setSettings, useStore } from '../../lib/store';
 import { CaseTaskView, ClassifyTaskView, ClozeTaskView, MultiTaskView, OrderTaskView } from './ActiveTasks';
 import { MusicTaskView } from './MusicTask';
 import { WebCodeTask } from './WebCodeTask';
 import { BuildFigure, ProgramView, ScoreView, SketchView, SyntaxView, TablesView } from './Visuals';
 import { EstimateTaskView, LabelTaskView, RoleplayTaskView, ExplainTaskView, ScenarioTaskView, SheetTaskView, SpotErrorTaskView } from './MoreTasks';
+import { BrilliantLessonView } from './BrilliantLessonView';
 
 const LazyLabMissionRunner = lazy(() => import('../LabMissionRunner').then((m) => ({ default: m.LabMissionRunner })));
 
@@ -71,16 +68,29 @@ export type SetHost = {
 /** Shared by all task views: progress of this task, saving it, going on. */
 export type TaskCtx = { set: PracticeSet; i: number; prog: ProblemProgress; host: SetHost; onNext: () => void; isLast: boolean; streak?: number; isBoss?: boolean };
 
-type Phase = 'learn' | 'example' | 'practice';
 const READ_ALL_KEY = 'merkora.readAll';
+
+export type PracticeSetViewProps = {
+  set: PracticeSet;
+  host: SetHost;
+  head?: ReactNode;
+  onDone?: ReactNode;
+  guided?: boolean;
+  focus?: boolean;
+  onBack?: () => void;
+  backLabel?: string;
+  lessonTitle?: string;
+  lessonNote?: string;
+  onLessonNote?: (val: string) => void;
+};
 
 /**
  * A practice set: explanation, worked example, labs, then the tasks one after another.
- * `guided` (skill lessons): always starts with theory – classic (bites → example → practice)
- * or sprint (compact multi-section overview → practice).
+ * `guided` (skill lessons): renders in distraction-free Brilliant-style timeline (`BrilliantLessonView`)
+ * unless switched to „Alles auf einmal“.
  * `focus`: focus mode for the tasks (stage tests, reviews).
  */
-export function PracticeSetView({ set, host, head, onDone, guided, focus }: { set: PracticeSet; host: SetHost; head?: ReactNode; onDone?: ReactNode; guided?: boolean; focus?: boolean }) {
+export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack, backLabel, lessonTitle, lessonNote, onLessonNote }: PracticeSetViewProps) {
   const tasks = taskList(set);
   // n = core tasks (for „x von y gelöst“ and finishing); total = all, also extra tasks Pip added
   const n = problemCount(set);
@@ -106,7 +116,6 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
     }
   };
   const bites = guided ? bitesFrom(set) : [];
-  const isSprint = !!guided && set.style === 'sprint';
   const effectiveLabs: LabSpec[] = (() => {
     const extras: LabSpec[] = [];
     if (!set.labs.some((l) => l.type === 'model3d')) {
@@ -153,39 +162,27 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
     }
     return extras.length ? [...extras, ...set.labs] : set.labs;
   })();
-  const biteFigIdx = new Set(bites.map((b) => b.figure).filter((n): n is number => n !== undefined && !!set.figures?.[n]));
+  const biteFigIdx = new Set([
+    ...bites.map((b) => b.figure),
+    ...(set.hook?.figure !== undefined ? [set.hook.figure] : []),
+  ].filter((n): n is number => n !== undefined && !!set.figures?.[n]));
   const extraFigures = (set.figures ?? []).filter((_, idx) => !biteFigIdx.has(idx));
   const hasExample = !!(set.example || extraFigures.length || set.score || set.sketch || set.syntax?.length || set.tables?.length || set.program || effectiveLabs.length);
-  const order: Phase[] = isSprint
-    ? [...(bites.length || hasExample ? (['learn'] as Phase[]) : []), 'practice']
-    : [...(bites.length ? (['learn'] as Phase[]) : []), ...(hasExample ? (['example'] as Phase[]) : []), 'practice'];
-  const started = set.progress.some((p) => p.solved || p.tries > 0 || p.shown);
-  const savedPhase = set.phase && set.phase !== 'try' ? set.phase : undefined;
-  const [phase, setPhaseState] = useState<Phase>(() => (savedPhase && order.includes(savedPhase) ? savedPhase : started ? 'practice' : order[0] ?? 'practice'));
   const g = !!guided && !readAll;
-  const setPhase = (p: Phase) => {
-    setPhaseState(p);
-    host.updateSet?.({ phase: p });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-  const [focusOn, setFocus] = useLearnFocus((g && phase === 'practice') || (!guided && !!focus));
+  const [focusOn, setFocus] = useLearnFocus(g || (!guided && !!focus));
   const [sheet, setSheet] = useState(false);
   const [missionOpen, setMissionOpen] = useState(false);
   const matchedMission = matchLabMissionForTopic(set.topic);
   const t = tasks[i];
   const arch = t ? TASK_ARCHETYPE[t.type] ?? { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' } : null;
-  const fmt = set.format ?? (isSprint ? 'sprint' : undefined);
-  const fmtMeta = fmt ? LESSON_FORMAT_META[fmt] : null;
   const bossIdx = typeof set.bossIndex === 'number' && set.bossIndex < n ? set.bossIndex : guided && n >= 4 ? n - 1 : -1;
   const isBoss = i === bossIdx;
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
-  const [biteIdx, setBiteIdx] = useState(() => Math.max(0, Math.min(set.bite ?? 0, Math.max(0, bites.length - 1))));
   useEffect(() => {
-    setBiteIdx(Math.max(0, Math.min(set.bite ?? 0, Math.max(0, bites.length - 1))));
     setStreak(0);
     setBestStreak(0);
-  }, [set.id, bites.length]);
+  }, [set.id]);
   // Track newly solved tasks to trigger floating +XP combo popups & station spark bursts
   const [xpPop, setXpPop] = useState<{ id: number; xp: number; combo: number; boss: boolean } | null>(null);
   const [burstIdx, setBurstIdx] = useState<number | null>(null);
@@ -225,14 +222,6 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
     },
   };
   const sessionStats = computeSessionStats(set, bestStreak);
-  const progressPct = lessonProgressPct({
-    phase: g ? phase : 'practice',
-    biteIdx,
-    biteCount: bites.length,
-    hasExample,
-    solved: done,
-    totalTasks: n,
-  });
   // „Weiter“: to the next task still open (passing solved and skipped ones); when none is left the lesson is through
   const settled = settledCount(set);
   const goNext = () => {
@@ -243,9 +232,51 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
   };
   const ctx: TaskCtx = { set, i, prog: set.progress[i] ?? { tries: 0, hints: 0 }, host: trackedHost, onNext: goNext, isLast: nextOpen(set, i) === null, streak, isBoss };
 
-  // keys in focus mode: Enter = check / go on (Strg+Enter in text fields), ← → = other task, Esc = leave
+  const renderTaskNode = (idx: number, taskCtx: TaskCtx) => {
+    const task = tasks[idx];
+    if (!task) return null;
+    const key = `${set.id}-${idx}`;
+    switch (task.type) {
+      case 'calc':
+        return <CalcTask key={key} ctx={taskCtx} p={task} />;
+      case 'code':
+        return task.lang && task.lang !== 'java' ? (
+          <WebCodeTask key={key} ctx={taskCtx} p={task} />
+        ) : (
+          <CodeTask key={key} ctx={taskCtx} p={task} />
+        );
+      case 'order':
+        return <OrderTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'classify':
+        return <ClassifyTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'cloze':
+        return <ClozeTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'multi':
+        return <MultiTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'case':
+        return <CaseTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'music':
+        return <MusicTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'estimate':
+        return <EstimateTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'label':
+        return <LabelTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'sheet':
+        return <SheetTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'scenario':
+        return <ScenarioTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'roleplay':
+        return <RoleplayTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'explain':
+        return <ExplainTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'spotError':
+        return <SpotErrorTaskView key={key} ctx={taskCtx} task={task} />;
+    }
+  };
+
+  // keys in focus mode (non-Brilliant view): Enter = check / go on, ← → = other task, Esc = leave
   useEffect(() => {
-    if (!focusOn) return;
+    if (!focusOn || g) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const el = e.target as HTMLElement;
@@ -269,7 +300,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focusOn, sheet, total, setFocus]);
+  }, [focusOn, g, sheet, total, setFocus]);
 
   const focusTools = (
     <div className="focus-tools">
@@ -361,21 +392,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
         </small>
       )}
       <div key={`${set.id}-${i}`} className="task-stage-body">
-        {t?.type === 'calc' && <CalcTask key={set.id + i} ctx={ctx} p={t} />}
-        {t?.type === 'code' && (t.lang && t.lang !== 'java' ? <WebCodeTask key={set.id + i} ctx={ctx} p={t} /> : <CodeTask key={set.id + i} ctx={ctx} p={t} />)}
-        {t?.type === 'order' && <OrderTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'classify' && <ClassifyTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'cloze' && <ClozeTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'multi' && <MultiTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'case' && <CaseTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'music' && <MusicTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'estimate' && <EstimateTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'label' && <LabelTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'sheet' && <SheetTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'scenario' && <ScenarioTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'roleplay' && <RoleplayTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'explain' && <ExplainTaskView key={set.id + i} ctx={ctx} task={t} />}
-        {t?.type === 'spotError' && <SpotErrorTaskView key={set.id + i} ctx={ctx} task={t} />}
+        {renderTaskNode(i, ctx)}
       </div>
       {settled === n && (onDone ?? <p className="form-ok">{done === n ? 'Alle Aufgaben gelöst – stark!' : 'Alle Aufgaben durch.'}</p>)}
       {settled === n && startDone < n && <Confetti count={50} />}
@@ -422,6 +439,11 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
   if (!g)
     return (
       <>
+        {guided && onBack && (
+          <button type="button" className="btn ghost sm" style={{ marginBottom: 8 }} onClick={onBack}>
+            ‹ {backLabel || 'Zurück'}
+          </button>
+        )}
         <section className="panel">
           {head}
           <span className={'badge ' + set.kind}>{DOMAIN_LABEL[set.kind] ?? 'Übung'}</span>
@@ -438,105 +460,50 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
       </>
     );
 
-  const after = (p: Phase) => order[order.indexOf(p) + 1] ?? 'practice';
+  const steps = buildLessonTimeline(set, { hasExample, labCount: effectiveLabs.length });
   return (
     <>
-      <section
-        className={'panel guided-head lesson-stage-head' + (phase === 'practice' ? ' slim' : '') + (fmt ? ' lesson-fmt-' + fmt : '')}
-        style={fmtMeta ? ({ '--fmt-c': fmtMeta.colorVar } as CSSProperties) : undefined}
-      >
-        {head}
-        {phase !== 'practice' && (
-          <>
-            <div className="guided-badges">
-              <span className={'badge ' + set.kind}>{DOMAIN_LABEL[set.kind] ?? 'Übung'}</span>
-              {fmtMeta && <span className="format-pill">{fmtMeta.label}</span>}
-              {isSprint && !set.format && <span className="style-pill">Praxis-Sprint</span>}
-            </div>
-            <h2>{set.topic}</h2>
-            {set.mission && (
-              <div className="lesson-mission-brief">
-                <div className="lmb-top">
-                  <span className="lmb-role">{set.mission.role}</span>
-                  <b>{set.mission.title}</b>
-                </div>
-                <p className="lmb-setting">{set.mission.setting}</p>
-                <div className="lmb-goal">
-                  <b>Ziel:</b> {set.mission.goal}
-                </div>
-              </div>
-            )}
-          </>
+      <BrilliantLessonView
+        set={set}
+        host={host}
+        steps={steps}
+        startDone={startDone}
+        streak={streak}
+        xpPop={xpPop}
+        sessionStats={sessionStats}
+        focusOn={focusOn}
+        setFocus={setFocus}
+        onSwitchReadAll={() => switchReadAll(true)}
+        onOpenSheet={() => setSheet(true)}
+        onDone={onDone}
+        onBack={onBack}
+        backLabel={backLabel}
+        lessonTitle={lessonTitle}
+        lessonNote={lessonNote}
+        onLessonNote={onLessonNote}
+        labsNode={effectiveLabs.length || matchedMission ? labs : null}
+        hasLabs={effectiveLabs.length > 0 || !!matchedMission}
+        renderBiteCheck={(opts) => (
+          <BiteCheckView
+            key={opts.key}
+            check={opts.check}
+            done={opts.done}
+            hookMode={opts.hookMode}
+            onDone={opts.onDone}
+            actions={opts.actions}
+            onAccept={opts.onAccept}
+          />
         )}
-        {phase === 'practice' && set.mission && (
-          <div className="lesson-mission-brief compact">
-            <span className="lmb-role">{set.mission.role}</span>
-            <b>{set.mission.title}</b>
-            <span className="muted small">· Ziel: {set.mission.goal}</span>
-          </div>
-        )}
-        <div className="lesson-top-row">
-          <ol className="phase-steps" aria-label="Ablauf der Lektion">
-            {order.map((p, k) => (
-              <li key={p} className={p === phase ? 'on' : order.indexOf(phase) > k ? 'done' : ''}>
-                <button type="button" onClick={() => setPhase(p)} aria-current={p === phase ? 'step' : undefined}>
-                  <span>{order.indexOf(phase) > k ? <IconCheck size={12} /> : k + 1}</span> {phaseLabel(p, isSprint)}
-                </button>
-              </li>
-            ))}
-          </ol>
-          <div className="lesson-metrics" style={{ position: 'relative' }}>
-            {streak >= 2 && (
-              <span key={`st-${streak}`} className="lesson-streak-pill" title="Fehlerfreie Serie in Folge">
-                🔥 {streak}× Serie
-              </span>
-            )}
-            <span className="lesson-xp-pill" title="In dieser Lektion gesammelte XP">
-              +{sessionStats.earnedXp} XP
-            </span>
-            {xpPop && (
-              <span key={xpPop.id} className={`xp-float-pop${xpPop.boss ? ' boss' : ''}`} aria-hidden="true">
-                +{xpPop.xp} XP{xpPop.boss ? ' · ★ Finale!' : xpPop.combo >= 3 ? ` · ${xpPop.combo}× Serie` : ''}
-              </span>
-            )}
-            {phase === 'practice' ? (
-              focusTools
-            ) : (
-              <button type="button" className="link-btn small" onClick={() => switchReadAll(true)}>
-                Alles auf einmal
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="lesson-progress-track" aria-hidden="true">
-          <div className="lesson-progress-fill" style={{ width: `${progressPct}%` }} />
-        </div>
-      </section>
-      {phase === 'learn' &&
-        (isSprint ? (
-          <SprintOverview set={set} bites={bites} host={host} hasExample={hasExample} labs={labs} onDone={() => setPhase('practice')} />
-        ) : (
-          <BitesView set={set} bites={bites} host={host} hasExample={hasExample} onBiteChange={setBiteIdx} onDone={() => setPhase(after('learn'))} onSkip={() => setPhase('practice')} />
-        ))}
-      {phase === 'example' && (
-        <>
-          <div className="phase-skip">
-            <button type="button" className="btn ghost sm" onClick={() => setPhase('practice')}>
-              Weiter zu den Aufgaben <IconChevron size={14} />
-            </button>
-          </div>
-          <section className="panel phase-panel">
-            <Explanation set={set} host={host} hideText skipFigures={biteFigIdx} />
-          </section>
-          {labs}
-          <div className="phase-next">
-            <button type="button" className="btn primary" onClick={() => setPhase('practice')}>
-              Jetzt selbst üben <IconChevron size={15} />
-            </button>
-          </div>
-        </>
-      )}
-      {phase === 'practice' && taskBox}
+        renderFigures={(figs, onSave) => <Figures figures={figs} onSaveCard={onSave} />}
+        renderExplanation={() => <Explanation set={set} host={host} hideText skipFigures={biteFigIdx} />}
+        renderTask={(idx, taskCtx) => renderTaskNode(idx, taskCtx)}
+        taskMeta={(idx, boss) => {
+          const tk = tasks[idx];
+          const a = tk ? TASK_ARCHETYPE[tk.type] ?? { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' } : { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' };
+          return { ...a, level: tk?.level, colorVar: boss ? 'var(--c4)' : a.colorVar };
+        }}
+        levelNames={LEVEL_NAME}
+      />
       {sheet &&
         createPortal(
         <div className="cheat-backdrop" onClick={() => setSheet(false)}>
@@ -588,9 +555,6 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus }: { se
 }
 
 const LEVEL_NAME: Record<number, string> = { 1: 'leicht', 2: 'mittel', 3: 'schwer' };
-
-const phaseLabel = (p: Phase, sprint: boolean) =>
-  p === 'learn' ? (sprint ? 'Überblick' : 'Verstehen') : p === 'example' ? 'Beispiel' : 'Üben';
 
 type CheckActions = { pick?: (j: number) => void; primary?: () => void };
 
@@ -979,362 +943,6 @@ function BiteCallouts({ bite }: { bite: Bite }) {
         </div>
       )}
     </div>
-  );
-}
-
-/** Compact overview card for `sprint` lessons: full explanation without intermediate checks + optional example, then straight to tasks. */
-function SprintOverview({ set, bites, host, hasExample, labs, onDone }: { set: PracticeSet; bites: Bite[]; host: SetHost; hasExample: boolean; labs: ReactNode; onDone: () => void }) {
-  const canSpeak = useCanSpeak();
-  const [speaking, setSpeaking] = useState(false);
-  const cardRef = useRef<HTMLElement>(null);
-  const speechScope = `sprint-${set.id}`;
-  useLiveSpeechHighlight(cardRef, speechScope);
-  useEffect(() => () => stopSpeaking(), []);
-  const toggleSpeak = () => {
-    if (speaking) {
-      stopSpeaking();
-      setSpeaking(false);
-      return;
-    }
-    setSpeaking(true);
-    speak(
-      bites.flatMap((b) => biteSpeechParts(b)),
-      () => setSpeaking(false),
-      { scope: speechScope },
-    );
-  };
-  const shownFigs = new Set<number>();
-  const biteFigures = bites.map((b) => {
-    if (b.figure === undefined || !set.figures?.[b.figure] || shownFigs.has(b.figure)) return null;
-    shownFigs.add(b.figure);
-    return set.figures[b.figure];
-  });
-  return (
-    <>
-      <section ref={cardRef} className="panel bite-card">
-        <div className="bite-dots">
-          <span className="muted small">Kompakt-Theorie · danach direkt üben</span>
-          {canSpeak && (
-            <button type="button" className={'btn sm bite-skip ' + (speaking ? 'primary' : 'ghost')} onClick={toggleSpeak}>
-              {speaking ? <IconSpeakerOff size={14} /> : <IconSpeaker size={14} />} {speaking ? 'Stopp' : 'Anhören'}
-            </button>
-          )}
-        </div>
-        {bites.map((b, k) => (
-          <div key={k} className="sprint-bite" style={{ animationDelay: `${Math.min(0.45, k * 0.09).toFixed(2)}s` }}>
-            {b.title && (
-              <h3>
-                <CardContent text={b.title} className="inline" />
-              </h3>
-            )}
-            <div className="md bite-text">
-              <Markdown text={b.text} />
-            </div>
-            <BiteCallouts bite={b} />
-            {biteFigures[k] && <Figures figures={[biteFigures[k]!]} />}
-          </div>
-        ))}
-        {hasExample && <Explanation set={set} host={host} hideText skipFigures={shownFigs} />}
-      </section>
-      {labs}
-      <div className="phase-next">
-        <button type="button" className="btn primary" onClick={onDone}>
-          Jetzt selbst üben <IconChevron size={15} />
-        </button>
-      </div>
-    </>
-  );
-}
-
-/** The explanation in bites: read a little, listen or simplify on demand, interact with a varied quick check, go on. */
-function BitesView({ set, bites, host, hasExample, onBiteChange, onDone, onSkip }: { set: PracticeSet; bites: Bite[]; host: SetHost; hasExample: boolean; onBiteChange?: (idx: number) => void; onDone: () => void; onSkip: () => void }) {
-  const canSpeak = useCanSpeak();
-  const [k, setK] = useState(() => Math.max(0, Math.min(set.bite ?? 0, bites.length - 1)));
-  const cardRef = useRef<HTMLElement>(null);
-  const speechScope = `bite-${set.id}-${k}`;
-  useLiveSpeechHighlight(cardRef, speechScope);
-  const [dir, setDir] = useState<'init' | 'next' | 'prev'>('init');
-  const [done, setDone] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
-  const [autoPlay, setAutoPlay] = useState(false);
-  const autoRef = useRef(false);
-  autoRef.current = autoPlay;
-  const [busySimple, setBusySimple] = useState(false);
-  const [simpleErr, setSimpleErr] = useState('');
-  const [busyVisual, setBusyVisual] = useState(false);
-  const [visualErr, setVisualErr] = useState('');
-  const [styleOpen, setStyleOpen] = useState(false);
-  const [localSimpler, setLocalSimpler] = useState<Record<number, string>>({});
-  const [hideSimpler, setHideSimpler] = useState(false);
-  const actions = useRef<CheckActions>({});
-  const b = bites[k];
-  const answered = !b?.check || done;
-  useEffect(() => () => stopSpeaking(), []);
-  const go = (to: number, keepAuto = false) => {
-    stopSpeaking();
-    setSpeaking(false);
-    if (!keepAuto) {
-      autoRef.current = false;
-      setAutoPlay(false);
-    }
-    setSimpleErr('');
-    setVisualErr('');
-    setStyleOpen(false);
-    setHideSimpler(false);
-    setDir(to >= k ? 'next' : 'prev');
-    setK(to);
-    onBiteChange?.(to);
-    setDone(false);
-    actions.current = {};
-    host.updateSet?.({ bite: to });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-  const next = () => (k < bites.length - 1 ? go(k + 1) : (stopSpeaking(), setSpeaking(false), setAutoPlay(false), onDone()));
-
-  // Studyflix Auto-Play: reads current bite aloud and advances automatically when no unanswered check blocks it
-  useEffect(() => {
-    if (!autoPlay || !b) return;
-    let cancelled = false;
-    setSpeaking(true);
-    speak(
-      biteSpeechParts(b),
-      () => {
-        if (cancelled) return;
-        setSpeaking(false);
-        if (!autoRef.current) return;
-        if (!b.check && k < bites.length - 1) {
-          window.setTimeout(() => {
-            if (!cancelled && autoRef.current) go(k + 1, true);
-          }, 420);
-        } else {
-          autoRef.current = false;
-          setAutoPlay(false);
-        }
-      },
-      { scope: speechScope },
-    );
-    return () => {
-      cancelled = true;
-      stopSpeaking();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPlay, k]);
-
-  // keys: 1–4 answer choice/tf checks, Enter reveals/submits or goes on
-  const keys = useRef({ next, answered });
-  keys.current = { next, answered };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement;
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || el.closest?.('input, textarea, select, [contenteditable="true"], .lab, .cheat-sheet')) return;
-      if (/^[1-4]$/.test(e.key)) actions.current.pick?.(Number(e.key) - 1);
-      else if (e.key === 'Enter' && el.tagName !== 'BUTTON' && el.tagName !== 'A') {
-        e.preventDefault();
-        if (keys.current.answered) keys.current.next();
-        else actions.current.primary?.();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-  if (!b) return null;
-  const fig = b.figure !== undefined ? set.figures?.[b.figure] : undefined;
-  const simplerText = b.simpler ?? localSimpler[k];
-  const toggleSpeak = () => {
-    if (speaking || autoPlay) {
-      autoRef.current = false;
-      setAutoPlay(false);
-      stopSpeaking();
-      setSpeaking(false);
-      return;
-    }
-    setSpeaking(true);
-    speak(biteSpeechParts(b), () => setSpeaking(false), { scope: speechScope });
-  };
-  const toggleAutoPlay = () => {
-    if (autoPlay) {
-      autoRef.current = false;
-      setAutoPlay(false);
-      stopSpeaking();
-      setSpeaking(false);
-    } else {
-      setAutoPlay(true);
-    }
-  };
-  const simplifyBite = async () => {
-    setBusySimple(true);
-    setSimpleErr('');
-    try {
-      const p = simplerBitePrompt(set.topic, b, host.level);
-      const txt = parseSimplerBite(await completeJson(p.system, p.user, p.maxTokens));
-      if (!txt) throw new Error('Die KI hat keine einfachere Erklärung geliefert. Bitte nochmal versuchen.');
-      setLocalSimpler((cur) => ({ ...cur, [k]: txt }));
-      setHideSimpler(false);
-      if (set.bites?.[k] && host.updateSet) {
-        host.updateSet({ bites: set.bites.map((x, j) => (j === k ? { ...x, simpler: txt } : x)) });
-      }
-    } catch (e) {
-      setSimpleErr((e as Error).message);
-    } finally {
-      setBusySimple(false);
-    }
-  };
-  const visualizeBite = async (style = 'auto') => {
-    if (!host.updateSet) return;
-    setBusyVisual(true);
-    setVisualErr('');
-    setStyleOpen(false);
-    try {
-      const p = visualForSectionPrompt(set.topic, set.kind, b.title || `Abschnitt ${k + 1}`, b.text, style, host.level);
-      const created = parseSingleFigure(await completeJson(p.system, p.user, p.maxTokens));
-      if (!created) throw new Error('Die KI hat gerade keine gültige Grafik geliefert. Bitte nochmal versuchen.');
-      const nextFigs = [...(set.figures ?? [])];
-      let targetIdx = b.figure;
-      if (targetIdx !== undefined && targetIdx < nextFigs.length) {
-        nextFigs[targetIdx] = created;
-      } else {
-        targetIdx = nextFigs.length;
-        nextFigs.push(created);
-      }
-      const baseBites = set.bites?.length ? set.bites : bites;
-      const nextBites = baseBites.map((x, j) => (j === k ? { ...x, figure: targetIdx } : x));
-      host.updateSet({ figures: nextFigs, bites: nextBites });
-    } catch (e) {
-      setVisualErr((e as Error).message);
-    } finally {
-      setBusyVisual(false);
-    }
-  };
-  const saveBiteFigureCard = (f: PracticeFigure) =>
-    host.saveCard(b.title || set.topic, `${f.caption ? `<p>${esc(f.caption)}</p>` : ''}${diagramHtml(f.diagram)}`, true);
-  return (
-    <section ref={cardRef} className={`panel bite-card bite-anim${dir !== 'init' ? ` anim-${dir}` : ''}`} key={k}>
-      {bites.length > 1 && (
-        <div className="story-bars bite-story-bars" role="tablist" aria-label="Lektions-Schritte">
-          {bites.map((bt, j) => (
-            <button
-              key={j}
-              type="button"
-              role="tab"
-              aria-selected={j === k}
-              title={bt.title ? `${j + 1}. ${bt.title}` : `Theorie ${j + 1}`}
-              className={`story-bar${j < k ? ' done' : j === k ? ' now' : ''}${autoPlay && j === k ? ' playing' : ''}`}
-              onClick={() => go(j)}
-            />
-          ))}
-        </div>
-      )}
-      <div className="bite-dots">
-        <span className="muted small">
-          Story-Karte {k + 1} von {bites.length}
-        </span>
-        <button type="button" className="link-btn small bite-skip" onClick={() => (stopSpeaking(), setAutoPlay(false), onSkip())} title="Erklärung überspringen – direkt zu den Aufgaben">
-          Kenn ich schon – direkt üben ›
-        </button>
-      </div>
-      {b.title && (
-        <h3 className="bite-title">
-          <CardContent text={b.title} className="inline" />
-        </h3>
-      )}
-      <div className={`bite-body${fig ? ' has-fig' : ''}`}>
-        {fig && (
-          <div className="bite-visual">
-            <Figures figures={[fig]} onSaveCard={saveBiteFigureCard} />
-          </div>
-        )}
-        <div className="bite-prose">
-          <div className="md bite-text">
-            <Markdown text={b.text} />
-          </div>
-          <BiteCallouts bite={b} />
-        </div>
-      </div>
-      {(canSpeak || hasKey() || simplerText) && (
-        <div className="bite-tools">
-          {canSpeak && bites.length > 1 && (
-            <button type="button" className={'btn sm ' + (autoPlay ? 'primary' : 'outline')} onClick={toggleAutoPlay} title="Erklärfilm-Modus: vorlesen und automatisch zur nächsten Story-Karte blättern">
-              {autoPlay ? <IconPause size={14} /> : <IconPlay size={14} />} {autoPlay ? 'Pause' : 'Auto-Play'}
-            </button>
-          )}
-          {canSpeak && !autoPlay && (
-            <button type="button" className={'btn sm ' + (speaking ? 'primary' : 'ghost')} onClick={toggleSpeak} title="Dieses Häppchen vorlesen lassen">
-              {speaking ? <IconSpeakerOff size={14} /> : <IconSpeaker size={14} />} {speaking ? 'Stopp' : 'Anhören'}
-            </button>
-          )}
-          {simplerText ? (
-            <button type="button" className="btn ghost sm" onClick={() => setHideSimpler((h) => !h)}>
-              <IconSparkle size={14} /> {hideSimpler ? 'Einfache Version zeigen' : 'Einfache Version ausblenden'}
-            </button>
-          ) : (
-            hasKey() && (
-              <button type="button" className="btn ghost sm" onClick={() => void simplifyBite()} disabled={busySimple} title="Genau diesen Abschnitt noch einfacher erklären lassen">
-                <IconSparkle size={14} /> {busySimple ? 'Pip erklärt es einfacher …' : 'Noch einfacher'}
-              </button>
-            )
-          )}
-          {hasKey() && host.updateSet && !fig && (
-            <button type="button" className="btn outline sm" onClick={() => void visualizeBite('auto')} disabled={busyVisual} title="Zu diesem Abschnitt ein passendes Schaubild zeichnen lassen">
-              <IconImage size={14} /> {busyVisual ? 'Grafik wird gezeichnet …' : 'Grafik zeigen'}
-            </button>
-          )}
-          {hasKey() && host.updateSet && fig && (
-            <button type="button" className="btn ghost sm" onClick={() => setStyleOpen((o) => !o)} disabled={busyVisual} title="Grafik in einem anderen Stil neu erstellen">
-              <IconImage size={14} /> {busyVisual ? 'Zeichne neu …' : 'Andere Grafik'}
-            </button>
-          )}
-          {simpleErr && <span className="form-error small">{simpleErr}</span>}
-          {visualErr && <span className="form-error small">{visualErr}</span>}
-        </div>
-      )}
-      {styleOpen && hasKey() && host.updateSet && (
-        <div className="visual-style-bar" role="group" aria-label="Darstellungsform wählen">
-          <small className="muted">Stil wählen:</small>
-          {VISUAL_STYLE_OPTIONS.map((opt) => (
-            <button key={opt.id} type="button" className="btn outline sm" disabled={busyVisual} onClick={() => void visualizeBite(opt.id)}>
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {simplerText && !hideSimpler && (
-        <div className="bite-callout simpler">
-          <span className="bite-callout-head">Noch einfacher erklärt</span>
-          <div className="md">
-            <Markdown text={simplerText} />
-          </div>
-        </div>
-      )}
-      {b.check && (
-        <BiteCheckView
-          key={k}
-          check={b.check}
-          done={done}
-          onDone={() => setDone(true)}
-          actions={actions}
-          onAccept={(ans) =>
-            set.bites?.[k]?.check?.type === 'gap' &&
-            host.updateSet?.({ bites: set.bites.map((x, j) => (j === k && x.check?.type === 'gap' ? { ...x, check: { ...x.check, answer: [...x.check.answer, ans] } } : x)) })
-          }
-        />
-      )}
-      <div className="row-gap bite-nav">
-        {k > 0 && (
-          <button type="button" className="btn ghost sm" onClick={() => go(k - 1)}>
-            ‹ Zurück
-          </button>
-        )}
-        <span className="grow" />
-        {!answered && (
-          <button type="button" className="btn ghost sm" onClick={next}>
-            Überspringen
-          </button>
-        )}
-        <button type="button" className="btn primary" onClick={next} disabled={!answered}>
-          {k < bites.length - 1 ? 'Weiter' : hasExample ? 'Weiter zum Beispiel' : 'Jetzt selbst üben'} <IconChevron size={15} />
-        </button>
-      </div>
-    </section>
   );
 }
 

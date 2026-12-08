@@ -56,6 +56,17 @@ export function buildSqlMini(now: number): Skill {
               topic: 'SELECT & WHERE',
               intro: 'Mit `SELECT spalten FROM tabelle WHERE bedingung;` fragst du relationale Datenbanken ab.',
               style: 'classic',
+              hook: {
+                title: 'Erst tippen: Wie findest du in 10.000 Zeilen nur „Informatik“?',
+                text: 'Eine Tabelle `kurse` enthält hunderte Studiengänge. Welche SQL-Klausel filtert genau die Zeilen heraus, die eine Bedingung erfüllen?',
+                check: {
+                  type: 'choice',
+                  q: 'Welche SQL-Klausel wählt nur passende *Zeilen* aus?',
+                  options: ['FROM', 'WHERE', 'ORDER BY'],
+                  correct: 1,
+                  why: '`FROM` nennt die Tabelle, `WHERE` filtert die Zeilen und `ORDER BY` sortiert nur das Ergebnis!',
+                },
+              },
               bites: [
                 {
                   title: 'Tabellen wie Excel-Blätter mit Bauplan',
@@ -108,6 +119,7 @@ export function buildSqlMini(now: number): Skill {
                 },
                 {
                   type: 'cloze',
+                  afterBite: 1,
                   prompt: 'Ergänze die fehlenden SQL-Schlüsselwörter.',
                   text: 'SELECT name {{1}} kurse {{2}} fach = \'Mathe\';',
                   gaps: [['FROM'], ['WHERE']],
