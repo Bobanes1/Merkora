@@ -267,3 +267,26 @@ export function timelineProgressPct(
   const doneCount = steps.filter((s) => stepStatus(s, set, seen) !== 'open').length;
   return Math.max(0, Math.min(100, Math.round((doneCount / steps.length) * 100)));
 }
+
+/**
+ * Determines whether a bite's mini-check should be shown:
+ * - Discovery hooks (`kind === 'hook'`) keep their puzzle/poll check.
+ * - Concept/theory slides suppress redundant `tf` ("Stimmt oder Irrtum?") checks,
+ *   and also suppress any bite check when a practice task immediately follows (`nextStep.kind === 'task'`).
+ */
+export function shouldShowBiteCheck(step: LessonStep | undefined, nextStep?: LessonStep): boolean {
+  if (!step || (step.kind !== 'hook' && step.kind !== 'concept')) return false;
+  const chk = step.bite.check;
+  if (!chk) return false;
+  if (step.kind === 'hook') return true;
+  if (chk.type === 'tf') return false;
+  if (nextStep?.kind === 'task') return false;
+  return true;
+}
+
+/** Returns the active mini-check for a step if `shouldShowBiteCheck` allows it, else `undefined`. */
+export function activeBiteCheck(step: LessonStep | undefined, nextStep?: LessonStep) {
+  return shouldShowBiteCheck(step, nextStep) && (step?.kind === 'hook' || step?.kind === 'concept')
+    ? step.bite.check
+    : undefined;
+}

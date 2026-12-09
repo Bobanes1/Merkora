@@ -11,6 +11,8 @@ export type Todo = {
   text: string;
   /** YYYY-MM-DD (optional) */
   due?: string;
+  /** YYYY-MM-DD when pinned to „Heute“ ("My Day"), independent of future due dates. */
+  myDay?: string;
   deckId?: string;
   skillId?: string;
   examId?: string;
@@ -48,11 +50,19 @@ const LABELS: Record<TodoGroupId, string> = {
   done: 'Erledigt',
 };
 
+/** True when the open to-do belongs to „Heute“ (either explicitly pinned via `myDay` or due today/overdue). */
+export function isInToday(t: Todo, today = dayKey(Date.now())): boolean {
+  if (t.doneAt) return false;
+  return t.myDay === today || Boolean(t.due && t.due <= today);
+}
+
 export function todoGroup(t: Todo, now = Date.now()): TodoGroupId {
   if (t.doneAt) return 'done';
-  if (!t.due) return 'nodate';
   const today = dayKey(now);
-  return t.due < today ? 'overdue' : t.due === today ? 'today' : 'soon';
+  if (t.due && t.due < today) return 'overdue';
+  if (t.myDay === today || t.due === today) return 'today';
+  if (t.due) return 'soon';
+  return 'nodate';
 }
 
 /** Open to-dos by urgency (overdue, today, soon by date, without date), checked-off ones last – only non-empty groups. */

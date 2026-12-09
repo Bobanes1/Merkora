@@ -1,10 +1,17 @@
 /**
- * Reading aloud:
- * - On Desktop: 100% local Offline Neural-TTS (Piper ONNX voices) with sentence chunking,
- *   lookahead pre-fetching, WAV caching, instant process cancellation (zero freezes), and live speech progress state.
- * - On Android / Web: silent fallback to device SpeechSynthesis when Piper is not available.
+ * Unified 4-tier Text-to-Speech pipeline:
+ * 1. Optional Studio AI TTS (OpenAI / Gemini) with persistent IndexedDB audio cache (highest fidelity for languages)
+ * 2. Desktop: Local Offline Neural-TTS (Piper ONNX) with native `--length_scale`, lookahead pre-fetch & disk cache
+ * 3. Browser: Local Offline Neural-TTS (Piper WASM in OPFS via lazy-loaded `@diffusionstudio/vits-web`)
+ * 4. System fallback: Web SpeechSynthesis without cross-language voice mismatches (e.g. never German Hedda for Spanish)
  */
 import { useEffect, useState } from 'react';
+import {
+  aiTtsModeOf,
+  detectAiTtsProvider,
+  shouldUseAiTts,
+  synthesizeAiSpeechUrl,
+} from './aiTts';
 import {
   isAndroid,
   isDesktop,
@@ -16,16 +23,32 @@ import {
   ttsUninstallAll,
   type TtsProgress,
   type TtsStatus,
+  type TtsVoiceInfo,
 } from './desktop';
 import {
+  bcp47ForLang,
   detectSpeechLang,
+  hasMatchingSystemVoice,
+  LANG_LABELS,
   pickBestSystemVoice,
   pickPiperVoiceForLang,
   scoreSystemVoice,
   type SpeechLang,
 } from './speechLang';
-import { getState } from './store';
+import { getState, useStore } from './store';
 import { splitSpeechSentences } from './ttsHighlight';
+import {
+  clearWebWavCache,
+  getCachedWebNeuralStatus,
+  installWebNeuralVoice,
+  recommendedNeuralVoiceForLang,
+  refreshWebNeuralTts,
+  removeWebNeuralVoice,
+  synthesizeWebNeuralWavUrl,
+  uninstallAllWebNeuralTts,
+  useWebNeuralTtsStatus,
+  WEB_TTS_CATALOG,
+} from './webNeuralTts';
 
 const DESKTOP_NEURAL_ONLY = isDesktop && !isAndroid;
 const synth = !DESKTOP_NEURAL_ONLY && typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
@@ -68,7 +91,7 @@ export function useSpeechState(scope?: string): SpeechState {
   return st;
 }
 
-// ---------- reactive Piper Neural-TTS status ----------
+// ---------- reactive Piper Neural-TTS status (Desktop Tauri + Browser WASM) ----------
 let cachedStatus: TtsStatus | null = null;
 let statusLoaded = false;
 const statusListeners = new Set<() => void>();
@@ -126,7 +149,33 @@ export async function uninstallAllNeuralTts(): Promise<TtsStatus> {
   return st;
 }
 
-// ---------- system voices (mobile/web fallback only; never loaded on Desktop) ----------
+/** Installs an offline Piper neural voice on either Desktop (Tauri) or Web/PWA (Piper WASM). */
+export async function installVoiceForPlatform(voiceId: string, onProgress?: (p: TtsProgress) => void): Promise<void> {
+  if (DESKTOP_NEURAL_ONLY) {
+    await installNeuralVoice(voiceId, onProgress);
+  } else {
+    await installWebNeuralVoice(voiceId, onProgress);
+  }
+}
+
+export async function removeVoiceForPlatform(voiceId: string): Promise<void> {
+  if (DESKTOP_NEURAL_ONLY) {
+    await removeNeuralVoice(voiceId);
+  } else {
+    await removeWebNeuralVoice(voiceId);
+  }
+}
+
+export async function uninstallAllVoicesForPlatform(): Promise<void> {
+  if (DESKTOP_NEURAL_ONLY) {
+    await uninstallAllNeuralTts();
+  } else {
+    clearWebWavCache();
+    await uninstallAllWebNeuralTts();
+  }
+}
+
+// ---------- system voices (mobile/web fallback) ----------
 export function useVoices(): SpeechSynthesisVoice[] {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => synth?.getVoices() ?? []);
   useEffect(() => {
@@ -154,10 +203,126 @@ export function sortSystemVoices(voices: SpeechSynthesisVoice[]): SpeechSynthesi
   });
 }
 
+function waitForSystemVoices(maxWaitMs = 240): Promise<SpeechSynthesisVoice[]> {
+  if (!synth) return Promise.resolve([]);
+  const existing = synth.getVoices();
+  if (existing.length > 0) return Promise.resolve(existing);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      synth.removeEventListener('voiceschanged', onChange);
+      resolve(synth.getVoices());
+    };
+    const onChange = () => finish();
+    synth.addEventListener('voiceschanged', onChange);
+    window.setTimeout(finish, maxWaitMs);
+  });
+}
+
+// ---------- voice quality assessment for Language Lessons & Settings ----------
+export type VoiceTier = 'ai' | 'neural' | 'system-good' | 'system-basic' | 'missing';
+
+export type LangVoiceQuality = {
+  tier: VoiceTier;
+  engineLabel: string;
+  recommendedVoiceId: string;
+  recommendedVoiceName: string;
+  recommendedSizeMb: number;
+  canEnableAi: boolean;
+  canInstallNeural: boolean;
+};
+
+/** Evaluates how well Merkora can pronounce `lang` on this device right now. */
+export function useLangVoiceQuality(lang: SpeechLang): LangVoiceQuality {
+  const sysVoices = useVoices();
+  const desktopNeural = useNeuralTtsStatus();
+  const webNeural = useWebNeuralTtsStatus();
+  const aiMode = useStore((s) => s.data.settings.speechAiMode);
+  const provider = useStore((s) => s.data.settings.provider);
+  const chatProvider = useStore((s) => s.data.settings.chatProvider);
+  const apiKey = useStore((s) => s.apiKey);
+  const chatKey = useStore((s) => s.chatKey);
+
+  // Trigger reactivity on key changes while reading resolved provider cleanly
+  void provider;
+  void chatProvider;
+  void apiKey;
+  void chatKey;
+  const aiInfo = detectAiTtsProvider();
+  const resolvedAiMode = aiMode ?? 'languages';
+  const aiActiveForLang = Boolean(
+    aiInfo && (resolvedAiMode === 'always' || (resolvedAiMode === 'languages' && lang !== 'de')),
+  );
+  const canEnableAi = Boolean(aiInfo && resolvedAiMode === 'off');
+
+  const catalog: readonly TtsVoiceInfo[] = DESKTOP_NEURAL_ONLY
+    ? desktopNeural?.catalog ?? WEB_TTS_CATALOG
+    : webNeural.catalog;
+  const rec = recommendedNeuralVoiceForLang(lang, catalog);
+  const installedIds = DESKTOP_NEURAL_ONLY
+    ? desktopNeural?.installedVoices ?? []
+    : webNeural.installedVoices;
+  const installedMatch = pickPiperVoiceForLang(installedIds, lang, undefined, true);
+  const neuralSupported = DESKTOP_NEURAL_ONLY ? Boolean(desktopNeural?.supported) : webNeural.supported;
+
+  if (aiActiveForLang && aiInfo) {
+    return {
+      tier: 'ai',
+      engineLabel: `KI-Studio (${aiInfo.provider === 'openai' ? 'OpenAI' : 'Gemini'})`,
+      recommendedVoiceId: rec?.id ?? '',
+      recommendedVoiceName: rec?.name ?? '',
+      recommendedSizeMb: rec?.sizeMb ?? 77,
+      canEnableAi: false,
+      canInstallNeural: neuralSupported && !installedMatch,
+    };
+  }
+
+  if (installedMatch) {
+    const info = catalog.find((v) => v.id === installedMatch);
+    return {
+      tier: 'neural',
+      engineLabel: `Offline Neural (${info?.name ?? installedMatch})`,
+      recommendedVoiceId: rec?.id ?? installedMatch,
+      recommendedVoiceName: rec?.name ?? info?.name ?? installedMatch,
+      recommendedSizeMb: rec?.sizeMb ?? info?.sizeMb ?? 77,
+      canEnableAi,
+      canInstallNeural: false,
+    };
+  }
+
+  if (!DESKTOP_NEURAL_ONLY && hasMatchingSystemVoice(sysVoices, lang)) {
+    const best = pickBestSystemVoice(sysVoices, lang, undefined, false, false);
+    const sc = best ? scoreSystemVoice(best, lang) : 0;
+    const isGood = sc >= 120;
+    return {
+      tier: isGood ? 'system-good' : 'system-basic',
+      engineLabel: best ? best.name : `${LANG_LABELS[lang]} Systemstimme`,
+      recommendedVoiceId: rec?.id ?? '',
+      recommendedVoiceName: rec?.name ?? 'Neural',
+      recommendedSizeMb: rec?.sizeMb ?? 77,
+      canEnableAi,
+      canInstallNeural: neuralSupported,
+    };
+  }
+
+  return {
+    tier: 'missing',
+    engineLabel: DESKTOP_NEURAL_ONLY ? 'Offline-Stimme fehlt' : `Keine ${LANG_LABELS[lang]}-Stimme auf diesem Gerät`,
+    recommendedVoiceId: rec?.id ?? '',
+    recommendedVoiceName: rec?.name ?? 'Neural',
+    recommendedSizeMb: rec?.sizeMb ?? 77,
+    canEnableAi,
+    canInstallNeural: neuralSupported,
+  };
+}
+
 // ---------- audio playback & in-memory WAV cache ----------
 let playToken = 0;
 let activeAudio: HTMLAudioElement | null = null;
 let activeOnEnd: (() => void) | null = null;
+let activeAbort: AbortController | null = null;
 const wavUrlCache = new Map<string, string>();
 const inflightWav = new Map<string, Promise<string>>();
 
@@ -181,15 +346,16 @@ async function b64WavToUrl(b64: string): Promise<string> {
   }
 }
 
-async function fetchWavUrl(voiceId: string, text: string): Promise<string> {
-  const key = `${voiceId}\n${text}`;
+async function fetchDesktopWavUrl(voiceId: string, text: string, lengthScale?: number): Promise<string> {
+  const scaleKey = lengthScale && Math.abs(lengthScale - 1) >= 0.03 ? `@${lengthScale.toFixed(2)}` : '';
+  const key = `${voiceId}${scaleKey}\n${text}`;
   const hit = wavUrlCache.get(key);
   if (hit) return hit;
   const pending = inflightWav.get(key);
   if (pending) return pending;
 
   const job = (async () => {
-    const b64 = await ttsSpeakWavB64(voiceId, text);
+    const b64 = await ttsSpeakWavB64(voiceId, text, lengthScale);
     const url = await b64WavToUrl(b64);
     if (wavUrlCache.size >= 80) {
       const oldest = wavUrlCache.keys().next().value;
@@ -239,22 +405,31 @@ function playUrl(url: string, rate: number, token: number, onProgress?: (p: numb
   });
 }
 
-function speakSystemOne(text: string, lang: SpeechLang, rate: number, token: number, preferredURI?: string, autoLang = true): Promise<void> {
-  return new Promise((resolve) => {
-    if (!synth || token !== playToken) return resolve();
-    const all = synth.getVoices();
-    const voice = pickBestSystemVoice(
-      all,
-      lang,
-      preferredURI,
-      !autoLang || !preferredURI || (all.find((v) => v.voiceURI === preferredURI)?.lang.toLowerCase().startsWith(lang) ?? false),
-    );
+async function speakSystemOne(
+  text: string,
+  lang: SpeechLang,
+  rate: number,
+  token: number,
+  preferredURI?: string,
+  autoLang = true,
+): Promise<void> {
+  if (!synth || token !== playToken) return;
+  const all = await waitForSystemVoices();
+  if (token !== playToken) return;
+
+  const respectPreferred =
+    !autoLang || !preferredURI || (all.find((v) => v.voiceURI === preferredURI)?.lang.toLowerCase().startsWith(lang) ?? false);
+  const voice = pickBestSystemVoice(all, lang, preferredURI, respectPreferred, false);
+
+  await new Promise<void>((resolve) => {
+    if (token !== playToken) return resolve();
     const u = new SpeechSynthesisUtterance(text);
     if (voice) {
       u.voice = voice;
       u.lang = voice.lang;
     } else {
-      u.lang = lang === 'en' ? 'en-US' : lang === 'fr' ? 'fr-FR' : lang === 'es' ? 'es-ES' : lang === 'it' ? 'it-IT' : 'de-DE';
+      // Never bind a wrong-language voice (e.g. German Hedda reading Spanish): pass target BCP-47 tag cleanly.
+      u.lang = bcp47ForLang(lang);
     }
     u.rate = rate;
     u.onend = () => resolve();
@@ -264,9 +439,10 @@ function speakSystemOne(text: string, lang: SpeechLang, rate: number, token: num
 }
 
 export type SpeakOverride = {
+  /** Preview a specific local Piper voice (Desktop or Browser WASM), bypassing Studio AI TTS. */
   neuralVoiceId?: string;
   lang?: SpeechLang;
-  /** Optional playback speed override (e.g. 0.7 for slow language playback). */
+  /** Optional playback speed override (e.g. 0.72 for slow language playback). */
   rate?: number;
   /** Optional scope ID so only the matching view highlights the currently spoken text. */
   scope?: string;
@@ -274,15 +450,12 @@ export type SpeakOverride = {
 
 /**
  * Reads parts sentence-by-sentence (stops whatever was being read). Calls `onEnd` when done or stopped.
- * Desktop: strictly uses local Piper Neural-TTS with lookahead pre-fetching and zero UI freezes.
- * Android/Web: silently falls back to device SpeechSynthesis.
  */
 export function speak(parts: string | string[], onEnd?: () => void, override?: SpeakOverride) {
   stopSpeaking();
   const rawList = (Array.isArray(parts) ? parts : [parts]).map((p) => p.trim()).filter(Boolean);
   if (!rawList.length) return onEnd?.();
 
-  // Build sentence-level queue while remembering original part index
   const queue: { partIndex: number; sentenceIndex: number; text: string }[] = [];
   rawList.forEach((part, partIndex) => {
     const sentences = splitSpeechSentences(part);
@@ -294,47 +467,104 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
 
   const token = ++playToken;
   activeOnEnd = onEnd ?? null;
+  const abort = new AbortController();
+  activeAbort = abort;
+
   const settings = getState().data.settings;
   const rawRate = override?.rate ?? settings.speechRate ?? 1;
   const rate = Math.max(0.5, Math.min(2, Number.isFinite(rawRate) ? rawRate : 1));
   const autoLang = settings.speechAutoLang !== false;
-  const installed = cachedStatus?.installedVoices ?? [];
-  const hasNeural = Boolean(cachedStatus?.engineInstalled && installed.length > 0);
+  const installedDesktop = cachedStatus?.installedVoices ?? [];
+  const hasDesktopNeural = Boolean(cachedStatus?.engineInstalled && installedDesktop.length > 0);
+  const webInstalled = getCachedWebNeuralStatus().installedVoices;
   const defaultLang: SpeechLang = (settings.speechNeuralVoice?.slice(0, 2).toLowerCase() as SpeechLang) || 'de';
 
-  // Desktop without any installed Piper voice: exit cleanly without touching system voices
-  if (DESKTOP_NEURAL_ONLY && !hasNeural) {
-    activeOnEnd = null;
-    onEnd?.();
-    return;
-  }
-
-  const resolvePiperId = (text: string): { piperId?: string; lang: SpeechLang } => {
+  const resolveVoice = (text: string): { desktopId?: string; webId?: string; lang: SpeechLang } => {
     const lang: SpeechLang = override?.lang ?? (autoLang ? detectSpeechLang(text, defaultLang) : defaultLang);
-    if (!hasNeural) return { lang };
-    const piperId =
-      override?.neuralVoiceId && installed.includes(override.neuralVoiceId)
+    const desktopId = hasDesktopNeural
+      ? override?.neuralVoiceId && installedDesktop.includes(override.neuralVoiceId)
         ? override.neuralVoiceId
-        : pickPiperVoiceForLang(installed, lang, settings.speechNeuralVoice, autoLang);
-    return { piperId, lang };
+        : pickPiperVoiceForLang(installedDesktop, lang, settings.speechNeuralVoice, autoLang)
+      : undefined;
+    const webId =
+      !DESKTOP_NEURAL_ONLY && webInstalled.length > 0
+        ? override?.neuralVoiceId && webInstalled.includes(override.neuralVoiceId)
+          ? override.neuralVoiceId
+          : pickPiperVoiceForLang(webInstalled, lang, settings.speechNeuralVoice, autoLang)
+        : undefined;
+    return { desktopId, webId, lang };
   };
 
   void (async () => {
     try {
-      let prefetched: { idx: number; promise: Promise<string> } | null = null;
+      let prefetchedDesktop: { idx: number; promise: Promise<string> } | null = null;
+      let prefetchedWeb: { idx: number; promise: Promise<string> } | null = null;
+      let prefetchedAi: { idx: number; promise: Promise<{ url: string; appliedNativeSpeed: boolean }> } | null = null;
 
       for (let qIdx = 0; qIdx < queue.length; qIdx++) {
         if (token !== playToken) return;
         const item = queue[qIdx];
-        const { piperId, lang } = resolvePiperId(item.text);
+        const { desktopId, webId, lang } = resolveVoice(item.text);
 
-        if (piperId) {
+        // 1. Studio AI TTS (OpenAI / Gemini) unless caller explicitly asked to preview a Piper voice
+        if (!override?.neuralVoiceId && shouldUseAiTts(lang, Boolean(override?.lang))) {
           try {
-            // Use already pre-fetched WAV or fetch now
-            const urlPromise = prefetched && prefetched.idx === qIdx ? prefetched.promise : fetchWavUrl(piperId, item.text);
-            prefetched = null;
+            emitSpeech({
+              active: true,
+              scope: override?.scope,
+              partIndex: item.partIndex,
+              sentenceIndex: item.sentenceIndex,
+              text: item.text,
+              progress: 0,
+            });
+            const aiJob =
+              prefetchedAi && prefetchedAi.idx === qIdx
+                ? prefetchedAi.promise
+                : synthesizeAiSpeechUrl(item.text, lang, rate, abort.signal);
+            prefetchedAi = null;
 
-            // Show highlight right away while synthesizing/playing so user sees where the speaker is
+            const { url, appliedNativeSpeed } = await aiJob;
+            if (token !== playToken) return;
+
+            if (qIdx + 1 < queue.length) {
+              const nextItem = queue[qIdx + 1];
+              const nextVoice = resolveVoice(nextItem.text);
+              if (shouldUseAiTts(nextVoice.lang, Boolean(override?.lang))) {
+                const p = synthesizeAiSpeechUrl(nextItem.text, nextVoice.lang, rate, abort.signal);
+                p.catch(() => undefined);
+                prefetchedAi = { idx: qIdx + 1, promise: p };
+              }
+            }
+
+            const playRate = appliedNativeSpeed ? 1 : rate < 0.85 ? 0.92 : rate > 1.15 ? 1.1 : 1;
+            await playUrl(url, playRate, token, (progress) => {
+              if (token !== playToken) return;
+              emitSpeech({
+                active: true,
+                scope: override?.scope,
+                partIndex: item.partIndex,
+                sentenceIndex: item.sentenceIndex,
+                text: item.text,
+                progress,
+              });
+            });
+            continue;
+          } catch {
+            if (token !== playToken) return;
+            // Fall through cleanly to local Offline Neural-TTS or System TTS
+          }
+        }
+
+        // 2. Desktop: Piper ONNX with native `--length_scale`
+        if (DESKTOP_NEURAL_ONLY && desktopId) {
+          try {
+            const lengthScale = Math.abs(rate - 1) >= 0.05 ? Number((1 / rate).toFixed(2)) : undefined;
+            const urlPromise =
+              prefetchedDesktop && prefetchedDesktop.idx === qIdx
+                ? prefetchedDesktop.promise
+                : fetchDesktopWavUrl(desktopId, item.text, lengthScale);
+            prefetchedDesktop = null;
+
             emitSpeech({
               active: true,
               scope: override?.scope,
@@ -347,14 +577,62 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
             const url = await urlPromise;
             if (token !== playToken) return;
 
-            // Pre-fetch the next sentence in the background while this sentence plays
             if (qIdx + 1 < queue.length) {
               const nextItem = queue[qIdx + 1];
-              const nextResolved = resolvePiperId(nextItem.text);
-              if (nextResolved.piperId) {
-                const p = fetchWavUrl(nextResolved.piperId, nextItem.text);
+              const nextResolved = resolveVoice(nextItem.text);
+              if (nextResolved.desktopId) {
+                const p = fetchDesktopWavUrl(nextResolved.desktopId, nextItem.text, lengthScale);
                 p.catch(() => undefined);
-                prefetched = { idx: qIdx + 1, promise: p };
+                prefetchedDesktop = { idx: qIdx + 1, promise: p };
+              }
+            }
+
+            await playUrl(url, 1, token, (progress) => {
+              if (token !== playToken) return;
+              emitSpeech({
+                active: true,
+                scope: override?.scope,
+                partIndex: item.partIndex,
+                sentenceIndex: item.sentenceIndex,
+                text: item.text,
+                progress,
+              });
+            });
+            continue;
+          } catch {
+            if (token !== playToken) return;
+            continue;
+          }
+        }
+
+        // 3. Browser / Web: Local Piper WASM in OPFS
+        if (!DESKTOP_NEURAL_ONLY && webId) {
+          try {
+            const urlPromise =
+              prefetchedWeb && prefetchedWeb.idx === qIdx
+                ? prefetchedWeb.promise
+                : synthesizeWebNeuralWavUrl(webId, item.text);
+            prefetchedWeb = null;
+
+            emitSpeech({
+              active: true,
+              scope: override?.scope,
+              partIndex: item.partIndex,
+              sentenceIndex: item.sentenceIndex,
+              text: item.text,
+              progress: 0,
+            });
+
+            const url = await urlPromise;
+            if (token !== playToken) return;
+
+            if (qIdx + 1 < queue.length) {
+              const nextItem = queue[qIdx + 1];
+              const nextResolved = resolveVoice(nextItem.text);
+              if (nextResolved.webId) {
+                const p = synthesizeWebNeuralWavUrl(nextResolved.webId, nextItem.text);
+                p.catch(() => undefined);
+                prefetchedWeb = { idx: qIdx + 1, promise: p };
               }
             }
 
@@ -372,11 +650,11 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
             continue;
           } catch {
             if (token !== playToken) return;
-            // On Desktop never fall back to System TTS; skip failed chunk cleanly
-            if (DESKTOP_NEURAL_ONLY) continue;
+            // Fall through cleanly to system voice on WASM failure
           }
         }
 
+        // 4. Web SpeechSynthesis fallback (never Desktop, and never binds wrong-language voices)
         if (!DESKTOP_NEURAL_ONLY && synth) {
           emitSpeech({
             active: true,
@@ -391,6 +669,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
       }
     } finally {
       if (token === playToken) {
+        if (activeAbort === abort) activeAbort = null;
         emitSpeech(IDLE_SPEECH);
         const done = activeOnEnd;
         activeOnEnd = null;
@@ -402,6 +681,14 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
 
 export function stopSpeaking() {
   playToken++;
+  if (activeAbort) {
+    try {
+      activeAbort.abort();
+    } catch {
+      /* ignore */
+    }
+    activeAbort = null;
+  }
   if (activeAudio) {
     try {
       activeAudio.pause();
@@ -424,16 +711,18 @@ export function stopSpeaking() {
 
 /**
  * Can this device read aloud?
- * Desktop: true only when Piper Neural-TTS + at least one neural voice is installed.
- * Android/Web: true when at least one device voice is available.
  */
 export function useCanSpeak(): boolean {
   const sysVoices = useVoices();
-  const neural = useNeuralTtsStatus();
+  const desktopNeural = useNeuralTtsStatus();
+  const webNeural = useWebNeuralTtsStatus();
+  const speechAiMode = useStore((s) => s.data.settings.speechAiMode);
+  const hasAi = Boolean(detectAiTtsProvider() && speechAiMode !== 'off');
+
   if (DESKTOP_NEURAL_ONLY) {
-    return Boolean(neural?.engineInstalled && neural.installedVoices.length > 0);
+    return Boolean((desktopNeural?.engineInstalled && desktopNeural.installedVoices.length > 0) || hasAi);
   }
-  return sysVoices.length > 0;
+  return sysVoices.length > 0 || webNeural.installedVoices.length > 0 || hasAi;
 }
 
 const wavBytesCache = new Map<string, { bytes: Uint8Array; url: string }>();

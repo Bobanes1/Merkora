@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playUi } from '../../lib/uiSound';
-import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPlus, IconSparkle } from '../../components/Icons';
+import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconMic, IconNote, IconPause, IconPlay, IconPlus, IconSparkle } from '../../components/Icons';
 import { buildOfflineChoices, computeCardSessionStats } from '../../lib/cardQuiz';
 import { CardContent, lookOf } from '../../components/CardContent';
 import { DrawPad } from '../../components/DrawPad';
@@ -668,7 +668,7 @@ export default function LearnTab({
               if (ids.length) setVoiceMode({ ids, mode: pickFilter === 'due' ? 'due' : 'all' });
             }}
           >
-            🎙 Audio-Modus
+            <IconMic size={15} /> Audio-Modus
           </button>
           {waiting > 0 && (
             <button
@@ -743,7 +743,7 @@ export default function LearnTab({
           title="Freihändiger Audio-Modus (0 Tokens Standard)"
           onClick={() => setVoiceMode({ ids: queue, mode })}
         >
-          🎙
+          <IconMic size={14} />
         </button>
         <button type="button" className="icon-btn sm" aria-label="Karte bearbeiten" title="Karte bearbeiten (Taste E)" onClick={() => setEditingCard(true)}>
           <IconEdit size={14} />

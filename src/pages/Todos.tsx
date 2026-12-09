@@ -13,6 +13,7 @@ import { addTodo, deckUrl, deleteTodo, reorderTodos, toggleTodo, updateTodo, use
 import {
   dueText,
   groupMinutes,
+  isInToday,
   parseQuickTodo,
   plannedDays,
   PRIORITY_LABEL,
@@ -43,8 +44,8 @@ function parseTodoView(v: string | null): View | null {
 
 function viewForTodo(t: Todo, today: string): View {
   if (t.doneAt) return 'done';
-  if (!t.due || t.due > today) return 'all';
-  return 'today';
+  if (isInToday(t, today)) return 'today';
+  return 'all';
 }
 
 function initialTodoView(all: Todo[], today: string, viewParam: string | null, todoParam: string | null): View {
@@ -54,7 +55,7 @@ function initialTodoView(all: Todo[], today: string, viewParam: string | null, t
     const match = all.find((x) => x.id === todoParam);
     if (match) return viewForTodo(match, today);
   }
-  const hasToday = all.some((t) => !t.doneAt && t.due && t.due <= today);
+  const hasToday = all.some((t) => isInToday(t, today));
   const hasOpen = all.some((t) => !t.doneAt);
   if (!hasToday && hasOpen) return 'all';
   return 'today';
@@ -142,12 +143,14 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
     }
   }, [viewParam, todoParam, all, today]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [focus, setFocus] = useState(0);
+  const [focus, setFocus] = useState(-1);
   const quickInputRef = useRef<HTMLInputElement>(null);
   const [quickDraft, setQuickDraft] = useState('');
   const [party, setParty] = useState(0);
   // a checked to-do stays a moment with its tick before it leaves the list
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
+  const [pickOpen, setPickOpen] = useState(false);
+  const [pickQuery, setPickQuery] = useState('');
 
   const offerUndo = (text: string, run: () => void) => {
     undoableAction(text, run, 7500);
@@ -179,12 +182,23 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   }, [view, all, search, deckFilter, prioFilter]);
   const flat = sections.flatMap((s) => s.items);
   const counts = {
-    today: all.filter((t) => !t.doneAt && t.due && t.due <= today).length,
+    today: all.filter((t) => isInToday(t, today)).length,
     planned: all.filter((t) => !t.doneAt && t.due).length,
     all: all.filter((t) => !t.doneAt).length,
     done: all.filter((t) => t.doneAt).length,
   };
   const overdue = all.filter((t) => !t.doneAt && t.due && t.due < today);
+  const otherOpen = useMemo(() => all.filter((t) => !t.doneAt && !isInToday(t, today)), [all, today]);
+  const filteredPick = useMemo(() => {
+    const q = pickQuery.trim().toLowerCase();
+    return q ? otherOpen.filter((t) => (t.text + ' ' + (t.note ?? '')).toLowerCase().includes(q)) : otherOpen;
+  }, [otherOpen, pickQuery]);
+  useEffect(() => {
+    if (view !== 'today' || otherOpen.length === 0) {
+      setPickOpen(false);
+      setPickQuery('');
+    }
+  }, [view, otherOpen.length]);
   const openTodo = open ? all.find((t) => t.id === open) : undefined;
   const title = view === 'today' ? 'Heute' : VIEWS.find(([id]) => id === view)![1];
 
@@ -210,8 +224,21 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   const finish = (t: Todo) => {
     const next = toggleTodo(t.id);
     // the last open to-do of today checked off: a little party
-    if (t.due && t.due <= today && !all.some((x) => x.id !== t.id && !x.doneAt && x.due && x.due <= today)) setParty(Date.now());
+    if (isInToday(t, today) && !all.some((x) => x.id !== t.id && isInToday(x, today))) setParty(Date.now());
     offerUndo(`„${t.text}“ erledigt${next ? ' – nächstes Mal ist schon eingeplant' : ''}`, () => (toggleTodo(t.id), next && deleteTodo(next)));
+  };
+  const toggleToday = (t: Todo) => {
+    if (t.doneAt) return;
+    if (isInToday(t, today)) {
+      const prev = { myDay: t.myDay, due: t.due };
+      if (t.due && t.due > today) updateTodo(t.id, { myDay: undefined });
+      else updateTodo(t.id, { myDay: undefined, due: t.due === today ? undefined : t.due });
+      offerUndo(`„${t.text}“ aus „Heute“ entfernt`, () => updateTodo(t.id, prev));
+    } else {
+      const prev = { myDay: t.myDay };
+      updateTodo(t.id, { myDay: today });
+      offerUndo(`„${t.text}“ zu „Heute“ hinzugefügt`, () => updateTodo(t.id, prev));
+    }
   };
   const remove = (ids: string[]) => {
     const gone = all.filter((t) => ids.includes(t.id));
@@ -236,16 +263,21 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (e.key === 'Escape' && open) return setOpen(null);
+      if (e.key === 'Escape') {
+        if (open) return setOpen(null);
+        if (pickOpen) return (setPickOpen(false), setPickQuery(''));
+        if (focus >= 0) return setFocus(-1);
+        return;
+      }
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
-      const t = flat[focus];
+      const t = focus >= 0 ? flat[focus] : undefined;
       if (e.key === 'n' || e.key === 'N' || e.key === 'q' || e.key === 'Q') {
         e.preventDefault();
         if (view === 'done') setView('today');
         requestAnimationFrame(() => quickInputRef.current?.focus());
       }
-      else if (e.key === 'ArrowDown') (e.preventDefault(), setFocus((f) => Math.min(flat.length - 1, f + 1)));
-      else if (e.key === 'ArrowUp') (e.preventDefault(), setFocus((f) => Math.max(0, f - 1)));
+      else if (e.key === 'ArrowDown') (e.preventDefault(), setFocus((f) => (f < 0 ? (flat.length ? 0 : -1) : Math.min(flat.length - 1, f + 1))));
+      else if (e.key === 'ArrowUp') (e.preventDefault(), setFocus((f) => (f < 0 ? flat.length - 1 : Math.max(0, f - 1))));
       else if (e.key === ' ' && t) (e.preventDefault(), check(t));
       else if (e.key === 'Enter' && t) (e.preventDefault(), setOpen(open === t.id ? null : t.id));
       else if ((e.key === 'Delete' || e.key === 'Backspace') && t) (e.preventDefault(), remove([t.id]));
@@ -293,7 +325,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
 
       <nav className="td-views" role="tablist" aria-label="Ansicht">
         {VIEWS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => (setView(id), setFocus(0))}>
+          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => (setView(id), setFocus(-1), setPickOpen(false), setPickQuery(''))}>
             {label}
             {counts[id] > 0 && <span className="td-count">{counts[id]}</span>}
           </button>
@@ -376,8 +408,8 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
           <button type="button" className="btn outline sm" onClick={() => (selected.forEach((id) => { const t = all.find((x) => x.id === id); if (t && !t.doneAt) toggleTodo(id); }), setSelected(new Set()))}>
             <IconCheck size={14} /> Erledigt
           </button>
-          <button type="button" className="btn ghost sm" onClick={() => (selected.forEach((id) => updateTodo(id, { due: today })), setSelected(new Set()))}>
-            Auf heute
+          <button type="button" className="btn ghost sm" onClick={() => (selected.forEach((id) => updateTodo(id, { myDay: today })), setSelected(new Set()))}>
+            Zu Heute
           </button>
           <button type="button" className="btn ghost sm" onClick={() => (selected.forEach((id) => updateTodo(id, { due: tomorrow })), setSelected(new Set()))}>
             Auf morgen
@@ -399,9 +431,9 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
             <button type="button" className="btn primary sm" onClick={() => quickInputRef.current?.focus()}>
               <IconPlus size={13} /> To-do erstellen
             </button>
-            {view === 'today' && counts.all > 0 && (
-              <button type="button" className="btn outline sm" onClick={() => setView('all')}>
-                Alle {counts.all} offenen ansehen
+            {view === 'today' && otherOpen.length > 0 && !pickOpen && (
+              <button type="button" className="btn outline sm" onClick={() => setPickOpen(true)}>
+                <IconPlus size={13} /> Aus „Alle“ hinzufügen ({otherOpen.length})
               </button>
             )}
           </div>
@@ -448,7 +480,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
                   today={today}
                   tomorrow={tomorrow}
                   leaving={leaving.has(t.id)}
-                  focused={flat[focus]?.id === t.id}
+                  focused={focus >= 0 && flat[focus]?.id === t.id}
                   selecting={selected.size > 0}
                   selected={selected.has(t.id)}
                   dragging={dragProps.dragging}
@@ -458,7 +490,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
                   onOpen={() => {
                     if (dragProps.consumeSuppressedClick()) return;
                     setOpen(t.id);
-                    setFocus(flat.findIndex((x) => x.id === t.id));
+                    setFocus(-1);
                   }}
                   onCheck={() => check(t)}
                   onTimer={() => startTimer(t)}
@@ -468,6 +500,58 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
           </section>
         );
       })}
+
+      {view === 'today' && otherOpen.length > 0 && !pickOpen && sections.length > 0 && (
+        <button type="button" className="td-add td-pick-trigger" aria-expanded={false} onClick={() => setPickOpen(true)}>
+          <span className="td-add-plus" aria-hidden="true">
+            <IconPlus size={14} />
+          </span>
+          <span>Aus „Alle“ hinzufügen</span>
+          <span className="td-count">{otherOpen.length}</span>
+        </button>
+      )}
+
+      {view === 'today' && otherOpen.length > 0 && pickOpen && (
+        <section className="td-pick-today" aria-label="Aus Alle zu Heute hinzufügen">
+          <div className="td-pick-head">
+            <span>Aus „Alle“ zu Heute hinzufügen</span>
+            <span className="td-count">{otherOpen.length}</span>
+            <span className="grow" />
+            <button type="button" className="icon-btn sm" aria-label="Auswahl schließen" onClick={() => (setPickOpen(false), setPickQuery(''))}>
+              <IconClose size={14} />
+            </button>
+          </div>
+          {otherOpen.length > 6 && (
+            <input
+              type="search"
+              className="input sm td-pick-search"
+              placeholder="To-dos aus „Alle“ filtern …"
+              value={pickQuery}
+              onChange={(e) => setPickQuery(e.target.value)}
+              aria-label="To-dos aus Alle filtern"
+            />
+          )}
+          <div className="td-pick-list">
+            {filteredPick.length > 0 ? (
+              filteredPick.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="chip td-pick-chip"
+                  title="Mit 1 Klick in „Heute“ einplanen"
+                  onClick={() => toggleToday(t)}
+                >
+                  <IconPlus size={12} />
+                  <span>{t.text}</span>
+                  {t.due && <small className="muted">{dueText(t.due, now)}</small>}
+                </button>
+              ))
+            ) : (
+              <small className="muted">Keine passenden To-dos.</small>
+            )}
+          </div>
+        </section>
+      )}
 
       {ideas.length > 0 && view !== 'done' && (
         <div className="td-ideas">
@@ -493,8 +577,10 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
                 t={openTodo}
                 today={today}
                 tomorrow={tomorrow}
+                inToday={isInToday(openTodo, today)}
                 deckLink={openTodo.deckId ? (() => { const d = data.decks.find((x) => x.id === openTodo.deckId); return d ? deckUrl(data, d) : undefined; })() : undefined}
                 onCheck={() => check(openTodo)}
+                onToggleToday={() => toggleToday(openTodo)}
                 onDelete={() => remove([openTodo.id])}
                 onClose={() => setOpen(null)}
               />
@@ -739,7 +825,8 @@ function TodoRow(p: {
   const sub = subtaskProgress(t);
   const done = !!t.doneAt || p.leaving;
   const tone = t.due && !t.doneAt ? dueTone(t.due, p.today, p.tomorrow) : '';
-  const hasMeta = !!(t.due || t.repeat || sub || t.minutes || exam || t.note || deck || skill);
+  const pinnedTodayTag = !done && t.myDay === p.today && t.due !== p.today;
+  const hasMeta = !!(t.due || pinnedTodayTag || t.repeat || sub || t.minutes || exam || t.note || deck || skill);
   return (
     <li
       data-k={t.id}
@@ -772,6 +859,7 @@ function TodoRow(p: {
         {t.note && <span className="td-note">{t.note}</span>}
         {hasMeta && (
           <span className="td-meta">
+            {pinnedTodayTag && <span className="td-today-tag">Heute</span>}
             {t.due && (
               <span className={'td-due ' + tone}>
                 <IconCalendar size={12} /> {dueText(t.due)}
@@ -833,7 +921,7 @@ function TodoRow(p: {
 }
 
 /** One to-do in the side panel: title and description, the details as rows, sub-tasks, actions. */
-function TodoDetails({ t, today, tomorrow, deckLink, onCheck, onDelete, onClose }: { t: Todo; today: string; tomorrow: string; deckLink?: string; onCheck: () => void; onDelete: () => void; onClose: () => void }) {
+function TodoDetails({ t, today, tomorrow, inToday, deckLink, onCheck, onToggleToday, onDelete, onClose }: { t: Todo; today: string; tomorrow: string; inToday: boolean; deckLink?: string; onCheck: () => void; onToggleToday: () => void; onDelete: () => void; onClose: () => void }) {
   const data = useData();
   const skills = data.skills ?? [];
   const [newSub, setNewSub] = useState('');
@@ -857,6 +945,14 @@ function TodoDetails({ t, today, tomorrow, deckLink, onCheck, onDelete, onClose 
           <textarea className="td-edit-note" rows={2} value={t.note ?? ''} onChange={(e) => set({ note: e.target.value || undefined })} placeholder="Beschreibung …" aria-label="Beschreibung" />
         </div>
       </div>
+
+      {!t.doneAt && (
+        <button type="button" className={'td-myday-btn' + (inToday ? ' is-on' : '')} onClick={onToggleToday}>
+          {inToday ? <IconCheck size={14} /> : <IconPlus size={14} />}
+          <span>{inToday ? 'In „Heute“ geplant' : 'Zu „Heute“ hinzufügen'}</span>
+          <small className="td-myday-sub">{inToday ? 'Entfernen' : 'Für heute vormerken'}</small>
+        </button>
+      )}
 
       <div className="td-props">
         <div className="td-prop">

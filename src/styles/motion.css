@@ -1,0 +1,427 @@
+/* =====================================================================
+   Merkora Motion System — GPU-only micro-interactions & transitions
+   Uses transform / opacity / clip-free effects and fully honors `.no-anim`
+   plus `@media (prefers-reduced-motion: reduce)`.
+   ===================================================================== */
+
+:root {
+  --ease-spring: cubic-bezier(0.22, 1.25, 0.36, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 160ms;
+  --dur-med: 260ms;
+}
+
+@keyframes mk-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes mk-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mk-sheet-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mk-drawer-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mk-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mk-card-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mk-step-next {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mk-step-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mk-choice-ok {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.018); }
+  100% { transform: scale(1); }
+}
+
+@keyframes mk-choice-bad {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-5px); }
+  40%, 80% { transform: translateX(5px); }
+}
+
+@keyframes mk-chip-pop {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.86);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mk-bubble-left {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mk-bubble-right {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mk-wave-bar {
+  0%, 100% { transform: scaleY(0.38); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes mk-mic-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 48%, transparent);
+  }
+  75% {
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--danger) 0%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 0%, transparent);
+  }
+}
+
+@keyframes mk-fc-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mk-rate-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mk-streak-pop {
+  0% { transform: scale(0.9); }
+  55% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+@keyframes mk-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mk-ring-burst {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+/* Soundwave bars inside active LanguageTask AudioRow buttons */
+.lang-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+  margin-left: 2px;
+}
+.lang-wave i {
+  display: block;
+  width: 2.5px;
+  height: 11px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: center bottom;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. Overlays, modals, drawers & popovers */
+  :root:not(.no-anim) .modal-backdrop,
+  :root:not(.no-anim) .cheat-backdrop {
+    animation: mk-fade-in 180ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .modal {
+    animation: mk-modal-in 240ms var(--ease-spring) both;
+  }
+  :root:not(.no-anim) .cheat-sheet {
+    animation: mk-sheet-right 240ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .br-why-drawer {
+    animation: mk-drawer-up 200ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .dp-popover,
+  :root:not(.no-anim) .mk-select-menu,
+  :root:not(.no-anim) .br-menu-pop {
+    transform-origin: top center;
+    animation: mk-pop-in var(--dur-fast) var(--ease-out) both;
+  }
+
+  /* 2. Staggered card cascades & tactile hover/press feedback */
+  :root:not(.no-anim) .sk-showcase-card,
+  :root:not(.no-anim) .tool-card,
+  :root:not(.no-anim) .course-card,
+  :root:not(.no-anim) .home-widgets > .home-widget,
+  :root:not(.no-anim) .home-tiles > * {
+    animation: mk-card-rise var(--dur-med) var(--ease-out) both;
+    transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease;
+  }
+  :root:not(.no-anim) .sk-showcase-card:nth-child(2),
+  :root:not(.no-anim) .tool-card:nth-child(2),
+  :root:not(.no-anim) .course-card:nth-child(2),
+  :root:not(.no-anim) .home-widgets > .home-widget:nth-child(2),
+  :root:not(.no-anim) .home-tiles > *:nth-child(2) { animation-delay: 28ms; }
+  :root:not(.no-anim) .sk-showcase-card:nth-child(3),
+  :root:not(.no-anim) .tool-card:nth-child(3),
+  :root:not(.no-anim) .course-card:nth-child(3),
+  :root:not(.no-anim) .home-tiles > *:nth-child(3) { animation-delay: 56ms; }
+  :root:not(.no-anim) .sk-showcase-card:nth-child(4),
+  :root:not(.no-anim) .tool-card:nth-child(4),
+  :root:not(.no-anim) .course-card:nth-child(4),
+  :root:not(.no-anim) .home-tiles > *:nth-child(4) { animation-delay: 84ms; }
+  :root:not(.no-anim) .sk-showcase-card:nth-child(5),
+  :root:not(.no-anim) .tool-card:nth-child(5),
+  :root:not(.no-anim) .course-card:nth-child(5) { animation-delay: 112ms; }
+  :root:not(.no-anim) .sk-showcase-card:nth-child(6),
+  :root:not(.no-anim) .tool-card:nth-child(6),
+  :root:not(.no-anim) .course-card:nth-child(6) { animation-delay: 140ms; }
+  :root:not(.no-anim) .sk-showcase-card:nth-child(n+7),
+  :root:not(.no-anim) .tool-card:nth-child(n+7),
+  :root:not(.no-anim) .course-card:nth-child(n+7) { animation-delay: 168ms; }
+
+  @media (hover: hover) {
+    :root:not(.no-anim) .sk-showcase-card:hover,
+    :root:not(.no-anim) .tool-card:hover,
+    :root:not(.no-anim) .course-card:hover,
+    :root:not(.no-anim) .home-tiles > *:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 26px -14px rgba(0, 0, 0, 0.34);
+    }
+  }
+
+  :root:not(.no-anim) .btn:active:not(:disabled),
+  :root:not(.no-anim) .chip:active:not(:disabled),
+  :root:not(.no-anim) .tag:active:not(:disabled),
+  :root:not(.no-anim) .choice-card:active:not(:disabled),
+  :root:not(.no-anim) .lang-word-chip:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  /* 3. Brilliant lessons & language micro-interactions */
+  :root:not(.no-anim) .br-step-enter.anim-next {
+    animation: mk-step-next 240ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .br-step-enter.anim-prev {
+    animation: mk-step-prev 240ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .br-seg.is-done {
+    transition: background 220ms ease, border-color 220ms ease, transform 200ms var(--ease-spring);
+  }
+  :root:not(.no-anim) .br-dock {
+    transition: background-color 220ms ease, border-color 220ms ease;
+  }
+  :root:not(.no-anim) .choice-card {
+    transition: transform 140ms var(--ease-out), border-color 160ms ease, background-color 160ms ease, box-shadow 180ms ease;
+  }
+  :root:not(.no-anim) .choice-card.right {
+    animation: mk-choice-ok 280ms var(--ease-spring);
+  }
+  :root:not(.no-anim) .choice-card.wrong {
+    animation: mk-choice-bad 320ms ease;
+  }
+  :root:not(.no-anim) .lang-word-chip.is-picked {
+    animation: mk-chip-pop 220ms var(--ease-spring) both;
+  }
+  :root:not(.no-anim) .lang-chat-bubble.is-partner {
+    animation: mk-bubble-left 220ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .lang-chat-bubble.is-me {
+    animation: mk-bubble-right 220ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .lang-wave i:nth-child(1) {
+    animation: mk-wave-bar 580ms ease-in-out infinite;
+  }
+  :root:not(.no-anim) .lang-wave i:nth-child(2) {
+    animation: mk-wave-bar 580ms ease-in-out 140ms infinite;
+  }
+  :root:not(.no-anim) .lang-wave i:nth-child(3) {
+    animation: mk-wave-bar 580ms ease-in-out 280ms infinite;
+  }
+  :root:not(.no-anim) .lang-mic-btn.is-listening {
+    animation: mk-mic-ring 1.3s ease-out infinite;
+  }
+
+  /* 4. StudySession flashcards & rating bar */
+  :root:not(.no-anim) .flashcard.fc-enter {
+    animation: mk-fc-enter 240ms var(--ease-spring) both;
+  }
+  :root:not(.no-anim) .flashcard.fc-exit-left {
+    transform: translateX(-28px) rotate(-2deg);
+    opacity: 0.18;
+    transition: transform 110ms var(--ease-out), opacity 110ms ease;
+  }
+  :root:not(.no-anim) .flashcard.fc-exit-right {
+    transform: translateX(28px) rotate(2deg);
+    opacity: 0.18;
+    transition: transform 110ms var(--ease-out), opacity 110ms ease;
+  }
+  :root:not(.no-anim) .rate-row .rate {
+    animation: mk-rate-in 210ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .rate-row .rate:nth-child(2) { animation-delay: 32ms; }
+  :root:not(.no-anim) .rate-row .rate:nth-child(3) { animation-delay: 64ms; }
+  :root:not(.no-anim) .rate-row .rate:nth-child(4) { animation-delay: 96ms; }
+  :root:not(.no-anim) .lesson-streak-pill,
+  :root:not(.no-anim) .session-streak-badge {
+    animation: mk-streak-pop 340ms var(--ease-spring);
+  }
+
+  /* 5. Todos check-off ring-burst & entrance (kept off persistent transform on .td-row for FLIP) */
+  :root:not(.no-anim) .td-row {
+    animation: mk-row-in 190ms var(--ease-out);
+  }
+  :root:not(.no-anim) .td-row.leaving {
+    transform: translateX(12px);
+    opacity: 0.2;
+    transition: transform 280ms var(--ease-out), opacity 280ms ease;
+  }
+  :root:not(.no-anim) .td-check {
+    position: relative;
+  }
+  :root:not(.no-anim) .td-check[aria-checked='true']::after,
+  :root:not(.no-anim) .ht-row.pop .todo-check::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    border: 2px solid var(--ok);
+    pointer-events: none;
+    animation: mk-ring-burst 420ms var(--ease-out) both;
+  }
+
+  /* 6. Dashboard bars & progress meters */
+  :root:not(.no-anim) .hero-stats-bar > i,
+  :root:not(.no-anim) .ht-prog-fill {
+    transition: width 550ms var(--ease-out);
+  }
+}
+
+/* Explicit zero-motion guard for `.no-anim` & reduced-motion */
+.no-anim .modal-backdrop,
+.no-anim .cheat-backdrop,
+.no-anim .modal,
+.no-anim .cheat-sheet,
+.no-anim .br-why-drawer,
+.no-anim .dp-popover,
+.no-anim .mk-select-menu,
+.no-anim .br-menu-pop,
+.no-anim .sk-showcase-card,
+.no-anim .tool-card,
+.no-anim .course-card,
+.no-anim .home-widgets > .home-widget,
+.no-anim .home-tiles > *,
+.no-anim .br-step-enter,
+.no-anim .choice-card,
+.no-anim .lang-word-chip,
+.no-anim .lang-chat-bubble,
+.no-anim .lang-wave i,
+.no-anim .lang-mic-btn,
+.no-anim .flashcard,
+.no-anim .rate-row .rate,
+.no-anim .td-row,
+.no-anim .td-check::after,
+.no-anim .ht-row.pop .todo-check::after {
+  animation: none !important;
+  transition: none !important;
+}

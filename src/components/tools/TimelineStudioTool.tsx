@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
-import { IconArrowDown, IconArrowUp, IconCards, IconPlus, IconShuffle, IconTrash } from '../Icons';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { IconCards, IconCheck, IconChevron, IconGrip, IconPlus, IconShuffle, IconTrash } from '../Icons';
 import { addCards, setTimelines, useData } from '../../lib/store';
+import { slotFor } from '../../lib/tasks';
+import { playUi } from '../../lib/uiSound';
 import {
   STARTER_TIMELINES,
   buildChronologyQuiz,
@@ -75,12 +77,12 @@ export function TimelineStudioTool({
   const [exportDeckId, setExportDeckId] = useState(() => decks[0]?.id ?? '');
 
   // Chronology Quiz
-  const [quizCount, setQuizCount] = useState(6);
+  const [quizCount, setQuizCount] = useState(5);
   const [quizOrder, setQuizOrder] = useState<TimelineEvent[]>(() =>
-    initialMode === 'quiz' && curDoc ? buildChronologyQuiz(curDoc.events, 6) : [],
+    initialMode === 'quiz' && curDoc ? buildChronologyQuiz(curDoc.events, 5) : [],
   );
   const [quizResult, setQuizResult] = useState<ReturnType<typeof gradeChronologyOrder> | null>(null);
-  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const trackScrollRef = useRef<HTMLDivElement>(null);
 
   const sortedEvents = useMemo(
     () => (curDoc ? [...curDoc.events].sort((a, b) => a.year - b.year) : []),
@@ -135,6 +137,16 @@ export function TimelineStudioTool({
     setMode('view');
   };
 
+  const deleteTimeline = () => {
+    if (!curDoc || curDoc.builtinId || inlineTimeline) return;
+    setTimelines(customDocs.filter((d) => d.id !== curDoc.id));
+    setDocId(STARTER_TIMELINES[0]?.id ?? '');
+    setSelectedEventId(null);
+    setQuizOrder([]);
+    setQuizResult(null);
+    notify(`Zeitleiste „${curDoc.title}“ gelöscht.`);
+  };
+
   const exportToDeck = () => {
     const did = exportDeckId || decks[0]?.id;
     if (!did || !curDoc || !sortedEvents.length) return;
@@ -149,27 +161,32 @@ export function TimelineStudioTool({
     notify(`${sortedEvents.length} Chronologie-Karten ins Deck exportiert.`);
   };
 
-  const startQuiz = () => {
-    if (!curDoc) return;
+  const reshuffleQuiz = (doc: TimelineDoc | undefined = curDoc, count = quizCount) => {
     setQuizResult(null);
-    setQuizOrder(buildChronologyQuiz(curDoc.events, quizCount));
+    setQuizOrder(doc ? buildChronologyQuiz(doc.events, count) : []);
+  };
+
+  const startQuiz = () => {
+    reshuffleQuiz(curDoc, quizCount);
     setMode('quiz');
   };
 
-  const moveQuizItem = (from: number, to: number) => {
-    if (to < 0 || to >= quizOrder.length || from === to) return;
-    setQuizOrder((prev) => {
-      const next = [...prev];
-      const [item] = next.splice(from, 1);
-      next.splice(to, 0, item);
-      return next;
-    });
+  const handleReorderQuiz = (next: TimelineEvent[]) => {
+    setQuizOrder(next);
     setQuizResult(null);
   };
 
   const checkQuiz = () => {
-    if (!curDoc) return;
-    setQuizResult(gradeChronologyOrder(quizOrder.map((e) => e.id), curDoc.events));
+    if (!curDoc || !quizOrder.length) return;
+    const res = gradeChronologyOrder(quizOrder.map((e) => e.id), curDoc.events);
+    setQuizResult(res);
+    playUi(res.exactMatches === res.total ? 'right' : 'step');
+  };
+
+  const solveQuizOrder = () => {
+    const solved = [...quizOrder].sort((a, b) => a.year - b.year);
+    setQuizOrder(solved);
+    if (curDoc) setQuizResult(gradeChronologyOrder(solved.map((e) => e.id), curDoc.events));
   };
 
   const minY = useMemo(() => {
@@ -181,12 +198,37 @@ export function TimelineStudioTool({
     return yrs.length ? Math.max(...yrs) : 2025;
   }, [sortedEvents, curDoc]);
   const spanY = Math.max(10, maxY - minY);
-  const selectedEvent = sortedEvents.find((e) => e.id === selectedEventId) ?? sortedEvents[0] ?? null;
+  const selectedIndex = useMemo(() => {
+    if (!sortedEvents.length) return -1;
+    const idx = selectedEventId ? sortedEvents.findIndex((e) => e.id === selectedEventId) : 0;
+    return idx >= 0 ? idx : 0;
+  }, [sortedEvents, selectedEventId]);
+  const selectedEvent = selectedIndex >= 0 ? sortedEvents[selectedIndex] : null;
+  const selectedEpoch = useMemo(
+    () => (selectedEvent && curDoc ? curDoc.epochs.find((ep) => selectedEvent.year >= ep.startYear && selectedEvent.year <= ep.endYear) ?? null : null),
+    [curDoc, selectedEvent],
+  );
+
+  const selectEvent = (evId: string, scrollPin = false) => {
+    setSelectedEventId(evId);
+    if (!scrollPin) return;
+    requestAnimationFrame(() => {
+      const el = trackScrollRef.current?.querySelector(`[data-ev-id="${evId}"]`) as HTMLElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    });
+  };
+
+  useEffect(() => {
+    if (mode === 'quiz' && curDoc && quizOrder.length === 0 && curDoc.events.length >= 2) {
+      setQuizOrder(buildChronologyQuiz(curDoc.events, quizCount));
+    }
+  }, [mode, curDoc, quizOrder.length, quizCount]);
 
   const timelineLayout = useMemo(() => {
-    let trackPx = Math.round(Math.max(820, sortedEvents.length * 150) * (zoom / 100));
+    let trackPx = Math.round(Math.max(840, sortedEvents.length * 165) * (zoom / 100));
     const computeLefts = (px: number) => {
-      const minGapPct = (138 / px) * 100;
+      const pinsPx = Math.max(360, px - 168);
+      const minGapPct = (160 / pinsPx) * 100;
       const lefts = new Array<number>(sortedEvents.length);
       const lastByRow = [-Infinity, -Infinity];
       for (let i = 0; i < sortedEvents.length; i++) {
@@ -225,10 +267,18 @@ export function TimelineStudioTool({
           </div>
           {!inlineTimeline && curDoc && <span className="muted small grow">{curDoc.title}</span>}
           {mode === 'view' && (
-            <label className="row-gap small muted">
-              Zoom {zoom}%
-              <input type="range" min={60} max={240} step={20} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
-            </label>
+            <div className="tl-zoom">
+              <button type="button" className="icon-btn sm" aria-label="Herauszoomen" disabled={zoom <= 60} onClick={() => setZoom((z) => Math.max(60, z - 20))}>
+                −
+              </button>
+              <input type="range" min={60} max={240} step={20} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Zoom" />
+              <button type="button" className="icon-btn sm" aria-label="Hineinzoomen" disabled={zoom >= 240} onClick={() => setZoom((z) => Math.min(240, z + 20))}>
+                +
+              </button>
+              <button type="button" className="link-btn small" onClick={() => setZoom(120)} title="Zoom zurücksetzen">
+                {zoom}%
+              </button>
+            </div>
           )}
         </div>
       ) : (
@@ -273,10 +323,15 @@ export function TimelineStudioTool({
               className="input sm grow"
               value={curDoc?.id ?? ''}
               onChange={(e) => {
-                setDocId(e.target.value);
-                setQuizOrder([]);
-                setQuizResult(null);
+                const nextId = e.target.value;
+                const nextDoc = allDocs.find((d) => d.id === nextId);
+                setDocId(nextId);
                 setSelectedEventId(null);
+                if (mode === 'quiz') reshuffleQuiz(nextDoc, quizCount);
+                else {
+                  setQuizOrder([]);
+                  setQuizResult(null);
+                }
               }}
               aria-label="Zeitleiste wählen"
             >
@@ -287,11 +342,25 @@ export function TimelineStudioTool({
               ))}
             </select>
 
+            {curDoc && !curDoc.builtinId && !inlineTimeline && (
+              <button type="button" className="btn ghost sm danger" onClick={deleteTimeline} title="Eigene Zeitleiste löschen">
+                <IconTrash size={14} />
+              </button>
+            )}
+
             {mode === 'view' && (
-              <label className="row-gap small muted">
-                Zoom {zoom}%
-                <input type="range" min={60} max={280} step={20} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
-              </label>
+              <div className="tl-zoom">
+                <button type="button" className="icon-btn sm" aria-label="Herauszoomen" disabled={zoom <= 60} onClick={() => setZoom((z) => Math.max(60, z - 20))}>
+                  −
+                </button>
+                <input type="range" min={60} max={280} step={20} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Zoom" />
+                <button type="button" className="icon-btn sm" aria-label="Hineinzoomen" disabled={zoom >= 280} onClick={() => setZoom((z) => Math.min(280, z + 20))}>
+                  +
+                </button>
+                <button type="button" className="link-btn small" onClick={() => setZoom(120)} title="Zoom zurücksetzen">
+                  {zoom}%
+                </button>
+              </div>
             )}
           </div>
         </>
@@ -299,59 +368,110 @@ export function TimelineStudioTool({
 
       {mode === 'view' && curDoc && (
         <>
-          <div className="tl-track-scroll">
-            <div className="tl-track" style={{ minWidth: `${timelineLayout.trackPx}px`, width: `${Math.max(100, zoom)}%` }}>
-              {curDoc.epochs.length > 0 && (
-                <div className="tl-epochs">
-                  {curDoc.epochs.map((ep) => {
-                    const left = ((ep.startYear - minY) / spanY) * 100;
-                    const width = Math.max(4, ((ep.endYear - ep.startYear) / spanY) * 100);
-                    return (
-                      <div key={ep.id} className={`tl-epoch nav-c${ep.color}`} style={{ left: `${left}%`, width: `${width}%` }}>
-                        <span>{ep.label}</span>
-                        <small>{formatYear(ep.startYear)}–{formatYear(ep.endYear)}</small>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+          {sortedEvents.length === 0 ? (
+            <div className="tl-empty muted small">
+              Noch keine Ereignisse in „{curDoc.title}“. Füge unten das erste Ereignis hinzu.
+            </div>
+          ) : (
+            <div className="tl-track-scroll" ref={trackScrollRef}>
+              <div className="tl-track" style={{ minWidth: `${timelineLayout.trackPx}px`, width: `${Math.max(100, zoom)}%` }}>
+                {curDoc.epochs.length > 0 && (
+                  <div className="tl-epochs">
+                    {curDoc.epochs.map((ep) => {
+                      const left = ((ep.startYear - minY) / spanY) * 100;
+                      const width = Math.max(4, ((ep.endYear - ep.startYear) / spanY) * 100);
+                      const firstInEpoch = sortedEvents.find((ev) => ev.year >= ep.startYear && ev.year <= ep.endYear);
+                      return (
+                        <button
+                          key={ep.id}
+                          type="button"
+                          className={`tl-epoch nav-c${ep.color}${selectedEpoch?.id === ep.id ? ' active' : ''}`}
+                          style={{ left: `${left}%`, width: `${width}%` }}
+                          disabled={!firstInEpoch}
+                          title={`${ep.label} (${formatYear(ep.startYear)}–${formatYear(ep.endYear)})`}
+                          onClick={() => firstInEpoch && selectEvent(firstInEpoch.id, true)}
+                        >
+                          <span>{ep.label}</span>
+                          <small>{formatYear(ep.startYear)}–{formatYear(ep.endYear)}</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
-              <div className="tl-axis" />
-              <div className="tl-pins">
-                {sortedEvents.map((ev, i) => {
-                  const pct = timelineLayout.pinLefts[i] ?? 50;
-                  const active = selectedEvent?.id === ev.id;
-                  return (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      className={`tl-pin${i % 2 === 0 ? ' top' : ' bot'}${active ? ' on' : ''}`}
-                      style={{ left: `${pct}%` }}
-                      onClick={() => setSelectedEventId(ev.id)}
-                    >
-                      <span className="tl-pin-dot" />
-                      <span className="tl-pin-card">
-                        <b>{formatYear(ev.year)}</b>
-                        <small>{ev.title}</small>
-                      </span>
-                    </button>
-                  );
-                })}
+                <div className="tl-stage">
+                  <div className="tl-axis" />
+                  <div className="tl-pins">
+                    {sortedEvents.map((ev, i) => {
+                      const pct = timelineLayout.pinLefts[i] ?? 50;
+                      const active = selectedEvent?.id === ev.id;
+                      return (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          data-ev-id={ev.id}
+                          className={`tl-pin${i % 2 === 0 ? ' top' : ' bot'}${active ? ' on' : ''}`}
+                          style={{ left: `${pct}%` }}
+                          onClick={() => selectEvent(ev.id)}
+                        >
+                          <span className="tl-pin-dot" />
+                          <span className="tl-pin-stem" aria-hidden="true" />
+                          <span className="tl-pin-card">
+                            <b>{formatYear(ev.year)}</b>
+                            <small>{ev.title}</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {selectedEvent && (
             <div className="tl-detail-box">
               <div className="grow">
-                <span className="badge">{formatYear(selectedEvent.year)}</span>{' '}
-                {selectedEvent.category && <span className="badge soft">{selectedEvent.category}</span>}
+                <div className="tl-detail-badges">
+                  <span className="badge">{formatYear(selectedEvent.year)}</span>
+                  {selectedEpoch && <span className="badge soft">{selectedEpoch.label}</span>}
+                  {selectedEvent.category && <span className="badge soft">{selectedEvent.category}</span>}
+                </div>
                 <h3 style={{ marginTop: 6 }}>{selectedEvent.title}</h3>
                 {selectedEvent.summary && <p className="muted">{selectedEvent.summary}</p>}
               </div>
-              <button type="button" className="btn ghost sm" onClick={() => deleteEvent(selectedEvent.id)}>
-                <IconTrash size={14} /> Entfernen
-              </button>
+              <div className="tl-detail-acts">
+                {sortedEvents.length > 1 && (
+                  <div className="tl-detail-nav" role="group" aria-label="Ereignis wechseln">
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      aria-label="Vorheriges Ereignis"
+                      disabled={selectedIndex <= 0}
+                      onClick={() => selectEvent(sortedEvents[selectedIndex - 1].id, true)}
+                    >
+                      <IconChevron size={14} style={{ transform: 'rotate(180deg)' }} />
+                    </button>
+                    <small className="muted">
+                      {selectedIndex + 1} / {sortedEvents.length}
+                    </small>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      aria-label="Nächstes Ereignis"
+                      disabled={selectedIndex >= sortedEvents.length - 1}
+                      onClick={() => selectEvent(sortedEvents[selectedIndex + 1].id, true)}
+                    >
+                      <IconChevron size={14} />
+                    </button>
+                  </div>
+                )}
+                {!inlineTimeline && (
+                  <button type="button" className="btn ghost sm" onClick={() => deleteEvent(selectedEvent.id)}>
+                    <IconTrash size={14} /> Entfernen
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -408,73 +528,291 @@ export function TimelineStudioTool({
 
       {mode === 'quiz' && curDoc && (
         <div className="tl-quiz-wrap">
-          <div className="panel-head">
+          <div className="tl-quiz-bar">
             <p className="muted small">
-              Bringe die Ereignisse von <b>oben (frühestes)</b> nach <b>unten (spätestes)</b> – per Drag &amp; Drop oder Pfeil-Tasten.
+              Ziehe die Ereignisse von <b>oben (frühestes)</b> nach <b>unten (spätestes)</b> in die richtige Reihenfolge.
             </p>
             <div className="row-gap">
-              <select className="input sm" value={quizCount} onChange={(e) => setQuizCount(Number(e.target.value))}>
+              <select
+                className="input sm"
+                value={quizCount}
+                aria-label="Anzahl Ereignisse"
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setQuizCount(n);
+                  reshuffleQuiz(curDoc, n);
+                }}
+              >
                 <option value={5}>5 Ereignisse</option>
                 <option value={8}>8 Ereignisse</option>
                 <option value={99}>Alle ({curDoc.events.length})</option>
               </select>
-              <button type="button" className="btn outline sm" onClick={startQuiz}>
+              <button type="button" className="btn outline sm" disabled={curDoc.events.length < 2} onClick={() => reshuffleQuiz(curDoc, quizCount)}>
                 <IconShuffle size={14} /> Neu mischen
               </button>
             </div>
           </div>
 
-          <div className="tl-quiz-list">
-            {(quizOrder.length ? quizOrder : buildChronologyQuiz(curDoc.events, quizCount)).map((ev, idx) => {
-              const detail = quizResult?.details[idx];
-              return (
-                <div
-                  key={ev.id}
-                  draggable
-                  onDragStart={() => setDragIdx(idx)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => {
-                    if (dragIdx !== null) moveQuizItem(dragIdx, idx);
-                    setDragIdx(null);
-                  }}
-                  className={`tl-quiz-item${detail ? (detail.correct ? ' ok' : ' bad') : ''}`}
-                >
-                  <span className="tl-quiz-num">{idx + 1}.</span>
-                  <div className="grow">
-                    <b>{ev.title}</b>
-                    {detail && <small className="muted"> · {formatYear(ev.year)} (Soll-Position #{detail.expectedIndex + 1})</small>}
-                  </div>
-                  <div className="row-gap">
-                    <button type="button" className="icon-btn" aria-label="Nach oben" disabled={idx === 0} onClick={() => moveQuizItem(idx, idx - 1)}>
-                      <IconArrowUp size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label="Nach unten"
-                      disabled={idx === (quizOrder.length || 1) - 1}
-                      onClick={() => moveQuizItem(idx, idx + 1)}
-                    >
-                      <IconArrowDown size={14} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          {curDoc.events.length < 2 ? (
+            <div className="tl-empty muted small">
+              Für den Chronologie-Trainer braucht diese Zeitleiste mindestens 2 Ereignisse.
+            </div>
+          ) : (
+            <>
+              <div className="tl-quiz-edge">Frühestes</div>
+              <SortableChronologyList
+                items={quizOrder}
+                result={quizResult}
+                onReorder={handleReorderQuiz}
+              />
+              <div className="tl-quiz-edge">Spätestes</div>
 
-          <div className="row-gap" style={{ marginTop: 12 }}>
-            <button type="button" className="btn primary" onClick={checkQuiz}>
-              Reihenfolge prüfen
-            </button>
-            {quizResult && (
-              <span className={quizResult.pairScorePct >= 80 ? 'form-ok' : 'form-error'}>
-                {quizResult.exactMatches}/{quizResult.total} Positionen exakt · Relative Ordnung: {quizResult.pairScorePct} %
-              </span>
-            )}
-          </div>
+              <div className="tl-quiz-foot">
+                <button type="button" className="btn primary" disabled={!quizOrder.length} onClick={checkQuiz}>
+                  Reihenfolge prüfen
+                </button>
+                {quizResult && (
+                  <>
+                    <span className={`tl-quiz-score ${quizResult.pairScorePct >= 80 ? 'ok' : 'bad'}`}>
+                      {quizResult.exactMatches}/{quizResult.total} Positionen exakt · {quizResult.pairScorePct} %
+                    </span>
+                    {quizResult.exactMatches < quizResult.total && (
+                      <button type="button" className="btn outline sm" onClick={solveQuizOrder}>
+                        <IconCheck size={14} /> Richtig anordnen
+                      </button>
+                    )}
+                    <button type="button" className="btn ghost sm" onClick={() => reshuffleQuiz(curDoc, quizCount)}>
+                      <IconShuffle size={14} /> Neue Runde
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
     </Wrap>
+  );
+}
+
+/** Dynamic pointer + FLIP drag-and-drop list for ordering chronology events (no arrow buttons). */
+function SortableChronologyList({
+  items,
+  result,
+  onReorder,
+}: {
+  items: TimelineEvent[];
+  result: ReturnType<typeof gradeChronologyOrder> | null;
+  onReorder: (next: TimelineEvent[]) => void;
+}) {
+  const listRef = useRef<HTMLUListElement>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
+
+  const dragOrderRef = useRef<string[] | null>(null);
+  dragOrderRef.current = dragOrder;
+  const activeIdRef = useRef<string | null>(null);
+  const pointerY = useRef(0);
+  const grabDy = useRef(0);
+  const prevTops = useRef(new Map<string, number>());
+
+  const byId = useMemo(() => new Map(items.map((x) => [x.id, x])), [items]);
+  const renderedItems = useMemo(() => {
+    if (!draggingId || !dragOrder) return items;
+    const ordered = dragOrder.map((id) => byId.get(id)).filter((x): x is TimelineEvent => !!x);
+    return ordered.length === items.length ? ordered : items;
+  }, [draggingId, dragOrder, items, byId]);
+
+  const calm = () =>
+    document.documentElement.classList.contains('no-anim') ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const children = () => (listRef.current ? ([...listRef.current.children] as HTMLElement[]) : []);
+
+  const rememberTops = () => {
+    prevTops.current.clear();
+    for (const el of children()) {
+      if (el.dataset.k && el.dataset.k !== activeIdRef.current) {
+        prevTops.current.set(el.dataset.k, el.getBoundingClientRect().top);
+      }
+    }
+  };
+
+  const placeDragged = () => {
+    const id = activeIdRef.current;
+    if (!id || !listRef.current) return;
+    const el = children().find((x) => x.dataset.k === id);
+    if (!el) return;
+    const natural = listRef.current.getBoundingClientRect().top + el.offsetTop;
+    el.style.transform = `translateY(${pointerY.current - grabDy.current - natural}px) scale(1.015)`;
+  };
+
+  useLayoutEffect(() => {
+    if (prevTops.current.size) {
+      const glide = !calm();
+      for (const el of children()) {
+        const key = el.dataset.k ?? '';
+        const prev = prevTops.current.get(key);
+        if (prev === undefined) continue;
+        el.style.transition = 'none';
+        el.style.transform = '';
+        const delta = prev - el.getBoundingClientRect().top;
+        if (!delta || !glide) continue;
+        el.style.transform = `translateY(${delta}px)`;
+        void el.offsetHeight;
+        el.style.transition = 'transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+        el.style.transform = '';
+      }
+      prevTops.current.clear();
+    }
+    if (activeIdRef.current) placeDragged();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragOrder]);
+
+  const moveByKey = (idx: number, delta: -1 | 1) => {
+    const to = idx + delta;
+    if (to < 0 || to >= items.length) return;
+    const next = [...items];
+    const [moved] = next.splice(idx, 1);
+    next.splice(to, 0, moved);
+    playUi('step');
+    onReorder(next);
+  };
+
+  const startPendingDrag = (e: ReactPointerEvent<HTMLLIElement>, id: string) => {
+    if (items.length < 2) return;
+    const target = e.target as HTMLElement;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const viaGrip = !!target.closest('.tl-quiz-grip');
+    if (e.pointerType !== 'mouse' && !viaGrip) return;
+
+    const rowEl = e.currentTarget;
+    const rect = rowEl.getBoundingClientRect();
+    const initGrabDy = e.clientY - rect.top;
+    const initPointerY = e.clientY;
+    let engaged = viaGrip;
+
+    const engage = () => {
+      engaged = true;
+      activeIdRef.current = id;
+      pointerY.current = initPointerY;
+      grabDy.current = initGrabDy;
+      const base = items.map((x) => x.id);
+      dragOrderRef.current = base;
+      rowEl.style.transition = 'none';
+      setDragOrder(base);
+      setDraggingId(id);
+      requestAnimationFrame(() => placeDragged());
+    };
+
+    if (viaGrip) {
+      e.preventDefault();
+      engage();
+    }
+
+    const onMove = (ev: PointerEvent) => {
+      if (!engaged) {
+        if (Math.abs(ev.clientY - initPointerY) < 5) return;
+        engage();
+      }
+      ev.preventDefault();
+      pointerY.current = ev.clientY;
+      placeDragged();
+
+      const allEls = children();
+      const me = allEls.find((x) => x.dataset.k === id);
+      const curOrder = dragOrderRef.current;
+      if (me && listRef.current && curOrder) {
+        const from = curOrder.indexOf(id);
+        const top = listRef.current.getBoundingClientRect().top;
+        const others = allEls.filter((x) => x !== me).map((x) => top + x.offsetTop + x.offsetHeight / 2);
+        const to = slotFor(others, ev.clientY - grabDy.current + me.offsetHeight / 2);
+        if (from >= 0 && to !== from) {
+          rememberTops();
+          playUi('step');
+          const next = [...curOrder];
+          const [moved] = next.splice(from, 1);
+          next.splice(to, 0, moved);
+          dragOrderRef.current = next;
+          setDragOrder(next);
+        }
+      }
+
+      const edge = 56;
+      if (ev.clientY < edge) window.scrollBy(0, -12);
+      else if (ev.clientY > window.innerHeight - edge) window.scrollBy(0, 12);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      window.removeEventListener('blur', onEnd);
+    };
+
+    const onEnd = () => {
+      cleanup();
+      if (!engaged) return;
+      const finalOrder = dragOrderRef.current;
+      const el = children().find((x) => x.dataset.k === id);
+      if (el) {
+        el.style.transition = calm() ? 'none' : 'transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+        el.style.transform = '';
+      }
+      activeIdRef.current = null;
+      dragOrderRef.current = null;
+      setDraggingId(null);
+      setDragOrder(null);
+      if (finalOrder && finalOrder.some((eid, idx) => eid !== items[idx]?.id)) {
+        const nextItems = finalOrder.map((eid) => byId.get(eid)).filter((x): x is TimelineEvent => !!x);
+        if (nextItems.length === items.length) onReorder(nextItems);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    window.addEventListener('blur', onEnd);
+  };
+
+  return (
+    <ul className={`tl-quiz-list${draggingId ? ' is-dragging' : ''}`} ref={listRef}>
+      {renderedItems.map((ev, idx) => {
+        const detail = result?.details[idx];
+        const dragging = draggingId === ev.id;
+        return (
+          <li
+            key={ev.id}
+            data-k={ev.id}
+            tabIndex={0}
+            aria-label={`Position ${idx + 1}: ${ev.title}. Zum Sortieren ziehen oder Alt+Pfeiltasten verwenden.`}
+            onPointerDown={(e) => startPendingDrag(e, ev.id)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowUp') (e.preventDefault(), moveByKey(idx, -1));
+              else if (e.key === 'ArrowDown') (e.preventDefault(), moveByKey(idx, 1));
+            }}
+            className={
+              'tl-quiz-item' +
+              (items.length > 1 ? ' can-drag' : '') +
+              (dragging ? ' dragging' : '') +
+              (detail ? (detail.correct ? ' ok' : ' bad') : '')
+            }
+          >
+            <span className="tl-quiz-num">{idx + 1}.</span>
+            <div className="tl-quiz-body">
+              <b>{ev.title}</b>
+              {ev.category && !detail && <span className="tl-quiz-cat">{ev.category}</span>}
+              {detail && (
+                <small className="tl-quiz-meta">
+                  {formatYear(ev.year)} · {detail.correct ? 'richtige Position' : `Soll #${detail.expectedIndex + 1}`}
+                </small>
+              )}
+            </div>
+            <span className="tl-quiz-grip" aria-hidden="true" title="Zum Sortieren ziehen">
+              <IconGrip size={14} />
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

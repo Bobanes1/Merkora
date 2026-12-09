@@ -827,9 +827,20 @@ console.log('Ordner lernen');
 
 console.log('To-dos');
 {
-  const { todoGroups, mergeTodos, todoSuggestions, dueText } = await import('../src/lib/todos');
+  const { todoGroups, mergeTodos, todoSuggestions, dueText, isInToday, todoGroup } = await import('../src/lib/todos');
   const now = new Date(2026, 10, 13, 12).getTime();
   const t = (id: string, due?: string, doneAt?: number, createdAt = 1) => ({ id, text: id, due, doneAt, createdAt });
+  const pinnedNoDue = { id: 'pin1', text: 'Aus Alle gepinnt', myDay: '2026-11-13', createdAt: 1 };
+  const pinnedFuture = { id: 'pin2', text: 'Spaeter aber heute geplant', due: '2026-11-20', myDay: '2026-11-13', createdAt: 2 };
+  ok(
+    isInToday(pinnedNoDue, '2026-11-13') &&
+      todoGroup(pinnedNoDue, now) === 'today' &&
+      isInToday(pinnedFuture, '2026-11-13') &&
+      todoGroup(pinnedFuture, now) === 'today' &&
+      !isInToday(pinnedNoDue, '2026-11-14') &&
+      todoGroup(pinnedNoDue, now + 86_400_000) === 'nodate',
+    'To-do myDay („Zu Heute hinzufügen“): verschiebt offene/künftige To-dos in Heute und setzt am Folgetag sauber zurück',
+  );
   const g = todoGroups([t('nodate'), t('soon2', '2026-11-20'), t('today', '2026-11-13'), t('late', '2026-11-10'), t('soon1', '2026-11-14'), t('done', '2026-11-01', 5)], now);
   ok(g.map((x) => x.id).join() === 'overdue,today,soon,nodate,done', 'Gruppen: überfällig, heute, demnächst, ohne Datum, erledigt');
   ok(g.find((x) => x.id === 'soon')!.items.map((x) => x.id).join() === 'soon1,soon2', 'innerhalb der Gruppe nach Datum');
@@ -3288,8 +3299,35 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   ok(
     SL.pickPiperVoiceForLang(['de_DE-thorsten-medium', 'de_DE-thorsten-high', 'en_US-amy-medium'], 'de') === 'de_DE-thorsten-high' &&
       SL.pickPiperVoiceForLang(['de_DE-thorsten-medium', 'en_US-amy-medium'], 'en', 'de_DE-thorsten-medium', true) === 'en_US-amy-medium' &&
-      SL.pickPiperVoiceForLang(['de_DE-thorsten-medium'], 'fr', 'de_DE-thorsten-medium', true) === undefined,
-    'Piper-Stimmenwahl: wählt beste Qualität je Sprache und fällt sauber auf Systemstimme zurück, wenn Sprache fehlt',
+      SL.pickPiperVoiceForLang(['de_DE-thorsten-medium'], 'fr', 'de_DE-thorsten-medium', true) === undefined &&
+      SL.pickPiperVoiceForLang(['es_ES-davefx-medium', 'es_ES-sharvard-medium'], 'es') === 'es_ES-sharvard-medium' &&
+      SL.pickPiperVoiceForLang(['es_ES-davefx-medium', 'es_MX-claude-high'], 'es') === 'es_MX-claude-high',
+    'Piper-Stimmenwahl: wählt beste Qualität je Sprache inkl. Sharvard/Claude-HD',
+  );
+  ok(
+    !SL.hasMatchingSystemVoice(sampleVoices, 'es') &&
+      SL.hasMatchingSystemVoice(sampleVoices, 'de') &&
+      SL.pickBestSystemVoice(sampleVoices, 'es') === undefined &&
+      SL.pickBestSystemVoice(sampleVoices, 'es', 'hedda', true, false) === undefined,
+    'TTS-Systemstimmen: kein stiller Fehl-Fallback von Spanisch auf deutsche Stimme (Hedda)',
+  );
+  ok(
+    SL.detectSpeechLang('¡Hola! Muchas gracias, por favor.') === 'es' &&
+      SL.detectSpeechLang('Buenos días, quiero un café') === 'es' &&
+      SL.detectSpeechLang('Bonjour, merci beaucoup') === 'fr',
+    'TTS-Spracherkennung: erkennt kurze spanische und französische Anfänger-Phrasen sicher',
+  );
+  const AT = await import('../src/lib/aiTts');
+  const pcmSample = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+  const wavOut = AT.pcm16ToWavBytes(pcmSample, 24000, 1);
+  const wavDv = new DataView(wavOut.buffer, wavOut.byteOffset, wavOut.byteLength);
+  ok(
+    wavOut.byteLength === 52 &&
+      String.fromCharCode(wavOut[0], wavOut[1], wavOut[2], wavOut[3]) === 'RIFF' &&
+      String.fromCharCode(wavOut[8], wavOut[9], wavOut[10], wavOut[11]) === 'WAVE' &&
+      wavDv.getUint32(24, true) === 24000 &&
+      wavDv.getUint32(40, true) === 8,
+    'KI-TTS WAV-Encoder: erzeugt gültigen RIFF/WAVE-Header für 24-kHz-PCM',
   );
 
   // 9. Modul-Materialbox & Course ↔ Skill linking
@@ -7302,6 +7340,41 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
     autoSteps.map((s) => s.id).join(',') === 'bite-0,bite-1,task-0,bite-2,example,lab,task-1,task-2,task-3' &&
       retryList.join(',') === '0,1,2',
     'lessonTimeline: Auto-Interleaving ab 3 Bites, example/lab-Split (ohne embedded Lab-Duplikat) & collectRetryTasks korrekt',
+  );
+  const tfConcept: import('../src/lib/lessonTimeline').LessonStep = {
+    id: 'bite-0',
+    kind: 'concept',
+    biteIndex: 0,
+    bite: { title: 'Theorie', text: 'Test', check: { type: 'tf', statement: 'Stimmt?', answer: true } },
+    label: 'Theorie',
+  };
+  const gapConcept: import('../src/lib/lessonTimeline').LessonStep = {
+    id: 'bite-1',
+    kind: 'concept',
+    biteIndex: 1,
+    bite: { title: 'Lücke', text: 'Test', check: { type: 'gap', prompt: 'A ___', answer: ['B'] } },
+    label: 'Lücke',
+  };
+  const tfHook: import('../src/lib/lessonTimeline').LessonStep = {
+    id: 'hook',
+    kind: 'hook',
+    bite: { title: 'Hook', text: 'Schätzen', check: { type: 'tf', statement: 'Rätsel?', answer: false } },
+    label: 'Hook',
+  };
+  const nextTask: import('../src/lib/lessonTimeline').LessonStep = {
+    id: 'task-0',
+    kind: 'task',
+    taskIndex: 0,
+    isBoss: false,
+    label: 'Übung 1',
+  };
+  ok(
+    !LT.shouldShowBiteCheck(tfConcept) &&
+      LT.activeBiteCheck(tfConcept) === undefined &&
+      LT.shouldShowBiteCheck(gapConcept) &&
+      !LT.shouldShowBiteCheck(gapConcept, nextTask) &&
+      LT.shouldShowBiteCheck(tfHook),
+    'lessonTimeline: unterdrückt „Stimmt oder Irrtum?“ & redundante Theorie-Checks vor Praxisschritten',
   );
 }
 

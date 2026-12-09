@@ -4,6 +4,9 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   base: '/',
+  optimizeDeps: {
+    exclude: ['@diffusionstudio/vits-web', 'onnxruntime-web'],
+  },
   server: {
     watch: {
       ignored: ['**/src-tauri/**'],

@@ -1,13 +1,23 @@
 import { useEffect, useState } from 'react';
 import {
-  installNeuralVoice,
-  removeNeuralVoice,
+  aiTtsModeOf,
+  clearAiTtsCache,
+  detectAiTtsProvider,
+  GEMINI_TTS_VOICES,
+  OPENAI_TTS_VOICES,
+  resolveAiVoice,
+} from '../lib/aiTts';
+import {
+  installVoiceForPlatform,
+  removeVoiceForPlatform,
   sortSystemVoices,
   speak,
-  uninstallAllNeuralTts,
+  uninstallAllVoicesForPlatform,
   useNeuralTtsStatus,
   useVoices,
 } from '../lib/speech';
+import { hasMatchingSystemVoice } from '../lib/speechLang';
+import { useWebNeuralTtsStatus } from '../lib/webNeuralTts';
 import {
   autostartEnabled,
   backupNow,
@@ -394,31 +404,46 @@ const VOICE_SAMPLES: Record<TtsVoiceInfo['lang'], string> = {
   it: 'Ecco come suona Merkora leggendo le tue carte con la voce neurale locale, completamente offline.',
 };
 
-/** Reading aloud: Offline Neural-TTS (Piper on desktop), automatic language detection & playback speed. */
+/** Reading aloud: Studio AI TTS (OpenAI/Gemini), Offline Neural-TTS (Piper Desktop & Browser WASM), auto-lang & speed. */
 function SpeechSettings() {
   const voices = useVoices();
-  const neural = useNeuralTtsStatus();
-  const voice = useStore((x) => x.data.settings.speechVoice ?? '');
-  const rate = useStore((x) => x.data.settings.speechRate ?? 1);
-  const auto = useStore((x) => !!x.data.settings.speechAuto);
-  const autoLang = useStore((x) => x.data.settings.speechAutoLang !== false);
-  const neuralVoice = useStore((x) => x.data.settings.speechNeuralVoice ?? '');
+  const desktopNeural = useNeuralTtsStatus();
+  const webNeural = useWebNeuralTtsStatus();
+  const settings = useStore((x) => x.data.settings);
+  const voice = settings.speechVoice ?? '';
+  const rate = settings.speechRate ?? 1;
+  const auto = !!settings.speechAuto;
+  const autoLang = settings.speechAutoLang !== false;
+  const neuralVoice = settings.speechNeuralVoice ?? '';
+  const aiMode = aiTtsModeOf(settings);
+  const aiInfo = detectAiTtsProvider();
+  const aiVoice = aiInfo ? resolveAiVoice(aiInfo.provider, settings.speechAiVoice) : '';
+  const aiVoiceList = aiInfo?.provider === 'gemini' ? GEMINI_TTS_VOICES : OPENAI_TTS_VOICES;
 
   const [busy, setBusy] = useState<TtsProgress | null>(null);
   const [err, setErr] = useState('');
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [cacheCleared, setCacheCleared] = useState(false);
 
-  const isDesktopNeural = Boolean(neural?.supported);
+  const isDesktopNeural = Boolean(desktopNeural?.supported);
+  const neuralCatalog = isDesktopNeural ? desktopNeural?.catalog ?? [] : webNeural.catalog;
+  const installedVoices = isDesktopNeural ? desktopNeural?.installedVoices ?? [] : webNeural.installedVoices;
+  const showNeuralBox = isDesktopNeural || webNeural.supported;
+  const neuralEngineReady = isDesktopNeural ? Boolean(desktopNeural?.engineInstalled) : webNeural.supported;
+
   const sorted = isDesktopNeural ? [] : sortSystemVoices(voices);
-  const installedSet = new Set(neural?.installedVoices ?? []);
-  const hasNeural = Boolean(neural?.engineInstalled && installedSet.size > 0);
-  const activeNeuralId = installedSet.has(neuralVoice) ? neuralVoice : neural?.installedVoices[0] ?? '';
+  const installedSet = new Set(installedVoices);
+  const hasNeural = Boolean(neuralEngineReady && installedSet.size > 0);
+  const activeNeuralId = installedSet.has(neuralVoice) ? neuralVoice : installedVoices[0] ?? '';
+  const missingLangHints = !isDesktopNeural
+    ? (['es', 'fr', 'en', 'it'] as const).filter((l) => !hasMatchingSystemVoice(voices, l) && !installedVoices.some((id) => id.startsWith(l)))
+    : [];
 
   const doInstall = async (v: TtsVoiceInfo) => {
     setErr('');
-    setBusy({ voiceId: v.id, progress: 0, stage: neural?.engineInstalled ? 'voice' : 'engine' });
+    setBusy({ voiceId: v.id, progress: 0, stage: isDesktopNeural && !desktopNeural?.engineInstalled ? 'engine' : 'voice' });
     try {
-      await installNeuralVoice(v.id, (p) => setBusy(p));
+      await installVoiceForPlatform(v.id, (p) => setBusy(p));
       if (!activeNeuralId || v.lang === 'de') {
         setSettings({ speechEngine: 'neural', speechNeuralVoice: v.id });
       }
@@ -432,9 +457,10 @@ function SpeechSettings() {
   const doRemove = async (id: string) => {
     setErr('');
     try {
-      const next = await removeNeuralVoice(id);
+      await removeVoiceForPlatform(id);
       if (neuralVoice === id) {
-        setSettings({ speechNeuralVoice: next.installedVoices[0] || undefined });
+        const remaining = installedVoices.filter((x) => x !== id);
+        setSettings({ speechNeuralVoice: remaining[0] || undefined });
       }
     } catch (e) {
       setErr(String((e as Error)?.message ?? e));
@@ -444,7 +470,7 @@ function SpeechSettings() {
   const doUninstallAll = async () => {
     setErr('');
     try {
-      await uninstallAllNeuralTts();
+      await uninstallAllVoicesForPlatform();
       setSettings({ speechNeuralVoice: undefined });
     } catch (e) {
       setErr(String((e as Error)?.message ?? e));
@@ -461,15 +487,87 @@ function SpeechSettings() {
 
   return (
     <>
-      <h3 className="settings-sub">Vorlesen &amp; Neural-TTS</h3>
+      <h3 className="settings-sub">Vorlesen &amp; Sprachausgabe</h3>
 
-      {isDesktopNeural && neural && (
+      <div className="tts-box" style={{ marginBottom: 12 }}>
+        <div className="tts-head">
+          <div>
+            <b>KI-Studio-Stimmen {aiInfo ? `(${aiInfo.provider === 'openai' ? 'OpenAI' : 'Google Gemini'})` : '(OpenAI / Gemini)'}</b>
+            <p className="muted small" style={{ margin: '2px 0 0' }}>
+              {aiInfo
+                ? 'Klingt wie echte Muttersprachler – ideal für Spanisch, Französisch & Englisch. Bereits gehörte Sätze werden lokal im Browser zwischengespeichert.'
+                : 'Optional: Sobald oben ein OpenAI- oder Gemini-Key hinterlegt ist, kann Merkora echte Studio-KI-Stimmen mit lokalem Cache für Fremdsprachen nutzen.'}
+            </p>
+          </div>
+        </div>
+        {aiInfo && (
+          <>
+            <div className="chips" role="group" aria-label="Wann KI-Stimmen nutzen?">
+              {(
+                [
+                  ['languages', 'Für Fremdsprachen (Empfohlen)'],
+                  ['always', 'Für alle Sprachen'],
+                  ['off', 'Aus (nur lokal)'],
+                ] as const
+              ).map(([modeId, label]) => (
+                <button
+                  key={modeId}
+                  type="button"
+                  className={`chip sm${aiMode === modeId ? ' on' : ''}`}
+                  onClick={() => setSettings({ speechAiMode: modeId })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {aiMode !== 'off' && (
+              <div className="input-row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <select
+                  aria-label="KI-Stimme wählen"
+                  className="input sm"
+                  style={{ width: 'auto', minWidth: 210 }}
+                  value={aiVoice}
+                  onChange={(e) => setSettings({ speechAiVoice: e.target.value })}
+                >
+                  {aiVoiceList.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn outline sm"
+                  onClick={() => speak('¡Hola! ¿Me pones un café con leche, por favor?', undefined, { lang: 'es' })}
+                >
+                  <IconSpeaker size={14} /> Spanisch proben
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={async () => {
+                    await clearAiTtsCache();
+                    setCacheCleared(true);
+                    window.setTimeout(() => setCacheCleared(false), 2000);
+                  }}
+                >
+                  {cacheCleared ? 'Cache geleert ✓' : 'Audio-Cache leeren'}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {showNeuralBox && (
         <div className="tts-box">
           <div className="tts-head">
             <div>
-              <b>Offline Neural-Stimmen (Piper)</b>
+              <b>{isDesktopNeural ? 'Offline Neural-Stimmen (Piper)' : 'Offline Neural-Stimmen im Browser (Piper WASM)'}</b>
               <p className="muted small" style={{ margin: '2px 0 0' }}>
-                Natürliche KI-Stimmen direkt auf deinem PC – einmalig geladen, danach 100 % offline, kostenlos &amp; ohne Systemstimme.
+                {isDesktopNeural
+                  ? 'Natürliche KI-Stimmen direkt auf deinem PC – einmalig geladen, danach 100 % offline, kostenlos & ohne Systemstimme.'
+                  : 'Kostenlose, natürliche Stimmen einmalig in deinen Browser laden – danach 100 % offline & unabhängig von Windows/macOS-Stimmen.'}
               </p>
             </div>
           </div>
@@ -493,7 +591,7 @@ function SpeechSettings() {
           {err && <div className="form-error">{err}</div>}
 
           <div className="tts-grid">
-            {neural.catalog.map((v) => {
+            {neuralCatalog.map((v) => {
               const installed = installedSet.has(v.id);
               const isActive = installed && activeNeuralId === v.id;
               const isBusy = busy?.voiceId === v.id;
@@ -565,7 +663,7 @@ function SpeechSettings() {
             })}
           </div>
 
-          {neural.engineInstalled && (
+          {installedSet.size > 0 && (
             <div className="tts-foot">
               <small className="muted">
                 {installedSet.size} {installedSet.size === 1 ? 'Stimme' : 'Stimmen'} lokal gespeichert – mehrere Sprachen werden beim Lernen automatisch gewechselt.
@@ -578,14 +676,20 @@ function SpeechSettings() {
         </div>
       )}
 
-      {(isDesktopNeural ? !hasNeural : !voices.length) ? (
+      {(isDesktopNeural ? !hasNeural : !voices.length && !hasNeural) ? (
         <p className="muted small">
           {isDesktopNeural
             ? 'Lade oben mindestens eine lokale Neural-Stimme herunter – dann ist Vorlesen überall in Merkora sofort offline verfügbar.'
-            : 'Auf diesem Gerät ist keine Vorlese-Stimme verfügbar.'}
+            : 'Auf diesem Gerät ist keine Vorlese-Stimme verfügbar – lade oben einfach eine kostenlose Offline-Stimme.'}
         </p>
       ) : (
         <>
+          {missingLangHints.length > 0 && !aiInfo && (
+            <p className="muted small" style={{ marginTop: 8 }}>
+              Hinweis: Auf deinem Betriebssystem fehlt eine eigene Systemstimme für{' '}
+              <b>{missingLangHints.map((l) => l.toUpperCase()).join(', ')}</b>. Lade oben die kostenlose Offline Neural-Stimme (z. B. Spanisch „Sharvard“), damit es nicht blechern klingt.
+            </p>
+          )}
           <label className="check-row">
             <input type="checkbox" checked={autoLang} onChange={(e) => setSettings({ speechAutoLang: e.target.checked })} />
             <span>
@@ -607,11 +711,11 @@ function SpeechSettings() {
           {!isDesktopNeural && sorted.length > 0 && (
             <>
               <label className="field-label" htmlFor="speech-voice">
-                Geräte-Stimme (Mobil / Web)
+                Fallback Geräte-Stimme (wenn keine Neural-/KI-Stimme genutzt wird)
               </label>
               <div className="input-row">
                 <select id="speech-voice" className="input" value={voice} onChange={(e) => setSettings({ speechVoice: e.target.value || undefined })}>
-                  <option value="">Automatisch</option>
+                  <option value="">Automatisch (nach Sprache)</option>
                   {sorted.map((v) => (
                     <option key={v.voiceURI} value={v.voiceURI}>
                       {v.name} ({v.lang})
@@ -630,8 +734,8 @@ function SpeechSettings() {
           )}
           <p className="muted small">
             {isDesktopNeural
-              ? 'Vorgelesen wird ausschließlich lokal über Piper Neural-TTS (mit Satz-Vorladen & Audio-Cache) – flüssig, offline und mit Live-Markierung im Text.'
-              : 'Vorgelesen wird mit der Stimme deines Geräts.'}
+              ? 'Vorgelesen wird lokal über Piper Neural-TTS (mit nativem Tempo, Satz-Vorladen & Audio-Cache) sowie optional über KI-Studio-Stimmen.'
+              : 'Priorität im Browser: KI-Studio-Stimme (falls aktiv) → geladene Browser-Neural-Stimme (Piper WASM) → passende Systemstimme.'}
           </p>
         </>
       )}

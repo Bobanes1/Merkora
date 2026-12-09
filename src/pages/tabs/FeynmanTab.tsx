@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CostHint } from '../../components/CostHint';
-import { IconCheck, IconPlus, IconRefresh, IconSend, IconSparkle } from '../../components/Icons';
+import { IconCheck, IconMic, IconPlus, IconRefresh, IconSend, IconSparkle, IconStop } from '../../components/Icons';
 import { Mascot, PipFace } from '../../components/Mascot';
 import { NoKeyNotice } from '../../components/NoKey';
 import { estimate } from '../../lib/costs';
@@ -19,7 +19,6 @@ import {
   type FeynmanMessage,
 } from '../../lib/feynman';
 import { hasKey } from '../../lib/ai';
-import { speak, stopSpeaking } from '../../lib/speech';
 import { detectSpeechLang } from '../../lib/speechLang';
 import { addCards, type Deck } from '../../lib/store';
 import { useVoiceInput } from '../../lib/voiceInput';
@@ -35,7 +34,6 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [speakPip, setSpeakPip] = useState(true);
   const [savedGaps, setSavedGaps] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -49,8 +47,6 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
     endRef.current?.scrollIntoView({ block: 'end' });
   }, [messages.length, busy]);
 
-  useEffect(() => () => stopSpeaking(), [deck.id]);
-
   const coveredSet = useMemo(
     () => new Set((assessment?.covered ?? []).map((c) => c.toLowerCase())),
     [assessment?.covered],
@@ -60,7 +56,6 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
     const text = (raw ?? input).trim();
     if (!text || busy || !ready) return;
     voice.stop();
-    stopSpeaking();
     setInput('');
     setError('');
     setSavedGaps(false);
@@ -72,7 +67,6 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
       const res = await feynmanTurn(deck, concepts, nextHistory, assessment?.covered ?? []);
       setAssessment(res);
       setMessages([...nextHistory, { role: 'assistant', text: res.reply }]);
-      if (speakPip) speak(res.reply);
     } catch (e) {
       setError((e as Error).message || 'Antwort fehlgeschlagen.');
     } finally {
@@ -81,7 +75,6 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
   };
 
   const resetSession = () => {
-    stopSpeaking();
     voice.stop();
     setMessages([]);
     setAssessment(null);
@@ -118,10 +111,6 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
           </p>
         </div>
         <span className="grow" />
-        <label className="switch small">
-          <input type="checkbox" checked={speakPip} onChange={(e) => setSpeakPip(e.target.checked)} />
-          <span>Pip spricht</span>
-        </label>
         {messages.length > 0 && (
           <button type="button" className="btn ghost sm" onClick={resetSession}>
             <IconRefresh size={14} /> Neu starten
@@ -233,7 +222,7 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
                 title={voice.listening ? 'Aufnahme stoppen' : 'Per Mikrofon erklären'}
                 onClick={() => voice.toggle()}
               >
-                {voice.listening ? '⏹' : '🎙'}
+                {voice.listening ? <IconStop size={15} /> : <IconMic size={15} />}
               </button>
             )}
             <textarea

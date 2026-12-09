@@ -16,7 +16,7 @@ import { htmlSpeech } from '../lib/speechText';
 import { RATINGS, type Rating } from '../lib/srs';
 import { addXp, logReview, reviewCard, type Deck } from '../lib/store';
 import { parseVoiceCommand, useVoiceInput } from '../lib/voiceInput';
-import { IconClose, IconPlay, IconRefresh, IconSparkle } from './Icons';
+import { IconClose, IconMic, IconPlay, IconRefresh, IconSparkle, IconStop } from './Icons';
 import { Mascot } from './Mascot';
 
 export function VoiceStudyMode({
@@ -321,7 +321,15 @@ export function VoiceStudyMode({
                 voice.toggle();
               }}
             >
-              {voice.listening ? '⏹ Stopp' : '🎙 Antwort sprechen'}
+              {voice.listening ? (
+                <>
+                  <IconStop size={15} /> Stopp
+                </>
+              ) : (
+                <>
+                  <IconMic size={15} /> Antwort sprechen
+                </>
+              )}
             </button>
           )}
           <div className="voice-type-row">
@@ -357,7 +365,7 @@ export function VoiceStudyMode({
           {voice.supported && (
             <div className="row-gap center">
               <button type="button" className="btn ghost sm" onClick={() => voice.toggle()}>
-                {voice.listening ? '🎙 Höre auf Bewertung …' : '🎙 Bewertung sprechen'}
+                <IconMic size={14} /> {voice.listening ? 'Höre auf Bewertung …' : 'Bewertung sprechen'}
               </button>
               {useAiCheck && (
                 <span className="muted small">

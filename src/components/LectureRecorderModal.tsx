@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { transcribeAudio } from '../lib/ai';
 import { useVoiceInput } from '../lib/voiceInput';
 import { CreateWithAI } from './CreateWithAI';
-import { IconClose, IconSparkle, IconUpload } from './Icons';
+import { IconClose, IconMic, IconSparkle, IconStop, IconUpload } from './Icons';
 import { Modal } from './Modal';
 
 /**
@@ -119,11 +119,11 @@ export function LectureRecorderModal({
       <div className="row-gap" style={{ flexWrap: 'wrap', marginBottom: 10 }}>
         {!recording ? (
           <button type="button" className="btn primary sm" onClick={() => void startRec()}>
-            🎙 Live-Mitschnitt starten
+            <IconMic size={14} /> Live-Mitschnitt starten
           </button>
         ) : (
           <button type="button" className="btn outline sm" onClick={stopRec}>
-            ⏹ Aufnahme beenden {voice.listening ? '(Live-Transkription läuft)' : ''}
+            <IconStop size={14} /> Aufnahme beenden {voice.listening ? '(Live-Transkription läuft)' : ''}
           </button>
         )}
         <button type="button" className="btn outline sm" onClick={() => fileRef.current?.click()}>

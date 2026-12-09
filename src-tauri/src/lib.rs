@@ -1427,15 +1427,15 @@ async fn tts_uninstall_all() -> Result<tts_setup::TtsStatus, String> {
 
 /// Synthesizes text with an installed Piper neural voice and returns base64-encoded WAV audio.
 #[tauri::command]
-async fn tts_speak(voice_id: String, text: String) -> Result<String, String> {
+async fn tts_speak(voice_id: String, text: String, length_scale: Option<f32>) -> Result<String, String> {
     #[cfg(mobile)]
     {
-        let _ = (voice_id, text);
+        let _ = (voice_id, text, length_scale);
         Err("Auf dem Handy nicht verfügbar.".into())
     }
     #[cfg(desktop)]
     {
-        let bytes = tauri::async_runtime::spawn_blocking(move || tts_setup::synthesize(&voice_id, &text))
+        let bytes = tauri::async_runtime::spawn_blocking(move || tts_setup::synthesize(&voice_id, &text, length_scale))
             .await
             .map_err(|e| e.to_string())??;
         Ok(base64::engine::general_purpose::STANDARD.encode(bytes))

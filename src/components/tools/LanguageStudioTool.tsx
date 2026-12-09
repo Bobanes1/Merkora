@@ -11,7 +11,7 @@ import {
 } from '../../lib/languageDrills';
 import { htmlToText } from '../../lib/content';
 import { speak } from '../../lib/speech';
-import { type SpeechLang } from '../../lib/speechLang';
+import { detectSpeechLang, type SpeechLang } from '../../lib/speechLang';
 import { getExtraDialogs } from '../../lib/contentPacks';
 import {
   evaluateDialogTurn,
@@ -30,6 +30,7 @@ import {
   IconEye,
   IconEyeOff,
   IconFlame,
+  IconMic,
   IconPlay,
   IconRefresh,
   IconSparkle,
@@ -171,6 +172,14 @@ export function LanguageStudioTool() {
   }, [artLang, deckArticles]);
   const curArticle = articlePool[artIdx % articlePool.length];
 
+  const deckLangHint: SpeechLang = useMemo(() => {
+    const title = (selectedDeck?.name ?? '').toLowerCase();
+    if (/span|españ|espanol/.test(title)) return 'es';
+    if (/franz|fran[cç]/.test(title)) return 'fr';
+    if (/engl/.test(title)) return 'en';
+    if (/ital/.test(title)) return 'it';
+    return 'de';
+  }, [selectedDeck?.name]);
   const curCard = selectedDeck ? selectedDeck.cards[cardIdx % selectedDeck.cards.length] : undefined;
   const curFrontPlain = curCard ? htmlToText(curCard.front) : '';
   const curBackPlain = curCard ? htmlToText(curCard.back) : '';
@@ -704,7 +713,11 @@ export function LanguageStudioTool() {
                     )}
                     <small className="muted">Frage: {curFrontPlain}</small>
                     <div className="row-gap center" style={{ marginTop: 8 }}>
-                      <button type="button" className="btn outline" onClick={() => speak(curBackPlain)}>
+                      <button
+                        type="button"
+                        className="btn outline"
+                        onClick={() => speak(curBackPlain, undefined, { lang: detectSpeechLang(curBackPlain, deckLangHint) })}
+                      >
                         <IconPlay size={14} /> Antwort anhören
                       </button>
                     </div>
@@ -790,7 +803,11 @@ export function LanguageStudioTool() {
                       Erwartet: <b>{verdict.expected}</b>
                     </p>
                   </div>
-                  <button type="button" className="btn outline sm" onClick={() => speak(verdict.expected)}>
+                  <button
+                    type="button"
+                    className="btn outline sm"
+                    onClick={() => speak(verdict.expected, undefined, { lang: detectSpeechLang(verdict.expected, deckLangHint) })}
+                  >
                     <IconSpeaker size={14} /> Anhören
                   </button>
                 </div>
@@ -916,7 +933,13 @@ export function LanguageStudioTool() {
                       title={voice.supported ? 'Per Mikrofon einsprechen' : 'Spracheingabe in diesem Browser nicht verfügbar'}
                       onClick={() => voice.toggle()}
                     >
-                      {voice.listening ? '● Aufnahme…' : '🎙 Sprechen'}
+                      {voice.listening ? (
+                        '● Aufnahme…'
+                      ) : (
+                        <>
+                          <IconMic size={14} /> Sprechen
+                        </>
+                      )}
                     </button>
                     <input
                       className="input grow"

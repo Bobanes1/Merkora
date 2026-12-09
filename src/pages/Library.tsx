@@ -22,6 +22,7 @@ import {
   IconGrid,
   IconImage,
   IconList,
+  IconMic,
   IconMindmap,
   IconNote,
   IconPlay,
@@ -299,7 +300,7 @@ export default function Library() {
                       <IconSparkle size={15} /> Mit KI erstellen
                     </button>
                     <button type="button" role="menuitem" className="nav-c2" onClick={() => (setLibNewMenu(false), setLectureRec(''))} title="Vorlesung live aufnehmen oder Audiodatei in Karten verwandeln">
-                      🎙 Audio / Vorlesung
+                      <IconMic size={15} /> Audio / Vorlesung
                     </button>
                     <button type="button" role="menuitem" className="nav-c4" onClick={() => (setLibNewMenu(false), setWebImportCourse(''))}>
                       🌐 YouTube / Web-Artikel

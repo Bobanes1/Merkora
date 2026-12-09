@@ -45,6 +45,9 @@ const STOPWORDS: Record<SpeechLang, Set<string>> = {
     'leurs', 'mon', 'ma', 'mes', 'ton', 'ta', 'tes', 'notre', 'votre', 'nous', 'vous', 'ils',
     'elles', 'elle', 'je', 'tu', 'il', 'on', 'très', 'aussi', 'tout', 'tous', 'toute', 'toutes',
     'comme', 'ainsi', 'alors', 'depuis', 'avant', 'après', 'expliquez', 'définissez', 'exemple',
+    'bonjour', 'bonsoir', 'merci', 'salut', 'pardon', 'excusez', 'oui', 'non', 'voudrais', 'café',
+    'eau', 'addition', 'revoir', 'demain', 'bien', 'beaucoup', 'appelle', 'plait', 'plaît',
+    'monsieur', 'madame',
   ]),
   es: new Set([
     'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas', 'del', 'al', 'y', 'o', 'pero', 'sino',
@@ -54,6 +57,9 @@ const STOPWORDS: Record<SpeechLang, Set<string>> = {
     'estos', 'estas', 'ese', 'esa', 'esos', 'esas', 'su', 'sus', 'mi', 'mis', 'tu', 'tus',
     'nuestro', 'nuestra', 'nosotros', 'vosotros', 'ellos', 'ellas', 'ella', 'yo', 'muy', 'más',
     'también', 'todo', 'todos', 'toda', 'todas', 'como', 'cuando', 'donde', 'siempre', 'ejemplo',
+    'hola', 'gracias', 'buenos', 'buenas', 'días', 'tardes', 'noches', 'favor', 'quiero', 'café',
+    'agua', 'cuenta', 'adiós', 'luego', 'perdón', 'disculpa', 'llamo', 'bien', 'tal', 'sí',
+    'señor', 'señora', 'muchas', 'mucho', 'encantado', 'encantada', 'claro', 'vale',
   ]),
   it: new Set([
     'il', 'lo', 'la', 'gli', 'le', 'un', 'uno', 'una', 'del', 'dello', 'della', 'dei', 'degli',
@@ -64,6 +70,8 @@ const STOPWORDS: Record<SpeechLang, Set<string>> = {
     'questo', 'questa', 'questi', 'queste', 'quello', 'quella', 'suo', 'sua', 'suoi', 'sue',
     'loro', 'nostro', 'nostra', 'noi', 'voi', 'essi', 'esse', 'io', 'molto', 'più', 'anche',
     'tutto', 'tutti', 'tutta', 'tutte', 'sempre', 'esempio', 'spiega', 'definisci',
+    'ciao', 'grazie', 'buongiorno', 'buonasera', 'prego', 'scusa', 'vorrei', 'caffè', 'acqua',
+    'conto', 'arrivederci', 'bene', 'chiamo', 'favore',
   ]),
 };
 
@@ -187,12 +195,26 @@ export function scoreSystemVoice(voice: VoiceLike, targetLang: SpeechLang): numb
   return score;
 }
 
-/** Picks the highest-quality system voice for `targetLang`, or falls back gracefully. */
+/** Canonical BCP-47 locale tag for each supported SpeechLang. */
+export function bcp47ForLang(lang: SpeechLang): string {
+  return lang === 'en' ? 'en-US' : lang === 'fr' ? 'fr-FR' : lang === 'es' ? 'es-ES' : lang === 'it' ? 'it-IT' : 'de-DE';
+}
+
+/** True when at least one device/browser system voice matches `targetLang` (prevents cross-language robotic fallbacks). */
+export function hasMatchingSystemVoice(voices: readonly VoiceLike[], targetLang: SpeechLang): boolean {
+  return voices.some((v) => {
+    const vl = (v.lang || '').toLowerCase().replace('_', '-');
+    return vl === targetLang || vl.startsWith(`${targetLang}-`);
+  });
+}
+
+/** Picks the highest-quality system voice for `targetLang`; returns `undefined` when no matching language voice exists unless `allowCrossLangFallback` is true. */
 export function pickBestSystemVoice<T extends VoiceLike>(
   voices: readonly T[],
   targetLang: SpeechLang,
   preferredURI?: string,
   respectPreferred = true,
+  allowCrossLangFallback = false,
 ): T | undefined {
   if (!voices.length) return undefined;
   if (respectPreferred && preferredURI) {
@@ -209,6 +231,7 @@ export function pickBestSystemVoice<T extends VoiceLike>(
     }
   }
   if (best && bestScore > 0) return best;
+  if (!allowCrossLangFallback) return undefined;
   if (preferredURI) {
     const exact = voices.find((v) => v.voiceURI === preferredURI);
     if (exact) return exact;
@@ -235,7 +258,12 @@ export function pickPiperVoiceForLang(
   if (!matching.length) {
     return autoDetect ? undefined : (preferredVoiceId && installedIds.includes(preferredVoiceId) ? preferredVoiceId : installedIds[0]);
   }
-  const qualityRank = (id: string) => (id.endsWith('-high') ? 3 : id.endsWith('-medium') ? 2 : 1);
+  const qualityRank = (id: string) => {
+    if (id.endsWith('-high')) return 3;
+    if (id.includes('sharvard')) return 2.6;
+    if (id.endsWith('-medium')) return 2;
+    return 1;
+  };
   return [...matching].sort((a, b) => qualityRank(b) - qualityRank(a))[0];
 }
 

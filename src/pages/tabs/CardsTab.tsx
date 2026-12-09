@@ -482,6 +482,17 @@ export default function CardsTab({
           <button
             type="button"
             role="menuitem"
+            onClick={() => {
+              setToolsMenu(false);
+              setOcclusion(true);
+            }}
+          >
+            <IconImage size={14} /> Bild abdecken
+          </button>
+          <div className="cards-menu-sep" />
+          <button
+            type="button"
+            role="menuitem"
             disabled={!deck.cards.length}
             onClick={() => {
               setToolsMenu(false);
@@ -563,12 +574,12 @@ export default function CardsTab({
 
   return (
     <div className={`cards-tab${embedded ? ' embedded' : ''}`}>
-      {embedded ? (
-        <div className="cards-embedded-bar">
-          {deck.cards.length > 0 && (
-            <>
-              {searchBox}
-              {sortSelect}
+      <div className="cards-embedded-bar">
+        {deck.cards.length > 0 && (
+          <>
+            {searchBox}
+            {sortSelect}
+            {embedded && (
               <button
                 type="button"
                 className={`btn sm ${showFilters || activeFilterCount > 0 ? 'soft' : 'outline'} cards-filter-btn`}
@@ -578,46 +589,19 @@ export default function CardsTab({
                 Filter
                 {activeFilterCount > 0 && <span className="count-badge">{activeFilterCount}</span>}
               </button>
-            </>
-          )}
-          <div className="cards-embedded-acts">
-            <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
-              <IconSparkle size={14} /> Mit KI
-            </button>
-            <button type="button" className="btn outline sm" onClick={() => setOcclusion(true)} title="Foto oder Diagramm hochladen & Bereiche abdecken">
-              <IconImage size={14} /> Bild abdecken
-            </button>
-            <button type="button" className="btn primary sm" onClick={() => setEdit('new')}>
-              <IconPlus size={14} /> Karte
-            </button>
-            {toolsPopover}
-          </div>
-        </div>
-      ) : (
-        <div className="toolbar cards-toolbar">
-          <div className="cards-count-group">
-            <b className="toolbar-title">
-              {deck.cards.length} {deck.cards.length === 1 ? 'Karteikarte' : 'Karteikarten'}
-            </b>
-            {isFiltered && (
-              <small className="muted">
-                · {filtered.length} {filtered.length === 1 ? 'Treffer' : 'Treffer'}
-              </small>
             )}
-          </div>
-          <span className="grow" />
+          </>
+        )}
+        <div className="cards-embedded-acts">
           <button type="button" className="btn outline sm" onClick={() => setAi(true)}>
             <IconSparkle size={14} /> Mit KI
-          </button>
-          <button type="button" className="btn outline sm" onClick={() => setOcclusion(true)} title="Foto oder Diagramm hochladen & Bereiche abdecken">
-            <IconImage size={14} /> Bild abdecken
           </button>
           <button type="button" className="btn primary sm" onClick={() => setEdit('new')}>
             <IconPlus size={14} /> Karte
           </button>
           {toolsPopover}
         </div>
-      )}
+      </div>
 
       {sel && (
         <div className="select-bar bulk-bar" role="region" aria-label="Auswahl">
@@ -687,12 +671,6 @@ export default function CardsTab({
 
       {deck.cards.length > 0 && (
         <>
-          {!embedded && (
-            <div className="cards-filter-top">
-              {searchBox}
-              {sortSelect}
-            </div>
-          )}
           {filtersVisible && (
             <div className="tag-filter cards-chip-bar" aria-label="Nach Status und Tag filtern">
               {STATUS_CHIPS.filter((s) => s.id !== 'suspended' || suspendedCount > 0).map((s) => (
@@ -729,6 +707,11 @@ export default function CardsTab({
                   #{t}
                 </button>
               ))}
+              {isFiltered && (
+                <small className="muted" style={{ marginLeft: 'auto' }}>
+                  {filtered.length} Treffer
+                </small>
+              )}
               {embedded && activeFilterCount > 0 && (
                 <button type="button" className="link-btn small" onClick={resetChipFilters}>
                   Zurücksetzen

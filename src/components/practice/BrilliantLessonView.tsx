@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { completeJson, hasKey } from '../../lib/ai';
 import { diagramHtml } from '../../lib/diagram';
 import {
+  activeBiteCheck,
   collectRetryTasks,
   effectiveSeenSteps,
   initialStepIndex,
@@ -14,14 +15,11 @@ import {
   cleanSolve,
   LESSON_FORMAT_META,
   parseSimplerBite,
-  parseSingleFigure,
   problemCount,
   settledCount,
   simplerBitePrompt,
   solvedCount,
   taskList,
-  visualForSectionPrompt,
-  VISUAL_STYLE_OPTIONS,
   type Bite,
   type BiteCheck,
   type PracticeFigure,
@@ -32,13 +30,13 @@ import type { SessionStats } from '../../lib/practiceFlow';
 import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
 import { biteSpeechParts } from '../../lib/speechText';
 import { playUi } from '../../lib/uiSound';
+import { useCountUp } from '../../lib/useCountUp';
 import { CardContent } from '../CardContent';
 import {
   IconBulb,
   IconCheck,
   IconChevron,
   IconClose,
-  IconImage,
   IconMore,
   IconNote,
   IconSparkle,
@@ -149,9 +147,6 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
   const [speaking, setSpeaking] = useState(false);
   const [busySimple, setBusySimple] = useState(false);
   const [simpleErr, setSimpleErr] = useState('');
-  const [busyVisual, setBusyVisual] = useState(false);
-  const [visualErr, setVisualErr] = useState('');
-  const [styleOpen, setStyleOpen] = useState(false);
   const [localSimpler, setLocalSimpler] = useState<Record<string, string>>({});
   const [hideSimpler, setHideSimpler] = useState(false);
 
@@ -160,6 +155,8 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
 
   const safeIdx = Math.max(0, Math.min(stepIdx, Math.max(0, steps.length - 1)));
   const step = steps[safeIdx];
+  const nextStep = steps[safeIdx + 1];
+  const stepCheck = activeBiteCheck(step, nextStep);
   const speechScope = `br-${set.id}-${step?.id ?? 'none'}`;
   useLiveSpeechHighlight(stageRef, speechScope);
 
@@ -227,8 +224,6 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
       stopSpeaking();
       setSpeaking(false);
       setSimpleErr('');
-      setVisualErr('');
-      setStyleOpen(false);
       setHideSimpler(false);
       setMenuOpen(false);
       setWhyOpen(false);
@@ -255,22 +250,35 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
   const settled = settledCount(set);
   const allSettled = n > 0 && settled >= n;
 
+  const doneCoreProgs = set.progress.filter((p) => !p.extra);
+  const doneCleanCount = doneCoreProgs.filter((p, idx) => !sessionMissed.has(idx) && cleanSolve(p)).length;
+  const doneAccuracyPct = n > 0 ? Math.round((doneCleanCount / n) * 100) : 100;
+  const animAcc = useCountUp(showComplete ? doneAccuracyPct : 0, 420);
+  const animXp = useCountUp(showComplete ? sessionStats.earnedXp : 0, 460);
+  const animStreak = useCountUp(showComplete ? sessionStats.bestStreak : 0, 380);
+
   const isCheckRequiredDone =
     !step ||
     (step.kind !== 'hook' && step.kind !== 'concept') ||
-    !step.bite.check ||
+    !stepCheck ||
     !!checkDoneMap[step.id] ||
     seenSet.has(step.id);
 
   const inRetry = retryQueue.length > 0 && !showComplete;
   const retryTaskIdx = inRetry ? retryQueue[Math.min(retryIdx, retryQueue.length - 1)] : -1;
   const activeRetryProg = retryTaskIdx >= 0 ? (retryProgs[retryTaskIdx] ?? { tries: 0, hints: 0 }) : undefined;
-  const isRetrySettled = Boolean(activeRetryProg?.solved || activeRetryProg?.dunno || activeRetryProg?.shown);
+  const isRetrySettled = Boolean(
+    activeRetryProg?.solved ||
+      activeRetryProg?.dunno ||
+      activeRetryProg?.shown ||
+      (activeRetryProg?.tries ?? 0) > 0,
+  );
 
   const curTaskProg = step?.kind === 'task' ? set.progress[step.taskIndex] : undefined;
   const isTaskSettled = inRetry
     ? isRetrySettled
-    : step?.kind === 'task' && !!(curTaskProg?.solved || curTaskProg?.dunno || curTaskProg?.shown);
+    : step?.kind === 'task' &&
+      !!(curTaskProg?.solved || curTaskProg?.dunno || curTaskProg?.shown || (curTaskProg?.tries ?? 0) > 0);
 
   const advance = useCallback(() => {
     setWhyOpen(false);
@@ -348,7 +356,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
           }
           return;
         }
-      } else if ((step?.kind === 'hook' || step?.kind === 'concept') && step.bite.check) {
+      } else if ((step?.kind === 'hook' || step?.kind === 'concept') && stepCheck) {
         if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[1-4]$/.test(e.key)) {
           checkActionsRef.current.pick?.(Number(e.key) - 1);
           return;
@@ -372,7 +380,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [advance, goTo, inRetry, isCheckRequiredDone, isTaskSettled, menuOpen, noteOpen, safeIdx, showComplete, step, steps.length]);
+  }, [advance, goTo, inRetry, isCheckRequiredDone, isTaskSettled, menuOpen, noteOpen, safeIdx, showComplete, step, stepCheck, steps.length]);
 
   if (!step) return null;
 
@@ -410,44 +418,6 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
       setSimpleErr(e instanceof Error ? e.message : 'Fehler bei der Erklärung.');
     } finally {
       setBusySimple(false);
-    }
-  };
-
-  const visualizeBite = async (biteIdx: number, bite: Bite, style = 'auto') => {
-    if (!host.updateSet) return;
-    setBusyVisual(true);
-    setVisualErr('');
-    setStyleOpen(false);
-    try {
-      const p = visualForSectionPrompt(
-        set.topic,
-        set.kind,
-        bite.title || `Konzept ${biteIdx + 1}`,
-        bite.text,
-        style,
-        host.level,
-      );
-      const created = parseSingleFigure(await completeJson(p.system, p.user, p.maxTokens));
-      if (!created) throw new Error('Die KI hat gerade keine gültige Grafik geliefert.');
-      const nextFigs = [...(set.figures ?? [])];
-      let targetIdx = bite.figure;
-      if (targetIdx !== undefined && targetIdx < nextFigs.length) {
-        nextFigs[targetIdx] = created;
-      } else {
-        targetIdx = nextFigs.length;
-        nextFigs.push(created);
-      }
-      const baseBites = set.bites?.length ? set.bites : [];
-      if (baseBites.length) {
-        const nextBites = baseBites.map((x, j) => (j === biteIdx ? { ...x, figure: targetIdx } : x));
-        host.updateSet({ figures: nextFigs, bites: nextBites });
-      } else {
-        host.updateSet({ figures: nextFigs });
-      }
-    } catch (e) {
-      setVisualErr(e instanceof Error ? e.message : 'Grafik konnte nicht erstellt werden.');
-    } finally {
-      setBusyVisual(false);
     }
   };
 
@@ -557,45 +527,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
                 </button>
               )
             )}
-            {hasKey() && host.updateSet && !fig && (
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => void visualizeBite(biteIdx, bite, 'auto')}
-                disabled={busyVisual}
-              >
-                <IconImage size={14} /> {busyVisual ? 'Zeichne …' : 'Grafik zeigen'}
-              </button>
-            )}
-            {hasKey() && host.updateSet && fig && (
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => setStyleOpen((o) => !o)}
-                disabled={busyVisual}
-              >
-                <IconImage size={14} /> {busyVisual ? 'Zeichne neu …' : 'Andere Grafik'}
-              </button>
-            )}
             {simpleErr && <span className="form-error small">{simpleErr}</span>}
-            {visualErr && <span className="form-error small">{visualErr}</span>}
-          </div>
-        )}
-
-        {styleOpen && !isHook && biteIdx !== null && hasKey() && host.updateSet && (
-          <div className="visual-style-bar" role="group" aria-label="Darstellungsform wählen">
-            <small className="muted">Stil:</small>
-            {VISUAL_STYLE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className="btn outline sm"
-                disabled={busyVisual}
-                onClick={() => void visualizeBite(biteIdx, bite, opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
           </div>
         )}
 
@@ -608,11 +540,11 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
           </div>
         )}
 
-        {bite.check && (
+        {stepCheck && (
           <div className="br-check-wrap">
             {renderBiteCheck({
               key: `${set.id}-${step.id}`,
-              check: bite.check,
+              check: stepCheck,
               done: stepDone,
               hookMode: isHook,
               actions: checkActionsRef,
@@ -641,23 +573,20 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
 
   const renderStepContent = () => {
     if (showComplete) {
-      const coreProgs = set.progress.filter((p) => !p.extra);
-      const cleanCount = coreProgs.filter((p, idx) => !sessionMissed.has(idx) && cleanSolve(p)).length;
-      const accuracyPct = n > 0 ? Math.round((cleanCount / n) * 100) : 100;
       const vocabCount = set.vocab?.length ?? 0;
       return (
         <div className="br-card br-done-card br-step-enter" key="complete">
           <div className="br-done-stats" aria-label="Lektions-Auswertung">
             <div className="br-done-stat">
-              <strong>{accuracyPct} %</strong>
+              <strong>{animAcc} %</strong>
               <span>Beim 1. Versuch</span>
             </div>
             <div className="br-done-stat">
-              <strong>+{sessionStats.earnedXp} XP</strong>
+              <strong>+{animXp} XP</strong>
               <span>Gesammelt</span>
             </div>
             <div className="br-done-stat">
-              <strong>{sessionStats.bestStreak}×</strong>
+              <strong>{animStreak}×</strong>
               <span>Beste Serie</span>
             </div>
           </div>
@@ -857,11 +786,11 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
         why,
       };
     }
-    if ((step.kind === 'hook' || step.kind === 'concept') && step.bite.check && isCheckRequiredDone) {
+    if ((step.kind === 'hook' || step.kind === 'concept') && stepCheck && isCheckRequiredDone) {
       return {
         tone: 'ok' as const,
         label: '✓ Verstanden',
-        why: step.bite.check.why || '',
+        why: stepCheck.why || '',
       };
     }
     if (step.kind === 'task' && isTaskSettled) {

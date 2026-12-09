@@ -45,6 +45,7 @@ import { PomodoroTool } from '../components/tools/PomodoroTool';
 import { CockpitLauncher } from '../components/CockpitLauncher';
 import { HomeCustomizeModal } from '../components/HomeCustomizeModal';
 import { resolveHomeLayout, type HomeWidgetId } from '../lib/homeLayout';
+import { useCountUp } from '../lib/useCountUp';
 
 /** Streak, today's XP and level as one quiet line under the greeting (goals are set in the settings). */
 function HeroStats({ serie }: { serie: number }) {
@@ -53,16 +54,18 @@ function HeroStats({ serie }: { serie: number }) {
   const goal = data.game.dailyGoal;
   const lvl = playerLevel(totalXp(data));
   const freezes = data.game.streakFreezes ?? 1;
+  const shownSerie = useCountUp(serie, 380);
+  const shownToday = useCountUp(Math.min(today, goal), 440);
   return (
     <p className="hero-stats">
       <span className={today > 0 ? 'lit' : ''} title="Tage in Folge gelernt">
-        <IconFlame size={14} /> {serie} {serie === 1 ? 'Tag' : 'Tage'} Serie
+        <IconFlame size={14} /> {shownSerie} {serie === 1 ? 'Tag' : 'Tage'} Serie
       </span>
       <span className="streak-shield-pill" title={`${freezes} Streak-Schutz verfügbar (schützt automatisch bei 1 Pausentag)`}>
         🛡 {freezes} Schutz
       </span>
       <span title="XP heute – Ziel ändern unter Einstellungen › Lernen">
-        <IconTarget size={14} /> {Math.min(today, goal)} / {goal} XP heute
+        <IconTarget size={14} /> {shownToday} / {goal} XP heute
         <i className="hero-stats-bar">
           <i style={{ width: `${Math.min(100, (today / Math.max(1, goal)) * 100)}%` }} />
         </i>

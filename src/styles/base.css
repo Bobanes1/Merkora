@@ -3329,50 +3329,71 @@ a.deck-row:hover {
   width: 120px;
 }
 .path-node {
-  width: 70px;
-  height: 64px;
+  width: 66px;
+  height: 66px;
   border-radius: 50%;
   border: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: #fff;
-  background: var(--primary);
-  box-shadow: 0 6px 0 var(--primary-deep);
-  transition: transform 0.1s, box-shadow 0.1s;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--primary) 78%, #fff) 0%, var(--primary) 55%, var(--primary-deep) 100%);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent),
+    0 8px 20px -4px color-mix(in srgb, var(--primary) 38%, transparent),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease;
 }
 .path-node:hover:not(:disabled) {
-  transform: translateY(-2px);
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--primary) 24%, transparent),
+    0 12px 24px -4px color-mix(in srgb, var(--primary) 46%, transparent),
+    inset 0 1px 1px rgba(255, 255, 255, 0.55);
 }
 .path-node:active:not(:disabled) {
-  transform: translateY(4px);
-  box-shadow: 0 2px 0 var(--primary-deep);
+  transform: translateY(1px) scale(0.97);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 20%, transparent),
+    0 4px 10px -2px color-mix(in srgb, var(--primary) 32%, transparent),
+    inset 0 1px 1px rgba(255, 255, 255, 0.4);
+}
+.path-node:not(.locked) svg {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
 }
 .path-node.done {
-  background: #f2b84b;
-  box-shadow: 0 6px 0 #c48a1f;
+  background: linear-gradient(150deg, #fcd874 0%, #eab038 55%, #cf8818 100%);
+  box-shadow: 0 0 0 4px rgba(245, 185, 66, 0.16), 0 8px 20px -4px rgba(217, 145, 22, 0.36),
+    inset 0 1px 1px rgba(255, 255, 255, 0.55);
 }
-.path-node.done:active {
-  box-shadow: 0 2px 0 #c48a1f;
+.path-node.done:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 0 0 5px rgba(245, 185, 66, 0.24), 0 12px 24px -4px rgba(217, 145, 22, 0.44),
+    inset 0 1px 1px rgba(255, 255, 255, 0.65);
+}
+.path-node.done:active:not(:disabled) {
+  transform: translateY(1px) scale(0.97);
+  box-shadow: 0 0 0 3px rgba(245, 185, 66, 0.2), 0 4px 10px -2px rgba(217, 145, 22, 0.3),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+}
+.path-node.done svg {
+  filter: drop-shadow(0 1px 2px rgba(120, 68, 4, 0.35));
 }
 .path-node.locked {
-  background: var(--line);
-  color: #a3a3a3;
-  box-shadow: 0 6px 0 #c9c9c9;
+  background: linear-gradient(155deg, rgba(241, 245, 249, 0.92), rgba(226, 232, 240, 0.85));
+  color: #94a3b8;
+  box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.05), 0 6px 14px -4px rgba(15, 23, 42, 0.12),
+    inset 0 1px 1px rgba(255, 255, 255, 0.7);
   cursor: not-allowed;
 }
 .path-node.review:not(.locked):not(.done) {
-  background: #02b6b2;
-  box-shadow: 0 6px 0 #018784;
+  background: linear-gradient(150deg, #32dcd7 0%, #02b6b2 55%, #018784 100%);
+  box-shadow: 0 0 0 4px rgba(2, 182, 178, 0.18), 0 8px 20px -4px rgba(1, 135, 132, 0.36),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
 }
 .path-node.final {
-  width: 82px;
-  height: 74px;
+  width: 76px;
+  height: 76px;
 }
 .path-node.current {
   animation: bob 1.6s ease-in-out infinite;
-  outline: 6px solid color-mix(in srgb, var(--primary) 18%, transparent);
-  outline-offset: 4px;
 }
 @keyframes bob {
   50% {
@@ -3406,23 +3427,60 @@ a.deck-row:hover {
   border-bottom: 2px solid var(--line);
   transform: translateX(-50%) rotate(45deg);
 }
+:root[data-theme='dark'] .node-bubble {
+  background: rgba(15, 25, 29, 0.94);
+  border-color: color-mix(in srgb, var(--primary) 42%, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+:root[data-theme='dark'] .node-bubble::after {
+  background: rgba(15, 25, 29, 0.94);
+  border-right-color: color-mix(in srgb, var(--primary) 42%, rgba(255, 255, 255, 0.14));
+  border-bottom-color: color-mix(in srgb, var(--primary) 42%, rgba(255, 255, 255, 0.14));
+}
 .path-node-wrap:has(.current) {
   margin-top: 30px;
 }
 .node-label {
-  margin-top: 6px;
-  font-size: 12px;
-  font-weight: 600;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
   color: var(--muted);
   text-align: center;
 }
+.node-title {
+  color: inherit;
+  font-weight: 700;
+}
+.node-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.node-meta .node-sub {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--muted);
+  opacity: 0.9;
+}
 .node-stars {
-  display: flex;
-  gap: 1px;
-  color: #e5e5e5;
+  display: inline-flex;
+  align-items: center;
+  gap: 1.5px;
+  color: color-mix(in srgb, var(--muted) 35%, transparent);
 }
 .node-stars .on {
-  color: #f2b84b;
+  color: #f5b942;
+  filter: drop-shadow(0 0 4px rgba(245, 185, 66, 0.35));
 }
 
 /* ---------- lesson ---------- */
@@ -3605,6 +3663,12 @@ a.deck-row:hover {
   }
   .path-cta {
     flex-wrap: wrap;
+  }
+}
+@media (max-width: 480px) {
+  .scene .node-label {
+    max-width: 148px;
+    padding: 6px 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -6284,7 +6348,7 @@ a.deck-row:hover {
 .path-unit.scene {
   position: relative;
   max-width: 560px;
-  padding: 34px 18px 56px;
+  padding: 34px 18px 34px;
   border-radius: 28px;
   background: linear-gradient(180deg, var(--scene-top) 0%, var(--scene-bottom) 100%);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.04), 0 10px 30px -18px rgba(0, 60, 80, 0.35);
@@ -6292,6 +6356,9 @@ a.deck-row:hover {
   --scene-wave: rgba(255, 255, 255, 0.55);
   --sand: #f3e3b5;
   --pebble: #e2cd8f;
+}
+.path-unit.scene.has-floor {
+  padding-bottom: 64px;
 }
 :root[data-theme='dark'] .path-unit.scene {
   background: linear-gradient(180deg, #102a4c 0%, #081830 100%);
@@ -6429,53 +6496,75 @@ a.deck-row:hover {
   position: relative;
   z-index: 2;
 }
-.scene .path-node.done {
-  background: radial-gradient(circle at 35% 30%, #ffe08a 0%, #f2b84b 55%, #e09b1a 100%);
-}
-.scene .path-node.done::after {
+.scene .path-node::after {
   content: '';
   position: absolute;
-  top: 10px;
-  left: 16px;
-  width: 14px;
-  height: 8px;
+  inset: 4px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.65);
-  transform: rotate(-25deg);
+  border: 1.5px solid rgba(255, 255, 255, 0.36);
+  pointer-events: none;
+}
+.scene .path-node.done {
+  background: linear-gradient(150deg, #fcd874 0%, #eab038 55%, #cf8818 100%);
+  box-shadow: 0 0 0 4px rgba(245, 185, 66, 0.16), 0 8px 20px -4px rgba(217, 145, 22, 0.36),
+    inset 0 1px 1px rgba(255, 255, 255, 0.55);
+}
+.scene .path-node.done::after {
+  border-color: rgba(255, 255, 255, 0.44);
 }
 .scene .path-node.current {
   outline: none;
-  box-shadow: 0 6px 0 var(--primary-deep), 0 0 0 8px color-mix(in srgb, var(--scene-accent) 22%, transparent),
-    0 0 26px 6px color-mix(in srgb, var(--scene-accent) 45%, transparent);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 24%, transparent),
+    0 10px 26px -2px color-mix(in srgb, var(--primary) 52%, transparent),
+    inset 0 1px 1px rgba(255, 255, 255, 0.48);
   animation: bob 1.6s ease-in-out infinite, glow 2.4s ease-in-out infinite;
 }
 @keyframes glow {
   50% {
-    box-shadow: 0 6px 0 var(--primary-deep), 0 0 0 12px color-mix(in srgb, var(--scene-accent) 14%, transparent),
-      0 0 34px 10px color-mix(in srgb, var(--scene-accent) 55%, transparent);
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--primary) 16%, transparent),
+      0 12px 34px 2px color-mix(in srgb, var(--primary) 62%, transparent),
+      inset 0 1px 1px rgba(255, 255, 255, 0.52);
   }
 }
 .scene .path-node.locked {
-  background: rgba(255, 255, 255, 0.7);
-  color: #9aa5a5;
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.12);
+  background: linear-gradient(155deg, rgba(241, 245, 249, 0.92), rgba(226, 232, 240, 0.85));
+  color: #94a3b8;
+  box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.05), 0 6px 14px -4px rgba(15, 23, 42, 0.12),
+    inset 0 1px 1px rgba(255, 255, 255, 0.7);
+}
+.scene .path-node.locked::after {
+  border-color: rgba(255, 255, 255, 0.12);
 }
 :root[data-theme='dark'] .scene .path-node.locked {
-  background: #2a3534;
-  color: #6f7c7b;
-  box-shadow: 0 6px 0 #1a2322;
+  background: linear-gradient(155deg, #2b383f 0%, #1e282d 100%);
+  color: #7a8b92;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.05), 0 6px 16px -4px rgba(0, 0, 0, 0.38),
+    inset 0 1px 1px rgba(255, 255, 255, 0.08);
 }
 .scene .node-label {
   position: relative;
   z-index: 2;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.85);
+  padding: 7px 12px;
+  border-radius: 13px;
+  min-width: 126px;
+  max-width: 176px;
+  width: max-content;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.08);
   color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(8px);
 }
 :root[data-theme='dark'] .scene .node-label {
-  background: rgba(20, 30, 30, 0.85);
+  background: rgba(15, 25, 29, 0.93);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+.scene .path-node-wrap.done .node-label {
+  border-color: rgba(245, 185, 66, 0.34);
+}
+.scene .path-node-wrap.current .node-label {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--line));
 }
 .scene .path-node-wrap.locked .node-label {
   color: var(--muted);

@@ -1,11 +1,13 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import type { TtsProgress } from '../../lib/desktop';
 import { accentCharsFor, checkLanguageAnswer, checkSpeakMatch } from '../../lib/languageDrills';
-import { speak, stopSpeaking } from '../../lib/speech';
+import { installVoiceForPlatform, speak, stopSpeaking, useLangVoiceQuality } from '../../lib/speech';
 import type { SpeechLang } from '../../lib/speechLang';
+import { setSettings } from '../../lib/store';
 import type { LangTask } from '../../lib/tasks';
 import { useVoiceInput } from '../../lib/voiceInput';
 import { CardContent } from '../CardContent';
-import { IconCheck, IconClose, IconEye, IconMic, IconSpeaker, IconSpeakerOff } from '../Icons';
+import { IconCheck, IconClose, IconDownload, IconEye, IconMic, IconSpeaker, IconSpeakerOff } from '../Icons';
 import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './PracticeSetView';
 
 const LANG_LABEL: Record<SpeechLang, string> = {
@@ -46,16 +48,94 @@ function stripPunct(w: string): string {
     .trim();
 }
 
+function LangVoiceHint({ lang }: { lang: SpeechLang }) {
+  const q = useLangVoiceQuality(lang);
+  const [dismissed, setDismissed] = useState(false);
+  const [busy, setBusy] = useState<TtsProgress | null>(null);
+  const [err, setErr] = useState('');
+
+  if (dismissed || (q.tier !== 'missing' && q.tier !== 'system-basic')) return null;
+  if (!q.canInstallNeural && !q.canEnableAi) return null;
+
+  const install = async () => {
+    if (!q.recommendedVoiceId || busy) return;
+    setErr('');
+    setBusy({ voiceId: q.recommendedVoiceId, progress: 0.02, stage: 'voice' });
+    try {
+      await installVoiceForPlatform(q.recommendedVoiceId, (p) => setBusy(p));
+      setSettings({ speechEngine: 'neural', speechNeuralVoice: q.recommendedVoiceId });
+    } catch (e) {
+      setErr(String((e as Error)?.message ?? e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="lang-voice-hint" role="note">
+      <div className="lang-voice-hint-top">
+        <small className="muted">
+          {q.tier === 'missing'
+            ? `Auf diesem Gerät fehlt eine ${LANG_LABEL[lang]}-Stimme (System-Stimmen klingen oft unnatürlich oder falsch).`
+            : `Aktuell ist nur eine einfache Systemstimme aktiv – für saubere Aussprache:`}
+        </small>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Hinweis schließen"
+          title="Später erinnern"
+          onClick={() => setDismissed(true)}
+        >
+          <IconClose size={13} />
+        </button>
+      </div>
+      {busy && (
+        <div>
+          <small className="muted" style={{ display: 'block', marginBottom: 4 }}>
+            {busy.stage === 'engine'
+              ? `Sprach-Engine wird geladen … ${Math.round(busy.progress * 100)} %`
+              : `${q.recommendedVoiceName} wird geladen … ${Math.round(busy.progress * 100)} %`}
+          </small>
+          <span className="lang-voice-bar" aria-hidden="true">
+            <i style={{ width: `${Math.max(4, Math.round(busy.progress * 100))}%` }} />
+          </span>
+        </div>
+      )}
+      {err && <small className="err-msg">{err}</small>}
+      {!busy && (
+        <div className="lang-voice-hint-actions">
+          {q.canInstallNeural && q.recommendedVoiceId && (
+            <button type="button" className="btn primary sm" onClick={() => void install()}>
+              <IconDownload size={13} /> Offline-Stimme „{q.recommendedVoiceName}“ laden (~{q.recommendedSizeMb} MB)
+            </button>
+          )}
+          {q.canEnableAi && (
+            <button
+              type="button"
+              className="btn outline sm"
+              onClick={() => setSettings({ speechAiMode: 'languages' })}
+            >
+              KI-Studio-Stimme aktivieren
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AudioRow({
   text,
   lang,
   compact,
   label,
+  showVoiceHint,
 }: {
   text: string;
   lang: SpeechLang;
   compact?: boolean;
   label?: string;
+  showVoiceHint?: boolean;
 }) {
   const [playing, setPlaying] = useState<'normal' | 'slow' | null>(null);
 
@@ -84,6 +164,13 @@ function AudioRow({
       >
         {playing === 'normal' ? <IconSpeakerOff size={14} /> : <IconSpeaker size={14} />}
         <span>{playing === 'normal' ? 'Stopp' : label || 'Anhören'}</span>
+        {playing === 'normal' && (
+          <span className="lang-wave" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
       </button>
       <button
         type="button"
@@ -93,7 +180,15 @@ function AudioRow({
         aria-label="Langsam anhören (0,7-fach)"
       >
         <span>0,7× Langsam</span>
+        {playing === 'slow' && (
+          <span className="lang-wave" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
       </button>
+      {showVoiceHint && <LangVoiceHint lang={lang} />}
     </div>
   );
 }
@@ -372,7 +467,7 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
 
         {task.mode === 'listen' ? (
           <div className="lang-listen-hero">
-            <AudioRow text={targetSentence} lang={task.lang} label="Satz anhören" />
+            <AudioRow text={targetSentence} lang={task.lang} label="Satz anhören" showVoiceHint />
             {task.translation && (
               <button type="button" className="btn ghost sm" onClick={() => setShowTr((s) => !s)}>
                 <IconEye size={14} /> {showTr ? 'Bedeutung ausblenden' : 'Deutsche Bedeutung'}
@@ -521,14 +616,14 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
             <GlossaryText text={targetSentence} lang={task.lang} glossary={task.glossary} />
           </div>
           {task.translation && <p className="muted small">„{task.translation}“</p>}
-          <AudioRow text={targetSentence} lang={task.lang} label="Vorbild anhören" />
+          <AudioRow text={targetSentence} lang={task.lang} label="Vorbild anhören" showVoiceHint />
         </div>
 
         {voice.supported && !cantSpeak && (
           <div className="lang-mic-zone">
             <button
               type="button"
-              className={`btn ${voice.listening ? 'danger' : 'primary'} lang-mic-btn`}
+              className={`btn ${voice.listening ? 'danger is-listening' : 'primary'} lang-mic-btn`}
               disabled={ok === true}
               onClick={() => voice.toggle()}
             >
@@ -818,6 +913,7 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
           </div>
         ))}
       </div>
+      <LangVoiceHint lang={task.lang} />
 
       {curTurn && ok !== true && (
         <div className="lang-dialog-reply">

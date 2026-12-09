@@ -1796,10 +1796,11 @@ function Path({ skill }: { skill: Skill }) {
                   { key: st.id + ':project', lesson: null as Lesson | null, project: true },
                 ]),
           ];
+          const isLastStage = si === skill.stages.length - 1;
           return (
             <section
               key={st.id}
-              className="path-unit scene"
+              className={`path-unit scene${isLastStage ? ' has-floor' : ''}`}
               style={{ ['--scene-top' as string]: theme.top, ['--scene-bottom' as string]: theme.bottom, ['--scene-accent' as string]: theme.accent }}
             >
               <Waves color="var(--scene-wave)" />
@@ -1886,23 +1887,33 @@ function Path({ skill }: { skill: Skill }) {
                         <Icon size={l ? 28 : 30} />
                       </button>
                       <span className="node-label">
-                        {isProject ? 'Mini-Projekt' : l ? l.title : `Stufentest`}
-                        {sub && <small className="node-sub">{sub}</small>}
-                      </span>
-                      {state === 'done' && l && (
-                        <span className="node-stars" aria-hidden="true">
-                          {[1, 2, 3].map((s) => (
-                            <IconStar key={s} size={14} className={s <= nStars ? 'on' : ''} />
-                          ))}
+                        <span className="node-title">
+                          {isProject ? 'Mini-Projekt' : l ? l.title : `Stufentest`}
                         </span>
-                      )}
+                        {((state === 'done' && l) || sub) && (
+                          <span className="node-meta">
+                            {state === 'done' && l && (
+                              <span className="node-stars" aria-hidden="true">
+                                {[1, 2, 3].map((s) => (
+                                  <IconStar key={s} size={12} className={s <= nStars ? 'on' : ''} />
+                                ))}
+                              </span>
+                            )}
+                            {sub && <small className="node-sub">{sub}</small>}
+                          </span>
+                        )}
+                      </span>
                     </div>
                   );
                 })}
               </div>
               <SwimmingFish seed={si} />
-              <SandFloor />
-              <FloorDecor />
+              {isLastStage && (
+                <>
+                  <SandFloor />
+                  <FloorDecor />
+                </>
+              )}
             </section>
           );
         })}

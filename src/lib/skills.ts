@@ -444,8 +444,7 @@ export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (echter Brilliant-Stil: ultrak
   4. Optional Häppchen 4 (Kurz-Merksatz „Auf einen Blick“, OHNE "check"): nur wenn das Thema es braucht, 2–3 knackige Merkpunkte.
 - VERZAHNUNG VON THEORIE & PRAXIS ("afterBite"): Merkora verzahnt Theorie und Übung direkt Schritt für Schritt! Gib den ersten 1–2 schnellen Einstiegsaufgaben im Array "problems" optional "afterBite": 0 (direkt nach Häppchen 1) bzw. "afterBite": 1 (direkt nach Häppchen 2), damit direkt nach jedem Baustein aktiv geübt wird! WICHTIG: Eine Aufgabe mit "afterBite": k darf AUSSCHLIESSLICH Begriffe & Regeln nutzen, die bis einschließlich Häppchen k schon erklärt wurden.
 - Keine Doppelung: Was du in "analogy", "takeaway" oder "pitfall" schreibst, wiederholst du nicht nochmal wörtlich im "text".
-- Höchstens 2 Häppchen pro Lektion bekommen einen "check" (wenn es einen "hook" gibt, bekommt Häppchen 1 keinen "check") – "check" Formate abwechslungsreich mischen (höchstens 1× "choice"):
-  • Wahr oder Irrtum: {"type":"tf","statement":"steile Behauptung oder typischer Irrtum","answer":false,"why":"ein Satz Auflösung"}
+- Höchstens 2 Häppchen pro Lektion bekommen einen "check" (wenn es einen "hook" gibt, bekommt Häppchen 1 keinen "check"; KEIN "check", wenn auf das Häppchen direkt eine Übung via "afterBite" folgt, und KEIN "type":"tf"/„Stimmt oder Irrtum?“ auf Theorie-Häppchen) – "check" Formate abwechslungsreich mischen (höchstens 1× "choice"):
   • Mini-Lücke: {"type":"gap","prompt":"Merksatz mit ___ für das Schlüsselwort","answer":["Wort","Synonym"],"options":["Wort","Ablenker 1","Ablenker 2"],"why":"ein Satz"}
   • Kurz überlegen & aufdecken: {"type":"reveal","q":"kurze Denkfrage zum Häppchen","answer":"knappe Antwort in 1–2 Sätzen","why":"optionaler Zusatz"}
   • Kurz schätzen (nur wenn die Größenordnung im Häppchen eingeordnet wurde): {"type":"estimate","q":"Schätzfrage","min":0,"max":100,"answer":37,"tolerance":5,"unit":"%","why":"ein Satz"}
@@ -456,11 +455,11 @@ export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (echter Brilliant-Stil: ultrak
 
 const BITE_DOMAIN_HINT: Record<Domain, string> = {
   math: 'Bei Mathe passen als Häppchen-Checks besonders "gap" (Zahl oder Begriff), "reveal" und "estimate" (nur wenn die Größenordnung im Häppchen erklärt wurde).',
-  java: 'Bei Programmieren passen als Häppchen-Checks besonders "gap" (Ausgabe/Codewort tippen), "tf" (Verhalten/Irrtum) und "reveal".',
-  law: 'Bei Recht passen als Häppchen-Checks besonders "tf" („Stimmt das juristisch?“), "reveal" (kurze Fallfrage) und "gap" (Tatbestandsmerkmal).',
-  language: 'Bei Sprachen passen als Häppchen-Checks besonders "gap" (Wort/Endung mit Wort-Chips), "reveal" (Bedeutung testen) und "tf" (Falscher Freund / typischer Fehler).',
-  music: 'Bei Musik passen als Häppchen-Checks besonders "reveal", "tf" und "gap" (Intervall/Notenname); Häppchen mit Notenblatt brauchen keinen Check.',
-  general: 'Wähle die Häppchen-Checks passend zum Thema: bei Mythen/Regeln "tf", bei Begriffen und Abläufen "gap" oder "reveal" – kein blindes Zahlen-Raten.',
+  java: 'Bei Programmieren passen als Häppchen-Checks besonders "gap" (Ausgabe/Codewort tippen), "choice" und "reveal".',
+  law: 'Bei Recht passen als Häppchen-Checks besonders "choice", "reveal" (kurze Fallfrage) und "gap" (Tatbestandsmerkmal).',
+  language: 'Bei Sprachen passen als Häppchen-Checks besonders "gap" (Wort/Endung mit Wort-Chips) und "reveal" (Bedeutung testen) – kein "tf".',
+  music: 'Bei Musik passen als Häppchen-Checks besonders "reveal", "choice" und "gap" (Intervall/Notenname); Häppchen mit Notenblatt brauchen keinen Check.',
+  general: 'Wähle die Häppchen-Checks passend zum Thema: bei Begriffen und Abläufen "gap", "choice" oder "reveal" – kein blindes Zahlen-Raten und kein "tf" auf Theorie-Häppchen.',
 };
 
 const OPENERS: Record<Domain, string[]> = {

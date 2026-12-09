@@ -23,6 +23,8 @@ pub struct TtsVoiceInfo {
     pub recommended: bool,
     #[serde(skip)]
     pub hf_dir: &'static str,
+    #[serde(skip)]
+    pub speaker_id: Option<u32>,
 }
 
 #[derive(Serialize, Clone)]
@@ -53,6 +55,7 @@ pub const CATALOG: &[TtsVoiceInfo] = &[
         size_mb: 63,
         recommended: true,
         hf_dir: "de/de_DE/thorsten/medium",
+        speaker_id: None,
     },
     TtsVoiceInfo {
         id: "de_DE-thorsten-high",
@@ -64,6 +67,7 @@ pub const CATALOG: &[TtsVoiceInfo] = &[
         size_mb: 114,
         recommended: false,
         hf_dir: "de/de_DE/thorsten/high",
+        speaker_id: None,
     },
     TtsVoiceInfo {
         id: "de_DE-kerstin-low",
@@ -75,6 +79,7 @@ pub const CATALOG: &[TtsVoiceInfo] = &[
         size_mb: 63,
         recommended: false,
         hf_dir: "de/de_DE/kerstin/low",
+        speaker_id: None,
     },
     TtsVoiceInfo {
         id: "en_US-amy-medium",
@@ -86,6 +91,19 @@ pub const CATALOG: &[TtsVoiceInfo] = &[
         size_mb: 63,
         recommended: true,
         hf_dir: "en/en_US/amy/medium",
+        speaker_id: None,
+    },
+    TtsVoiceInfo {
+        id: "en_US-lessac-high",
+        lang: "en",
+        locale: "en-US",
+        name: "Lessac HD",
+        label: "Englisch (US) · Lessac HD (Studio-Qualität)",
+        quality: "high",
+        size_mb: 114,
+        recommended: false,
+        hf_dir: "en/en_US/lessac/high",
+        speaker_id: None,
     },
     TtsVoiceInfo {
         id: "en_GB-alba-medium",
@@ -97,6 +115,7 @@ pub const CATALOG: &[TtsVoiceInfo] = &[
         size_mb: 63,
         recommended: false,
         hf_dir: "en/en_GB/alba/medium",
+        speaker_id: None,
     },
     TtsVoiceInfo {
         id: "fr_FR-siwis-medium",
@@ -106,19 +125,45 @@ pub const CATALOG: &[TtsVoiceInfo] = &[
         label: "Französisch · Siwis",
         quality: "medium",
         size_mb: 63,
-        recommended: false,
+        recommended: true,
         hf_dir: "fr/fr_FR/siwis/medium",
+        speaker_id: None,
+    },
+    TtsVoiceInfo {
+        id: "es_ES-sharvard-medium",
+        lang: "es",
+        locale: "es-ES",
+        name: "Sharvard",
+        label: "Spanisch (Spanien) · Sharvard (klar & natürlich)",
+        quality: "medium",
+        size_mb: 77,
+        recommended: true,
+        hf_dir: "es/es_ES/sharvard/medium",
+        speaker_id: Some(1),
+    },
+    TtsVoiceInfo {
+        id: "es_MX-claude-high",
+        lang: "es",
+        locale: "es-MX",
+        name: "Claude HD",
+        label: "Spanisch (Mexiko) · Claude HD",
+        quality: "high",
+        size_mb: 114,
+        recommended: false,
+        hf_dir: "es/es_MX/claude/high",
+        speaker_id: None,
     },
     TtsVoiceInfo {
         id: "es_ES-davefx-medium",
         lang: "es",
         locale: "es-ES",
         name: "DaveFX",
-        label: "Spanisch · DaveFX",
+        label: "Spanisch (Spanien) · DaveFX",
         quality: "medium",
         size_mb: 63,
         recommended: false,
         hf_dir: "es/es_ES/davefx/medium",
+        speaker_id: None,
     },
     TtsVoiceInfo {
         id: "it_IT-paola-medium",
@@ -130,6 +175,7 @@ pub const CATALOG: &[TtsVoiceInfo] = &[
         size_mb: 63,
         recommended: false,
         hf_dir: "it/it_IT/paola/medium",
+        speaker_id: None,
     },
 ];
 
@@ -227,10 +273,19 @@ pub fn status() -> TtsStatus {
     }
 }
 
+#[cfg(test)]
 pub fn cache_key(voice_id: &str, text: &str) -> String {
+    cache_key_scaled(voice_id, text, 1.0)
+}
+
+pub fn cache_key_scaled(voice_id: &str, text: &str, length_scale: f32) -> String {
     use std::fmt::Write;
     let mut h = sha1_smol::Sha1::new();
     h.update(voice_id.as_bytes());
+    let pct = (length_scale.clamp(0.55, 1.8) * 100.0).round() as u32;
+    if pct != 100 {
+        h.update(format!("@{pct}").as_bytes());
+    }
     h.update(b"\n");
     h.update(text.as_bytes());
     let mut out = String::with_capacity(40);
@@ -447,7 +502,7 @@ pub fn cancel_pending() {
 
 /// Synthesizes `text` using the installed Piper voice and returns raw WAV bytes (cached on disk).
 #[cfg(desktop)]
-pub fn synthesize(voice_id: &str, raw_text: &str) -> Result<Vec<u8>, String> {
+pub fn synthesize(voice_id: &str, raw_text: &str, length_scale: Option<f32>) -> Result<Vec<u8>, String> {
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
     use std::sync::atomic::Ordering;
@@ -460,9 +515,10 @@ pub fn synthesize(voice_id: &str, raw_text: &str) -> Result<Vec<u8>, String> {
     let piper = bundled_piper().ok_or("Neural-TTS-Engine ist nicht installiert.")?;
     let (onnx, cfg) = voice_files(voice_id).ok_or_else(|| format!("Stimme {voice_id} ist nicht installiert."))?;
 
+    let scale = length_scale.unwrap_or(1.0).clamp(0.55, 1.8);
     let cdir = cache_dir();
     std::fs::create_dir_all(&cdir).map_err(|e| e.to_string())?;
-    let key = cache_key(voice_id, &clean);
+    let key = cache_key_scaled(voice_id, &clean, scale);
     let cached = cdir.join(format!("{key}.wav"));
     if let Ok(bytes) = std::fs::read(&cached) {
         if bytes.len() > 44 && &bytes[..4] == b"RIFF" {
@@ -479,8 +535,14 @@ pub fn synthesize(voice_id: &str, raw_text: &str) -> Result<Vec<u8>, String> {
         .arg("--config")
         .arg(&cfg)
         .arg("--sentence_silence")
-        .arg("0.22")
-        .arg("--output_file")
+        .arg("0.22");
+    if let Some(sid) = voice_info(voice_id).and_then(|v| v.speaker_id) {
+        cmd.arg("--speaker").arg(sid.to_string());
+    }
+    if (scale - 1.0).abs() >= 0.03 {
+        cmd.arg("--length_scale").arg(format!("{scale:.2}"));
+    }
+    cmd.arg("--output_file")
         .arg(&tmp_wav)
         .current_dir(bin_dir)
         .stdin(Stdio::piped())
@@ -623,8 +685,10 @@ mod tests {
         let a = cache_key("de_DE-thorsten-medium", "Hallo Welt");
         let b = cache_key("de_DE-thorsten-medium", "Hallo Welt");
         let c = cache_key("en_US-amy-medium", "Hallo Welt");
+        let slow = cache_key_scaled("de_DE-thorsten-medium", "Hallo Welt", 1.38);
         assert_eq!(a, b);
         assert_ne!(a, c);
+        assert_ne!(a, slow);
         assert_eq!(a.len(), 40);
     }
 }

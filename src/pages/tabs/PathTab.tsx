@@ -134,10 +134,11 @@ export default function PathTab({ deck }: { deck: Deck }) {
           const theme = themeFor(u.index);
           const doneHere = u.nodes.filter((n) => states[n.key] === 'done').length;
           let prevOff: number | null = null;
+          const isLastUnit = u.index === units[units.length - 1]?.index;
           return (
           <section
             key={u.index}
-            className="path-unit scene"
+            className={`path-unit scene${isLastUnit ? ' has-floor' : ''}`}
             style={{ ['--scene-top' as string]: theme.top, ['--scene-bottom' as string]: theme.bottom, ['--scene-accent' as string]: theme.accent }}
           >
             <Waves color="var(--scene-wave)" />
@@ -201,8 +202,12 @@ export default function PathTab({ deck }: { deck: Deck }) {
               })}
             </div>
             <SwimmingFish seed={u.index} />
-            <SandFloor />
-            <FloorDecor />
+            {isLastUnit && (
+              <>
+                <SandFloor />
+                <FloorDecor />
+              </>
+            )}
           </section>
           );
         })}

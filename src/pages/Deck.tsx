@@ -1,7 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { CoverDialog, DeckCoverTile } from '../components/DeckCover';
 import { DeckSettingsModal } from '../components/DeckSettingsModal';
-import { Plant } from '../components/Plant';
 import { coverOf } from '../lib/look';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ExamDialog } from '../components/ExamDialog';
@@ -34,18 +33,18 @@ const FeynmanTab = lazy(() => import('./tabs/FeynmanTab'));
 const PodcastTab = lazy(() => import('./tabs/PodcastTab'));
 
 const TABS = [
-  { id: 'cards', label: 'Karten', icon: IconCards, group: 'Lernen' },
-  { id: 'learn', label: 'Lernen', icon: IconPlay, group: 'Lernen' },
-  { id: 'path', label: 'Lernpfad', icon: IconPath, group: 'Üben' },
-  { id: 'match', label: 'Zuordnen', icon: IconMatch, group: 'Üben' },
-  { id: 'quiz', label: 'Quiz', icon: IconQuiz, group: 'Üben' },
-  { id: 'practice', label: 'Aufgaben', icon: IconPractice, group: 'Üben' },
-  { id: 'feynman', label: 'Erklären', icon: IconBulb, group: 'Üben' },
-  { id: 'exam', label: 'Prüfung üben', icon: IconTarget, group: 'Üben' },
-  { id: 'summary', label: 'Zusammenfassung', icon: IconDoc, group: 'Verstehen' },
-  { id: 'podcast', label: 'Podcast', icon: IconHeadphones, group: 'Verstehen' },
-  { id: 'mindmap', label: 'Mindmap', icon: IconMindmap, group: 'Verstehen' },
-  { id: 'source', label: 'Material', icon: IconNote, group: 'Verstehen' },
+  { id: 'cards', label: 'Karten', icon: IconCards, group: 'Lernen', sub: '' },
+  { id: 'learn', label: 'Lernen', icon: IconPlay, group: 'Lernen', sub: '' },
+  { id: 'path', label: 'Lernpfad', icon: IconPath, group: 'Üben', sub: 'Stationen Schritt für Schritt' },
+  { id: 'match', label: 'Zuordnen', icon: IconMatch, group: 'Üben', sub: 'Paare auf Zeit' },
+  { id: 'quiz', label: 'Quiz', icon: IconQuiz, group: 'Üben', sub: 'Multiple Choice' },
+  { id: 'practice', label: 'Aufgaben', icon: IconPractice, group: 'Üben', sub: 'Mathe, Java & Labore' },
+  { id: 'feynman', label: 'Erklären', icon: IconBulb, group: 'Üben', sub: 'Erklär es Pip' },
+  { id: 'exam', label: 'Prüfung üben', icon: IconTarget, group: 'Üben', sub: 'Probeprüfung mit Timer' },
+  { id: 'summary', label: 'Zusammenfassung', icon: IconDoc, group: 'Verstehen', sub: 'Kompakt zum Nachlesen' },
+  { id: 'podcast', label: 'Podcast', icon: IconHeadphones, group: 'Verstehen', sub: '2-Stimmen-Audio' },
+  { id: 'mindmap', label: 'Mindmap', icon: IconMindmap, group: 'Verstehen', sub: 'Begriffe als Überblick' },
+  { id: 'source', label: 'Material', icon: IconNote, group: 'Verstehen', sub: '' },
 ] as const;
 const PRACTICE_TABS = ['path', 'match', 'quiz', 'practice', 'feynman', 'exam'] as const;
 const UNDERSTAND_TABS = ['summary', 'podcast', 'mindmap'] as const;
@@ -74,11 +73,13 @@ export default function DeckPage() {
   const barTab = tab === 'mastery' ? 'learn' : tab;
   const setTab = (t: TabId) => {
     setOpenGroup(null);
+    setDeckMenu(false);
     setParams({ tab: t });
   };
   const [examDialog, setExamDialog] = useState(false);
   const [moreTabs, setMoreTabs] = useState(false);
   const [openGroup, setOpenGroup] = useState<'practice' | 'understand' | null>(null);
+  const [deckMenu, setDeckMenu] = useState(false);
   const [menu, setMenu] = useState(false);
   const [coverDialog, setCoverDialog] = useState(false);
   const [deckSettings, setDeckSettings] = useState(false);
@@ -88,12 +89,17 @@ export default function DeckPage() {
   const checkTabs = useCallback(() => undefined, []);
 
   useEffect(() => {
-    if (!openGroup) return;
+    if (!openGroup && !deckMenu) return;
     const onDown = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement | null)?.closest('.tab-dropdown')) setOpenGroup(null);
+      const target = e.target as HTMLElement | null;
+      if (openGroup && !target?.closest('.tab-dropdown')) setOpenGroup(null);
+      if (deckMenu && !target?.closest('.deck-more-wrap')) setDeckMenu(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenGroup(null);
+      if (e.key === 'Escape') {
+        setOpenGroup(null);
+        setDeckMenu(false);
+      }
     };
     document.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
@@ -101,7 +107,7 @@ export default function DeckPage() {
       document.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [openGroup]);
+  }, [openGroup, deckMenu]);
 
   useEffect(() => {
     if (deck) document.title = `${deck.name} – Merkora`;
@@ -158,34 +164,65 @@ export default function DeckPage() {
             {deck.archived && <span className="badge">Archiviert</span>}
           </nav>
           <div className="deck-actions">
-            <button type="button" className="mastery-chip" onClick={() => setTab('mastery')} title="Fortschritt ansehen">
-              <Plant pct={masteryPercent(deck.cards)} size={22} /> {masteryPercent(deck.cards)} %
-            </button>
-            {exam ? (
+            {exam && (
               <Link to="/tools?tab=exams" className="exam-chip" title={`${exam.title} · zu den Prüfungen`}>
                 <IconCalendar size={14} /> {countdownText(exam)}
               </Link>
-            ) : (
-              <button type="button" className="btn ghost sm" onClick={() => setExamDialog(true)} title="Prüfung mit diesem Deck verknüpfen">
-                <IconCalendar size={14} /> <span className="act-label">Prüfung</span>
-              </button>
-            )}
-            <button type="button" className="icon-btn" aria-label="Deck-Einstellungen" title="Deck-Einstellungen (Limits, Duplizieren, Zusammenführen, Archiv)" onClick={() => setDeckSettings(true)}>
-              <IconSettings size={16} />
-            </button>
-            {deck.cards.filter((c) => !c.suspended).length >= 2 && (
-              <button type="button" className="btn ghost sm" title="5-Minuten Prüfungs-Bosskampf mit Pip starten" onClick={() => setBossOpen(true)}>
-                <IconFlame size={15} /> <span className="act-label">Bosskampf</span>
-              </button>
             )}
             <button type="button" className={`btn ${chat ? 'soft' : 'ghost'} sm`} aria-pressed={chat} aria-label="Tutor" title="Tutor Pip" onClick={() => setChat(!chat)}>
               <IconChat size={15} /> <span className="act-label">Tutor</span>
             </button>
-            {barTab !== 'learn' && (
-              <button type="button" className="btn primary sm" onClick={() => (setCustomRound(null), setTab('learn'))} title={est ? `Geschätzte Lernzeit: ${est}` : undefined}>
-                <IconPlay size={12} /> {due > 0 ? `Jetzt lernen (${due}${est ? ` · ${est}` : ''})` : 'Lernen'}
+            <div className="deck-more-wrap">
+              <button
+                type="button"
+                className={`icon-btn deck-more-btn${deckMenu ? ' on' : ''}`}
+                aria-label="Weitere Deck-Aktionen"
+                aria-expanded={deckMenu}
+                aria-haspopup="menu"
+                title="Deck-Optionen"
+                onClick={() => (setOpenGroup(null), setDeckMenu((v) => !v))}
+              >
+                ⋯
               </button>
-            )}
+              {deckMenu && (
+                <div className="deck-more-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={tab === 'mastery' ? 'on' : undefined}
+                    onClick={() => setTab('mastery')}
+                  >
+                    <IconChart size={15} />
+                    <span className="grow">Deck-Statistik</span>
+                    <span className="tab-badge">{masteryPercent(deck.cards)} %</span>
+                  </button>
+                  <div className="tab-menu-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => (setDeckMenu(false), setDeckSettings(true))}
+                  >
+                    <IconSettings size={15} /> Deck-Einstellungen
+                  </button>
+                  {!exam && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => (setDeckMenu(false), setExamDialog(true))}
+                    >
+                      <IconCalendar size={15} /> Prüfung verknüpfen
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => (setDeckMenu(false), setCoverDialog(true))}
+                  >
+                    <DeckCoverTile cover={coverOf(deck)} size={16} /> Cover ändern
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
         )}
@@ -215,10 +252,12 @@ export default function DeckPage() {
             role="tab"
             aria-selected={barTab === 'learn'}
             className={`tab mode-learn ${barTab === 'learn' ? 'on' : ''}`}
-            onClick={() => setTab('learn')}
+            title={est ? `Geschätzte Lernzeit: ${est}` : undefined}
+            onClick={() => (setCustomRound(null), setTab('learn'))}
           >
             <IconPlay size={14} />
-            <span>Lernen{due > 0 ? ` (${due})` : ''}</span>
+            <span>Lernen</span>
+            {due > 0 && <span className="tab-badge">{due}</span>}
           </button>
           <button
             type="button"
@@ -228,7 +267,8 @@ export default function DeckPage() {
             onClick={() => setTab('cards')}
           >
             <IconCards size={14} />
-            <span>Karten ({deck.cards.length})</span>
+            <span>Karten</span>
+            <span className="tab-badge">{deck.cards.length}</span>
           </button>
           {(
             [
@@ -248,6 +288,7 @@ export default function DeckPage() {
               (id === 'path' && Object.keys(deck.path ?? {}).length > 0);
             const groupReadyCount = items.filter((t) => hasContent(t.id)).length;
             const isOpen = openGroup === grp.key;
+            const canBoss = grp.key === 'practice' && deck.cards.filter((c) => !c.suspended).length >= 2;
             return (
               <div key={grp.key} className="tab-dropdown">
                 <button
@@ -257,12 +298,12 @@ export default function DeckPage() {
                   aria-haspopup="menu"
                   aria-selected={!!activeSub}
                   className={`tab ${activeSub ? `mode-${activeSub.id} on` : ''}`}
-                  onClick={() => setOpenGroup(isOpen ? null : grp.key)}
+                  onClick={() => (setDeckMenu(false), setOpenGroup(isOpen ? null : grp.key))}
                 >
-                  {activeSub ? <activeSub.icon size={14} /> : <grp.icon size={14} />}
-                  <span>{activeSub ? `${grp.label}: ${activeSub.label}` : grp.label}</span>
+                  {activeSub ? <activeSub.icon size={14} /> : <grp.icon size={14} className="tab-ico" />}
+                  <span>{activeSub ? activeSub.label : grp.label}</span>
                   {groupReadyCount > 0 && !activeSub && <i className="tab-presence-dot" title={`${groupReadyCount} vorbereitet`} />}
-                  <IconChevronDown size={13} />
+                  <IconChevronDown size={13} className="tab-chev" />
                 </button>
                 {isOpen && (
                   <div className="tab-dropdown-menu" role="menu">
@@ -274,11 +315,35 @@ export default function DeckPage() {
                         className={`mode-${t.id}${barTab === t.id ? ' on' : ''}`}
                         onClick={() => setTab(t.id)}
                       >
-                        <t.icon size={15} />
-                        <span className="grow">{t.label}</span>
+                        <span className="tab-menu-ico">
+                          <t.icon size={15} />
+                        </span>
+                        <span className="tab-menu-copy">
+                          <b>{t.label}</b>
+                          {t.sub && <small>{t.sub}</small>}
+                        </span>
                         {hasContent(t.id) && <i className="tab-presence-dot" title="Inhalt vorhanden" />}
                       </button>
                     ))}
+                    {canBoss && (
+                      <>
+                        <div className="tab-menu-sep" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="mode-exam"
+                          onClick={() => (setOpenGroup(null), setBossOpen(true))}
+                        >
+                          <span className="tab-menu-ico">
+                            <IconFlame size={15} />
+                          </span>
+                          <span className="tab-menu-copy">
+                            <b>Prüfungs-Bosskampf</b>
+                            <small>5-Minuten-Sprint mit Pip</small>
+                          </span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -292,9 +357,8 @@ export default function DeckPage() {
             onClick={() => setTab('source')}
           >
             <IconNote size={14} />
-            <span>
-              Material{(deck.files?.length ?? 0) > 0 ? ` (${deck.files!.length})` : ''}
-            </span>
+            <span>Material</span>
+            {(deck.files?.length ?? 0) > 0 && <span className="tab-badge">{deck.files!.length}</span>}
           </button>
         </div>
         )}

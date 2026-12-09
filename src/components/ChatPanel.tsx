@@ -3,7 +3,7 @@ import { CostHint } from './CostHint';
 import { estimate } from '../lib/costs';
 import { hasKey, materialFrom, streamTutorReply } from '../lib/ai';
 import { addCards, getState, updateDeck, useStore, type Deck } from '../lib/store';
-import { IconCheck, IconClose, IconCopy, IconPlus, IconRefresh, IconSend, IconStop } from './Icons';
+import { IconCheck, IconClose, IconCopy, IconMic, IconPlus, IconRefresh, IconSend, IconStop } from './Icons';
 import { Mascot, PipFace } from './Mascot';
 import { Markdown } from './Markdown';
 import { NoKeyNotice } from './NoKey';
@@ -220,7 +220,7 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
             title={voice.listening ? 'Diktat stoppen' : 'Per Mikrofon diktieren'}
             onClick={() => voice.toggle()}
           >
-            {voice.listening ? '⏹' : '🎙'}
+            {voice.listening ? <IconStop size={15} /> : <IconMic size={15} />}
           </button>
         )}
         <textarea

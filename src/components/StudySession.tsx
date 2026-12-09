@@ -102,6 +102,9 @@ export function StudySession({
   const data = useStore((s) => s.data);
   const [queue, setQueue] = useState(items);
   const [flipped, setFlipped] = useState(false);
+  const [cardKey, setCardKey] = useState(0);
+  const [exitDir, setExitDir] = useState<'left' | 'right' | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
   const [showHint, setShowHint] = useState(false);
   const [done, setDone] = useState(0);
   const [missed, setMissed] = useState<SessionItem[]>([]);
@@ -132,7 +135,13 @@ export function StudySession({
   const [side, setSide] = useState<AskSide>('front');
   const [seed] = useState(() => Date.now());
   const [zen, setZen] = useState(false);
-  useEffect(() => () => stopSpeaking(), []);
+  useEffect(
+    () => () => {
+      stopSpeaking();
+      if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+    },
+    [],
+  );
   useEffect(() => {
     if (zen) document.body.dataset.zen = '1';
     else delete document.body.dataset.zen;
@@ -184,7 +193,7 @@ export function StudySession({
 
   const rate = useCallback(
     (r: Rating) => {
-      if (!card || !deck) return;
+      if (!card || !deck || exitTimerRef.current !== null) return;
       stopSpeaking();
       const due = card.srs.due <= Date.now();
       const at = due ? reviewCard(deck.id, card.id, r) : logReview(deck.id, card.id, r);
@@ -226,12 +235,31 @@ export function StudySession({
       if (say) setMoodSay(say);
       else if (r >= 3) setMoodSay(praise(nextDone));
       else setMoodSay('');
-      setQueue((q) => (back ? [...q.slice(1), q[0]] : q.slice(1)));
-      if (!back) {
-        setDone(nextDone);
-        if (remaining === 0) onFinish?.(nextDone);
+      const applyAdvance = () => {
+        setExitDir(null);
+        setCardKey((k) => k + 1);
+        setQueue((q) => (back ? [...q.slice(1), q[0]] : q.slice(1)));
+        if (!back) {
+          setDone(nextDone);
+          if (remaining === 0) onFinish?.(nextDone);
+        }
+        resetCardExtras();
+      };
+
+      const skipMotion =
+        typeof document !== 'undefined' &&
+        (document.documentElement.classList.contains('no-anim') ||
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+      if (skipMotion) {
+        applyAdvance();
+      } else {
+        setExitDir(back ? 'left' : 'right');
+        exitTimerRef.current = window.setTimeout(() => {
+          exitTimerRef.current = null;
+          applyAdvance();
+        }, 110);
       }
-      resetCardExtras();
     },
     [card, deck, queue, done, missed, onFinish],
   );
@@ -239,6 +267,12 @@ export function StudySession({
 
   const takeBack = useCallback(() => {
     if (!undo) return;
+    if (exitTimerRef.current !== null) {
+      window.clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = null;
+    }
+    setExitDir(null);
+    setCardKey((k) => k + 1);
     undoReview(undo.deckId, undo.cardId, undo.prevSrs, undo.at, undo.xp);
     setQueue(undo.queue);
     setDone(undo.done);
@@ -531,7 +565,12 @@ export function StudySession({
         </div>
       )}
       <Mascot className="learn-mascot" who="pip" mood={mood} pulse={done + queue.length} size={56} say={moodSay || undefined} />
-      <div className={`flashcard ${flipped ? 'flipped' : ''}`} onClick={() => !typeMode && (!mcMode || !mcChoices) && setFlipped(true)} {...swipeProps}>
+      <div
+        key={cardKey}
+        className={`flashcard${flipped ? ' flipped' : ''}${exitDir ? ` fc-exit-${exitDir}` : cardKey > 0 ? ' fc-enter' : ''}`}
+        onClick={() => !typeMode && (!mcMode || !mcChoices) && setFlipped(true)}
+        {...swipeProps}
+      >
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
           Frage <SpeakButton text={say(displayQ)} label="Frage vorlesen" className="icon-btn fc-speak" />
