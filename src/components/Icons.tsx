@@ -214,6 +214,12 @@ export const IconTag = mk(
   </>,
 );
 export const IconMoon = mk(<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />);
+export const IconSun = mk(
+  <>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+  </>,
+);
 export const IconImage = mk(
   <>
     <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
@@ -325,5 +331,11 @@ export const IconTrend = mk(
   <>
     <polyline points="3 17 9 11 13 15 21 7" />
     <polyline points="15 7 21 7 21 13" />
+  </>,
+);
+export const IconMic = mk(
+  <>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
   </>,
 );

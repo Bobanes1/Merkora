@@ -32,7 +32,7 @@ import {
 import { useInstalledPacks } from '../lib/packHooks';
 import { isAndroid, setSettings, useStore } from '../lib/store';
 import { notify } from '../lib/undo';
-import { IconCheck, IconDownload, IconSparkle, IconTrash, IconUpload } from './Icons';
+import { IconCheck, IconDownload, IconPause, IconSparkle, IconTrash, IconUpload } from './Icons';
 import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './StudioLogos';
 
 const EXTRA_APP_PACKS = ADDON_PACKS.filter((p) => p.id.startsWith('app-'));
@@ -68,11 +68,24 @@ export function LocalAiPanel() {
       setAiStatus(next);
       setAiMsg({ ok: true, text: 'Modell bereit! Jetzt komplett offline nutzbar.' });
     } catch (e) {
-      setAiMsg({ ok: false, text: errMsg(e, 'Download abgebrochen oder fehlgeschlagen.') });
+      const msg = errMsg(e, 'Download abgebrochen oder fehlgeschlagen.');
+      const userStopped = msg.includes('pausiert') || msg.includes('komplett abgebrochen');
+      setAiMsg({ ok: userStopped, text: msg });
       void refreshLocalAi();
     } finally {
       setAiBusyId(null);
       setAiProg(null);
+    }
+  };
+
+  const handleDiscardPartial = async (modelId: string, label: string) => {
+    try {
+      const next = await localAiRemove(modelId);
+      setAiStatus(next);
+      setAiMsg({ ok: true, text: `Download für ${label} abgebrochen und Teildatei entfernt.` });
+      notify(`Teildownload für ${label} gelöscht.`);
+    } catch (e) {
+      setAiMsg({ ok: false, text: errMsg(e, 'Teildownload konnte nicht gelöscht werden.') });
     }
   };
 
@@ -183,13 +196,36 @@ export function LocalAiPanel() {
                         </button>
                       </>
                     ) : isBusy ? (
-                      <button type="button" className="btn outline sm" onClick={() => void localAiCancel()}>
-                        Abbrechen
-                      </button>
+                      <>
+                        <button type="button" className="btn outline sm" onClick={() => void localAiCancel(false)}>
+                          <IconPause size={13} /> Pausieren
+                        </button>
+                        <button
+                          type="button"
+                          className="btn danger sm"
+                          title="Download komplett abbrechen und Teildatei löschen"
+                          onClick={() => void localAiCancel(true)}
+                        >
+                          <IconTrash size={13} /> Abbrechen
+                        </button>
+                      </>
                     ) : (
-                      <button type="button" className="btn outline sm" disabled={!!aiBusyId} onClick={() => void handleInstallModel(m.id)}>
-                        <IconDownload size={13} /> {m.partialMb > 0 ? `Fortsetzen (${Math.round(m.partialMb)} MB)` : 'Herunterladen'}
-                      </button>
+                      <>
+                        <button type="button" className="btn outline sm" disabled={!!aiBusyId} onClick={() => void handleInstallModel(m.id)}>
+                          <IconDownload size={13} /> {m.partialMb > 0 ? `Fortsetzen (${Math.round(m.partialMb)} MB)` : 'Herunterladen'}
+                        </button>
+                        {m.partialMb > 0 && (
+                          <button
+                            type="button"
+                            className="btn danger sm"
+                            disabled={!!aiBusyId}
+                            title="Teildownload verwerfen und Speicher freigeben"
+                            onClick={() => void handleDiscardPartial(m.id, m.label)}
+                          >
+                            <IconTrash size={13} /> Abbrechen
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </article>

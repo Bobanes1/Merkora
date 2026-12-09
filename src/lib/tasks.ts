@@ -7,6 +7,7 @@ import type { MusicSpec } from './music';
 import { parseMusic } from './music';
 import { diagramLabels, parseDiagram, type Diagram } from './diagram';
 import { cellPos, evalSheet, isErr, type CellValue } from './sheet';
+import type { SpeechLang } from './speechLang';
 
 export type OrderTask = { type: 'order'; prompt: string; items: string[]; hints: string[]; explain?: string };
 export type ClassifyTask = { type: 'classify'; prompt: string; groups: string[]; items: { text: string; group: number }[]; hints: string[]; explain?: string };
@@ -49,8 +50,37 @@ export type SpotErrorTask = {
   hints: string[];
   explain?: string;
 };
-export type ActiveTask = OrderTask | ClassifyTask | ClozeTask | MultiTask | CaseTask | MusicTask | EstimateTask | LabelTask | SheetTask | ScenarioTask | RoleplayTask | ExplainTask | SpotErrorTask;
-export const ACTIVE_TYPES = ['order', 'classify', 'cloze', 'multi', 'case', 'music', 'estimate', 'label', 'sheet', 'scenario', 'roleplay', 'explain', 'spotError'];
+export type LangMode = 'sentence' | 'listen' | 'speak' | 'conjugate' | 'dialog';
+export type LangDialogTurn = {
+  speaker: string;
+  line: string;
+  translation?: string;
+  options?: string[];
+  correct?: number;
+  accept?: string[];
+  replyHint?: string;
+};
+/** Dedicated language task: word-bank sentence building, listening, speaking, grammar-in-context, or guided dialog. */
+export type LangTask = {
+  type: 'lang';
+  mode: LangMode;
+  lang: SpeechLang;
+  prompt: string;
+  sentence?: string;
+  translation?: string;
+  glossary?: Record<string, string>;
+  words?: string[];
+  distractors?: string[];
+  accept?: string[];
+  cloze?: string;
+  options?: string[];
+  grammarNote?: string;
+  turns?: LangDialogTurn[];
+  hints: string[];
+  explain?: string;
+};
+export type ActiveTask = OrderTask | ClassifyTask | ClozeTask | MultiTask | CaseTask | MusicTask | EstimateTask | LabelTask | SheetTask | ScenarioTask | RoleplayTask | ExplainTask | SpotErrorTask | LangTask;
+export const ACTIVE_TYPES = ['order', 'classify', 'cloze', 'multi', 'case', 'music', 'estimate', 'label', 'sheet', 'scenario', 'roleplay', 'explain', 'spoterror', 'spotError', 'lang'];
 
 const s = (v: unknown, max = 4000) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
 const arr = (v: unknown, max = 12, len = 2000) => (Array.isArray(v) ? v : []).map((x) => s(x, len)).filter(Boolean).slice(0, max);
@@ -235,6 +265,87 @@ export function parseActive(raw: unknown): ActiveTask | null {
         steps,
         errorIndex,
         ...(hasFixes ? { fixes, correctFix } : {}),
+        hints,
+        explain,
+      };
+    }
+    case 'lang':
+    case 'language': {
+      const rawMode = String(r.mode ?? 'sentence').toLowerCase();
+      const mode: LangMode =
+        rawMode === 'listen' || rawMode === 'speak' || rawMode === 'conjugate' || rawMode === 'dialog'
+          ? rawMode
+          : 'sentence';
+      const rawLang = String(r.lang ?? 'en').toLowerCase().slice(0, 2);
+      const lang: SpeechLang = rawLang === 'de' || rawLang === 'en' || rawLang === 'fr' || rawLang === 'es' || rawLang === 'it' ? rawLang : 'en';
+      const sentence = s(r.sentence ?? r.target ?? r.answer, 400) || undefined;
+      const translation = s(r.translation ?? r.de, 400) || undefined;
+      const words = arr(r.words, 16, 80);
+      const distractors = arr(r.distractors, 4, 80);
+      const accept = arr(r.accept, 8, 200);
+      const cloze = s(r.cloze ?? r.text, 400) || undefined;
+      const options = arr(r.options, 6, 160);
+      const grammarNote = s(r.grammarNote ?? r.rule, 240) || undefined;
+      const glossaryRaw = r.glossary && typeof r.glossary === 'object' && !Array.isArray(r.glossary)
+        ? Object.entries(r.glossary as Record<string, unknown>)
+            .slice(0, 16)
+            .map(([k, v]) => [s(k, 60), s(v, 140)] as const)
+            .filter(([k, v]) => k && v)
+        : [];
+      const glossary = glossaryRaw.length ? Object.fromEntries(glossaryRaw) : undefined;
+      const turns: LangDialogTurn[] = (Array.isArray(r.turns) ? r.turns : [])
+        .map((t) => {
+          const o = (t ?? {}) as Record<string, unknown>;
+          const speaker = s(o.speaker, 50) || 'Partner';
+          const line = s(o.line ?? o.text, 300);
+          if (!line) return null;
+          const opts = arr(o.options, 5, 180);
+          const corrRaw = Number(o.correct);
+          const acc = arr(o.accept, 6, 180);
+          const tr = s(o.translation, 300) || undefined;
+          const rh = s(o.replyHint, 160) || undefined;
+          return {
+            speaker,
+            line,
+            ...(tr ? { translation: tr } : {}),
+            ...(opts.length >= 2 ? { options: opts, correct: Number.isInteger(corrRaw) && corrRaw >= 0 && corrRaw < opts.length ? corrRaw : 0 } : {}),
+            ...(acc.length ? { accept: acc } : {}),
+            ...(rh ? { replyHint: rh } : {}),
+          } satisfies LangDialogTurn;
+        })
+        .filter((x): x is LangDialogTurn => !!x)
+        .slice(0, 5);
+
+      if (mode === 'sentence' && !sentence && words.length < 2) return null;
+      if ((mode === 'listen' || mode === 'speak') && !sentence) return null;
+      if (mode === 'conjugate' && (!cloze || (!accept.length && options.length < 2))) return null;
+      if (mode === 'dialog' && !turns.length) return null;
+
+      return {
+        type: 'lang',
+        mode,
+        lang,
+        prompt:
+          prompt ||
+          (mode === 'listen'
+            ? 'Höre genau zu und gib den Satz wieder.'
+            : mode === 'speak'
+              ? 'Sprich den Satz laut nach.'
+              : mode === 'conjugate'
+                ? 'Setze die passende Form ein.'
+                : mode === 'dialog'
+                  ? 'Antworte im Mini-Dialog.'
+                  : 'Baue den Satz in der richtigen Reihenfolge.'),
+        ...(sentence ? { sentence } : {}),
+        ...(translation ? { translation } : {}),
+        ...(glossary ? { glossary } : {}),
+        ...(words.length ? { words } : {}),
+        ...(distractors.length ? { distractors } : {}),
+        ...(accept.length ? { accept } : {}),
+        ...(cloze ? { cloze } : {}),
+        ...(options.length ? { options } : {}),
+        ...(grammarNote ? { grammarNote } : {}),
+        ...(turns.length ? { turns } : {}),
         hints,
         explain,
       };

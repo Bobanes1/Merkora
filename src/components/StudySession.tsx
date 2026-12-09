@@ -295,51 +295,34 @@ export function StudySession({
 
   const head = (
     <div className="session-head">
-      <b>{title}</b>
-      <span className="muted small">
-        {done} / {done + queue.length}
-      </span>
-      {liveStreak >= 2 && (
-        <span key={`ss-${liveStreak}`} className="lesson-streak-pill" title="Serie in Folge">
-          🔥 {liveStreak}×
+      <div className="session-head-main">
+        <b className="session-title">{title}</b>
+        <span className="session-count">
+          {done} / {done + queue.length}
         </span>
-      )}
-      {xpEarned > 0 && <span className="lesson-xp-pill">+{xpEarned} XP</span>}
-      <span className="grow" />
-      {undoBtn}
-      {card && deck && (
-        <>
-          <button type="button" className="icon-btn" title="Schmierblatt / Notiz" aria-label="Schmierblatt öffnen" onClick={() => setScratch(true)}>
-            <IconNote size={15} />
-          </button>
-          <button type="button" className="icon-btn" title="Karte pausieren" aria-label="Karte pausieren" onClick={suspendCurrent}>
-            <IconPause size={15} />
-          </button>
-          <button type="button" className="icon-btn" title="Tastenkürzel (?)" aria-label="Tastenkürzel" onClick={() => setShowHelp(true)}>
-            <IconHelp size={15} />
-          </button>
-        </>
-      )}
-      <div className="seg ask-side compact" role="radiogroup" aria-label="Was wird gefragt?">
-        {ASK_SIDES.map((o) => (
-          <button key={o.id} type="button" role="radio" aria-checked={side === o.id} className={side === o.id ? 'on' : ''} title={o.hint} onClick={() => setSide(o.id)}>
-            {o.label}
-          </button>
-        ))}
+        {liveStreak >= 2 && (
+          <span key={`ss-${liveStreak}`} className="lesson-streak-pill" title="Serie in Folge">
+            🔥 {liveStreak}×
+          </span>
+        )}
+        {xpEarned > 0 && <span className="lesson-xp-pill">+{xpEarned} XP</span>}
       </div>
-      <FocusButton />
-      <button
-        type="button"
-        className={`btn ghost sm${zen ? ' on' : ''}`}
-        aria-pressed={zen}
-        title="Ablenkungsfreier Fokus-Modus (Taste F)"
-        onClick={() => setZen((v) => !v)}
-      >
-        {zen ? 'Fokus AN' : 'Fokus'}
-      </button>
-      <button type="button" className="icon-btn" aria-label="Runde beenden" onClick={onExit}>
-        <IconClose size={18} />
-      </button>
+      <div className="session-head-actions">
+        {undoBtn}
+        <FocusButton />
+        <button
+          type="button"
+          className={`btn ghost sm${zen ? ' on' : ''}`}
+          aria-pressed={zen}
+          title="Ablenkungsfreier Zen-Modus (Taste F)"
+          onClick={() => setZen((v) => !v)}
+        >
+          {zen ? 'Zen AN' : 'Zen'}
+        </button>
+        <button type="button" className="icon-btn" aria-label="Runde beenden" onClick={onExit}>
+          <IconClose size={18} />
+        </button>
+      </div>
     </div>
   );
 
@@ -516,11 +499,31 @@ export function StudySession({
       <span className="bar session-bar">
         <i style={{ width: `${(done / Math.max(1, done + queue.length)) * 100}%` }} />
       </span>
-      <div className="row-gap between" style={{ marginBottom: 6 }}>
-        <small className="muted">{deck.name}</small>
-        <button type="button" className="btn ghost sm" onClick={() => setEditing(true)} title="Karte direkt bearbeiten (Taste E)">
-          <IconEdit size={13} /> Bearbeiten
-        </button>
+      <div className="session-toolbar">
+        <div className="session-toolbar-left">
+          <small className="muted session-deck-name" title={deck.name}>{deck.name}</small>
+          <div className="seg ask-side compact" role="radiogroup" aria-label="Was wird gefragt?">
+            {ASK_SIDES.map((o) => (
+              <button key={o.id} type="button" role="radio" aria-checked={side === o.id} className={side === o.id ? 'on' : ''} title={o.hint} onClick={() => setSide(o.id)}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="session-toolbar-tools">
+          <button type="button" className="icon-btn sm" title="Schmierblatt / Notiz" aria-label="Schmierblatt öffnen" onClick={() => setScratch(true)}>
+            <IconNote size={15} />
+          </button>
+          <button type="button" className="icon-btn sm" title="Karte pausieren" aria-label="Karte pausieren" onClick={suspendCurrent}>
+            <IconPause size={15} />
+          </button>
+          <button type="button" className="icon-btn sm" title="Tastenkürzel (?)" aria-label="Tastenkürzel" onClick={() => setShowHelp(true)}>
+            <IconHelp size={15} />
+          </button>
+          <button type="button" className="btn ghost sm" onClick={() => setEditing(true)} title="Karte direkt bearbeiten (Taste E)">
+            <IconEdit size={13} /> Bearbeiten
+          </button>
+        </div>
       </div>
       {(leechBanner || isLeech(card)) && (
         <div className="leech-hint" role="status">

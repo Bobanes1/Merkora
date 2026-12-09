@@ -9,7 +9,9 @@ import { CodeEditor } from '../CodeEditor';
 import { Confetti, Mascot } from '../Mascot';
 import { Markdown } from '../Markdown';
 import { JavaSetup } from '../JavaSetup';
-import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconImage, IconPlay, IconPlus, IconSparkle, IconStar, IconTarget } from '../Icons';
+import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconImage, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconStar, IconTarget } from '../Icons';
+import { speak } from '../../lib/speech';
+import { detectSpeechLang } from '../../lib/speechLang';
 import { useLearnFocus } from '../../lib/learnFocus';
 import { Lab } from '../labs/Labs';
 import { matchChemistryLabForTopic } from '../../lib/chemistryLab';
@@ -24,6 +26,7 @@ import { buildHarness, harnessOffset, localJava, mapErrors, parseResults, runJav
 import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, nextOpen, parseHarder, parseSingleFigure, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, simplerPrompt, visualForSectionPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeFigure, type PracticeSet, type ProblemProgress } from '../../lib/practice';
 import { setSettings, useStore } from '../../lib/store';
 import { CaseTaskView, ClassifyTaskView, ClozeTaskView, MultiTaskView, OrderTaskView } from './ActiveTasks';
+import { LanguageTaskView } from './LanguageTask';
 import { MusicTaskView } from './MusicTask';
 import { WebCodeTask } from './WebCodeTask';
 import { BuildFigure, ProgramView, ScoreView, SketchView, SyntaxView, TablesView } from './Visuals';
@@ -45,6 +48,7 @@ const TASK_ARCHETYPE: Record<string, TaskArchetypeMeta> = {
   cloze: { badge: 'Begriffs-Lücke', hint: 'Setze die passenden Fachbegriffe im Kontext ein', colorVar: 'var(--c3)' },
   code: { badge: 'Code-Werkstatt', hint: 'Schreibe echten Code und teste gegen Live-Tests', colorVar: 'var(--c5)' },
   music: { badge: 'Musik-Studio', hint: 'Höre, spiele auf der Klaviatur oder klopfe den Takt', colorVar: 'var(--c6)' },
+  lang: { badge: 'Sprach-Übung', hint: 'Hören, bauen, sprechen und im Kontext anwenden', colorVar: 'var(--c1)' },
   estimate: { badge: 'Schätz-Duell', hint: 'Ordne die Größenordnung mit dem Regler ein', colorVar: 'var(--c4)' },
   classify: { badge: 'Zuordnung', hint: 'Sortiere die Beispiele sauber nach Kategorien', colorVar: 'var(--c3)' },
   multi: { badge: 'Mehrfach-Check', hint: 'Prüfe jede Aussage genau auf Stimmigkeit', colorVar: 'var(--c3)' },
@@ -167,14 +171,36 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
     ...(set.hook?.figure !== undefined ? [set.hook.figure] : []),
   ].filter((n): n is number => n !== undefined && !!set.figures?.[n]));
   const extraFigures = (set.figures ?? []).filter((_, idx) => !biteFigIdx.has(idx));
-  const hasExample = !!(set.example || extraFigures.length || set.score || set.sketch || set.syntax?.length || set.tables?.length || set.program || effectiveLabs.length);
+  const hasWorkedExample = !!(set.example || extraFigures.length || set.score || set.sketch || set.syntax?.length || set.tables?.length || set.program);
+  const embeddedLabIdx = new Set(
+    bites
+      .map((b) => b.labIndex)
+      .filter((idx): idx is number => typeof idx === 'number' && idx >= 0 && idx < effectiveLabs.length),
+  );
   const g = !!guided && !readAll;
   const [focusOn, setFocus] = useLearnFocus(g || (!guided && !!focus));
   const [sheet, setSheet] = useState(false);
+  const [vocabSavedNote, setVocabSavedNote] = useState('');
   const [missionOpen, setMissionOpen] = useState(false);
   const matchedMission = matchLabMissionForTopic(set.topic);
   const t = tasks[i];
-  const arch = t ? TASK_ARCHETYPE[t.type] ?? { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' } : null;
+  const arch = t
+    ? t.type === 'lang'
+      ? {
+          ...TASK_ARCHETYPE.lang,
+          badge:
+            t.mode === 'listen'
+              ? 'Hörverstehen'
+              : t.mode === 'speak'
+                ? 'Aussprache'
+                : t.mode === 'conjugate'
+                  ? 'Grammatik im Satz'
+                  : t.mode === 'dialog'
+                    ? 'Mini-Dialog'
+                    : 'Satzbau',
+        }
+      : TASK_ARCHETYPE[t.type] ?? { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' }
+    : null;
   const bossIdx = typeof set.bossIndex === 'number' && set.bossIndex < n ? set.bossIndex : guided && n >= 4 ? n - 1 : -1;
   const isBoss = i === bossIdx;
   const [streak, setStreak] = useState(0);
@@ -182,6 +208,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
   useEffect(() => {
     setStreak(0);
     setBestStreak(0);
+    setVocabSavedNote('');
   }, [set.id]);
   // Track newly solved tasks to trigger floating +XP combo popups & station spark bursts
   const [xpPop, setXpPop] = useState<{ id: number; xp: number; combo: number; boss: boolean } | null>(null);
@@ -271,6 +298,8 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         return <ExplainTaskView key={key} ctx={taskCtx} task={task} />;
       case 'spotError':
         return <SpotErrorTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'lang':
+        return <LanguageTaskView key={key} ctx={taskCtx} task={task} />;
     }
   };
 
@@ -460,7 +489,75 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
       </>
     );
 
-  const steps = buildLessonTimeline(set, { hasExample, labCount: effectiveLabs.length });
+  const saveAllVocab = () => {
+    const items = set.vocab ?? [];
+    if (!items.length) return '';
+    for (const v of items) {
+      const back = [
+        v.translation,
+        v.example ? `Beispiel: ${v.example}` : '',
+        v.note ? `Hinweis: ${v.note}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      host.saveCard(v.term, back, false);
+    }
+    const msg = `✓ ${items.length} Vokabeln als Karten gespeichert`;
+    setVocabSavedNote(msg);
+    return msg;
+  };
+
+  const renderLabSection = (labIdx?: number) => {
+    if (labIdx !== undefined) {
+      const spec = effectiveLabs[labIdx];
+      return spec ? <Lab key={`inline-${labIdx}`} spec={spec} /> : null;
+    }
+    const unembedded = effectiveLabs.filter((_, idx) => !embeddedLabIdx.has(idx));
+    if (!unembedded.length && !matchedMission) return null;
+    return (
+      <>
+        {unembedded.map((l, k) => (
+          <Lab key={k} spec={l} />
+        ))}
+        {matchedMission && (
+          <section
+            className="panel lesson-mission-box"
+            style={{ '--lm-c': MISSION_KIND_META[matchedMission.kind].colorVar } as CSSProperties}
+          >
+            <div className="lesson-mission-head">
+              <div className="min0">
+                <span className="lesson-mission-tag">
+                  Praxis-Mission · {MISSION_KIND_META[matchedMission.kind].label}
+                </span>
+                <b>{matchedMission.title}</b>
+                <small className="muted">{matchedMission.brief}</small>
+              </div>
+              <button
+                type="button"
+                className="btn outline sm"
+                onClick={() => setMissionOpen((v) => !v)}
+                aria-expanded={missionOpen}
+              >
+                {missionOpen ? 'Schließen' : 'Selbst ausprobieren (+25 XP)'}
+              </button>
+            </div>
+            {missionOpen && (
+              <div className="lesson-mission-body">
+                <Suspense fallback={<div className="small muted">Lade Praxis-Labor…</div>}>
+                  <LazyLabMissionRunner spec={matchedMission} compact />
+                </Suspense>
+              </div>
+            )}
+          </section>
+        )}
+      </>
+    );
+  };
+
+  const steps = buildLessonTimeline(set, {
+    hasExample: hasWorkedExample,
+    labCount: effectiveLabs.length + (matchedMission ? 1 : 0),
+  });
   return (
     <>
       <BrilliantLessonView
@@ -482,6 +579,8 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         lessonNote={lessonNote}
         onLessonNote={onLessonNote}
         labsNode={effectiveLabs.length || matchedMission ? labs : null}
+        renderLab={renderLabSection}
+        onSaveVocab={set.vocab?.length ? saveAllVocab : undefined}
         hasLabs={effectiveLabs.length > 0 || !!matchedMission}
         renderBiteCheck={(opts) => (
           <BiteCheckView
@@ -499,7 +598,23 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         renderTask={(idx, taskCtx) => renderTaskNode(idx, taskCtx)}
         taskMeta={(idx, boss) => {
           const tk = tasks[idx];
-          const a = tk ? TASK_ARCHETYPE[tk.type] ?? { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' } : { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' };
+          const a = tk
+            ? tk.type === 'lang'
+              ? {
+                  ...TASK_ARCHETYPE.lang,
+                  badge:
+                    tk.mode === 'listen'
+                      ? 'Hörverstehen'
+                      : tk.mode === 'speak'
+                        ? 'Aussprache'
+                        : tk.mode === 'conjugate'
+                          ? 'Grammatik im Satz'
+                          : tk.mode === 'dialog'
+                            ? 'Mini-Dialog'
+                            : 'Satzbau',
+                }
+              : TASK_ARCHETYPE[tk.type] ?? { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' }
+            : { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' };
           return { ...a, level: tk?.level, colorVar: boss ? 'var(--c4)' : a.colorVar };
         }}
         levelNames={LEVEL_NAME}
@@ -514,6 +629,49 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
                 <IconClose size={18} />
               </button>
             </header>
+            {set.vocab && set.vocab.length > 0 && (
+              <div className="cheat-vocab">
+                <div className="cheat-vocab-head">
+                  <span className="bite-callout-head">Vokabeln &amp; Phrasen</span>
+                  <button type="button" className="btn outline sm" disabled={!!vocabSavedNote} onClick={saveAllVocab}>
+                    <IconPlus size={13} /> {vocabSavedNote || `Alle ${set.vocab.length} als Karten`}
+                  </button>
+                </div>
+                <ul className="cheat-vocab-list">
+                  {set.vocab.map((v, k) => {
+                    const vLang = v.lang ?? set.targetLang ?? detectSpeechLang(v.term);
+                    return (
+                      <li key={k} className="cheat-vocab-item">
+                        <div className="cheat-vocab-top">
+                          <b className="cheat-vocab-term">{v.term}</b>
+                          <div className="cheat-vocab-audio">
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              title="Anhören"
+                              onClick={() => speak(v.term, undefined, { lang: vLang })}
+                            >
+                              <IconSpeaker size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              title="Langsam anhören (0,7×)"
+                              onClick={() => speak(v.term, undefined, { lang: vLang, rate: 0.72 })}
+                            >
+                              0,7×
+                            </button>
+                          </div>
+                        </div>
+                        <span className="cheat-vocab-tr">{v.translation}</span>
+                        {v.example && <small className="muted">{v.example}</small>}
+                        {v.note && <small className="cheat-vocab-note">{v.note}</small>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
             {bites.some((b) => b.takeaway || b.pitfall) && (
               <div className="cheat-summary">
                 <span className="bite-callout-head">Auf einen Blick</span>
@@ -1043,7 +1201,7 @@ function WorkedExample({
           {stepMode && !resultShown && (
             <div className="row-gap">
               <button type="button" className="btn outline sm" onClick={revealNext}>
-                {shownSteps < totalSteps ? `Schritt ${shownSteps + 1} aufdecken` : 'Ergebnis aufdecken'}
+                {shownSteps < totalSteps ? `Schritt ${shownSteps + 1} / ${totalSteps} aufdecken` : 'Ergebnis aufdecken'}
               </button>
               {totalSteps > 1 && (
                 <button type="button" className="btn ghost sm" onClick={() => setShownSteps(totalSteps)}>
@@ -1124,8 +1282,8 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
       ) : null}
       {set.score && <ScoreView score={set.score} />}
       {set.sketch && <SketchView sketch={set.sketch} />}
-      {set.syntax?.length ? <SyntaxView sentences={set.syntax} /> : null}
-      {set.tables?.length ? <TablesView tables={set.tables} /> : null}
+      {set.syntax?.length ? <SyntaxView sentences={set.syntax} lang={set.targetLang} /> : null}
+      {set.tables?.length ? <TablesView tables={set.tables} lang={set.targetLang} /> : null}
       {set.program && <ProgramView program={set.program} />}
       {example && <WorkedExample example={example} code={code} set={simple ? undefined : set} host={host} />}
       {host.updateSet && (

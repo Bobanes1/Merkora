@@ -10,9 +10,29 @@ export type LessonStep =
   | { id: string; kind: 'hook'; bite: Bite; label: string }
   | { id: string; kind: 'concept'; biteIndex: number; bite: Bite; label: string }
   | { id: string; kind: 'explore'; label: string }
-  | { id: string; kind: 'task'; taskIndex: number; isBoss: boolean; label: string };
+  | { id: string; kind: 'example'; label: string }
+  | { id: string; kind: 'lab'; label: string }
+  | { id: string; kind: 'task'; taskIndex: number; isBoss: boolean; isRetry?: boolean; label: string };
 
 export type StepStatus = 'done' | 'helped' | 'skipped' | 'open';
+
+function appendExploreSteps(
+  steps: LessonStep[],
+  opts: { hasExample: boolean; unembeddedLabs: number },
+) {
+  if (opts.hasExample && opts.unembeddedLabs > 0) {
+    steps.push({ id: 'example', kind: 'example', label: 'Beispiel Schritt für Schritt' });
+    steps.push({ id: 'lab', kind: 'lab', label: 'Interaktives Labor' });
+    return;
+  }
+  if (opts.hasExample || opts.unembeddedLabs > 0) {
+    steps.push({
+      id: 'explore',
+      kind: 'explore',
+      label: opts.unembeddedLabs > 0 ? 'Ausprobieren & Beispiel' : 'Beispiel Schritt für Schritt',
+    });
+  }
+}
 
 export function buildLessonTimeline(
   set: PracticeSet,
@@ -28,6 +48,12 @@ export function buildLessonTimeline(
       : n >= 4
         ? n - 1
         : -1;
+  const embeddedLabs = new Set(
+    bites
+      .map((b) => b.labIndex)
+      .filter((li): li is number => typeof li === 'number' && li >= 0 && li < opts.labCount),
+  );
+  const unembeddedLabs = Math.max(0, opts.labCount - embeddedLabs.size);
 
   if (set.hook) {
     steps.push({
@@ -38,13 +64,11 @@ export function buildLessonTimeline(
     });
   }
 
-  const hasExplore = opts.hasExample || opts.labCount > 0;
-  const exploreLabel = opts.labCount > 0 ? 'Ausprobieren & Beispiel' : 'Beispiel Schritt für Schritt';
-  const hasInterleave = tasks.some(
+  const hasExplicitInterleave = tasks.some(
     (t) => typeof t.afterBite === 'number' && t.afterBite >= 0 && t.afterBite < bites.length,
   );
 
-  if (hasInterleave) {
+  if (hasExplicitInterleave) {
     const used = new Set<number>();
     for (let b = 0; b < bites.length; b++) {
       steps.push({
@@ -68,9 +92,63 @@ export function buildLessonTimeline(
         }
       }
     }
-    if (hasExplore) {
-      steps.push({ id: 'explore', kind: 'explore', label: exploreLabel });
+    appendExploreSteps(steps, { hasExample: opts.hasExample, unembeddedLabs });
+    for (let ti = 0; ti < tasks.length; ti++) {
+      if (used.has(ti) || ti === bossIdx) continue;
+      used.add(ti);
+      steps.push({
+        id: `task-${ti}`,
+        kind: 'task',
+        taskIndex: ti,
+        isBoss: false,
+        label: `Übung ${used.size}`,
+      });
     }
+    if (bossIdx >= 0 && !used.has(bossIdx) && bossIdx < tasks.length) {
+      steps.push({
+        id: `task-${bossIdx}`,
+        kind: 'task',
+        taskIndex: bossIdx,
+        isBoss: true,
+        label: 'Finale Challenge',
+      });
+    }
+    return steps;
+  }
+
+  // Smart auto-interleaving for sets without explicit `afterBite`: avoid stacking 3+ passive text cards
+  const nonBoss = tasks.map((_, ti) => ti).filter((ti) => ti !== bossIdx);
+  const autoInterleave =
+    nonBoss.length >= 2 && (bites.length >= 3 || (bites.length === 2 && tasks.length >= 4));
+
+  if (autoInterleave) {
+    const used = new Set<number>();
+    let nextTaskPos = 0;
+    for (let b = 0; b < bites.length; b++) {
+      steps.push({
+        id: `bite-${b}`,
+        kind: 'concept',
+        biteIndex: b,
+        bite: bites[b],
+        label: bites[b].title || `Konzept ${b + 1}`,
+      });
+      // Inject an early practice task after bite 1 (and optionally after bite 2 if enough tasks remain)
+      const shouldInject =
+        (b === 1 || (b >= 2 && b < bites.length - 1 && nonBoss.length - nextTaskPos >= 2)) &&
+        nextTaskPos < nonBoss.length - 1;
+      if (shouldInject) {
+        const ti = nonBoss[nextTaskPos++];
+        used.add(ti);
+        steps.push({
+          id: `task-${ti}`,
+          kind: 'task',
+          taskIndex: ti,
+          isBoss: false,
+          label: `Übung ${used.size}`,
+        });
+      }
+    }
+    appendExploreSteps(steps, { hasExample: opts.hasExample, unembeddedLabs });
     for (let ti = 0; ti < tasks.length; ti++) {
       if (used.has(ti) || ti === bossIdx) continue;
       used.add(ti);
@@ -103,9 +181,7 @@ export function buildLessonTimeline(
       label: bites[b].title || `Konzept ${b + 1}`,
     });
   }
-  if (hasExplore) {
-    steps.push({ id: 'explore', kind: 'explore', label: exploreLabel });
-  }
+  appendExploreSteps(steps, { hasExample: opts.hasExample, unembeddedLabs });
   for (let ti = 0; ti < tasks.length; ti++) {
     const isBoss = ti === bossIdx;
     steps.push({
@@ -117,6 +193,29 @@ export function buildLessonTimeline(
     });
   }
   return steps;
+}
+
+/**
+ * Collects unique core task indices that were missed, skipped, shown, or guessed so the learner
+ * gets a concise end-of-lesson „Nochmal sichern“ retry loop (max 4 items). Pure – tested.
+ */
+export function collectRetryTasks(set: PracticeSet, sessionMissed?: Set<number>): number[] {
+  const n = problemCount(set);
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = set.progress[i];
+    if (p?.extra) continue;
+    const struggled =
+      !!sessionMissed?.has(i) ||
+      !!p?.dunno ||
+      !!p?.shown ||
+      !!p?.guessed ||
+      ((p?.tries ?? 0) > 1 && p?.solved) ||
+      ((p?.tries ?? 0) > 0 && !p?.solved);
+    if (struggled) out.push(i);
+    if (out.length >= 4) break;
+  }
+  return out;
 }
 
 export function stepStatus(step: LessonStep, set: PracticeSet, seen: Set<string>): StepStatus {

@@ -28,7 +28,9 @@ import { buildMultiPagePdf, renderAnnotatedImageToJpeg } from '../../lib/pdfExpo
 import { deleteHomeworkDoc, useStore } from '../../lib/store';
 import { notify, undoable } from '../../lib/undo';
 import { accentFor, dayKey } from '../../lib/util';
+import { DatePicker } from '../DatePicker';
 import { LocalFoldersPanel } from '../LocalFoldersPanel';
+import { SelectMenu } from '../SelectMenu';
 import {
   IconBulb,
   IconCalendar,
@@ -976,39 +978,39 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
               onKeyDown={(e) => e.key === 'Enter' && addQuickTask()}
             />
             {!courseId && courses.length > 0 && (
-              <select
-                className="input sm hw-course-select"
-                aria-label="Fach auswählen"
+              <SelectMenu
+                compact
+                className="hw-course-select"
+                ariaLabel="Fach auswählen"
                 value={quickCourse}
-                onChange={(e) => setQuickCourse(e.target.value)}
-              >
-                <option value="">Ohne Fach</option>
-                {courses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'Ohne Fach' },
+                  ...courses.map((c, idx) => ({ value: c.id, label: c.name, dotColor: `var(--c${(idx % 6) + 1})` })),
+                ]}
+                onChange={setQuickCourse}
+              />
             )}
-            <input
-              type="date"
-              className="input sm chw-date"
-              aria-label="Abgabedatum (optional)"
-              title="Abgabedatum (optional)"
+            <DatePicker
               value={quickDue}
-              onChange={(e) => setQuickDue(e.target.value)}
+              onChange={setQuickDue}
+              placeholder="Abgabedatum"
+              compact
+              className="chw-date"
+              ariaLabel="Abgabedatum (optional)"
+              title="Abgabedatum (optional)"
             />
-            <select
-              className="input sm"
-              aria-label="Wiederholung"
-              title="Wöchentliches Übungsblatt automatisch fortführen"
+            <SelectMenu
+              compact
+              className="hw-repeat-select"
+              ariaLabel="Wiederholung"
               value={quickRepeat}
-              onChange={(e) => setQuickRepeat(e.target.value as HomeworkRepeat)}
-            >
-              <option value="none">Einmalig</option>
-              <option value="weekly">Wöchentlich</option>
-              <option value="biweekly">Alle 2 Wochen</option>
-            </select>
+              options={[
+                { value: 'none', label: 'Einmalig' },
+                { value: 'weekly', label: 'Wöchentlich' },
+                { value: 'biweekly', label: 'Alle 2 Wochen' },
+              ]}
+              onChange={(val) => setQuickRepeat(val as HomeworkRepeat)}
+            />
             <button type="button" className="btn primary sm" disabled={!quickTitle.trim()} onClick={addQuickTask}>
               <IconPlus size={14} /> Aufgabe
             </button>
@@ -1247,58 +1249,60 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
         />
 
         {!courseId && courses.length > 0 && (
-          <select
-            className="input sm hw-course-select"
+          <SelectMenu
+            compact
+            className="hw-course-select"
+            ariaLabel="Fach"
             value={activeDoc.courseId ?? ''}
-            aria-label="Fach"
-            onChange={(e) => updateActiveDoc((d) => ({ ...d, courseId: e.target.value || undefined }))}
-          >
-            <option value="">Ohne Fach</option>
-            {courses.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: 'Ohne Fach' },
+              ...courses.map((c, idx) => ({ value: c.id, label: c.name, dotColor: `var(--c${(idx % 6) + 1})` })),
+            ]}
+            onChange={(val) => updateActiveDoc((d) => ({ ...d, courseId: val || undefined }))}
+          />
         )}
 
-        <input
-          type="date"
-          className="input sm chw-date"
+        <DatePicker
           value={activeDoc.dueDate ?? ''}
-          aria-label="Abgabedatum"
+          onChange={(v) => updateActiveDoc((d) => ({ ...d, dueDate: v || undefined }))}
+          placeholder="Abgabedatum"
+          compact
+          className="chw-date"
+          ariaLabel="Abgabedatum"
           title="Abgabedatum"
-          onChange={(e) => updateActiveDoc((d) => ({ ...d, dueDate: e.target.value || undefined }))}
         />
 
-        <select
-          className="input sm hw-status-select"
+        <SelectMenu
+          compact
+          className="hw-status-select"
+          ariaLabel="Status"
           value={activeDoc.status}
-          aria-label="Status"
-          onChange={(e) => {
-            const next = e.target.value as HomeworkStatus;
+          options={[
+            { value: 'open', label: 'Offen', dotColor: 'var(--muted)' },
+            { value: 'progress', label: 'In Arbeit', dotColor: 'var(--warn)' },
+            { value: 'done', label: 'Erledigt', dotColor: 'var(--ok)' },
+          ]}
+          onChange={(val) => {
+            const next = val as HomeworkStatus;
             persistDocs((prev) => {
               const updated = prev.map((d) => (d.id === activeDoc.id ? { ...d, status: next, updatedAt: Date.now() } : d));
               return next === 'done' && activeDoc.status !== 'done' ? spawnNextIfRecurring(activeDoc, updated) : updated;
             });
           }}
-        >
-          <option value="open">Offen</option>
-          <option value="progress">In Arbeit</option>
-          <option value="done">Erledigt</option>
-        </select>
+        />
 
-        <select
-          className="input sm"
+        <SelectMenu
+          compact
+          className="hw-repeat-select"
+          ariaLabel="Wiederholung"
           value={activeDoc.repeat ?? 'none'}
-          aria-label="Wiederholung"
-          title="Nach Erledigung automatisch nächstes Übungsblatt anlegen"
-          onChange={(e) => updateActiveDoc((d) => ({ ...d, repeat: e.target.value as HomeworkRepeat, seriesId: d.seriesId ?? `series_${d.id}` }))}
-        >
-          <option value="none">Einmalig</option>
-          <option value="weekly">Wöchentlich</option>
-          <option value="biweekly">Alle 2 Wochen</option>
-        </select>
+          options={[
+            { value: 'none', label: 'Einmalig' },
+            { value: 'weekly', label: 'Wöchentlich' },
+            { value: 'biweekly', label: 'Alle 2 Wochen' },
+          ]}
+          onChange={(val) => updateActiveDoc((d) => ({ ...d, repeat: val as HomeworkRepeat, seriesId: d.seriesId ?? `series_${d.id}` }))}
+        />
 
         <div className="row-gap" style={{ marginLeft: 'auto', flexWrap: 'wrap' }}>
           {isSheet ? (

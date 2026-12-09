@@ -12,6 +12,20 @@ import type { DeckFile } from './store';
 import { MINI_IDEAS, SKILL_IDEAS } from './topicPool';
 import { presetPromptHint } from './visualPresets';
 import type { CaseGrade, CaseTask } from './tasks';
+import type { SpeechLang } from './speechLang';
+
+export const CEFR_LEVELS = ['A1 Einstieg', 'A2 Alltag', 'B1 Sicher sprechen', 'B2 Fließend', 'C1 Nuancen'];
+
+/** Detects the target language of a language skill from its title, topic, or material. Pure – tested. */
+export function detectTargetLang(text: string): SpeechLang | undefined {
+  const t = text.toLowerCase();
+  if (/\b(spanisch|espa[nñ]ol|spanish|kastilisch)\b/.test(t)) return 'es';
+  if (/\b(franz[öo]sisch|fran[cç]ais|french)\b/.test(t)) return 'fr';
+  if (/\b(englisch|english|business english)\b/.test(t)) return 'en';
+  if (/\b(italienisch|italiano|italian)\b/.test(t)) return 'it';
+  if (/\b(deutsch als fremdsprache|\bdaf\b|german)\b/.test(t)) return 'de';
+  return undefined;
+}
 
 export type PlanQuestion = { q: string; options: string[]; multi?: boolean };
 export type Lesson = {
@@ -102,6 +116,8 @@ export type Skill = {
   status: 'planning' | 'active';
   /** Law: the legal system the tasks use (from the topic, the material or the grade scale). */
   jurisdiction?: Jurisdiction;
+  /** Languages: the target language code for TTS audio, STT pronunciation checks, and accent bars. */
+  targetLang?: SpeechLang;
   /** A mini skill: a few short lessons just for fun – no planning, no stage test. */
   mini?: boolean;
   /** Curated starter skill content revision (for idempotent in-place upgrades of installed starters). */
@@ -142,7 +158,8 @@ export function questionsPrompt(topic: string, level: string, material?: string)
   return {
     system: `Du bist ein erfahrener Lerncoach. Jemand möchte einen Skill lernen – aktiv, durch eigenes Tun (learning by doing). ${LANG_RULE}
 Bevor du einen Lernpfad planst, stellst du 3–5 kurze, gezielte Fragen mit antippbaren Antworten (je 3–5 Optionen), z. B. zum Vorwissen, zum Ziel (Prüfung, Beruf, Hobby), zu Teilgebieten, die interessieren, und zur Zeit pro Woche. Frag NICHT nach dem Zielniveau – das wählt man über "levels".
-"levels": 4–5 Niveaustufen dieses Skills vom Einstieg bis zur Meisterschaft, mit kurzen, konkreten Namen (z. B. "Einsteiger", "Grundlagen sicher", "Fortgeschritten", "Prüfungsniveau", "Experte").
+Setze "multi": true bei Fragen, bei denen mehrere Antworten sinnvoll sein können (z. B. Teilgebiete/Interessen oder mehrere Lernziele), und "multi": false bei eindeutigen Fragen (z. B. Vorwissen oder Zeit pro Woche).
+"levels": 4–5 Niveaustufen dieses Skills vom Einstieg bis zur Meisterschaft, mit kurzen, konkreten Namen (z. B. "Einsteiger", "Grundlagen sicher", "Fortgeschritten", "Prüfungsniveau", "Experte"; bei einer Fremdsprache immer die GER-Stufen: ["A1 Einstieg","A2 Alltag","B1 Sicher sprechen","B2 Fließend","C1 Nuancen"]).
 "domain": math | java | law | music | language | general (Programmieren = java).
 Format: {"title":"kurzer Name des Skills","domain":"…","levels":["…"],"questions":[{"q":"…","options":["…","…"],"multi":false}]}
 Antworte ausschließlich mit gültigem JSON.`,
@@ -152,7 +169,7 @@ Antworte ausschließlich mit gültigem JSON.`,
   };
 }
 
-export function parseQuestions(raw: unknown): { title: string; domain: Domain; levels: string[]; questions: PlanQuestion[] } | null {
+export function parseQuestions(raw: unknown): { title: string; domain: Domain; targetLang?: SpeechLang; levels: string[]; questions: PlanQuestion[] } | null {
   const r = (raw ?? {}) as Record<string, unknown>;
   const levels = arr(r.levels, 6, 40);
   const questions = (Array.isArray(r.questions) ? r.questions : [])
@@ -163,7 +180,9 @@ export function parseQuestions(raw: unknown): { title: string; domain: Domain; l
     .filter((q) => q.q && q.options.length >= 2)
     .slice(0, 5);
   if (levels.length < 2 || !questions.length) return null;
-  return { title: s(r.title, 80), domain: toDomain(r.domain), levels, questions };
+  const domain = toDomain(r.domain);
+  const targetLang = domain === 'language' ? detectTargetLang(`${s(r.title, 80)} ${Array.isArray(r.questions) ? JSON.stringify(r.questions) : ''}`) : undefined;
+  return { title: s(r.title, 80), domain, levels: domain === 'language' && !levels.some((l) => /\b[ABC][12]\b/.test(l)) ? [...CEFR_LEVELS] : levels, questions, ...(targetLang ? { targetLang } : {}) };
 }
 
 /** The answers given so far as readable text for the AI. */
@@ -190,7 +209,8 @@ export function jurisdictionOf(skill: Pick<Skill, 'title' | 'topic' | 'material'
 
 const context = (skill: Skill) =>
   (skill.domain === 'law' && skill.jurisdiction ? JURISDICTION_RULE[skill.jurisdiction] + '\n' : '') +
-  `Skill: ${skill.title || skill.topic}\nFach: ${skill.domain}\nBildungsniveau: ${skill.level || 'unbekannt'}\nNiveaustufen: ${skill.levels.join(' → ')}\nZielniveau: ${skill.levels[skill.targetLevel] ?? skill.levels[skill.levels.length - 1]}\nAntworten der Person:\n${answersText(skill)}${skill.plan.placementNote ? `\nEinstufung: ${skill.plan.placementNote}` : ''}${skill.material ? `\n\nMATERIAL:\n${spreadClip(skill.material, 20000)}` : ''}`;
+  (skill.domain === 'language' && skill.targetLang ? `ZIELSPRACHE-CODE: "${skill.targetLang}" (Audio, "lang"-Aufgaben und Vokabeln nutzen konsequent "${skill.targetLang}").\n` : '') +
+  `Skill: ${skill.title || skill.topic}\nFach: ${skill.domain}\nBildungsniveau: ${skill.level || 'unbekannt'}\nNiveaustufen: ${skill.levels.join(' → ')}\nZielniveau: ${skill.levels[skill.targetLevel] ?? skill.levels[skill.levels.length - 1]}${skill.targetDate ? `\nZieldatum / Prüfungstermin: ${skill.targetDate}` : ''}\nAntworten der Person:\n${answersText(skill)}${skill.plan.placementNote ? `\nEinstufung: ${skill.plan.placementNote}` : ''}${skill.material ? `\n\nMATERIAL:\n${spreadClip(skill.material, 20000)}` : ''}`;
 
 /**
  * Does the topic deal with numbers (calculating, statistics, money, physics …)? Only then do spreadsheet and
@@ -402,19 +422,29 @@ function priorPace(skill: Skill): 'fast' | 'normal' {
   return said || placed || known ? 'fast' : 'normal';
 }
 
+/** Whether a placement test is recommended based on the user's prior-knowledge answer. Pure – tested. */
+export function suggestsPlacement(skill: Pick<Skill, 'plan'>): boolean {
+  const qs = skill.plan.questions ?? [];
+  const priorIdx = qs.findIndex((q) => /vorwissen|vorkenntnis|erfahrung|kennst du|kannst du schon|bisher/i.test(q.q));
+  if (priorIdx < 0) return true;
+  const ans = (skill.plan.answers?.[priorIdx] ?? '').trim();
+  if (!ans) return true;
+  return !/^(keine?s?\b|noch nichts\b|nichts\b|gar nicht|gar keine|null\b|anfänger\b|blutiger anfänger\b|einsteiger ohne)/i.test(ans);
+}
+
 /** Skill lessons explain in structured, memorable bites (Goldilocks length) with varied mini-checks. */
-export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (Brilliant-Stil: kompakt, bildhaft, verzahnt!) – keine endlose Textwand!
+export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (echter Brilliant-Stil: ultrakompakt, visuell zuerst, direkt aktiv!) – niemals eine Textwand!
 - Optionales Pflicht-Einstiegsrätsel "hook" (empfohlen vor Häppchen 1): {"title":"Erst mal tippen","text":"Alltagssituation oder kleine Knobelfrage OHNE unerklärten Fachbegriff","check":{…}} – weckt Neugier („Discover by Doing“) bevor die Erklärung beginnt.
-- Feld "bites": 3–4 knackige, klar aufgebaute Häppchen (je etwa 45–85 Wörter, gesamt ~180–300 Wörter):
-[{"title":"kurzer, themenspezifischer Titel","text":"Markdown, ~45–85 Wörter, ein klarer Gedanke","analogy":"(optional, 1 Satz) anschauliches Alltagsbild („Stell dir vor …“)","takeaway":"(empfohlen, 1 knackiger Satz) der Merksatz zum Behalten","pitfall":"(optional, 1 Satz) typische Falle","figure":0,"check":{…}}]
+- Feld "bites": 3–4 ultraklare, knackige Häppchen (je nur ca. 35–65 Wörter, gesamt ~150–230 Wörter – jeder Satz zählt!):
+[{"title":"kurzer, themenspezifischer Titel","text":"Markdown, ~35–65 Wörter, ein klarer Gedanke","analogy":"(optional, 1 Satz) anschauliches Alltagsbild („Stell dir vor …“)","takeaway":"(empfohlen, 1 knackiger Satz) der Merksatz zum Behalten","pitfall":"(optional, 1 Satz) typische Falle","figure":0,"check":{…}}]
 - Klarer 3–4-Schritte-Bogen:
-  1. Häppchen 1 (Ankommen & Grundidee, OHNE "check"): wozu man das Thema braucht und der erste Kernbegriff verständlich erklärt + starkes "analogy" + "takeaway".
+  1. Häppchen 1 (Ankommen & Grundidee): wozu man das Thema braucht und der erste Kernbegriff verständlich erklärt + starkes "analogy" + "takeaway" (wenn kein "hook" existiert, darf Häppchen 1 bereits einen leichten "check" haben).
   2. Häppchen 2 (So funktioniert es, MIT bildhafter Grafik "figure": 0): der Kernmechanismus Schritt für Schritt, jeder neue Begriff sofort erklärt + "takeaway" – hier passt 1 kurzer aktiver "check" zum gerade Gelesenen.
   3. Häppchen 3 (Vertiefung, Abgrenzung oder typische Stolperfalle, gern mit 2. Grafik "figure": 1): Unterschiede, Regeln, Grenzen + "pitfall" + "takeaway" – optional mit 2. kurzem "check".
   4. Optional Häppchen 4 (Kurz-Merksatz „Auf einen Blick“, OHNE "check"): nur wenn das Thema es braucht, 2–3 knackige Merkpunkte.
-- VERZAHNUNG VON THEORIE & PRAXIS ("afterBite"): Merkora verzahnt Theorie und Übung direkt Schritt für Schritt! Gib den ersten 1–2 schnellen Einstiegsaufgaben im Array "problems" optional "afterBite": 0 (direkt nach Häppchen 1) bzw. "afterBite": 1 (direkt nach Häppchen 2), damit sofort nach jedem Baustein aktiv geübt wird! WICHTIG: Eine Aufgabe mit "afterBite": k darf AUSSCHLIESSLICH Begriffe & Regeln nutzen, die bis einschließlich Häppchen k schon erklärt wurden.
+- VERZAHNUNG VON THEORIE & PRAXIS ("afterBite"): Merkora verzahnt Theorie und Übung direkt Schritt für Schritt! Gib den ersten 1–2 schnellen Einstiegsaufgaben im Array "problems" optional "afterBite": 0 (direkt nach Häppchen 1) bzw. "afterBite": 1 (direkt nach Häppchen 2), damit direkt nach jedem Baustein aktiv geübt wird! WICHTIG: Eine Aufgabe mit "afterBite": k darf AUSSCHLIESSLICH Begriffe & Regeln nutzen, die bis einschließlich Häppchen k schon erklärt wurden.
 - Keine Doppelung: Was du in "analogy", "takeaway" oder "pitfall" schreibst, wiederholst du nicht nochmal wörtlich im "text".
-- Höchstens 2 Häppchen pro Lektion bekommen einen "check" (NIE Häppchen 1!) – "check" Formate abwechslungsreich mischen (höchstens 1× "choice"):
+- Höchstens 2 Häppchen pro Lektion bekommen einen "check" (wenn es einen "hook" gibt, bekommt Häppchen 1 keinen "check") – "check" Formate abwechslungsreich mischen (höchstens 1× "choice"):
   • Wahr oder Irrtum: {"type":"tf","statement":"steile Behauptung oder typischer Irrtum","answer":false,"why":"ein Satz Auflösung"}
   • Mini-Lücke: {"type":"gap","prompt":"Merksatz mit ___ für das Schlüsselwort","answer":["Wort","Synonym"],"options":["Wort","Ablenker 1","Ablenker 2"],"why":"ein Satz"}
   • Kurz überlegen & aufdecken: {"type":"reveal","q":"kurze Denkfrage zum Häppchen","answer":"knappe Antwort in 1–2 Sätzen","why":"optionaler Zusatz"}
@@ -428,7 +458,7 @@ const BITE_DOMAIN_HINT: Record<Domain, string> = {
   math: 'Bei Mathe passen als Häppchen-Checks besonders "gap" (Zahl oder Begriff), "reveal" und "estimate" (nur wenn die Größenordnung im Häppchen erklärt wurde).',
   java: 'Bei Programmieren passen als Häppchen-Checks besonders "gap" (Ausgabe/Codewort tippen), "tf" (Verhalten/Irrtum) und "reveal".',
   law: 'Bei Recht passen als Häppchen-Checks besonders "tf" („Stimmt das juristisch?“), "reveal" (kurze Fallfrage) und "gap" (Tatbestandsmerkmal).',
-  language: 'Bei Sprachen passen als Häppchen-Checks besonders "gap" (Wort/Endung), "reveal" (Übersetzung) und "tf" (typischer Fehler / Falscher Freund).',
+  language: 'Bei Sprachen passen als Häppchen-Checks besonders "gap" (Wort/Endung mit Wort-Chips), "reveal" (Bedeutung testen) und "tf" (Falscher Freund / typischer Fehler).',
   music: 'Bei Musik passen als Häppchen-Checks besonders "reveal", "tf" und "gap" (Intervall/Notenname); Häppchen mit Notenblatt brauchen keinen Check.',
   general: 'Wähle die Häppchen-Checks passend zum Thema: bei Mythen/Regeln "tf", bei Begriffen und Abläufen "gap" oder "reveal" – kein blindes Zahlen-Raten.',
 };
@@ -438,7 +468,7 @@ const OPENERS: Record<Domain, string[]> = {
   java: ['code', 'spotError', 'cloze', 'order', 'calc'],
   law: ['scenario', 'spotError', 'order', 'cloze', 'case', 'multi'],
   music: ['music', 'order', 'label', 'cloze'],
-  language: ['cloze', 'spotError', 'scenario', 'order', 'roleplay', 'calc'],
+  language: ['lang', 'spotError', 'cloze', 'roleplay', 'scenario'],
   general: ['order', 'spotError', 'cloze', 'scenario', 'label', 'calc', 'case', 'roleplay', 'sheet'],
 };
 
@@ -447,9 +477,14 @@ const TOPIC_FIT_HINT: Record<Domain, string> = {
   java: 'Programmier-Mix: Schwerpunkt auf eigenem "code", ergänzt durch Bug-/Fehlersuche ("spotError"), Code-Lücken ("cloze"), Programmablauf ordnen ("order") und Ausgabe vorhersagen ("calc").',
   law: 'Rechts-Mix: echte Fallarbeit ("case"), fehlerhafte Gutachten prüfen ("spotError"), Entscheidungs-Szenarien ("scenario"), Prüfungsschemata ("order"), Tatbestands-Lücken ("cloze") und Beratungs-Rollenspiel ("roleplay") sowie einen Begriff in eigenen Worten erklären ("explain").',
   music: 'Musik-Mix: Schwerpunkt auf interaktiven "music"-Aufgaben (Hören, Klavier, Rhythmus, Noten), ergänzt durch "order", "label" und "cloze".',
-  language: 'Sprach-Mix: Lücken ("cloze"), Fehler im Satz finden ("spotError"), kurze Gespräche ("roleplay"), Alltagsszenarien ("scenario"), Satzbau ordnen ("order") und kurze Übersetzungen ("calc").',
+  language: 'Sprach-Mix: KEIN "calc"! Nutze vor allem aktive "lang"-Aufgaben in verschiedenen Modi ("sentence" Wortbank, "listen" Hörverstehen, "speak" Nachsprechen, "conjugate" Grammatik im Satz, "dialog" Mini-Gespräch) plus "spotError" (Falscher Freund / Satzfehler) und "roleplay".',
   general: 'Themen-Mix: wähle die Typen passend zum konkreten Thema – Fehlersuche/Fehlannahmen → "spotError"; Zahlen/Wirtschaft/Tabellen → "sheet", "calc"; Abläufe/Praxis/Erste Hilfe/Kochen → "order", "scenario", "label"; Kommunikation/Psychologie/Verhandeln → "roleplay", "scenario", "case"; Naturwissenschaft/Technik/Geschichte → "label", "order", "cloze"; Theorie-Begriffe → einmal "explain" (in eigenen Worten erklären).',
 };
+
+const LANGUAGE_PEDAGOGY_RULE = `SPRACHLERN-KONZEPT (PPP: Alltagskontext → Muster → aktiv sprechen & hören!):
+- Jede Lektion spielt in EINER konkreten Alltagssituation (Café, Bahnhof, Meeting, Wohnungssuche) — keine trockene Grammatik-Vorlesung!
+- Setze "targetLang" ("es"|"fr"|"en"|"it"|"de") und "vocab" (5–8 Schlüsselwörter/Phrasen der Lektion mit "term", "translation", "example", "note").
+- Kombiniere in den Aufgaben mehrere "lang"-Modi: mindestens 1× "sentence" (Wortbank mit 1–2 "distractors"), 1× "listen" (Hörverstehen), 1× "conjugate" oder "speak" (Nachsprechen) und 1× "dialog" (Mini-Dialog am Ende) – mit "glossary" für einzelne Wörter im Satz!`;
 
 /**
  * Chooses a lesson flow (`classic` or `sprint`) – always theory first, never a blind question before
@@ -655,7 +690,7 @@ export function lessonPrompt(skill: Skill, stage: Stage, lesson: Lesson, count =
     system: `Du bist ein geduldiger Tutor. Du erstellst eine Lektion mit idealer Balance aus klarer Theorie und eigenem Tun: zuerst eine gut merkbare, bildhafte Erklärung (genug Substanz zum echten Verstehen, aber nie überladen), dann ein konkretes durchgespieltes Beispiel, dann ${count} Aufgaben, die man selbst löst (${taskArc}). ${kindRule(skill)}
 ${BITE_RULE}
 ${BITE_DOMAIN_HINT[skill.domain]}
-${variety.formatRule}
+${skill.domain === 'language' ? LANGUAGE_PEDAGOGY_RULE + '\n' : ''}${variety.formatRule}
 ${variety.styleRule}
 ${variety.taskRule}
 ${skill.mini ? miniLessonRule(variety.style) : paceOf(skill) === 'fast' ? FAST_RULE : paceOf(skill) === 'gentle' ? GENTLE_RULE + '\n' + beginnerRule(skill, stageIndex, i) : beginnerRule(skill, stageIndex, i)}

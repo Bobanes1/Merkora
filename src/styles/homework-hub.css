@@ -47,13 +47,16 @@
   min-width: 160px;
 }
 .chw-date {
-  width: 142px;
+  width: auto;
+  min-width: 148px;
   flex: none;
 }
-.hw-course-select {
+.hw-course-select,
+.hw-status-select,
+.hw-repeat-select {
   width: auto;
-  min-width: 128px;
-  max-width: 190px;
+  min-width: 124px;
+  max-width: 196px;
   flex: none;
 }
 .chw-add-extra {

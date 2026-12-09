@@ -3,6 +3,8 @@
  * Pure & Node-safe.
  */
 
+import type { SpeechLang } from './speechLang';
+
 export type DrillLang = 'en' | 'fr' | 'es' | 'it' | 'la';
 
 export const DRILL_LANG_LABEL: Record<DrillLang, string> = {
@@ -464,4 +466,73 @@ export function checkLanguageAnswer(
     return { ok: true, almost: true, expected: exp };
   }
   return { ok: false, almost: false, expected: exp };
+}
+
+const ACCENT_BAR_CHARS: Record<SpeechLang, string[]> = {
+  es: ['á', 'é', 'í', 'ó', 'ú', 'ñ', 'ü', '¿', '¡'],
+  fr: ['é', 'è', 'ê', 'ë', 'ç', 'à', 'ù', 'ô', 'î', 'œ'],
+  it: ['à', 'è', 'é', 'ì', 'ò', 'ù'],
+  de: ['ä', 'ö', 'ü', 'ß'],
+  en: [],
+};
+
+/** Returns quick-insert diacritic/punctuation characters for interactive language inputs. Pure – tested. */
+export function accentCharsFor(lang: SpeechLang): string[] {
+  return ACCENT_BAR_CHARS[lang] ?? [];
+}
+
+function normSpeechToken(s: string): string {
+  return stripDiacritics(s.toLowerCase())
+    .replace(/[’']/g, "'")
+    .replace(/[^\p{L}\p{N}'’-]/gu, '')
+    .trim();
+}
+
+/**
+ * Compares spoken STT transcript against a target phrase, returning word-by-word hit feedback.
+ * Tolerates punctuation, casing, diacritics, and minor STT filler words. Pure – tested.
+ */
+export function checkSpeakMatch(
+  spoken: string,
+  target: string,
+): { ok: boolean; score: number; words: { word: string; hit: boolean }[] } {
+  const targetTokens = target
+    .trim()
+    .split(/\s+/)
+    .map((w) => ({ raw: w, clean: normSpeechToken(w) }))
+    .filter((w) => w.clean.length > 0);
+  if (!targetTokens.length) return { ok: false, score: 0, words: [] };
+
+  const spokenTokens = spoken
+    .trim()
+    .split(/\s+/)
+    .map(normSpeechToken)
+    .filter(Boolean);
+  if (!spokenTokens.length) {
+    return { ok: false, score: 0, words: targetTokens.map((w) => ({ word: w.raw, hit: false })) };
+  }
+
+  const remaining = [...spokenTokens];
+  let hits = 0;
+  const words = targetTokens.map((t) => {
+    const exactIdx = remaining.findIndex((s) => s === t.clean);
+    if (exactIdx >= 0) {
+      remaining.splice(exactIdx, 1);
+      hits++;
+      return { word: t.raw, hit: true };
+    }
+    const nearIdx =
+      t.clean.length >= 4
+        ? remaining.findIndex((s) => levenshtein(s, t.clean) <= 1)
+        : -1;
+    if (nearIdx >= 0) {
+      remaining.splice(nearIdx, 1);
+      hits++;
+      return { word: t.raw, hit: true };
+    }
+    return { word: t.raw, hit: false };
+  });
+
+  const score = hits / targetTokens.length;
+  return { ok: score >= 0.72, score, words };
 }

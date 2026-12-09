@@ -4,11 +4,13 @@ import { MiniPlayer } from './MiniPlayer';
 import { Tour } from './Tour';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { aiReady, PROVIDERS } from '../lib/ai';
-import { isAndroid, isDesktop, useStore } from '../lib/store';
+import { isAndroid, isDesktop, setSettings, useStore } from '../lib/store';
 import { inTauri, onGlobalQuickCapture, setGlobalShortcut } from '../lib/desktop';
+import { notify } from '../lib/undo';
 import { useT } from '../lib/i18n';
 import { SECOND_MODEL } from '../config';
 import { CreateWithAI } from './CreateWithAI';
+import { Modal } from './Modal';
 import { NewDeckModal } from './NewDeck';
 import { QuickCaptureModal, type CaptureKind } from './QuickCaptureModal';
 import {
@@ -19,11 +21,14 @@ import {
   IconDoc,
   IconFolder,
   IconHome,
+  IconHelp,
   IconKey,
   IconLibrary,
   IconMenu,
+  IconMoon,
   IconSettings,
   IconSparkle,
+  IconSun,
   IconTools,
   IconChart,
   IconPlus,
@@ -106,6 +111,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [aiCourse, setAiCourse] = useState<string | null>(null);
   // Strg+K / ⌘K or "/" (outside text fields): search everything
   const [search, setSearch] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Strg+Shift+N / ⌘Shift+N or Alt+Shift+M: global Quick Capture (To-do, Card, Note)
   const [capture, setCapture] = useState<CaptureKind | null>(null);
   const globalShortcut = useStore((s) => s.data.settings.globalShortcut ?? 'Alt+Shift+M');
@@ -168,7 +174,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         setSearch(true);
       } else if (e.key === '?' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('.session')) {
         e.preventDefault();
-        navigate('/settings#shortcuts');
+        setShortcutsOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', k);
@@ -176,6 +182,16 @@ export function AppLayout({ children }: { children: ReactNode }) {
   }, [navigate]);
   const apiKey = useStore((s) => s.apiKey);
   const provider = useStore((s) => s.data.settings.provider);
+  const model = useStore((s) => s.data.settings.model);
+  const theme = useStore((s) => s.data.settings.theme);
+  const isDarkNow =
+    theme === 'dark' ||
+    (theme !== 'light' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  const toggleTheme = () => {
+    const next = isDarkNow ? 'light' : 'dark';
+    setSettings({ theme: next });
+    notify(next === 'dark' ? 'Dunkles Design aktiviert' : 'Helles Design aktiviert');
+  };
   const { pathname } = useLocation();
   useEffect(() => {
     setOpen(false);
@@ -201,7 +217,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const chatSeparate = useStore((s) => s.data.settings.chatSeparate);
   const chatProvider = useStore((s) => s.data.settings.chatProvider);
   const ready = useStore((s) => aiReady(s));
-  const connected = !!apiKey || provider === 'custom';
+  const connected = !!apiKey || provider === 'custom' || provider === 'local';
   const phone = usePhone();
 
   return (
@@ -212,9 +228,20 @@ export function AppLayout({ children }: { children: ReactNode }) {
       {phone ? (
         <header className="mobile-bar phone-bar">
           <Logo className="small" />
-          <button type="button" className="icon-btn" aria-label="Suchen" onClick={() => setSearch(true)}>
-            <IconSearch size={22} />
-          </button>
+          <div className="row-gap" style={{ gap: 4 }}>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
+              title={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
+              onClick={toggleTheme}
+            >
+              {isDarkNow ? <IconSun size={20} /> : <IconMoon size={20} />}
+            </button>
+            <button type="button" className="icon-btn" aria-label="Suchen" onClick={() => setSearch(true)}>
+              <IconSearch size={22} />
+            </button>
+          </div>
         </header>
       ) : (
         <header className="mobile-bar">
@@ -222,7 +249,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <IconMenu size={22} />
           </button>
           <Logo className="small" />
-          <span style={{ width: 36 }} />
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
+            title={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
+            onClick={toggleTheme}
+          >
+            {isDarkNow ? <IconSun size={20} /> : <IconMoon size={20} />}
+          </button>
         </header>
       )}
       <nav className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`} aria-label="Hauptnavigation">
@@ -305,19 +340,49 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <span className="grow sidebar-spacer" />
         <JobsIndicator />
         {!isDesktop && <InstallButton />}
-        <SaveState />
+        <div className="sidebar-util-row">
+          <SaveState />
+          <div className="sidebar-util-btns">
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
+              title={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
+              onClick={toggleTheme}
+            >
+              {isDarkNow ? <IconSun size={15} /> : <IconMoon size={15} />}
+            </button>
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label="Tastenkürzel anzeigen (?)"
+              title="Tastenkürzel (?)"
+              onClick={() => setShortcutsOpen(true)}
+            >
+              <IconHelp size={15} />
+            </button>
+          </div>
+        </div>
         <Link
           to="/settings#ki"
-          title={connected && ready ? t('nav.aiConnected') : 'Lokal nutzbar – KI optional in den Einstellungen aktivieren'}
+          title={
+            provider === 'local'
+              ? `Lokale KI aktiv (${model || 'GGUF'})`
+              : connected && ready
+                ? t('nav.aiConnected')
+                : 'Lokal nutzbar – KI optional in den Einstellungen aktivieren'
+          }
           className={`ai-status ${connected ? 'ok' : ''}`}
         >
           <IconKey size={16} />
           <span>
-            <b>{connected && ready ? t('nav.aiConnected') : t('nav.offlineReady')}</b>
+            <b>{provider === 'local' ? 'Lokale KI aktiv' : connected && ready ? t('nav.aiConnected') : t('nav.offlineReady')}</b>
             <small>
-              {connected && ready
-                ? PROVIDERS[provider].short + (SECOND_MODEL && chatSeparate ? ` · Chat: ${PROVIDERS[chatProvider].short}` : '')
-                : 'KI optional (Key hinterlegen)'}
+              {provider === 'local'
+                ? `Lokal · ${model || 'GGUF'}`
+                : connected && ready
+                  ? PROVIDERS[provider].short + (SECOND_MODEL && chatSeparate ? ` · Chat: ${PROVIDERS[chatProvider].short}` : '')
+                  : 'KI optional (Key hinterlegen)'}
             </small>
           </span>
         </Link>
@@ -334,6 +399,46 @@ export function AppLayout({ children }: { children: ReactNode }) {
         />
       )}
       {capture && <QuickCaptureModal initialKind={capture} onClose={() => setCapture(null)} />}
+      {shortcutsOpen && (
+        <Modal
+          title="Tastenkürzel"
+          onClose={() => setShortcutsOpen(false)}
+          footer={
+            <>
+              <Link to="/settings#shortcuts" className="btn ghost sm" onClick={() => setShortcutsOpen(false)}>
+                Alle Einstellungen ›
+              </Link>
+              <button type="button" className="btn primary sm" onClick={() => setShortcutsOpen(false)}>
+                Fertig
+              </button>
+            </>
+          }
+        >
+          <div className="shortcuts-modal-body">
+            <div className="shortcuts-group">
+              <b>Global</b>
+              <div className="shortcuts-list">
+                <div className="shortcut-item"><kbd>Strg K</kbd><span>Suche &amp; Schnellaktionen</span></div>
+                <div className="shortcut-item"><kbd>/</kbd><span>Suche öffnen</span></div>
+                <div className="shortcut-item"><kbd>Strg B</kbd><span>Seitenleiste ein-/ausklappen</span></div>
+                <div className="shortcut-item"><kbd>Strg ⇧ N</kbd><span>Schnell erfassen (To-do / Karte)</span></div>
+                <div className="shortcut-item"><kbd>?</kbd><span>Diese Übersicht öffnen/schließen</span></div>
+              </div>
+            </div>
+            <div className="shortcuts-group">
+              <b>Lernen &amp; Lektionen</b>
+              <div className="shortcuts-list">
+                <div className="shortcut-item"><kbd>1 – 4</kbd><span>Antwort wählen oder bewerten</span></div>
+                <div className="shortcut-item"><kbd>Enter</kbd><span>Prüfen / Weiter</span></div>
+                <div className="shortcut-item"><kbd>← / →</kbd><span>Schritt zurück / vor</span></div>
+                <div className="shortcut-item"><kbd>Leertaste</kbd><span>Karte umdrehen</span></div>
+                <div className="shortcut-item"><kbd>F</kbd><span>Zen-Modus umschalten</span></div>
+                <div className="shortcut-item"><kbd>Z</kbd><span>Letzte Bewertung rückgängig</span></div>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
       <PipTip area={areaOf(pathname)} />
       <Tour />
       {phone && <MiniPlayer phone />}

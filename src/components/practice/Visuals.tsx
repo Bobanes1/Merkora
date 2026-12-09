@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { CardContent } from '../CardContent';
-import { IconCards, IconChevron, IconClose, IconPause, IconPlay, IconPopout, IconRefresh, IconStop } from '../Icons';
+import { IconCards, IconChevron, IconClose, IconPause, IconPlay, IconPopout, IconRefresh, IconSpeaker, IconStop } from '../Icons';
+import { speak } from '../../lib/speech';
+import { detectSpeechLang, type SpeechLang } from '../../lib/speechLang';
 import { highlightCode } from '../../lib/javaHighlight';
 import { playNote } from '../../lib/musicAudio';
 import { pythonLoaded, runJs, runPython, runSql } from '../../lib/codeRun';
@@ -411,24 +413,38 @@ export function SketchView({ sketch }: { sketch: Sketch }) {
 }
 
 // ---------- sentence parts, tables ----------
-/** Sentences with their parts in colour (hover shows the part's name), with a legend. */
-export function SyntaxView({ sentences }: { sentences: Sentence[] }) {
+/** Sentences with their parts in colour (hover shows the part's name), with audio & legend. */
+export function SyntaxView({ sentences, lang }: { sentences: Sentence[]; lang?: SpeechLang }) {
   const used = SYNTAX_ROLES.filter((r) => sentences.some((s) => s.parts.some((p) => p.role === r)));
   return (
     <div className="syntax">
-      {sentences.map((s, k) => (
-        <div key={k} className="syntax-sentence">
-          <p>
-            {s.parts.map((p, j) => (
-              <span key={j} className={'sp ' + p.role} title={ROLE_LABEL[p.role]} style={{ animationDelay: `${Math.min(0.6, (k * 3 + j) * 0.065).toFixed(2)}s` }}>
-                {p.text}
-                <small>{ROLE_LABEL[p.role]}</small>
-              </span>
-            ))}
-          </p>
-          {s.translation && <small className="muted">{s.translation}</small>}
-        </div>
-      ))}
+      {sentences.map((s, k) => {
+        const plain = s.sentence || s.parts.map((p) => p.text).join(' ');
+        const spLang = lang ?? detectSpeechLang(plain);
+        return (
+          <div key={k} className="syntax-sentence">
+            <div className="syntax-row-head">
+              <p className="grow">
+                {s.parts.map((p, j) => (
+                  <span key={j} className={'sp ' + p.role} title={ROLE_LABEL[p.role]} style={{ animationDelay: `${Math.min(0.6, (k * 3 + j) * 0.065).toFixed(2)}s` }}>
+                    {p.text}
+                    <small>{ROLE_LABEL[p.role]}</small>
+                  </span>
+                ))}
+              </p>
+              <div className="syntax-audio-btns">
+                <button type="button" className="btn ghost sm" title="Satz anhören" onClick={() => speak(plain, undefined, { lang: spLang })}>
+                  <IconSpeaker size={13} />
+                </button>
+                <button type="button" className="btn ghost sm" title="Langsam anhören (0,7×)" onClick={() => speak(plain, undefined, { lang: spLang, rate: 0.72 })}>
+                  0,7×
+                </button>
+              </div>
+            </div>
+            {s.translation && <small className="muted">{s.translation}</small>}
+          </div>
+        );
+      })}
       <div className="syntax-legend">
         {used.map((r) => (
           <span key={r} className={'sp-key ' + r}>
@@ -439,7 +455,13 @@ export function SyntaxView({ sentences }: { sentences: Sentence[] }) {
     </div>
   );
 }
-export function TablesView({ tables }: { tables: Table[] }) {
+export function TablesView({ tables, lang }: { tables: Table[]; lang?: SpeechLang }) {
+  const stripMarks = (s: string) => s.replace(/\[\[|\]\]/g, '').trim();
+  const rowSpeechText = (row: string[]) => {
+    const marked = row.filter((c) => /\[\[/.test(c)).map(stripMarks);
+    if (marked.length) return marked.join(' ');
+    return stripMarks(row.length >= 2 ? row.slice(0, 2).join(' ') : row[0] ?? '');
+  };
   return (
     <div className="lang-tables">
       {tables.map((t, k) => (
@@ -451,19 +473,36 @@ export function TablesView({ tables }: { tables: Table[] }) {
                 {t.head.map((h, j) => (
                   <th key={j}>{h}</th>
                 ))}
+                <th className="lang-table-audio-th" aria-label="Audio" />
               </tr>
             </thead>
           )}
           <tbody>
-            {t.rows.map((r, j) => (
-              <tr key={j} style={{ animationDelay: `${Math.min(0.55, j * 0.055).toFixed(2)}s` }}>
-                {r.map((c, i) => (
-                  <td key={i}>
-                    {markedParts(c).map((p, q) => (p.mark ? <mark key={q}>{p.text}</mark> : <Fragment key={q}>{p.text}</Fragment>))}
+            {t.rows.map((r, j) => {
+              const phrase = rowSpeechText(r);
+              const spLang = lang ?? detectSpeechLang(phrase);
+              return (
+                <tr key={j} style={{ animationDelay: `${Math.min(0.55, j * 0.055).toFixed(2)}s` }}>
+                  {r.map((c, i) => (
+                    <td key={i}>
+                      {markedParts(c).map((p, q) => (p.mark ? <mark key={q}>{p.text}</mark> : <Fragment key={q}>{p.text}</Fragment>))}
+                    </td>
+                  ))}
+                  <td className="lang-table-audio-td">
+                    {phrase && (
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        title={`${phrase} anhören`}
+                        onClick={() => speak(phrase, undefined, { lang: spLang })}
+                      >
+                        <IconSpeaker size={13} />
+                      </button>
+                    )}
                   </td>
-                ))}
-              </tr>
-            ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       ))}

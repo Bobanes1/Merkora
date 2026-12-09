@@ -107,6 +107,7 @@ import {
   skillProgress,
   wantsNextIdeas,
   stageReady,
+  suggestsPlacement,
   toggleKnown,
   type Lesson,
   type Skill,
@@ -405,9 +406,14 @@ function Planner({ skill }: { skill: Skill }) {
   const pl = useSkillTask(skill.id + ':placement');
   const pr = useSkillTask(skill.id + ':proposal');
   const [testing, setTesting] = useState(false);
+  const [showDatePicker, setShowDatePicker] = useState(Boolean(skill.targetDate));
   const questions = skill.plan.questions ?? [];
   const linkedCourse = skill.courseId ? data.courses.find((c) => c.id === skill.courseId) : undefined;
   const linkedWs = linkedCourse ? data.workspaces.find((w) => w.id === linkedCourse.workspaceId) : undefined;
+  const answeredCount = questions.filter((_, i) => Boolean(skill.plan.answers?.[i]?.trim())).length;
+  const answeredPct = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0;
+  const wantPlacement = suggestsPlacement(skill);
+  const activeStepIdx = testing ? 2 : pr.busy ? 3 : 1;
 
   return (
     <>
@@ -450,13 +456,23 @@ function Planner({ skill }: { skill: Skill }) {
             { n: 1, label: 'Ziel & Kontext' },
             { n: 2, label: 'Einstufung' },
             { n: 3, label: 'Lernpfad' },
-          ].map((st) => {
-            const activeIdx = testing ? 2 : pr.busy ? 3 : 1;
-            const cls = st.n < activeIdx ? 'done' : st.n === activeIdx ? 'on' : '';
+          ].map((st, idx) => {
+            const cls = st.n < activeStepIdx ? 'done' : st.n === activeStepIdx ? 'on' : '';
+            const canGoBack = st.n === 1 && testing && !pr.busy;
             return (
               <li key={st.n} className={cls}>
-                <span className="planner-step-dot">{st.n < activeIdx ? <IconCheck size={11} /> : st.n}</span>
-                <span>{st.label}</span>
+                {idx > 0 && <span className={'planner-step-line' + (st.n <= activeStepIdx ? ' done' : '')} aria-hidden="true" />}
+                {canGoBack ? (
+                  <button type="button" className="planner-step-btn" onClick={() => setTesting(false)}>
+                    <span className="planner-step-dot">{st.n < activeStepIdx ? <IconCheck size={11} /> : st.n}</span>
+                    <span>{st.label}</span>
+                  </button>
+                ) : (
+                  <span className="planner-step-label">
+                    <span className="planner-step-dot">{st.n < activeStepIdx ? <IconCheck size={11} /> : st.n}</span>
+                    <span>{st.label}</span>
+                  </span>
+                )}
               </li>
             );
           })}
@@ -478,8 +494,18 @@ function Planner({ skill }: { skill: Skill }) {
           ) : (
             <>
               <div className="planner-panel-head">
-                <h2>Ein paar Fragen</h2>
-                <small className="muted">Je genauer deine Antworten, desto individueller werden Aufgaben &amp; Tempo.</small>
+                <div>
+                  <h2>Ein paar Fragen</h2>
+                  <small className="muted">Je genauer deine Antworten, desto individueller werden Aufgaben &amp; Tempo.</small>
+                </div>
+                <div className="planner-progress-pill" aria-live="polite">
+                  <span>
+                    {answeredCount} / {questions.length} beantwortet
+                  </span>
+                  <span className="planner-progress-bar" aria-hidden="true">
+                    <i style={{ width: `${answeredPct}%` }} />
+                  </span>
+                </div>
               </div>
               <div className="planner-q-list">
                 {questions.map((qq, k) => (
@@ -490,24 +516,73 @@ function Planner({ skill }: { skill: Skill }) {
                     <span className="plan-q-num goal">Ziel</span>
                     <b>Bis zu welchem Niveau willst du kommen?</b>
                   </div>
-                  <div className="chips">
+                  <div className="goal-ladder" role="group" aria-label="Zielniveau wählen">
                     {skill.levels.map((l, k) => (
-                      <button key={l} type="button" className={'chip' + (skill.targetLevel === k ? ' on' : '')} onClick={() => updateSkill(skill.id, { targetLevel: k })}>
-                        {k + 1}. {l}
+                      <button
+                        key={l}
+                        type="button"
+                        aria-pressed={skill.targetLevel === k}
+                        className={'goal-step' + (k < skill.targetLevel ? ' in-range' : '') + (skill.targetLevel === k ? ' is-target' : '')}
+                        onClick={() => updateSkill(skill.id, { targetLevel: k })}
+                      >
+                        <span className="goal-step-idx">{k + 1}</span>
+                        <span>{l}</span>
                       </button>
                     ))}
                   </div>
+                  <div className="planner-goal-footer">
+                    <small className="muted">
+                      Dein Pfad: <b>{skill.targetLevel === 0 ? 'Stufe 1' : `Stufe 1 bis ${skill.targetLevel + 1}`}</b>
+                      {skill.levels[skill.targetLevel] ? ` (${skill.levels[skill.targetLevel]})` : ''}
+                    </small>
+                    {skill.targetDate || showDatePicker ? (
+                      <DatePicker
+                        value={skill.targetDate ?? ''}
+                        min={dayKey(Date.now())}
+                        placeholder="Prüfungs-/Zieldatum"
+                        compact
+                        ariaLabel="Prüfungs- oder Zieldatum"
+                        onChange={(v) => {
+                          updateSkill(skill.id, { targetDate: v || undefined });
+                          if (!v) setShowDatePicker(false);
+                        }}
+                      />
+                    ) : (
+                      <button type="button" className="chip chip-custom-trigger" onClick={() => setShowDatePicker(true)}>
+                        <IconCalendar size={12} /> Prüfungs-/Zieldatum (optional)
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-              <div className="planner-actions">
-                <button type="button" className="btn primary" onClick={() => (setTesting(true), skill.plan.placement || void makePlacement(skill.id))} disabled={pl.busy || pr.busy}>
-                  <IconSparkle size={15} /> Kurzer Einstufungstest (empfohlen)
-                </button>
-                <button type="button" className="btn outline" onClick={() => void makeProposal(skill.id)} disabled={pr.busy}>
-                  Ohne Test: Lernpfad vorschlagen
-                </button>
+              <div className="planner-actions-bar">
+                <div className="planner-actions">
+                  {wantPlacement ? (
+                    <>
+                      <button type="button" className="btn primary" onClick={() => (setTesting(true), skill.plan.placement || void makePlacement(skill.id))} disabled={pl.busy || pr.busy}>
+                        <IconSparkle size={15} /> Kurzer Einstufungstest (~2 Min. · empfohlen)
+                      </button>
+                      <button type="button" className="btn outline" onClick={() => void makeProposal(skill.id)} disabled={pr.busy}>
+                        Ohne Test: Lernpfad vorschlagen
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" className="btn primary" onClick={() => void makeProposal(skill.id)} disabled={pr.busy}>
+                        <IconSparkle size={15} /> Direkt Lernpfad vorschlagen (empfohlen)
+                      </button>
+                      <button type="button" className="btn outline" onClick={() => (setTesting(true), skill.plan.placement || void makePlacement(skill.id))} disabled={pl.busy || pr.busy}>
+                        Trotzdem Einstufungstest (~2 Min.)
+                      </button>
+                    </>
+                  )}
+                </div>
+                <p className="muted small planner-note">
+                  {wantPlacement
+                    ? 'Der Einstufungstest (5 kurze Praxis-Aufgaben) zeigt, was du schon sicher kannst – Bekanntes überspringst du danach.'
+                    : 'Ohne Vorwissen startest du am besten direkt am Anfang – den Einstufungstest brauchst du nicht.'}
+                </p>
               </div>
-              <p className="muted small planner-note">Der Einstufungstest (5 kurze Praxis-Aufgaben) zeigt, was du schon sicher kannst – Bekanntes überspringst du danach.</p>
             </>
           )}
           <Failed error={pr.error} retry={() => void makeProposal(skill.id)} />
@@ -516,6 +591,11 @@ function Planner({ skill }: { skill: Skill }) {
 
       {testing && !skill.stages.length && (
         <>
+          <div className="row-gap" style={{ marginBottom: 8 }}>
+            <button type="button" className="btn ghost sm" onClick={() => setTesting(false)} disabled={pr.busy}>
+              ‹ Fragen anpassen
+            </button>
+          </div>
           {pl.busy && <Busy kind="placement" task={pl} text="Pip stellt den Einstufungstest zusammen …" />}
           <Failed error={pl.error} retry={() => void makePlacement(skill.id)} />
           {skill.plan.placement && (
@@ -532,6 +612,9 @@ function Planner({ skill }: { skill: Skill }) {
                 onDone={<p className="form-ok">Fertig – jetzt plant Pip deinen Lernpfad.</p>}
               />
               <div className="row-gap">
+                <button type="button" className="btn ghost sm" onClick={() => setTesting(false)} disabled={pr.busy}>
+                  ‹ Fragen anpassen
+                </button>
                 <button type="button" className="btn primary" onClick={() => (setTesting(false), void makeProposal(skill.id))} disabled={pr.busy}>
                   <IconSparkle size={16} /> Fertig – Lernpfad vorschlagen
                 </button>
@@ -549,29 +632,82 @@ function Planner({ skill }: { skill: Skill }) {
 function Question({ skill, index }: { skill: Skill; index: number }) {
   const qq = skill.plan.questions![index];
   const answer = skill.plan.answers?.[index] ?? '';
-  const chosen = answer ? answer.split(' · ') : [];
+  const parts = answer ? answer.split(' · ') : [];
+  const selectedOptions = qq.multi ? parts.filter((c) => qq.options.includes(c)) : qq.options.includes(answer) ? [answer] : [];
+  const own = qq.multi ? (parts.find((c) => !qq.options.includes(c)) ?? '') : answer && !qq.options.includes(answer) ? answer : '';
+  const answered = Boolean(answer.trim());
+  const [customOpen, setCustomOpen] = useState(Boolean(own));
+  const inputRef = useRef<HTMLInputElement>(null);
+
   const set = (v: string) => updateSkill(skill.id, (s) => ({ plan: { ...s.plan, answers: { ...(s.plan.answers ?? {}), [index]: v } } }));
-  const toggle = (o: string) => set(qq.multi ? (chosen.includes(o) ? chosen.filter((x) => x !== o) : [...chosen, o]).join(' · ') : chosen[0] === o ? '' : o);
-  const own = chosen.find((c) => !qq.options.includes(c)) ?? '';
+  const toggle = (o: string) => {
+    if (qq.multi) {
+      const next = selectedOptions.includes(o) ? selectedOptions.filter((x) => x !== o) : [...selectedOptions, o];
+      set([...next, ...(own ? [own] : [])].join(' · '));
+    } else {
+      set(answer === o ? '' : o);
+      setCustomOpen(false);
+    }
+  };
+  const onCustomChange = (val: string) => {
+    if (qq.multi) {
+      set([...selectedOptions, ...(val ? [val] : [])].join(' · '));
+    } else {
+      set(val);
+    }
+  };
+  const clearCustom = () => {
+    set(qq.multi ? selectedOptions.join(' · ') : '');
+    setCustomOpen(false);
+  };
+
   return (
-    <div className="plan-q plan-q-card">
+    <div className={'plan-q plan-q-card' + (answered ? ' is-answered' : '')}>
       <div className="plan-q-head">
-        <span className="plan-q-num">{String(index + 1).padStart(2, '0')}</span>
+        <span className={'plan-q-num' + (answered ? ' done' : '')}>{answered ? <IconCheck size={12} /> : String(index + 1).padStart(2, '0')}</span>
         <b>{qq.q}</b>
+        {qq.multi && <span className="plan-q-multi-tag">Mehrfachauswahl</span>}
       </div>
       <div className="chips">
-        {qq.options.map((o) => (
-          <button key={o} type="button" className={'chip' + (chosen.includes(o) ? ' on' : '')} onClick={() => toggle(o)}>
-            {o}
+        {qq.options.map((o) => {
+          const on = selectedOptions.includes(o);
+          return (
+            <button key={o} type="button" aria-pressed={on} className={'chip' + (on ? ' on' : '')} onClick={() => toggle(o)}>
+              {on && <IconCheck size={12} />}
+              <span>{o}</span>
+            </button>
+          );
+        })}
+        {!customOpen && !own && (
+          <button
+            type="button"
+            className="chip chip-custom-trigger"
+            onClick={() => {
+              setCustomOpen(true);
+              requestAnimationFrame(() => inputRef.current?.focus());
+            }}
+          >
+            <IconPlus size={12} /> Eigene Antwort
           </button>
-        ))}
+        )}
       </div>
-      <input
-        className="input sm"
-        placeholder="Oder eigene Antwort …"
-        value={own}
-        onChange={(e) => set([...chosen.filter((c) => qq.options.includes(c)), e.target.value].filter(Boolean).join(' · '))}
-      />
+      {(customOpen || Boolean(own)) && (
+        <div className="plan-q-custom-row">
+          <input
+            ref={inputRef}
+            className="input sm"
+            placeholder="Eigene Antwort eingeben …"
+            value={own}
+            onChange={(e) => onCustomChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !own.trim()) setCustomOpen(false);
+            }}
+          />
+          <button type="button" className="icon-btn sm" aria-label="Eigene Antwort entfernen" onClick={clearCustom}>
+            <IconClose size={13} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -1157,6 +1293,7 @@ function Path({ skill }: { skill: Skill }) {
   const [hideSkipped, setHideSkipped] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const emblem = resolveSkillEmblem(skill);
   const linkedCourse = skill.courseId ? data.courses.find((c) => c.id === skill.courseId) : undefined;
   const linkedWs = linkedCourse ? data.workspaces.find((w) => w.id === linkedCourse.workspaceId) : undefined;
@@ -1566,12 +1703,7 @@ function Path({ skill }: { skill: Skill }) {
                     className="sk-more-item"
                     onClick={() => {
                       setMoreOpen(false);
-                      if (!window.confirm(`„${skill.title}“ mit allen aktuellen Lektionen & Aufgaben neu starten? (Der bisherige Lektions-Fortschritt dieses Skills wird zurückgesetzt.)`)) return;
-                      const fresh = resetStarterSkillToLatest(skill);
-                      if (fresh) {
-                        updateSkill(skill.id, fresh);
-                        notify('Starter-Skill auf die neueste Version zurückgesetzt.');
-                      }
+                      setConfirmReset(true);
                     }}
                   >
                     <IconRefresh size={14} /> Skill-Inhalte zurücksetzen (Neu starten)
@@ -1808,6 +1940,21 @@ function Path({ skill }: { skill: Skill }) {
           text={`„${skill.title}“ mit allen Lektionen und deinem Fortschritt wird gelöscht.`}
           onConfirm={() => (deleteSkill(skill.id), navigate('/skills'))}
           onClose={() => setConfirm(false)}
+        />
+      )}
+      {confirmReset && (
+        <ConfirmModal
+          title="Starter-Skill neu starten?"
+          text={`„${skill.title}“ wird auf alle aktuellen Lektionen & Aufgaben zurückgesetzt. Dein bisheriger Lektions-Fortschritt dieses Skills geht dabei verloren.`}
+          confirm="Neu starten"
+          onConfirm={() => {
+            const fresh = resetStarterSkillToLatest(skill);
+            if (fresh) {
+              updateSkill(skill.id, fresh);
+              notify('Starter-Skill auf die neueste Version zurückgesetzt.');
+            }
+          }}
+          onClose={() => setConfirmReset(false)}
         />
       )}
     </>

@@ -297,7 +297,7 @@ export default function Dashboard() {
                         </span>
                         <h2>{t('dash.todos')}</h2>
                       </div>
-                      <Link to="/tools?tab=todos" className="small-link">
+                      <Link to="/tools?tab=todos&view=all" className="small-link">
                         Alle To-dos <IconChevron size={12} />
                       </Link>
                     </div>

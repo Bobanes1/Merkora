@@ -363,6 +363,7 @@ static DAEMON: once_cell::sync::Lazy<std::sync::Mutex<Option<DaemonState>>> =
     once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
 
 static DOWNLOAD_CANCEL: AtomicBool = AtomicBool::new(false);
+static DOWNLOAD_DISCARD: AtomicBool = AtomicBool::new(false);
 
 #[cfg(desktop)]
 async fn sleep_ms(ms: u64) {
@@ -370,7 +371,10 @@ async fn sleep_ms(ms: u64) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(dur)).await;
 }
 
-pub fn cancel_download() {
+pub fn cancel_download(discard: bool) {
+    if discard {
+        DOWNLOAD_DISCARD.store(true, Ordering::SeqCst);
+    }
     DOWNLOAD_CANCEL.store(true, Ordering::SeqCst);
 }
 
@@ -387,7 +391,7 @@ pub fn status() -> LocalAiStatus {
             let installed = final_path.is_file();
             let partial_mb = part_path
                 .metadata()
-                .map(|mt| (mt.len() / (1024 * 1024)) as u32)
+                .map(|mt| (mt.len().saturating_add(1024 * 1024 - 1) / (1024 * 1024)) as u32)
                 .unwrap_or(0);
             LocalAiModelInfo {
                 id: m.id.into(),
@@ -584,6 +588,9 @@ async fn download_with_cancel(
         };
 
         failures += 1;
+        if DOWNLOAD_CANCEL.load(Ordering::SeqCst) {
+            return Err("Download abgebrochen.".into());
+        }
         if failures >= 5 {
             return Err(format!("Verbindung abgebrochen: {broke}"));
         }
@@ -776,32 +783,54 @@ fn on_bytes_progress(
 }
 
 #[cfg(desktop)]
+fn handle_download_err(err: String, part: &Path) -> String {
+    if DOWNLOAD_DISCARD.swap(false, Ordering::SeqCst) {
+        let _ = std::fs::remove_file(part);
+        return "Download komplett abgebrochen und Teildatei entfernt.".into();
+    }
+    if DOWNLOAD_CANCEL.load(Ordering::SeqCst) {
+        return "Download pausiert – kann jederzeit fortgesetzt werden.".into();
+    }
+    err
+}
+
+#[cfg(desktop)]
 pub async fn install_model(model_id: &str, on_progress: impl Fn(LocalAiProgress)) -> Result<LocalAiStatus, String> {
     let model = CURATED_MODELS
         .iter()
         .find(|m| m.id == model_id)
         .ok_or_else(|| format!("Unbekanntes Modell: {model_id}"))?;
 
+    DOWNLOAD_DISCARD.store(false, Ordering::SeqCst);
     DOWNLOAD_CANCEL.store(false, Ordering::SeqCst);
+
+    let mdir = models_dir();
+    let part = mdir.join(format!("{}.gguf.part", model.id));
+    let final_path = mdir.join(format!("{}.gguf", model.id));
 
     let need_engine = !engine_ready();
     if need_engine {
-        ensure_engine(model_id, &on_progress).await?;
+        ensure_engine(model_id, &on_progress)
+            .await
+            .map_err(|e| handle_download_err(e, &part))?;
     }
 
     let base_p = if need_engine { 0.25 } else { 0.0 };
     let span_p = 1.0 - base_p;
-    let mdir = models_dir();
     std::fs::create_dir_all(&mdir).map_err(|e| e.to_string())?;
-    let part = mdir.join(format!("{}.gguf.part", model.id));
-    let final_path = mdir.join(format!("{}.gguf", model.id));
     let approx_bytes = u64::from(model.size_mb) * 1024 * 1024;
 
     if !final_path.is_file() {
         download_with_cancel(model.url, &part, true, approx_bytes, |got, tot| {
             on_bytes_progress(model.id, "model", got, tot.max(approx_bytes), base_p, span_p, &on_progress);
         })
-        .await?;
+        .await
+        .map_err(|e| handle_download_err(e, &part))?;
+
+        if DOWNLOAD_DISCARD.swap(false, Ordering::SeqCst) {
+            let _ = std::fs::remove_file(&part);
+            return Err("Download komplett abgebrochen und Teildatei entfernt.".into());
+        }
 
         std::fs::rename(&part, &final_path).map_err(|e| format!("Konnte Modell nicht abschließen: {e}"))?;
     }
@@ -876,7 +905,7 @@ pub fn remove_model(model_id: &str) -> Result<LocalAiStatus, String> {
 
 #[cfg(desktop)]
 pub fn uninstall_all() -> Result<LocalAiStatus, String> {
-    cancel_download();
+    cancel_download(true);
     stop_server();
     let r = root_dir();
     if r.exists() {
@@ -899,7 +928,7 @@ pub fn stop_server() {
 pub fn shutdown() {
     #[cfg(desktop)]
     {
-        cancel_download();
+        cancel_download(false);
         stop_server();
     }
 }
@@ -1105,5 +1134,31 @@ mod tests {
             let picked = pick_engine_from_releases(&releases, "vulkan").expect("should pick binary release");
             assert!(picked.name.contains("b13056"));
         }
+    }
+
+    #[test]
+    fn cancel_download_pause_keeps_part_and_discard_deletes_part() {
+        let tmp = std::env::temp_dir().join(format!(
+            "merkora-local-ai-cancel-test-{}.gguf.part",
+            std::process::id()
+        ));
+        std::fs::write(&tmp, b"partial-gguf-bytes").expect("create temp part file");
+
+        DOWNLOAD_DISCARD.store(false, Ordering::SeqCst);
+        DOWNLOAD_CANCEL.store(false, Ordering::SeqCst);
+
+        cancel_download(false);
+        let pause_msg = handle_download_err("raw".into(), &tmp);
+        assert!(pause_msg.contains("pausiert"), "unexpected pause message: {pause_msg}");
+        assert!(tmp.exists(), "pause should keep partial file");
+
+        cancel_download(true);
+        let discard_msg = handle_download_err("raw".into(), &tmp);
+        assert!(discard_msg.contains("entfernt"), "unexpected discard message: {discard_msg}");
+        assert!(!tmp.exists(), "discard should delete partial file");
+
+        DOWNLOAD_DISCARD.store(false, Ordering::SeqCst);
+        DOWNLOAD_CANCEL.store(false, Ordering::SeqCst);
+        let _ = std::fs::remove_file(&tmp);
     }
 }

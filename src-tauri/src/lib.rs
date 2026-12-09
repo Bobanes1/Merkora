@@ -1480,8 +1480,8 @@ async fn local_ai_install(app: AppHandle, model_id: String) -> Result<local_ai::
 }
 
 #[tauri::command]
-fn local_ai_cancel() {
-    local_ai::cancel_download();
+fn local_ai_cancel(discard: Option<bool>) {
+    local_ai::cancel_download(discard.unwrap_or(false));
 }
 
 #[tauri::command]

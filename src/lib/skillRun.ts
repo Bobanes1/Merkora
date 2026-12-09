@@ -8,6 +8,7 @@ import { completeJson, type Prompt } from './ai';
 import { parsePractice, taskList, toDomain, type PracticeSet, type Task } from './practice';
 import { applyVerify, codeSelfCheck, parseVerify, plausibility, verifyPrompt } from './taskCheck';
 import {
+  detectTargetLang,
   lessonAfter,
   jurisdictionOf,
   JURISDICTION_RULE,
@@ -108,7 +109,9 @@ export function buildMini(id: string) {
     const p = parseProposal(raw);
     if (!p) throw new Error('Die KI hat keinen Mini-Skill geliefert. Bitte versuche es noch einmal.');
     const stages = p.stages.slice(0, 1).map((st) => ({ ...st, lessons: st.lessons.slice(0, 4).map((l) => ({ ...l, known: undefined })) }));
-    updateSkill(id, { title: p.title || s.title, domain: toDomain(raw?.domain), stages, status: 'active', plan: { approach: p.approach } });
+    const dom = toDomain(raw?.domain);
+    const tl = dom === 'language' ? detectTargetLang(`${s.topic} ${p.title}`) : undefined;
+    updateSkill(id, { title: p.title || s.title, domain: dom, ...(tl ? { targetLang: tl } : {}), stages, status: 'active', plan: { approach: p.approach } });
   });
 }
 
@@ -205,9 +208,11 @@ export function askQuestions(id: string) {
     if (!s) return;
     const q = parseQuestions(await ask(questionsPrompt(s.topic, s.level, s.material)));
     if (!q) throw new Error('Die KI hat keine Fragen geliefert. Bitte versuche es noch einmal.');
+    const targetLang = q.domain === 'language' ? q.targetLang ?? detectTargetLang(`${s.topic} ${q.title} ${s.material ?? ''}`) : undefined;
     updateSkill(id, (x) => ({
       title: q.title || x.title,
       domain: q.domain,
+      ...(targetLang ? { targetLang } : {}),
       levels: q.levels,
       // default goal: the second highest level (ambitious, but not „expert“)
       targetLevel: Math.max(0, q.levels.length - 2),

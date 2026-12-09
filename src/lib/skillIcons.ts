@@ -21,6 +21,9 @@ export type SkillEmblemId =
   | 'ai'
   | 'math'
   | 'language'
+  | 'spanish'
+  | 'french'
+  | 'english'
   | 'design'
   | 'business'
   | 'philosophy'
@@ -53,6 +56,9 @@ export const SKILL_EMBLEMS: Record<SkillEmblemId, SkillEmblemMeta> = {
   ai: { id: 'ai', label: 'KI & Neural', color: '#7e22ce', bgFrom: '#6b21a8', bgTo: '#6366f1' },
   math: { id: 'math', label: 'Mathematik', color: '#4338ca', bgFrom: '#3730a3', bgTo: '#3b82f6' },
   language: { id: 'language', label: 'Sprachen', color: '#0369a1', bgFrom: '#075985', bgTo: '#0ea5e9' },
+  spanish: { id: 'spanish', label: 'Spanisch', color: '#d97706', bgFrom: '#b45309', bgTo: '#f59e0b' },
+  french: { id: 'french', label: 'Französisch', color: '#2563eb', bgFrom: '#1d4ed8', bgTo: '#3b82f6' },
+  english: { id: 'english', label: 'Englisch', color: '#0f766e', bgFrom: '#0f766e', bgTo: '#14b8a6' },
   design: { id: 'design', label: 'Design & Kunst', color: '#e11d48', bgFrom: '#be123c', bgTo: '#fb7185' },
   business: { id: 'business', label: 'Wirtschaft & BWL', color: '#0f766e', bgFrom: '#115e59', bgTo: '#2dd4bf' },
   philosophy: { id: 'philosophy', label: 'Geist & Ethik', color: '#475569', bgFrom: '#334155', bgTo: '#64748b' },
@@ -70,6 +76,9 @@ export const STARTER_EMBLEM_MAP: Record<string, SkillEmblemId> = {
   'starter-physics': 'physics',
   'starter-chemistry': 'chemistry',
   'starter-biology': 'biology',
+  'starter-spanish': 'spanish',
+  'starter-french': 'french',
+  'starter-english': 'english',
   'mini-sql': 'sql',
   'mini-learning': 'learning',
   'mini-network': 'network',
@@ -134,12 +143,13 @@ export function resolveSkillEmblem(input: {
   return SKILL_EMBLEMS[byDomain ?? 'compass'];
 }
 
-export type StarterCategory = 'tech' | 'mint' | 'knowledge';
+export type StarterCategory = 'tech' | 'mint' | 'languages' | 'knowledge';
 
 export const STARTER_GROUP_LABELS: Record<'all' | StarterCategory, string> = {
   all: 'Alle',
   tech: 'Tech & Code',
   mint: 'MINT',
+  languages: 'Sprachen',
   knowledge: 'Wissen & Praxis',
 };
 
@@ -152,6 +162,9 @@ const STARTER_CATEGORY_MAP: Record<string, StarterCategory> = {
   'starter-physics': 'mint',
   'starter-chemistry': 'mint',
   'starter-biology': 'mint',
+  'starter-spanish': 'languages',
+  'starter-french': 'languages',
+  'starter-english': 'languages',
   'starter-finance': 'knowledge',
   'mini-learning': 'knowledge',
   'mini-history': 'knowledge',

@@ -3,7 +3,9 @@ import { CardContent } from '../CardContent';
 import {
   CHORDS,
   INTERVALS,
+  applyPianoInput,
   checkChord,
+  checkChordInput,
   checkNoteName,
   checkRhythm,
   checkScale,
@@ -56,7 +58,17 @@ function useKeyLabels() {
  * A two-octave piano: tap, click or play with the computer keyboard (bottom letter row = lower octave,
  * top letter row = upper octave). Only the keys held right now light up; the played notes are passed on.
  */
-export function Piano({ onPlay, from = 60, highlight }: { onPlay?: (midi: number) => void; from?: number; highlight?: number[] }) {
+export function Piano({
+  onPlay,
+  onHeldChange,
+  from = 60,
+  highlight,
+}: {
+  onPlay?: (midi: number, source: 'pointer' | 'key') => void;
+  onHeldChange?: (held: number[]) => void;
+  from?: number;
+  highlight?: number[];
+}) {
   const [held, setHeld] = useState<number[]>([]);
   const [now, setNow] = useState<number | null>(null);
   const [help, setHelp] = useState(() => {
@@ -70,15 +82,28 @@ export function Piano({ onPlay, from = 60, highlight }: { onPlay?: (midi: number
   const clear = useRef<ReturnType<typeof setTimeout>>();
   const onPlayRef = useRef(onPlay);
   onPlayRef.current = onPlay;
-  const down = (m: number) => {
+  const onHeldChangeRef = useRef(onHeldChange);
+  onHeldChangeRef.current = onHeldChange;
+  const heldRef = useRef<number[]>([]);
+  const down = (m: number, source: 'pointer' | 'key') => {
     playNote(m);
-    onPlayRef.current?.(m);
-    setHeld((h) => (h.includes(m) ? h : [...h, m]));
+    onPlayRef.current?.(m, source);
+    if (!heldRef.current.includes(m)) {
+      const next = [...heldRef.current, m];
+      heldRef.current = next;
+      setHeld(next);
+      onHeldChangeRef.current?.(next);
+    }
     setNow(m);
     clearTimeout(clear.current);
   };
   const up = (m: number) => {
-    setHeld((h) => h.filter((x) => x !== m));
+    if (heldRef.current.includes(m)) {
+      const next = heldRef.current.filter((x) => x !== m);
+      heldRef.current = next;
+      setHeld(next);
+      onHeldChangeRef.current?.(next);
+    }
     clearTimeout(clear.current);
     clear.current = setTimeout(() => setNow(null), 1200);
   };
@@ -92,13 +117,19 @@ export function Piano({ onPlay, from = 60, highlight }: { onPlay?: (midi: number
       const m = keyToMidi(e.code, from);
       if (m === null) return;
       e.preventDefault();
-      if (!e.repeat) down(m);
+      if (!e.repeat) down(m, 'key');
     };
     const ku = (e: KeyboardEvent) => {
       const m = keyToMidi(e.code, from);
       if (m !== null) up(m);
     };
-    const blur = () => setHeld([]);
+    const blur = () => {
+      if (heldRef.current.length) {
+        heldRef.current = [];
+        setHeld([]);
+        onHeldChangeRef.current?.([]);
+      }
+    };
     window.addEventListener('keydown', kd);
     window.addEventListener('keyup', ku);
     window.addEventListener('blur', blur);
@@ -130,7 +161,7 @@ export function Piano({ onPlay, from = 60, highlight }: { onPlay?: (midi: number
   const name = (m: number) => PC_NAMES[m % 12] + Math.floor(m / 12 - 1);
   const hlSet = highlight?.length ? new Set(highlight) : null;
   const keyProps = (m: number) => ({
-    onPointerDown: (e: ReactPointerEvent) => (e.preventDefault(), (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId), down(m)),
+    onPointerDown: (e: ReactPointerEvent) => (e.preventDefault(), (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId), down(m, 'pointer')),
     onPointerUp: () => up(m),
     onPointerCancel: () => up(m),
     onLostPointerCapture: () => up(m),
@@ -235,7 +266,24 @@ export function MusicTaskView({ ctx, task }: { ctx: TaskCtx; task: MusicTask }) 
   const [input, setInput] = useState('');
   const taps = useRef<number[]>([]);
   const [tapCount, setTapCount] = useState(0);
+  const heldRef = useRef<number[]>([]);
+  const resultRef = useRef(result);
+  resultRef.current = result;
   const seed = seedOf(ctx.set.id) + i;
+
+  useEffect(() => {
+    const solved = prog.solved ? true : null;
+    resultRef.current = solved;
+    setResult(solved);
+    setPlayed([]);
+    setInput('');
+    taps.current = [];
+    setTapCount(0);
+    heldRef.current = [];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ctx.set.id, i]);
+
+  const midiLabel = (x: number) => PC_NAMES[((x % 12) + 12) % 12] + Math.floor(x / 12 - 1);
 
   const root = 'root' in m ? (parseNote(m.root) ?? parseNote('C4')!) : parseNote('C4')!;
   const target = useMemo<Note[]>(() => {
@@ -321,13 +369,59 @@ export function MusicTaskView({ ctx, task }: { ctx: TaskCtx; task: MusicTask }) 
           <p className="muted small">
             {m.mode === 'build-chord' ? `Spiele den Akkord ${noteName(root)}-${m.chord} (alle Töne, Reihenfolge egal).` : `Spiele die Tonleiter ${noteName(root)} ${m.scale} aufwärts.`}
           </p>
-          <Piano onPlay={(x) => (setPlayed((p) => [...p, x]), setResult(null))} />
+          <Piano
+            highlight={m.mode === 'build-chord' ? played : undefined}
+            onHeldChange={(h) => (heldRef.current = h)}
+            onPlay={(x, src) => {
+              const statusForCall = resultRef.current;
+              if (statusForCall === true) return;
+              if (statusForCall === false) {
+                resultRef.current = null;
+                setResult(null);
+              }
+              setPlayed((prev) => applyPianoInput(m.mode, prev, x, statusForCall, src).played);
+            }}
+          />
           <div className="row-gap">
-            <span className="played">{played.length ? `${played.length} ${played.length === 1 ? 'Ton' : 'Töne'} gespielt` : 'Noch nichts gespielt'}</span>
-            <button type="button" className="btn ghost sm" onClick={() => (setPlayed([]), setResult(null))} disabled={!played.length}>
+            {m.mode === 'build-chord' ? (
+              played.length ? (
+                <div className="played-notes" aria-label="Gewählte Akkordtöne">
+                  {played.map((x) => (
+                    <button
+                      key={x}
+                      type="button"
+                      className="played-note-chip"
+                      disabled={result === true}
+                      title={result === true ? midiLabel(x) : `${midiLabel(x)} abwählen`}
+                      onClick={() => result !== true && (setPlayed((p) => p.filter((v) => v !== x)), setResult(null), (resultRef.current = null))}
+                    >
+                      <span>{midiLabel(x)}</span>
+                      {result !== true && <span aria-hidden="true">×</span>}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="played">Noch nichts gewählt</span>
+              )
+            ) : (
+              <span className="played">
+                {played.length ? `${played.map(midiLabel).join(' · ')} (${played.length})` : 'Noch nichts gespielt'}
+              </span>
+            )}
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => (setPlayed([]), setResult(null), (resultRef.current = null))}
+              disabled={!played.length || result === true}
+            >
               Zurücksetzen
             </button>
-            <CheckButton ctx={ctx} right={result === true} disabled={!played.length} onCheck={() => finish(m.mode === 'build-chord' ? checkChord(target, played) : checkScale(target, played))} />
+            <CheckButton
+              ctx={ctx}
+              right={result === true}
+              disabled={!played.length && !(m.mode === 'build-chord' && heldRef.current.length)}
+              onCheck={() => finish(m.mode === 'build-chord' ? checkChordInput(target, played, heldRef.current) : checkScale(target, played))}
+            />
           </div>
         </>
       )}

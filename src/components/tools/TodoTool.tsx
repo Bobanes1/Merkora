@@ -7,7 +7,9 @@ import { dueText, groupMinutes, PRIORITY_LABEL, REPEAT_LABEL, subtaskProgress, t
 import { toolWindows } from '../../lib/toolWindows';
 import { DAY, dayKey } from '../../lib/util';
 import { PHASE_LABEL } from '../../lib/workPlan';
+import { DatePicker } from '../DatePicker';
 import { IconCheck, IconChecklist, IconPlay, IconPlus, IconPractice, IconRepeat, IconSparkle } from '../Icons';
+import { SelectMenu } from '../SelectMenu';
 
 /**
  * Redesigned To-do List for Merkora Tools & floating popup window.
@@ -256,7 +258,14 @@ export function TodoTool({ compact = false }: { compact?: boolean }) {
             <button type="button" className={'chip' + (due === tomorrow ? ' active' : '')} onClick={() => setDue(due === tomorrow ? '' : tomorrow)}>
               Morgen
             </button>
-            <input type="date" className="input todo-date" aria-label="Datum" value={due} onChange={(e) => setDue(e.target.value)} />
+            <DatePicker
+              value={due}
+              onChange={setDue}
+              placeholder="Datum"
+              compact
+              className="todo-date-picker"
+              ariaLabel="Datum"
+            />
             <input
               type="number"
               min={1}
@@ -268,24 +277,30 @@ export function TodoTool({ compact = false }: { compact?: boolean }) {
               onChange={(e) => setMinutes(e.target.value)}
             />
             {data.decks.length > 0 && (
-              <select className="input todo-deck" aria-label="Deck" value={deckId} onChange={(e) => setDeckId(e.target.value)}>
-                <option value="">Kein Deck</option>
-                {data.decks.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+              <SelectMenu
+                compact
+                className="todo-deck-select"
+                ariaLabel="Deck"
+                value={deckId}
+                options={[
+                  { value: '', label: 'Kein Deck' },
+                  ...data.decks.map((d) => ({ value: d.id, label: d.name, dotColor: 'var(--c2)' })),
+                ]}
+                onChange={setDeckId}
+              />
             )}
             {skills.length > 0 && (
-              <select className="input todo-deck" aria-label="Skill" value={skillId} onChange={(e) => setSkillId(e.target.value)}>
-                <option value="">Kein Skill</option>
-                {skills.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
-                ))}
-              </select>
+              <SelectMenu
+                compact
+                className="todo-deck-select"
+                ariaLabel="Skill"
+                value={skillId}
+                options={[
+                  { value: '', label: 'Kein Skill' },
+                  ...skills.map((s) => ({ value: s.id, label: s.title, dotColor: 'var(--c3)' })),
+                ]}
+                onChange={setSkillId}
+              />
             )}
           </div>
         )}

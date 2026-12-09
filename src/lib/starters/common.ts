@@ -3,9 +3,10 @@ import { taskList, type Domain, type PracticeSet, type Task } from '../practice'
 import type { Skill } from '../skills';
 import type { LabelTask } from '../tasks';
 
-export const STARTER_VERSION = 5;
+export const STARTER_VERSION = 6;
 
 export const LEVELS_STD = ['Einsteiger', 'Grundlagen sicher', 'Anwender', 'Vertieft'];
+export const LEVELS_CEFR = ['A1 Einstieg', 'A2 Alltag', 'B1 Sicher sprechen', 'B2 Fließend', 'C1 Nuancen'];
 
 export type StarterSkillMeta = {
   id: string;

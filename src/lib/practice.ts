@@ -16,6 +16,7 @@ import { matchVisualPresetForTopic, presetPromptHint } from './visualPresets';
 import type { ChemistryLabTab } from './chemistryLab';
 import type { PhysicsLabTab } from './physicsSim';
 import { STARTER_TIMELINES } from './timelines';
+import type { SpeechLang } from './speechLang';
 
 export type AnswerSpec = { type: 'number' | 'fraction' | 'expr' | 'choice' | 'text'; value: string; tolerance?: number; options?: string[] };
 export type MathProblem = { problem: string; answer: AnswerSpec; hints: string[]; steps: string[] };
@@ -98,7 +99,17 @@ export type Bite = {
   /** Cached on-demand simpler explanation for this bite. */
   simpler?: string;
   figure?: number;
+  /** Optional index in `set.labs` to embed interactively right inside this concept step. */
+  labIndex?: number;
   check?: BiteCheck;
+};
+
+export type VocabItem = {
+  term: string;
+  translation: string;
+  example?: string;
+  note?: string;
+  lang?: SpeechLang;
 };
 
 /** Lesson flow style: classic (bites → example → practice) or sprint (brief overview → practice). Legacy discovery tolerated on old data. */
@@ -165,9 +176,11 @@ export type PracticeSet = {
   program?: Program;
   /** Law: who is who and who wants what from whom. */
   sketch?: Sketch;
-  /** Languages: sentences with coloured parts, and tables (endings highlighted). */
+  /** Languages: target language code, sentences with coloured parts, tables, and key vocabulary items with audio. */
+  targetLang?: SpeechLang;
   syntax?: Sentence[];
   tables?: Table[];
+  vocab?: VocabItem[];
   /** The explanation in small bites, each with an optional quick check (skill lessons). */
   bites?: Bite[];
   /** Lesson flow style for guided skill lessons (default: classic). */
@@ -461,7 +474,22 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
   const bossRaw = typeof r.bossIndex === 'number' ? Math.round(r.bossIndex) : NaN;
   const bossIndex = Number.isInteger(bossRaw) && bossRaw >= 0 && bossRaw < tasks.length ? bossRaw : undefined;
   const hook = parseHook(r.hook, mapRef);
-  const visuals = { ...(score ? { score } : {}), ...(program ? { program } : {}), ...(sketch ? { sketch } : {}), ...(syntax.length ? { syntax } : {}), ...(tables.length ? { tables } : {}) };
+  const rawTl = s(r.targetLang ?? r.lang, 8).toLowerCase().slice(0, 2);
+  const targetLang: SpeechLang | undefined =
+    rawTl === 'de' || rawTl === 'en' || rawTl === 'fr' || rawTl === 'es' || rawTl === 'it' ? rawTl : undefined;
+  const vocab: VocabItem[] = (Array.isArray(r.vocab) ? r.vocab : [])
+    .map((v) => {
+      const o = (v ?? {}) as Record<string, unknown>;
+      const term = s(o.term ?? o.word ?? o.phrase, 140);
+      const translation = s(o.translation ?? o.de ?? o.meaning, 180);
+      if (!term || !translation) return null;
+      const example = s(o.example, 240) || undefined;
+      const note = s(o.note, 180) || undefined;
+      return { term, translation, ...(example ? { example } : {}), ...(note ? { note } : {}) } satisfies VocabItem;
+    })
+    .filter((v): v is VocabItem => !!v)
+    .slice(0, 16);
+  const visuals = { ...(targetLang ? { targetLang } : {}), ...(score ? { score } : {}), ...(program ? { program } : {}), ...(sketch ? { sketch } : {}), ...(syntax.length ? { syntax } : {}), ...(tables.length ? { tables } : {}), ...(vocab.length ? { vocab } : {}) };
   const topic = s(r.topic, 80) || 'Übung';
   // Auto-Fallback: attach a matching animated Studyflix preset when the AI omitted usable figures
   if (figures.length === 0) {
@@ -600,6 +628,8 @@ export function parseBites(raw: unknown, figures: FigureRefMapper): Bite[] {
     const takeaway = s(r.takeaway ?? r.merksatz ?? r.merkregel, 260);
     const pitfall = s(r.pitfall ?? r.falle ?? r.achtung, 280);
     const simpler = s(r.simpler, 1200);
+    const labRaw = r.labIndex === undefined || r.labIndex === null || r.labIndex === '' ? NaN : Number(r.labIndex);
+    const labIndex = Number.isInteger(labRaw) && labRaw >= 0 && labRaw < 4 ? labRaw : undefined;
     out.push({
       title: s(r.title, 90),
       text,
@@ -608,6 +638,7 @@ export function parseBites(raw: unknown, figures: FigureRefMapper): Bite[] {
       ...(pitfall ? { pitfall } : {}),
       ...(simpler ? { simpler } : {}),
       ...(figIdx !== undefined ? { figure: figIdx } : {}),
+      ...(labIndex !== undefined ? { labIndex } : {}),
       ...(check ? { check } : {}),
     });
     if (out.length >= 6) break;
@@ -746,6 +777,7 @@ const TASK_TYPES = {
   roleplay: `{"type":"roleplay","prompt":"…","scenario":"Situation in 2–4 Sätzen","persona":"wer das Gegenüber ist und wie es sich verhält","goal":"was die Person im Gespräch erreichen soll","opening":"erster Satz des Gegenübers","turns":5,"rubric":[{"criterion":"…","points":2},{"criterion":"…","points":2}],"solution":"kurzes Beispiel für ein gutes Gespräch"} – Rollenspiel-Gespräch (Merkora spielt das Gegenüber), am Ende Bewertung nach Schema; für Gesprächsführung, Verhandeln, Beraten, Fremdsprache`,
   explain: `{"type":"explain","prompt":"Erkläre einem Freund ohne Vorwissen, was … ist und warum es wichtig ist.","concept":"Begriff","audience":"ein Freund ohne Vorwissen","keyPoints":[{"criterion":"Kernpunkt 1 (was es ist)","points":2},{"criterion":"Kernpunkt 2 (wozu/warum)","points":2},{"criterion":"ein passendes Beispiel","points":1}],"solution":"Mustererklärung in 3–6 einfachen Sätzen","hints":["…"]} – „Erklär es mir“: die Person erklärt einen zentralen Begriff der Lektion in eigenen Worten (Feynman-Methode); 2–4 Kernpunkte, die eine gute Erklärung enthalten muss; höchstens EINE solche Aufgabe pro Lektion, am besten gegen Ende`,
   spotError: `{"type":"spotError","prompt":"Finde den Fehler in diesem Lösungsweg / Code","context":"optionaler kurzer Kontext","steps":["Schritt 1 …","Schritt 2 (enthält den Fehler) …","Schritt 3 …"],"errorIndex":1,"fixes":["Korrekte Korrektur/Begründung","Plausible falsche Option 1","Plausible falsche Option 2"],"correctFix":0,"explain":"…"} – Error Analysis: 3–6 Schritte oder Codezeilen; genau EIN Schritt (errorIndex ab 0) enthält einen klaren fachlichen Fehler; optional 2–4 Begründungen ("fixes" + "correctFix")`,
+  lang: `{"type":"lang","mode":"sentence|listen|speak|conjugate|dialog","lang":"es|fr|en|it|de","prompt":"…","sentence":"…","translation":"…","words":["…"],"distractors":["…"],"cloze":"… ___ …","options":["…"],"accept":["…"],"grammarNote":"…","turns":[{"speaker":"Kellner","line":"…","translation":"…","options":["…"],"correct":0,"replyHint":"…"}],"glossary":{"Wort":"Übersetzung"},"explain":"…"} – Sprach-Aufgabe mit Audio & Wortbank: "sentence" (Wort-Chips ordnen + 1–2 distractors), "listen" (Satz hören & bauen/schreiben), "speak" (laut nachsprechen mit Fallback), "conjugate" (Verb/Artikel/Präposition im Satz mit ___), "dialog" (2–3 Runden Mini-Gespräch mit Optionen oder freier Antwort).`,
 };
 const LABS_RULE = `"labs" (0–2, nur wenn sie zum Thema passen): {"type":"coin","p":0.5} · {"type":"dice","dice":2} · {"type":"binomial","n":10,"p":0.3} · {"type":"normal","mu":100,"sigma":15,"a":85,"b":115} · {"type":"tree","pA":0.3,"pBA":0.8,"pBnA":0.1,"a":"krank","b":"positiv"} · {"type":"bayes","prevalence":0.01,"sensitivity":0.95,"specificity":0.9} · {"type":"urn","N":10,"K":3,"n":4} · {"type":"function","expr":"a*x^2+b","params":{"a":1,"b":0},"min":-5,"max":5} · {"type":"vectors","matrix":[[1,1],[0,1]]} · {"type":"physics","tab":"projectile|pendulum|waves|optics|formulas"} · {"type":"chemistry","tab":"balance|molar|stoich|titration","equation":"…","formula":"…"} · {"type":"timeline","mode":"view|quiz","title":"…","events":[{"year":1789,"title":"…"}]}; jeweils mit "ask": eine Frage zum Ausprobieren.`;
 
@@ -755,7 +787,7 @@ export const DOMAIN_TASKS: Record<Domain, (keyof typeof TASK_TYPES)[]> = {
   java: ['code', 'spotError', 'cloze', 'order', 'calc', 'multi'],
   law: ['case', 'spotError', 'scenario', 'order', 'cloze', 'explain', 'roleplay', 'multi', 'classify'],
   music: ['music', 'order', 'label', 'cloze', 'calc', 'multi', 'classify'],
-  language: ['cloze', 'spotError', 'roleplay', 'scenario', 'order', 'calc', 'explain', 'multi', 'classify'],
+  language: ['lang', 'spotError', 'roleplay', 'cloze', 'order', 'scenario'],
   general: ['scenario', 'spotError', 'order', 'cloze', 'label', 'calc', 'case', 'explain', 'roleplay', 'sheet', 'multi', 'estimate', 'classify'],
 };
 
@@ -781,7 +813,7 @@ export const VISUAL_RULES: Record<Domain, string> = {
   music: `Notenblatt: Zeig Musik als Noten – Feld "score":{"clef":"treble|bass","key":"G-Dur","time":"4/4","items":[{"notes":["G4"],"dur":1,"label":"G"},{"notes":["C4","E4","G4"],"dur":2,"label":"C-Dur"}],"caption":"…"} (dur in Vierteln: 0.25, 0.5, 1, 1.5, 2, 3, 4; mehrere notes = Akkord; Violinschlüssel etwa C4–C6, Bassschlüssel etwa C2–E4; deutsche Notennamen). Bei Tonleitern, Akkorden, Intervallen, Rhythmen, Melodien praktisch immer.`,
   java: `Beispielprogramm: Gib der Erklärung ein kleines, vollständiges Programm (5–20 Zeilen), das man ausführen kann – Feld "program":{"lang":"java|javascript|python|sql","code":"…","output":"genaue Ausgabe","trace":[{"line":3,"vars":{"i":"0","summe":"0"},"note":"was in dieser Zeile passiert"}]} (Java: class Main mit main; SQL: zusätzlich "schema"). "trace": 4–12 Schritte durch den Ablauf, line = Zeilennummer ab 1, vars = Werte nach der Zeile.`,
   law: `Fallskizze: Zeig, wer beteiligt ist und wer was von wem will – Feld "sketch":{"parties":[{"id":"k","name":"K","role":"Käufer"},{"id":"v","name":"V","role":"Verkäufer"}],"links":[{"from":"k","to":"v","label":"Kaufvertrag § 433","kind":"vertrag"},{"from":"v","to":"k","label":"Zahlung 300 €?","kind":"anspruch"}],"question":"…"} (kind: vertrag | anspruch | uebereignung | sonstiges; 2–5 Personen). Das Prüfungsschema als "figures" (flow).`,
-  language: `Sprache sichtbar machen: Felder "syntax":[{"sentence":"…","parts":[{"text":"Der Hund","role":"subjekt"},{"text":"beißt","role":"praedikat"},{"text":"den Mann","role":"akkobjekt"}],"translation":"…"}] (role: subjekt | praedikat | akkobjekt | datobjekt | adverbial | attribut | konjunktion | sonstiges) und "tables":[{"title":"Präsens von gehen","head":["Person","Form"],"rows":[["ich","geh[[e]]"],["du","geh[[st]]"]]}] – Endungen in [[…]] werden farbig.`,
+  language: `Sprache hör- & sichtbar machen: Felder "targetLang":"es|fr|en|it|de", "vocab":[{"term":"Quiero un café, por favor.","translation":"Ich möchte bitte einen Kaffee.","example":"…","note":"höflich"}], "syntax":[{"sentence":"…","parts":[{"text":"Der Hund","role":"subjekt"},{"text":"beißt","role":"praedikat"},{"text":"den Mann","role":"akkobjekt"}],"translation":"…"}] (role: subjekt | praedikat | akkobjekt | datobjekt | adverbial | attribut | konjunktion | sonstiges) und "tables":[{"title":"Präsens von gehen","head":["Person","Form"],"rows":[["ich","geh[[e]]"],["du","geh[[st]]"]]}] – Endungen in [[…]] werden farbig.`,
   math: `Formel-Spielwiese: Wo eine Formel mehrere Größen verbindet, gib in "labs" {"type":"formula","title":"…","expr":"K*(1+p/100)^n","vars":[{"name":"K","label":"Startkapital","min":100,"max":10000,"step":100,"value":1000,"unit":"€"},{"name":"p","label":"Zins","min":0,"max":10,"step":0.5,"value":3,"unit":"%"},{"name":"n","label":"Jahre","min":0,"max":30,"step":1,"value":10}],"result":{"label":"Endkapital","unit":"€"},"plot":"n","ask":"Frage zum Ausprobieren"} (Namen 1–3 Buchstaben; Rechenzeichen + - * / ^, sqrt, exp, ln).\n${MODEL3D_PROMPT_HINT}`,
   general: '',
 };

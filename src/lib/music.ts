@@ -156,6 +156,29 @@ export function checkScale(target: Note[], playedMidi: number[]): boolean {
   // upwards: every next note higher than the one before
   return seq.every((m, i) => i === 0 || m > seq[i - 1]);
 }
+/** Updates the selected/played MIDI notes for `build-chord` or `build-scale` without losing a solved result or accumulating duplicates. Pure – tested. */
+export function applyPianoInput(
+  mode: 'build-chord' | 'build-scale',
+  played: number[],
+  midi: number,
+  result: boolean | null,
+  source: 'pointer' | 'key',
+): { played: number[]; result: boolean | null } {
+  if (result === true) return { played, result };
+  const base = result === false ? [] : played;
+  if (mode === 'build-chord') {
+    if (source === 'pointer' && base.includes(midi)) {
+      return { played: base.filter((m) => m !== midi), result: null };
+    }
+    return { played: base.includes(midi) ? base : [...base, midi].sort((a, b) => a - b), result: null };
+  }
+  if (base[base.length - 1] === midi) return { played: base, result: null };
+  return { played: [...base, midi], result: null };
+}
+/** Validates a chord against either the selected notes or the currently simultaneously held keys. Pure – tested. */
+export function checkChordInput(target: Note[], playedMidi: number[], heldMidi: number[] = []): boolean {
+  return checkChord(target, playedMidi) || (heldMidi.length >= target.length && checkChord(target, heldMidi));
+}
 /** Naming a written note: the spelling counts ("Fis" ≠ "Ges"), upper/lower case does not. */
 export function checkNoteName(note: Note, answer: string): boolean {
   const a = parseNote(answer.replace(/\d/g, ''));

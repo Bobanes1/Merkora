@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { completeJson, hasKey } from '../../lib/ai';
 import { diagramHtml } from '../../lib/diagram';
 import {
+  collectRetryTasks,
   effectiveSeenSteps,
   initialStepIndex,
   stepStatus,
@@ -10,6 +11,7 @@ import {
   type LessonStep,
 } from '../../lib/lessonTimeline';
 import {
+  cleanSolve,
   LESSON_FORMAT_META,
   parseSimplerBite,
   parseSingleFigure,
@@ -24,6 +26,7 @@ import {
   type BiteCheck,
   type PracticeFigure,
   type PracticeSet,
+  type ProblemProgress,
 } from '../../lib/practice';
 import type { SessionStats } from '../../lib/practiceFlow';
 import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
@@ -81,6 +84,8 @@ export type BrilliantLessonViewProps = {
   }) => ReactNode;
   renderFigures: (figures: PracticeFigure[], onSaveCard: (f: PracticeFigure) => string | void) => ReactNode;
   renderExplanation: () => ReactNode;
+  renderLab?: (labIndex?: number) => ReactNode;
+  onSaveVocab?: () => string | void;
   renderTask: (idx: number, ctx: TaskCtx) => ReactNode;
   taskMeta: (idx: number, isBoss: boolean) => { badge: string; hint: string; colorVar: string; level?: number };
   levelNames: Record<number, string>;
@@ -129,7 +134,16 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
   const [showComplete, setShowComplete] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [whyOpen, setWhyOpen] = useState(false);
+  const [vocabSavedMsg, setVocabSavedMsg] = useState('');
   const [dir, setDir] = useState<'init' | 'next' | 'prev'>('init');
+
+  // Adaptive end-of-lesson retry loop („Nochmal sichern“)
+  const [sessionMissed, setSessionMissed] = useState<Set<number>>(() => new Set());
+  const prevProgRef = useRef<ProblemProgress[]>(set.progress);
+  const [retryQueue, setRetryQueue] = useState<number[]>([]);
+  const [retryIdx, setRetryIdx] = useState(0);
+  const [retryProgs, setRetryProgs] = useState<Record<number, ProblemProgress>>({});
 
   // Concept tool states (per step)
   const [speaking, setSpeaking] = useState(false);
@@ -156,8 +170,42 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     setSeenList(initSeen);
     setCheckDoneMap({});
     setShowComplete(false);
+    setWhyOpen(false);
+    setVocabSavedMsg('');
+    setSessionMissed(new Set());
+    prevProgRef.current = set.progress;
+    setRetryQueue([]);
+    setRetryIdx(0);
+    setRetryProgs({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set.id]);
+
+  // Track missed, shown, or guessed tasks during this session for the end-of-lesson retry loop
+  useEffect(() => {
+    const prev = prevProgRef.current;
+    const nextMissed: number[] = [];
+    set.progress.forEach((p, idx) => {
+      if (p?.extra) return;
+      const before = prev[idx];
+      if (!before) return;
+      if (
+        (p.tries > before.tries && !p.solved) ||
+        (p.dunno && !before.dunno) ||
+        (p.shown && !before.shown) ||
+        (p.guessed && !before.guessed)
+      ) {
+        nextMissed.push(idx);
+      }
+    });
+    prevProgRef.current = set.progress;
+    if (nextMissed.length) {
+      setSessionMissed((cur) => {
+        const merged = new Set(cur);
+        nextMissed.forEach((x) => merged.add(x));
+        return merged;
+      });
+    }
+  }, [set.progress]);
 
   useEffect(() => () => stopSpeaking(), []);
 
@@ -183,6 +231,9 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
       setStyleOpen(false);
       setHideSimpler(false);
       setMenuOpen(false);
+      setWhyOpen(false);
+      setRetryQueue([]);
+      setRetryIdx(0);
       checkActionsRef.current = {};
       if (target >= steps.length) {
         setShowComplete(true);
@@ -211,23 +262,52 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     !!checkDoneMap[step.id] ||
     seenSet.has(step.id);
 
+  const inRetry = retryQueue.length > 0 && !showComplete;
+  const retryTaskIdx = inRetry ? retryQueue[Math.min(retryIdx, retryQueue.length - 1)] : -1;
+  const activeRetryProg = retryTaskIdx >= 0 ? (retryProgs[retryTaskIdx] ?? { tries: 0, hints: 0 }) : undefined;
+  const isRetrySettled = Boolean(activeRetryProg?.solved || activeRetryProg?.dunno || activeRetryProg?.shown);
+
   const curTaskProg = step?.kind === 'task' ? set.progress[step.taskIndex] : undefined;
-  const isTaskSettled =
-    step?.kind === 'task' &&
-    !!(curTaskProg?.solved || curTaskProg?.dunno || curTaskProg?.shown);
+  const isTaskSettled = inRetry
+    ? isRetrySettled
+    : step?.kind === 'task' && !!(curTaskProg?.solved || curTaskProg?.dunno || curTaskProg?.shown);
 
   const advance = useCallback(() => {
+    setWhyOpen(false);
+    if (inRetry) {
+      if (retryIdx < retryQueue.length - 1) {
+        playUi('step');
+        setRetryIdx((r) => r + 1);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        playUi('level');
+        setRetryQueue([]);
+        setShowComplete(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
     if (!step) return;
     markSeen(step.id);
     if (safeIdx < steps.length - 1) {
       playUi('step');
       goTo(safeIdx + 1);
     } else {
-      playUi('level');
-      setShowComplete(true);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const missed = collectRetryTasks(set, sessionMissed);
+      if (missed.length > 0) {
+        playUi('step');
+        setRetryQueue(missed);
+        setRetryIdx(0);
+        setRetryProgs({});
+        setShowComplete(false);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        playUi('level');
+        setShowComplete(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     }
-  }, [goTo, markSeen, safeIdx, step, steps.length]);
+  }, [goTo, inRetry, markSeen, retryIdx, retryQueue.length, safeIdx, sessionMissed, set, step, steps.length]);
 
   const skipStep = useCallback(() => {
     if (!step) return;
@@ -253,7 +333,22 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
         return;
       }
       if (showComplete) return;
-      if ((step?.kind === 'hook' || step?.kind === 'concept') && step.bite.check) {
+      if (inRetry || step?.kind === 'task') {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (el.tagName !== 'BUTTON' && el.tagName !== 'A'))) {
+          const box = stageRef.current;
+          const btn =
+            box?.querySelector<HTMLButtonElement>('[data-primary]:not(:disabled)') ??
+            box?.querySelector<HTMLButtonElement>('.btn.primary:not(:disabled)');
+          if (btn) {
+            e.preventDefault();
+            btn.click();
+          } else if (isTaskSettled) {
+            e.preventDefault();
+            advance();
+          }
+          return;
+        }
+      } else if ((step?.kind === 'hook' || step?.kind === 'concept') && step.bite.check) {
         if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[1-4]$/.test(e.key)) {
           checkActionsRef.current.pick?.(Number(e.key) - 1);
           return;
@@ -264,32 +359,20 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
           else checkActionsRef.current.primary?.();
           return;
         }
-      } else if (step?.kind === 'task') {
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (el.tagName !== 'BUTTON' && el.tagName !== 'A'))) {
-          const box = stageRef.current;
-          const btn =
-            box?.querySelector<HTMLButtonElement>('[data-primary]:not(:disabled)') ??
-            box?.querySelector<HTMLButtonElement>('.btn.primary:not(:disabled)');
-          if (btn) {
-            e.preventDefault();
-            btn.click();
-          }
-          return;
-        }
       } else if (e.key === 'Enter' && el.tagName !== 'BUTTON' && el.tagName !== 'A') {
         e.preventDefault();
         advance();
         return;
       }
 
-      if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (!inRetry && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.altKey && !e.ctrlKey && !e.metaKey) {
         const nextIdx = safeIdx + (e.key === 'ArrowRight' ? 1 : -1);
         if (nextIdx >= 0 && nextIdx < steps.length) goTo(nextIdx);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [advance, goTo, isCheckRequiredDone, menuOpen, noteOpen, safeIdx, showComplete, step, steps.length]);
+  }, [advance, goTo, inRetry, isCheckRequiredDone, isTaskSettled, menuOpen, noteOpen, safeIdx, showComplete, step, steps.length]);
 
   if (!step) return null;
 
@@ -297,7 +380,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
   const fmtMeta = set.format ? LESSON_FORMAT_META[set.format] : null;
   const hasNote = Boolean(lessonNote?.trim());
   const bites = set.bites ?? [];
-  const hasCheats = bites.length > 0 || (set.figures?.length ?? 0) > 0;
+  const hasCheats = bites.length > 0 || (set.figures?.length ?? 0) > 0 || (set.vocab?.length ?? 0) > 0;
 
   const toggleSpeak = (bite: Bite) => {
     if (speaking) {
@@ -415,6 +498,10 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
             <span className="bite-callout-head">Merksatz</span>
             <CardContent text={bite.takeaway} />
           </div>
+        )}
+
+        {!isHook && bite.labIndex !== undefined && props.renderLab && (
+          <div className="br-inline-lab">{props.renderLab(bite.labIndex)}</div>
         )}
 
         {(bite.analogy || bite.pitfall) && (
@@ -550,10 +637,42 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     );
   };
 
+  const allTasksList = taskList(set);
+
   const renderStepContent = () => {
     if (showComplete) {
+      const coreProgs = set.progress.filter((p) => !p.extra);
+      const cleanCount = coreProgs.filter((p, idx) => !sessionMissed.has(idx) && cleanSolve(p)).length;
+      const accuracyPct = n > 0 ? Math.round((cleanCount / n) * 100) : 100;
+      const vocabCount = set.vocab?.length ?? 0;
       return (
         <div className="br-card br-done-card br-step-enter" key="complete">
+          <div className="br-done-stats" aria-label="Lektions-Auswertung">
+            <div className="br-done-stat">
+              <strong>{accuracyPct} %</strong>
+              <span>Beim 1. Versuch</span>
+            </div>
+            <div className="br-done-stat">
+              <strong>+{sessionStats.earnedXp} XP</strong>
+              <span>Gesammelt</span>
+            </div>
+            <div className="br-done-stat">
+              <strong>{sessionStats.bestStreak}×</strong>
+              <span>Beste Serie</span>
+            </div>
+          </div>
+          {vocabCount > 0 && props.onSaveVocab && (
+            <div className="br-done-vocab-bar">
+              <button
+                type="button"
+                className="btn outline sm"
+                disabled={!!vocabSavedMsg}
+                onClick={() => setVocabSavedMsg(props.onSaveVocab?.() || `${vocabCount} Vokabeln gespeichert.`)}
+              >
+                {vocabSavedMsg || `${vocabCount} Vokabeln als Karteikarten speichern`}
+              </button>
+            </div>
+          )}
           {onDone ?? (
             <div className="form-ok">
               {done === n ? 'Alle Aufgaben gelöst – stark!' : 'Alle Schritte dieser Lektion abgeschlossen!'}
@@ -566,6 +685,60 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
           </div>
           {allSettled && startDone < n && <Confetti count={50} />}
         </div>
+      );
+    }
+
+    if (inRetry && retryTaskIdx >= 0) {
+      const meta = taskMeta(retryTaskIdx, false);
+      const retryHost: SetHost = {
+        ...host,
+        progress: (idx, patch) => {
+          setRetryProgs((cur) => ({
+            ...cur,
+            [idx]: { ...(cur[idx] ?? { tries: 0, hints: 0 }), ...patch },
+          }));
+          if (patch.solved) {
+            host.progress(idx, { solved: true, dunno: false, shown: false, guessed: false });
+          }
+        },
+      };
+      const rCtx: TaskCtx = {
+        set,
+        i: retryTaskIdx,
+        prog: activeRetryProg ?? { tries: 0, hints: 0 },
+        host: retryHost,
+        onNext: advance,
+        isLast: retryIdx === retryQueue.length - 1,
+        streak,
+        isBoss: false,
+      };
+      return (
+        <article
+          className="br-card br-task-card br-retry-card br-step-enter"
+          style={{ '--tk-c': meta.colorVar } as CSSProperties}
+          key={`retry-${retryTaskIdx}-${retryIdx}`}
+        >
+          <div className="br-retry-banner">
+            <div>
+              <strong>Nochmal sichern ({retryIdx + 1} / {retryQueue.length})</strong>
+              <small>Diese Aufgabe hat vorhin kurz gewackelt — jetzt sitzt sie!</small>
+            </div>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => {
+                setRetryQueue([]);
+                setShowComplete(true);
+              }}
+            >
+              Direkt abschließen
+            </button>
+          </div>
+          <div className="br-kicker-row">
+            <span className="br-kicker retry">Wiederholung · {meta.badge}</span>
+          </div>
+          <div className="practice-tasks br-task-inner">{renderTask(retryTaskIdx, rCtx)}</div>
+        </article>
       );
     }
 
@@ -585,16 +758,24 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
       );
     }
 
-    if (step.kind === 'explore') {
+    if (step.kind === 'explore' || step.kind === 'example' || step.kind === 'lab') {
       return (
         <article className={`br-card br-step-enter${dir !== 'init' ? ` anim-${dir}` : ''}`} key={step.id}>
           <div className="br-kicker-row">
             <span className="br-kicker explore">
-              {hasLabs ? 'Interaktives Labor & Beispiel' : 'Beispiel Schritt für Schritt'}
+              {step.kind === 'lab'
+                ? 'Interaktives Labor'
+                : step.kind === 'example'
+                  ? 'Beispiel Schritt für Schritt'
+                  : hasLabs
+                    ? 'Interaktives Labor & Beispiel'
+                    : 'Beispiel Schritt für Schritt'}
             </span>
           </div>
-          {renderExplanation()}
-          {labsNode && <div className="br-explore-labs">{labsNode}</div>}
+          {step.kind !== 'lab' && renderExplanation()}
+          {step.kind !== 'example' && (props.renderLab ? props.renderLab() : labsNode) && (
+            <div className="br-explore-labs">{props.renderLab ? props.renderLab() : labsNode}</div>
+          )}
         </article>
       );
     }
@@ -643,20 +824,80 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     );
   };
 
-  const primaryLabel =
-    safeIdx === steps.length - 1
+  const primaryLabel = inRetry
+    ? retryIdx === retryQueue.length - 1
+      ? 'Lektion abschließen'
+      : 'Nächste Sicherung'
+    : safeIdx === steps.length - 1
       ? allSettled || step.kind !== 'task'
         ? 'Lektion abschließen'
         : 'Weiter'
       : 'Weiter';
 
   const canAdvancePrimary =
-    step.kind === 'task' ? isTaskSettled : isCheckRequiredDone;
+    inRetry || step.kind === 'task' ? isTaskSettled : isCheckRequiredDone;
+
+  // Dock status & „Warum?“-Drawer metadata (Brilliant-style anchored bottom feedback bar)
+  const dockFeedback = (() => {
+    if (showComplete) return null;
+    if (inRetry && retryTaskIdx >= 0) {
+      if (!isRetrySettled) return null;
+      const tk = allTasksList[retryTaskIdx];
+      const why =
+        tk && 'explain' in tk && tk.explain
+          ? tk.explain
+          : tk?.type === 'calc' && tk.steps.length
+            ? tk.steps.join(' · ')
+            : tk && 'solution' in tk && tk.solution
+              ? tk.solution
+              : '';
+      return {
+        tone: activeRetryProg?.solved ? ('ok' as const) : ('warn' as const),
+        label: activeRetryProg?.solved ? '✓ Jetzt sitzt sie!' : 'Gemerkt',
+        why,
+      };
+    }
+    if ((step.kind === 'hook' || step.kind === 'concept') && step.bite.check && isCheckRequiredDone) {
+      return {
+        tone: 'ok' as const,
+        label: '✓ Verstanden',
+        why: step.bite.check.why || '',
+      };
+    }
+    if (step.kind === 'task' && isTaskSettled) {
+      const tk = allTasksList[step.taskIndex];
+      const why =
+        tk && 'explain' in tk && tk.explain
+          ? tk.explain
+          : tk?.type === 'calc' && tk.steps.length
+            ? tk.steps.join(' · ')
+            : tk && 'solution' in tk && tk.solution
+              ? tk.solution
+              : '';
+      if (curTaskProg?.solved) {
+        return {
+          tone: 'ok' as const,
+          label: curTaskProg.guessed ? '✓ Gelöst (als unsicher gemerkt)' : '✓ Stark gelöst!',
+          why,
+        };
+      }
+      return {
+        tone: 'warn' as const,
+        label: 'Kommt am Ende nochmal zum Sichern',
+        why,
+      };
+    }
+    return null;
+  })();
 
   // Extra tasks Pip may have added dynamically after a mistake stay accessible via steps length
-  const totalLabel = `Schritt ${safeIdx + 1} / ${steps.length}`;
+  const totalLabel = inRetry
+    ? `Sichern ${retryIdx + 1} / ${retryQueue.length}`
+    : `Schritt ${safeIdx + 1} / ${steps.length}`;
   const isFinalCompletedTask =
-    !showComplete && step.kind === 'task' && safeIdx === steps.length - 1 && isTaskSettled && allSettled;
+    !showComplete &&
+    ((inRetry && retryIdx === retryQueue.length - 1 && isTaskSettled) ||
+      (!inRetry && step.kind === 'task' && safeIdx === steps.length - 1 && isTaskSettled && allSettled));
 
   return (
     <div className="br-shell" data-test-tasks={taskList(set).length}>
@@ -694,13 +935,34 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
                     'br-seg' +
                     (isCur ? ' is-current' : '') +
                     (st === 'done' ? ' is-done' : st === 'helped' ? ' is-helped' : st === 'skipped' ? ' is-skipped' : '') +
-                    (s.kind === 'concept' || s.kind === 'hook' || s.kind === 'explore' ? ' is-theory' : '') +
+                    (s.kind === 'concept' || s.kind === 'hook' || s.kind === 'explore' || s.kind === 'example' || s.kind === 'lab' ? ' is-theory' : '') +
                     (s.kind === 'task' && s.isBoss ? ' is-boss' : '')
                   }
                   onClick={() => goTo(idx)}
                 >
                   {s.kind === 'task' && s.isBoss ? <IconStar size={10} /> : null}
                 </button>
+              );
+            })}
+            {retryQueue.map((ti, rIdx) => {
+              const rProg = retryProgs[ti];
+              const isCur = inRetry && rIdx === retryIdx;
+              const isDone = !!rProg?.solved;
+              return (
+                <button
+                  key={`retry-seg-${ti}-${rIdx}`}
+                  type="button"
+                  title={`Sichern ${rIdx + 1}`}
+                  className={
+                    'br-seg is-retry' +
+                    (isCur ? ' is-current' : '') +
+                    (isDone ? ' is-done' : '')
+                  }
+                  onClick={() => {
+                    setRetryIdx(rIdx);
+                    setWhyOpen(false);
+                  }}
+                />
               );
             })}
           </div>
@@ -806,23 +1068,46 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
       {!showComplete &&
         typeof document !== 'undefined' &&
         createPortal(
-          <footer className="br-dock">
+          <footer className={`br-dock${dockFeedback ? ` is-${dockFeedback.tone}` : ''}`}>
+            {whyOpen && dockFeedback?.why && (
+              <div className="br-why-drawer" role="region" aria-label="Begründung">
+                <div className="br-why-drawer-inner">
+                  <span className="br-why-head">Warum ist das so?</span>
+                  <div className="br-why-text">
+                    <CardContent text={dockFeedback.why} />
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="br-dock-inner">
               <div className="br-dock-left">
-                {safeIdx > 0 && (
+                {!inRetry && safeIdx > 0 && (
                   <button type="button" className="btn ghost sm" onClick={() => goTo(safeIdx - 1)}>
                     ‹ Zurück
                   </button>
                 )}
-                {!canAdvancePrimary && (
+                {!inRetry && !canAdvancePrimary && (
                   <button type="button" className="btn ghost sm" onClick={skipStep}>
                     Überspringen
+                  </button>
+                )}
+                {dockFeedback && (
+                  <span className={`br-dock-status ${dockFeedback.tone}`}>{dockFeedback.label}</span>
+                )}
+                {dockFeedback?.why && (
+                  <button
+                    type="button"
+                    className="btn ghost sm br-why-btn"
+                    aria-expanded={whyOpen}
+                    onClick={() => setWhyOpen((o) => !o)}
+                  >
+                    <IconBulb size={13} /> {whyOpen ? 'Ausblenden' : 'Warum?'}
                   </button>
                 )}
               </div>
               <span className="br-dock-counter muted small">{totalLabel}</span>
               <div className="br-dock-right">
-                {step.kind === 'task' && !isTaskSettled ? (
+                {(inRetry || step.kind === 'task') && !isTaskSettled ? (
                   <span className="br-dock-hint muted small">Aufgabe direkt oben lösen</span>
                 ) : (
                   <button
@@ -832,6 +1117,11 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
                     onClick={advance}
                   >
                     {primaryLabel} <IconChevron size={15} />
+                    {canAdvancePrimary && (
+                      <kbd className="br-cta-kbd" aria-hidden="true">
+                        ↵
+                      </kbd>
+                    )}
                   </button>
                 )}
               </div>

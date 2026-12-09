@@ -133,6 +133,28 @@ function EmblemGlyph({ id }: { id: SkillEmblemId }) {
           <path d="M17 10.5h2a2 2 0 0 1 2 2v4.5l-3-2h-1" />
         </>
       );
+    case 'spanish':
+    case 'french':
+    case 'english': {
+      const code = id === 'spanish' ? 'ES' : id === 'french' ? 'FR' : 'EN';
+      return (
+        <>
+          <path d="M4.5 6.5h15a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H10l-4.5 3V17H4.5a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2z" />
+          <text
+            x="12"
+            y="13.8"
+            textAnchor="middle"
+            fontSize="7.5"
+            fontWeight="800"
+            fill="currentColor"
+            stroke="none"
+            fontFamily="system-ui, sans-serif"
+          >
+            {code}
+          </text>
+        </>
+      );
+    }
     case 'design':
       return (
         <>

@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { playUi } from '../lib/uiSound';
 import { DatePicker } from '../components/DatePicker';
 import { Mascot } from '../components/Mascot';
 import { Confetti } from '../components/Mascot';
 import { Link, useSearchParams } from 'react-router-dom';
-import { IconArrowDown, IconArrowUp, IconCalendar, IconCheck, IconChecklist, IconClock, IconClose, IconFlag, IconHash, IconPlay, IconPlus, IconPopout, IconPractice, IconRepeat, IconSearch, IconSparkle, IconTarget, IconTimer, IconTrash } from '../components/Icons';
+import { IconCalendar, IconCheck, IconChecklist, IconClock, IconClose, IconFlag, IconGrip, IconHash, IconPlay, IconPlus, IconPopout, IconPractice, IconRepeat, IconSearch, IconSparkle, IconTarget, IconTimer, IconTrash } from '../components/Icons';
+import { slotFor } from '../lib/tasks';
 import { isLeech } from '../lib/cardLinks';
 import { pomodoro, usePomodoro, usePomodoroMeta } from '../lib/pomodoro';
 import { addTodo, deckUrl, deleteTodo, reorderTodos, toggleTodo, updateTodo, useData } from '../lib/store';
@@ -35,6 +36,29 @@ const VIEWS: [View, string][] = [
   ['all', 'Alle'],
   ['done', 'Erledigt'],
 ];
+
+function parseTodoView(v: string | null): View | null {
+  return v === 'today' || v === 'planned' || v === 'all' || v === 'done' ? v : null;
+}
+
+function viewForTodo(t: Todo, today: string): View {
+  if (t.doneAt) return 'done';
+  if (!t.due || t.due > today) return 'all';
+  return 'today';
+}
+
+function initialTodoView(all: Todo[], today: string, viewParam: string | null, todoParam: string | null): View {
+  const explicit = parseTodoView(viewParam);
+  if (explicit) return explicit;
+  if (todoParam) {
+    const match = all.find((x) => x.id === todoParam);
+    if (match) return viewForTodo(match, today);
+  }
+  const hasToday = all.some((t) => !t.doneAt && t.due && t.due <= today);
+  const hasOpen = all.some((t) => !t.doneAt);
+  if (!hasToday && hasOpen) return 'all';
+  return 'today';
+}
 
 /** The date of a to-do as a short word with its colour (overdue red, today green, tomorrow orange, later purple). */
 function dueTone(due: string, today: string, tomorrow: string): string {
@@ -92,12 +116,31 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   const now = Date.now();
   const today = dayKey(now);
   const tomorrow = dayKey(now + DAY);
-  const [view, setView] = useState<View>('today');
+  const viewParam = params.get('view');
+  const todoParam = params.get('todo');
+  const [view, setView] = useState<View>(() => initialTodoView(all, today, viewParam, todoParam));
   const [search, setSearch] = useState('');
   const [deckFilter, setDeckFilter] = useState(params.get('deck') ?? '');
   const [prioFilter, setPrioFilter] = useState<'' | TodoPriority>('');
   const [filters, setFilters] = useState(!!params.get('deck'));
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() =>
+    todoParam && all.some((t) => t.id === todoParam) ? todoParam : null,
+  );
+
+  const lastParamRef = useRef('');
+  useEffect(() => {
+    const key = `${viewParam ?? ''}|${todoParam ?? ''}`;
+    if (lastParamRef.current === key) return;
+    const explicit = parseTodoView(viewParam);
+    const target = todoParam ? all.find((t) => t.id === todoParam) : undefined;
+    if (todoParam && !target) return;
+    lastParamRef.current = key;
+    if (explicit) setView(explicit);
+    if (target) {
+      if (!explicit) setView(viewForTodo(target, today));
+      setOpen(target.id);
+    }
+  }, [viewParam, todoParam, all, today]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [focus, setFocus] = useState(0);
   const quickInputRef = useRef<HTMLInputElement>(null);
@@ -105,8 +148,6 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   const [party, setParty] = useState(0);
   // a checked to-do stays a moment with its tick before it leaves the list
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
 
   const offerUndo = (text: string, run: () => void) => {
     undoableAction(text, run, 7500);
@@ -180,26 +221,6 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
     offerUndo(gone.length === 1 ? `„${gone[0].text}“ gelöscht` : `${gone.length} To-dos gelöscht`, () =>
       gone.forEach(({ id: _id, createdAt: _c, ...rest }) => (void _id, void _c, addTodo(rest))),
     );
-  };
-  const move = (t: Todo, by: -1 | 1, list: Todo[]) => {
-    const i = list.findIndex((x) => x.id === t.id);
-    const j = i + by;
-    if (j < 0 || j >= list.length) return;
-    const next = [...list];
-    [next[i], next[j]] = [next[j], next[i]];
-    reorderTodos(next.map((x) => x.id));
-  };
-  const dropOn = (targetId: string, list: Todo[]) => {
-    if (!dragId || dragId === targetId) return;
-    const ids = list.map((x) => x.id);
-    const from = ids.indexOf(dragId);
-    const to = ids.indexOf(targetId);
-    if (from < 0 || to < 0) return;
-    ids.splice(from, 1);
-    ids.splice(to, 0, dragId);
-    reorderTodos(ids);
-    setDragId(null);
-    setOverId(null);
   };
   const startTimer = (t: Todo) => {
     pomodoro.startForTodo(t.id, t.minutes);
@@ -416,8 +437,11 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
                 </button>
               )}
             </h2>
-            <ul className="td-list">
-              {sec.items.map((t) => (
+            <SortableTodoList
+              items={sec.items}
+              canDrag={view !== 'done'}
+              onReorder={(orderedIds) => reorderTodos(orderedIds)}
+              renderRow={(t, dragProps) => (
                 <TodoRow
                   key={t.id}
                   t={t}
@@ -427,20 +451,20 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
                   focused={flat[focus]?.id === t.id}
                   selecting={selected.size > 0}
                   selected={selected.has(t.id)}
-                  dragOver={overId === t.id}
-                  onDragStart={() => setDragId(t.id)}
-                  onDragOver={() => dragId && dragId !== t.id && setOverId(t.id)}
-                  onDragLeave={() => overId === t.id && setOverId(null)}
-                  onDrop={() => dropOn(t.id, sec.items)}
-                  onDragEnd={() => (setDragId(null), setOverId(null))}
+                  dragging={dragProps.dragging}
+                  canDrag={dragProps.canDrag}
+                  onPointerDown={dragProps.onPointerDown}
                   onSelect={(v) => setSelected((s) => { const n = new Set(s); if (v) n.add(t.id); else n.delete(t.id); return n; })}
-                  onOpen={() => (setOpen(t.id), setFocus(flat.findIndex((x) => x.id === t.id)))}
+                  onOpen={() => {
+                    if (dragProps.consumeSuppressedClick()) return;
+                    setOpen(t.id);
+                    setFocus(flat.findIndex((x) => x.id === t.id));
+                  }}
                   onCheck={() => check(t)}
-                  onMove={(by) => move(t, by, sec.items)}
                   onTimer={() => startTimer(t)}
                 />
-              ))}
-            </ul>
+              )}
+            />
           </section>
         );
       })}
@@ -482,6 +506,214 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
   );
 }
 
+type DragRowProps = {
+  canDrag: boolean;
+  dragging: boolean;
+  onPointerDown: (e: ReactPointerEvent<HTMLLIElement>) => void;
+  consumeSuppressedClick: () => boolean;
+};
+
+/**
+ * Dynamic pointer-based FLIP sortable list for To-dos:
+ * the dragged row tracks the pointer seamlessly while neighbours glide smoothly into place.
+ */
+function SortableTodoList({
+  items,
+  canDrag,
+  onReorder,
+  renderRow,
+}: {
+  items: Todo[];
+  canDrag: boolean;
+  onReorder: (orderedIds: string[]) => void;
+  renderRow: (t: Todo, props: DragRowProps) => ReactNode;
+}) {
+  const listRef = useRef<HTMLUListElement>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
+
+  const dragOrderRef = useRef<string[] | null>(null);
+  dragOrderRef.current = dragOrder;
+  const activeIdRef = useRef<string | null>(null);
+  const pointerY = useRef(0);
+  const startY = useRef(0);
+  const grabDy = useRef(0);
+  const prevTops = useRef(new Map<string, number>());
+  const suppressClickRef = useRef(false);
+
+  const byId = useMemo(() => new Map(items.map((x) => [x.id, x])), [items]);
+  const renderedItems = useMemo(() => {
+    if (!draggingId || !dragOrder) return items;
+    const ordered = dragOrder.map((id) => byId.get(id)).filter((x): x is Todo => !!x);
+    return ordered.length === items.length ? ordered : items;
+  }, [draggingId, dragOrder, items, byId]);
+
+  const calm = () =>
+    document.documentElement.classList.contains('no-anim') ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const children = () => (listRef.current ? ([...listRef.current.children] as HTMLElement[]) : []);
+
+  const rememberTops = () => {
+    prevTops.current.clear();
+    for (const el of children()) {
+      if (el.dataset.k && el.dataset.k !== activeIdRef.current) {
+        prevTops.current.set(el.dataset.k, el.getBoundingClientRect().top);
+      }
+    }
+  };
+
+  const placeDragged = () => {
+    const id = activeIdRef.current;
+    if (!id || !listRef.current) return;
+    const el = children().find((x) => x.dataset.k === id);
+    if (!el) return;
+    const natural = listRef.current.getBoundingClientRect().top + el.offsetTop;
+    el.style.transform = `translateY(${pointerY.current - grabDy.current - natural}px) scale(1.015)`;
+  };
+
+  useLayoutEffect(() => {
+    if (prevTops.current.size) {
+      const glide = !calm();
+      for (const el of children()) {
+        const key = el.dataset.k ?? '';
+        const prev = prevTops.current.get(key);
+        if (prev === undefined) continue;
+        el.style.transition = 'none';
+        el.style.transform = '';
+        const delta = prev - el.getBoundingClientRect().top;
+        if (!delta || !glide) continue;
+        el.style.transform = `translateY(${delta}px)`;
+        void el.offsetHeight;
+        el.style.transition = 'transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+        el.style.transform = '';
+      }
+      prevTops.current.clear();
+    }
+    if (activeIdRef.current) placeDragged();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragOrder]);
+
+  const consumeSuppressedClick = () => {
+    if (!suppressClickRef.current) return false;
+    suppressClickRef.current = false;
+    return true;
+  };
+
+  const startPendingDrag = (e: ReactPointerEvent<HTMLLIElement>, id: string) => {
+    if (!canDrag || items.length < 2) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('.td-check, .td-select, .td-actions, a')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const viaGrip = !!target.closest('.td-grip');
+    if (e.pointerType !== 'mouse' && !viaGrip) return;
+
+    const rowEl = e.currentTarget;
+    const rect = rowEl.getBoundingClientRect();
+    const initGrabDy = e.clientY - rect.top;
+    const initPointerY = e.clientY;
+    let engaged = viaGrip;
+
+    const engage = () => {
+      engaged = true;
+      suppressClickRef.current = true;
+      activeIdRef.current = id;
+      pointerY.current = initPointerY;
+      startY.current = initPointerY;
+      grabDy.current = initGrabDy;
+      const base = items.map((x) => x.id);
+      dragOrderRef.current = base;
+      rowEl.style.transition = 'none';
+      setDragOrder(base);
+      setDraggingId(id);
+      requestAnimationFrame(() => placeDragged());
+    };
+
+    if (viaGrip) {
+      e.preventDefault();
+      engage();
+    }
+
+    const onMove = (ev: PointerEvent) => {
+      if (!engaged) {
+        if (Math.abs(ev.clientY - initPointerY) < 5) return;
+        engage();
+      }
+      ev.preventDefault();
+      pointerY.current = ev.clientY;
+      placeDragged();
+
+      const allEls = children();
+      const me = allEls.find((x) => x.dataset.k === id);
+      const curOrder = dragOrderRef.current;
+      if (me && listRef.current && curOrder) {
+        const from = curOrder.indexOf(id);
+        const top = listRef.current.getBoundingClientRect().top;
+        const others = allEls.filter((x) => x !== me).map((x) => top + x.offsetTop + x.offsetHeight / 2);
+        const to = slotFor(others, ev.clientY - grabDy.current + me.offsetHeight / 2);
+        if (from >= 0 && to !== from) {
+          rememberTops();
+          playUi('step');
+          const next = [...curOrder];
+          const [moved] = next.splice(from, 1);
+          next.splice(to, 0, moved);
+          dragOrderRef.current = next;
+          setDragOrder(next);
+        }
+      }
+
+      const edge = 56;
+      if (ev.clientY < edge) window.scrollBy(0, -12);
+      else if (ev.clientY > window.innerHeight - edge) window.scrollBy(0, 12);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      window.removeEventListener('blur', onEnd);
+    };
+
+    const onEnd = () => {
+      cleanup();
+      if (!engaged) return;
+      const finalOrder = dragOrderRef.current;
+      const el = children().find((x) => x.dataset.k === id);
+      if (el) {
+        el.style.transition = calm() ? 'none' : 'transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+        el.style.transform = '';
+      }
+      activeIdRef.current = null;
+      setDraggingId(null);
+      setDragOrder(null);
+      dragOrderRef.current = null;
+      if (finalOrder && finalOrder.join(',') !== items.map((x) => x.id).join(',')) {
+        onReorder(finalOrder);
+      }
+      requestAnimationFrame(() => {
+        suppressClickRef.current = false;
+      });
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    window.addEventListener('blur', onEnd);
+  };
+
+  return (
+    <ul className={`td-list${draggingId ? ' is-dragging' : ''}`} ref={listRef}>
+      {renderedItems.map((t) =>
+        renderRow(t, {
+          canDrag: canDrag && items.length > 1 && !t.doneAt,
+          dragging: draggingId === t.id,
+          onPointerDown: (e) => startPendingDrag(e, t.id),
+          consumeSuppressedClick,
+        }),
+      )}
+    </ul>
+  );
+}
+
 function TodoRow(p: {
   t: Todo;
   today: string;
@@ -490,16 +722,12 @@ function TodoRow(p: {
   focused: boolean;
   selecting: boolean;
   selected: boolean;
-  dragOver: boolean;
-  onDragStart: () => void;
-  onDragOver: () => void;
-  onDragLeave: () => void;
-  onDrop: () => void;
-  onDragEnd: () => void;
+  dragging: boolean;
+  canDrag: boolean;
+  onPointerDown: (e: ReactPointerEvent<HTMLLIElement>) => void;
   onSelect: (v: boolean) => void;
   onOpen: () => void;
   onCheck: () => void;
-  onMove: (by: -1 | 1) => void;
   onTimer: () => void;
 }) {
   const { t } = p;
@@ -514,22 +742,8 @@ function TodoRow(p: {
   const hasMeta = !!(t.due || t.repeat || sub || t.minutes || exam || t.note || deck || skill);
   return (
     <li
-      draggable={!t.doneAt}
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = 'move';
-        p.onDragStart();
-      }}
-      onDragOver={(e) => {
-        if (t.doneAt) return;
-        e.preventDefault();
-        p.onDragOver();
-      }}
-      onDragLeave={p.onDragLeave}
-      onDrop={(e) => {
-        e.preventDefault();
-        p.onDrop();
-      }}
-      onDragEnd={p.onDragEnd}
+      data-k={t.id}
+      onPointerDown={p.canDrag ? p.onPointerDown : undefined}
       className={
         'td-row' +
         (done ? ' done' : '') +
@@ -537,7 +751,8 @@ function TodoRow(p: {
         (p.focused ? ' focused' : '') +
         (p.selected ? ' selected' : '') +
         (p.selecting ? ' selecting' : '') +
-        (p.dragOver ? ' drag-over' : '')
+        (p.dragging ? ' dragging' : '') +
+        (p.canDrag ? ' can-drag' : '')
       }
     >
       <input type="checkbox" className="td-select" checked={p.selected} onChange={(e) => p.onSelect(e.target.checked)} aria-label="Auswählen" />
@@ -607,13 +822,12 @@ function TodoRow(p: {
             <IconPlay size={12} />
           </button>
         )}
-        <button type="button" className="icon-btn sm" aria-label="Nach oben" title="Nach oben" onClick={() => p.onMove(-1)}>
-          <IconArrowUp size={13} />
-        </button>
-        <button type="button" className="icon-btn sm" aria-label="Nach unten" title="Nach unten" onClick={() => p.onMove(1)}>
-          <IconArrowDown size={13} />
-        </button>
       </span>
+      {p.canDrag && (
+        <span className="td-grip" aria-hidden="true" title="Zum Sortieren ziehen">
+          <IconGrip size={14} />
+        </span>
+      )}
     </li>
   );
 }

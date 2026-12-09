@@ -41,7 +41,7 @@ export function HomeTodos() {
   const allOpen = groups.filter((g) => g.id !== 'done').flatMap((g) => g.items);
 
   const [scope, setScope] = useState<'today' | 'all'>(() =>
-    todayItems.length > 0 ? 'today' : 'all',
+    todayItems.length === 0 && allOpen.length > 0 ? 'all' : 'today',
   );
 
   const doneTodayCount = todos.filter((t) => t.doneAt && dayKey(t.doneAt) === today).length;
@@ -61,15 +61,16 @@ export function HomeTodos() {
 
   function add(e: React.FormEvent) {
     e.preventDefault();
-    if (!parsed || !parsed.text) return;
+    const raw = text.trim();
+    if (!raw) return;
     addTodo({
-      text: parsed.text,
-      due: parsed.due ?? (scope === 'today' ? today : undefined),
-      time: parsed.time,
-      priority: parsed.priority,
-      repeat: parsed.repeat,
-      minutes: parsed.minutes,
-      deckId: parsed.deckId,
+      text: parsed?.text || raw,
+      due: parsed?.due ?? (scope === 'today' ? today : undefined),
+      time: parsed?.time,
+      priority: parsed?.priority,
+      repeat: parsed?.repeat,
+      minutes: parsed?.minutes,
+      deckId: parsed?.deckId,
     });
     setText('');
   }
@@ -245,7 +246,7 @@ export function HomeTodos() {
       )}
 
       {remaining > 0 && (
-        <Link to="/tools?tab=todos" className="small-link ht-more">
+        <Link to={`/tools?tab=todos&view=${scope === 'all' ? 'all' : 'today'}`} className="small-link ht-more">
           + {remaining} weitere To-dos anzeigen <IconChevron size={12} />
         </Link>
       )}

@@ -13,6 +13,7 @@ import {
 import { buildPythonSkill } from './starters/python';
 import { buildStatsSkill } from './starters/stats';
 import { buildBiologySkill, buildChemistrySkill, buildPhysicsSkill } from './starters/stem';
+import { buildEnglishSkill, buildFrenchSkill, buildSpanishSkill } from './starters/language';
 
 export type { StarterSkillMeta };
 export { STARTER_VERSION };
@@ -87,6 +88,36 @@ export const STARTER_SKILLS: StarterSkillMeta[] = [
     desc: 'Eukaryotische Zelle, DNA-Basenpaarung (Chargaff), Herz-Kreislauf & Gedächtnis-Areale in 3D.',
     highlights: ['2 Stufen · 4 Lektionen', 'Interaktive 3D-Anatomie', 'Praxis-Szenario & Chargaff'],
     build: (now = Date.now()) => buildBiologySkill(now),
+  },
+  {
+    id: 'starter-spanish',
+    title: 'Spanisch A1 — Alltag, Café & Reise',
+    domain: 'language',
+    minutes: 'ca. 35 Min.',
+    badge: 'A1 · Audio & Dialog',
+    desc: 'Vorstellen (ser vs. estar), Café bestellen, nach dem Weg fragen & Einkaufen — mit Wortbank, 0,7×-Audio & Mini-Dialogen.',
+    highlights: ['2 Stufen · 4 Lektionen', 'Satzbau, Hören & Sprechen', 'Vokabel-Sync als Karten'],
+    build: (now = Date.now()) => buildSpanishSkill(now),
+  },
+  {
+    id: 'starter-french',
+    title: 'Französisch A1 — Bistro, Alltag & Unterwegs',
+    domain: 'language',
+    minutes: 'ca. 35 Min.',
+    badge: 'A1 · Audio & Dialog',
+    desc: 'Bonjour & être, im Bistro bestellen (Je voudrais…), aller, Artikel & Verneinung (ne … pas) — mit Audio & Dialogen.',
+    highlights: ['2 Stufen · 4 Lektionen', 'Satzbau, Hören & Sprechen', 'Vokabel-Sync als Karten'],
+    build: (now = Date.now()) => buildFrenchSkill(now),
+  },
+  {
+    id: 'starter-english',
+    title: 'Englisch — Sicher im Alltag & Beruf',
+    domain: 'language',
+    minutes: 'ca. 35 Min.',
+    badge: 'B1–B2 · Audio & Dialog',
+    desc: 'Höflich bitten, False Friends meiden, Past vs. Present Perfect, Meetings & Business-E-Mails — aktiv statt Schulbuch.',
+    highlights: ['2 Stufen · 4 Lektionen', 'False-Friend-Checks & Audio', 'Meeting- & E-Mail-Dialoge'],
+    build: (now = Date.now()) => buildEnglishSkill(now),
   },
   {
     id: 'mini-sql',

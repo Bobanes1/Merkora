@@ -8706,7 +8706,13 @@ mark.tts-sentence-active {
 .sk-mine-wrap,
 .sk-discover-wrap {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 12px;
+}
+.sk-mine-wrap > *,
+.sk-discover-wrap > * {
+  min-width: 0;
 }
 .sk-empty {
   display: grid;
@@ -9408,6 +9414,9 @@ mark.tts-sentence-active {
 /* ---------- Entdecken & Neu: Studio Composer + Starter Showcase ---------- */
 .sk-studio {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   gap: 14px;
   padding: 18px 20px;
   border-radius: 18px;
@@ -9418,6 +9427,9 @@ mark.tts-sentence-active {
     ),
     var(--white);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.sk-studio > * {
+  min-width: 0;
 }
 .sk-studio.over {
   border-color: var(--studio-accent, var(--primary));
@@ -9473,6 +9485,8 @@ mark.tts-sentence-active {
 }
 
 .sk-composer {
+  min-width: 0;
+  max-width: 100%;
   border-radius: 15px;
   border: 1px solid var(--line);
   background: var(--surface-2);
@@ -9628,17 +9642,28 @@ mark.tts-sentence-active {
 }
 .sk-studio-ideas {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 6px;
+}
+.sk-studio-ideas > * {
+  min-width: 0;
 }
 .sk-studio-ideas-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-width: 0;
+  max-width: 100%;
   gap: 8px;
 }
 .sk-studio-ideas-top .skill-cats {
   flex: 1;
   min-width: 0;
+}
+.sk-studio-ideas-top > .btn {
+  flex: none;
+  white-space: nowrap;
 }
 .sk-studio-preview-row {
   display: flex;
@@ -9649,7 +9674,12 @@ mark.tts-sentence-active {
 
 .sk-showcase {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 14px;
+}
+.sk-showcase > * {
+  min-width: 0;
 }
 .sk-showcase-head {
   display: flex;

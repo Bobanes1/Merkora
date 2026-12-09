@@ -266,6 +266,8 @@ function speakSystemOne(text: string, lang: SpeechLang, rate: number, token: num
 export type SpeakOverride = {
   neuralVoiceId?: string;
   lang?: SpeechLang;
+  /** Optional playback speed override (e.g. 0.7 for slow language playback). */
+  rate?: number;
   /** Optional scope ID so only the matching view highlights the currently spoken text. */
   scope?: string;
 };
@@ -293,7 +295,8 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
   const token = ++playToken;
   activeOnEnd = onEnd ?? null;
   const settings = getState().data.settings;
-  const rate = settings.speechRate ?? 1;
+  const rawRate = override?.rate ?? settings.speechRate ?? 1;
+  const rate = Math.max(0.5, Math.min(2, Number.isFinite(rawRate) ? rawRate : 1));
   const autoLang = settings.speechAutoLang !== false;
   const installed = cachedStatus?.installedVoices ?? [];
   const hasNeural = Boolean(cachedStatus?.engineInstalled && installed.length > 0);

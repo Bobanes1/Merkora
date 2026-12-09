@@ -401,8 +401,8 @@ export async function localAiInstall(modelId: string, onProgress?: (p: LocalAiPr
   }
 }
 
-export const localAiCancel = () =>
-  isDesktop && !isAndroid ? invoke<void>('local_ai_cancel').catch(() => undefined) : Promise.resolve();
+export const localAiCancel = (discard = false) =>
+  isDesktop && !isAndroid ? invoke<void>('local_ai_cancel', { discard }).catch(() => undefined) : Promise.resolve();
 export const localAiRemove = (modelId: string) => invoke<LocalAiStatus>('local_ai_remove', { modelId });
 export const localAiUninstallAll = () => invoke<LocalAiStatus>('local_ai_uninstall_all');
 export const localAiImportGguf = (path: string) => invoke<LocalAiStatus>('local_ai_import_gguf', { path });

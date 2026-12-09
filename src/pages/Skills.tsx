@@ -526,7 +526,7 @@ export default function Skills() {
           </p>
         </div>
         <div className="sk-showcase-cats" role="group" aria-label="Starter-Skills filtern">
-          {(['all', 'tech', 'mint', 'knowledge'] as const).map((cat) => (
+          {(['all', 'tech', 'mint', 'languages', 'knowledge'] as const).map((cat) => (
             <button
               key={cat}
               type="button"

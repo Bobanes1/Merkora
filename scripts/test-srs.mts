@@ -1498,6 +1498,27 @@ console.log('Skills: aktive Aufgaben und Musik');
   ok(M.intervalBySemis(7) === 'reine Quinte' && M.noteName(M.transpose(M.parseNote('E')!, 3, 2)) === 'G' && M.noteName(M.transpose(M.parseNote('Fis')!, 4, 2)) === 'Ais', 'Intervalle mit richtiger Schreibweise');
   const dDur = M.chordNotes(D, 'Dur');
   ok(M.checkChord(dDur, [62, 66, 69]) && M.checkChord(dDur, [50, 69, 66, 74]) && !M.checkChord(dDur, [62, 65, 69]), 'Akkord gespielt: Lage egal, falscher Ton fällt auf');
+  {
+    const cNotes = M.chordNotes(M.parseNote('C4')!, 'Dur');
+    const a1 = M.applyPianoInput('build-chord', [], 60, null, 'key');
+    const a2 = M.applyPianoInput('build-chord', a1.played, 60, a1.result, 'key');
+    const a3 = M.applyPianoInput('build-chord', a2.played, 64, a2.result, 'pointer');
+    const a4 = M.applyPianoInput('build-chord', a3.played, 64, a3.result, 'pointer'); // Pointer-Klick entfernt Note wieder
+    const a5 = M.applyPianoInput('build-chord', a4.played, 67, a4.result, 'pointer');
+    const a6 = M.applyPianoInput('build-chord', [60, 64, 67], 62, true, 'key'); // Gelöst bleibt gelöst
+    const a7 = M.applyPianoInput('build-chord', [60, 62, 64], 60, false, 'key'); // Nach Fehler sauber neu starten
+    ok(
+      a2.played.length === 1 &&
+        a4.played.length === 1 &&
+        a5.played.join(',') === '60,67' &&
+        a6.result === true &&
+        a6.played.join(',') === '60,64,67' &&
+        a7.result === null &&
+        a7.played.join(',') === '60' &&
+        M.checkChordInput(cNotes, [60, 62, 64, 67], [60, 64, 67]),
+      'Akkord-Eingabe: dedupliziert, schützt gelösten Zustand, startet nach Fehler neu & prüft gehaltene Tasten',
+    );
+  }
   const cDur = M.scaleNotes(M.parseNote('C4')!, 'Dur');
   ok(M.checkScale(cDur, [60, 62, 64, 65, 67, 69, 71, 72]) && M.checkScale(cDur, [60, 62, 64, 65, 67, 69, 71]) && !M.checkScale(cDur, [60, 62, 63, 65, 67, 69, 71]), 'Tonleiter gespielt: aufwärts, Oktave am Ende erlaubt');
   ok(M.checkNoteName(M.parseNote('Fis4')!, 'fis') && !M.checkNoteName(M.parseNote('Fis4')!, 'Ges') && M.checkNoteName(M.parseNote('B3')!, 'b'), 'Note benennen: Schreibweise zählt');
@@ -1566,6 +1587,32 @@ console.log('Skills: Lernpfad planen und lernen');
   ok(lp.user.includes('LEKTION 4 von 5: D') && lp.user.includes('Vorher gelernt: A; B; C') && lp.user.includes('Hobby · Band') && lp.system.includes('build-chord'), 'Lektion kennt Ziel, Vorwissen, Antworten und Musik-Aufgaben');
   ok(S.proposalPrompt({ ...skill, plan: { ...skill.plan, placementNote: 'Intervalle: gekonnt' } }).user.includes('Einstufung: Intervalle: gekonnt'), 'Einstufung fließt in den Vorschlag');
   ok(S.revisePrompt(skill, 'mehr Praxis').user.includes('WUNSCH DER PERSON: mehr Praxis') && S.questionsPrompt('Jura', 'Uni').user.includes('Skill: Jura'), 'Anpassen und Fragen');
+  ok(S.questionsPrompt('Jura', 'Uni').system.includes('"multi": true'), 'Fragen-Prompt weist multi-select explizit an');
+  ok(
+    S.proposalPrompt({ ...skill, targetDate: '2026-07-15' }).user.includes('Zieldatum / Prüfungstermin: 2026-07-15'),
+    'Prüfungs-/Zieldatum fließt in den Vorschlags-Kontext',
+  );
+  ok(
+    S.suggestsPlacement({
+      plan: {
+        questions: [{ q: 'Wie viel Vorwissen hast du?', options: ['Keins', 'Etwas'] }],
+        answers: { 0: 'Keins' },
+      },
+    }) === false &&
+      S.suggestsPlacement({
+        plan: {
+          questions: [{ q: 'Wie viel Vorwissen hast du?', options: ['Keins', 'OSI-Modell schon gehört'] }],
+          answers: { 0: 'OSI-Modell schon gehört' },
+        },
+      }) === true &&
+      S.suggestsPlacement({
+        plan: {
+          questions: [{ q: 'Wie viel Vorwissen hast du?', options: ['Keins', 'Etwas'] }],
+          answers: {},
+        },
+      }) === true,
+    'suggestsPlacement empfiehlt Direktstart bei fehlendem Vorwissen und Einstufungstest sonst',
+  );
   ok(S.placementNote(set(1, 2), [{ label: 'Noten' }, { label: 'Akkorde' }]) === 'Noten: gekonnt; Akkorde: nicht gekonnt', 'Einstufungsergebnis als Notiz');
 
   const { mergeSkill } = await import('../src/lib/sync');
@@ -4280,8 +4327,8 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const fullStarters = SS.STARTER_SKILLS.filter((x) => !x.mini);
   const miniStarters = SS.STARTER_SKILLS.filter((x) => x.mini);
   const starterIssues: string[] = [];
-  if (fullStarters.length !== 7 || miniStarters.length !== 5) {
-    starterIssues.push(`Erwartet 7+5 Starter, gefunden ${fullStarters.length}+${miniStarters.length}`);
+  if (fullStarters.length !== 10 || miniStarters.length !== 5) {
+    starterIssues.push(`Erwartet 10+5 Starter, gefunden ${fullStarters.length}+${miniStarters.length}`);
   }
   const validateTaskSet = (label: string, set: PR2.PracticeSet, isTest: boolean, isMini: boolean) => {
     const tasks = PR2.taskList(set);
@@ -4353,7 +4400,13 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
         if (!MU2.parseMusic(tk.music)) starterIssues.push(`${label}: invalid music task`);
       } else if (tk.type === 'code' && tk.lang === 'sql') {
         if (tk.starter.trim() === tk.solution.trim()) starterIssues.push(`${label}: SQL starter leaks solution`);
+      } else if (tk.type === 'lang') {
+        if (!TK2.parseActive(tk)) starterIssues.push(`${label}: invalid lang task (${tk.mode})`);
       }
+    }
+    if (set.kind === 'language' && !isTest) {
+      if (!set.targetLang) starterIssues.push(`${label}: missing targetLang`);
+      if (!set.vocab?.length) starterIssues.push(`${label}: missing vocab list`);
     }
   };
   for (const meta of SS.STARTER_SKILLS) {
@@ -4375,7 +4428,7 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   }
   ok(
     starterIssues.length === 0,
-    'StarterSkills: alle 7 Voll-Starter + 5 Mini-Starter komplett offline, ohne Spoiler und strukturell valide' +
+    'StarterSkills: alle 10 Voll-Starter (inkl. 3 Sprachen) + 5 Mini-Starter komplett offline, ohne Spoiler und strukturell valide' +
       (starterIssues.length ? ` (${starterIssues.slice(0, 3).join('; ')})` : ''),
   );
 
@@ -6744,8 +6797,9 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
       kwCustom.id === 'design' &&
       SI.starterCategoryOf('starter-logic') === 'tech' &&
       SI.starterCategoryOf('starter-physics') === 'mint' &&
+      SI.starterCategoryOf('starter-spanish') === 'languages' &&
       SI.starterCategoryOf('mini-music') === 'knowledge',
-    'SkillEmblem: 12 eindeutige Starter-Logos, Keyword-Matching, Custom-Override & Kategorien korrekt',
+    'SkillEmblem: 15 eindeutige Starter-Logos, Keyword-Matching, Custom-Override & Kategorien korrekt',
   );
 
   // Practice Flow: Session Stats, Pip Reactions, Calc Unit & Continuous Progress
@@ -7084,21 +7138,170 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
     'lessonTimeline: Verzahnung (hook + afterBite), Legacy-Fallback & Wiederaufnahme korrekt',
   );
 
-  // ---------- diagram numberline: don't append `(val)` twice when label already contains it ----------
+  // ---------- diagram numberline: don't append `(val)` twice + numberlineSlot layout ----------
   const DG = await import('../src/lib/diagram');
-  const nlSvg = DG.renderDiagram({
-    type: 'numberline',
-    title: 'Halbtöne',
+  const musicNl = {
+    type: 'numberline' as const,
+    title: 'Halbtöne ab dem Grundton',
     min: 0,
     max: 12,
+    unit: 'HT',
     marks: [
       { value: 0, label: 'Prime (0)' },
+      { value: 3, label: 'kl. Terz (3)' },
+      { value: 4, label: 'gr. Terz (4)' },
       { value: 7, label: 'Quinte' },
+      { value: 12, label: 'Oktave (12)' },
     ],
-  });
+  };
+  const nlLayout = DG.layoutDiagram(musicNl);
+  const nlSlot = nlLayout.numberlineSlot;
+  const nlSvg = DG.renderDiagram(musicNl, DG.PALETTES.dark);
+  const pillsNoOverlap =
+    !!nlSlot &&
+    nlSlot.marks.length === 5 &&
+    nlSlot.marks.every((m, idx) =>
+      m.px >= 0 &&
+      m.px + m.pw <= nlLayout.width &&
+      nlSlot.marks.slice(idx + 1).every((n) => m.px + m.pw <= n.px || n.px + n.pw <= m.px || m.py + m.ph <= n.py || n.py + n.ph <= m.py),
+    );
   ok(
-    nlSvg.includes('Prime (0)') && !nlSvg.includes('(0) (0)') && nlSvg.includes('Quinte (7)'),
-    'diagram numberline: verhindert doppelte Wert-Klammern wie (0) (0)',
+    nlSvg.includes('Prime (0)') &&
+      !nlSvg.includes('(0) (0)') &&
+      nlSvg.includes('Quinte (7)') &&
+      nlSvg.includes('Oktave (12)') &&
+      !nlSvg.includes('NaN') &&
+      pillsNoOverlap,
+    'diagram numberline: saubere Pills ohne Überlappung, ohne Doppel-Klammern und mit abgesetzter Pfeilspitze',
+  );
+
+  // ---------- classic diagram upgrades: flow (TER-Kosten), timeline, bars, pie donut ----------
+  const terFlow = DG.parseDiagram({
+    type: 'flow',
+    title: 'TER-Kosten auf 10.000 CHF Anlage',
+    steps: [
+      'Anlage: 10.000 CHF',
+      'ETF 0,2 % TER → 20 CHF',
+      'Fonds 1,7 % TER → 170 CHF',
+      'Differenz: 170 - 20 = 150 CHF',
+      'Ersparnis Jahr 1: 150 CHF',
+    ],
+  })!;
+  const terLayout = DG.layoutDiagram(terFlow);
+  const terBoxes = terLayout.boxes.filter((b) => b.lines.length && b.kind !== 'bold');
+  const terSvg = DG.renderDiagram(terFlow, DG.PALETTES.dark);
+  const terTones = new Set(terBoxes.map((b) => b.tone));
+  ok(
+    terBoxes.length === 5 &&
+      terBoxes.every((b, idx) => b.badge === String(idx + 1)) &&
+      terTones.size >= 4 &&
+      terSvg.includes('<path') &&
+      terSvg.includes(' Q ') &&
+      !terSvg.includes('NaN'),
+    'diagram flow: bunte Schritt-Badges, weich gerundeter Umbruch-Verbinder und zentrierte Schlussreihe',
+  );
+
+  const tlUpg = DG.parseDiagram({
+    type: 'timeline',
+    title: 'Internet-Geschichte',
+    events: [
+      { when: '1969', label: 'ARPANET startet' },
+      { when: '1983', label: 'TCP/IP Standard' },
+      { when: '1991', label: 'World Wide Web' },
+    ],
+  })!;
+  const tlL = DG.layoutDiagram(tlUpg);
+  const tlSvg = DG.renderDiagram(tlUpg, DG.PALETTES.dark, { animate: true });
+  const barSvg = DG.renderDiagram(
+    DG.parseDiagram({ type: 'bars', title: 'Test', unit: '%', bars: [{ label: 'A', value: 40 }, { label: 'B', value: 85 }] })!,
+    DG.PALETTES.dark,
+    { animate: true },
+  );
+  const pieSvg = DG.renderDiagram(
+    DG.parseDiagram({ type: 'pie', title: 'Anteile', slices: [{ label: 'ETF', value: 70 }, { label: 'Anleihen', value: 30 }] })!,
+    DG.PALETTES.dark,
+    { animate: true },
+  );
+  ok(
+    !!tlL.timelineSlot &&
+      tlL.timelineSlot.events.length === 3 &&
+      tlSvg.includes('dg-timeline') &&
+      barSvg.includes('dg-bars') &&
+      barSvg.includes('dg-anim-bar') &&
+      barSvg.includes('85 %') &&
+      pieSvg.includes('dg-pie') &&
+      pieSvg.includes('dg-anim-pie') &&
+      pieSvg.includes('70 %'),
+    'diagram timeline, bars & pie donut: Slots und Animationsklassen rendern vollständig ohne NaN',
+  );
+
+  // ---------- Part 1 + Part 2: Brilliant Auto-Interleaving, Split Explore, Retry Loop & Language Tasks ----------
+  const LD = await import('../src/lib/languageDrills');
+  const SK2 = await import('../src/lib/skills');
+  const TK3 = await import('../src/lib/tasks');
+
+  const langSamples = [
+    { type: 'lang', mode: 'sentence', lang: 'es', prompt: 'Baue:', sentence: 'Quiero un café', words: ['Quiero', 'un', 'café'], distractors: ['la'], glossary: { café: 'Kaffee' } },
+    { type: 'lang', mode: 'listen', lang: 'fr', prompt: 'Höre:', sentence: 'Bonjour je m’appelle Claire', words: ['Bonjour', 'je', 'm’appelle', 'Claire'] },
+    { type: 'lang', mode: 'speak', lang: 'en', prompt: 'Sprich:', sentence: 'Would you mind checking this' },
+    { type: 'lang', mode: 'conjugate', lang: 'es', prompt: 'Lücke:', cloze: '¿Dónde ___ tú?', options: ['eres', 'soy'], accept: ['eres'] },
+    { type: 'lang', mode: 'dialog', lang: 'fr', prompt: 'Dialog:', turns: [{ speaker: 'Claire', line: 'Bonjour !', options: ['Bonjour !', 'Merci'], correct: 0 }] },
+  ];
+  const parsedLang = langSamples.map((raw) => TK3.parseActive(raw));
+  const invalidLang = TK3.parseActive({ type: 'lang', mode: 'listen', lang: 'es', prompt: 'Fehlt sentence' });
+  const speakHit = LD.checkSpeakMatch('Buenos dias me llamo Lukas!', 'Buenos días me llamo Lukas');
+  const speakMiss = LD.checkSpeakMatch('Hola mundo', 'Buenos días me llamo Lukas');
+  ok(
+    parsedLang.every((x) => x?.type === 'lang') &&
+      !invalidLang &&
+      speakHit.ok &&
+      !speakMiss.ok &&
+      LD.accentCharsFor('es').includes('ñ') &&
+      LD.accentCharsFor('fr').includes('ç') &&
+      SK2.detectTargetLang('Spanisch A1 für die Reise') === 'es' &&
+      SK2.detectTargetLang('Französisch im Bistro') === 'fr' &&
+      SK2.detectTargetLang('Business English B2') === 'en',
+    'Language Tasks (alle 5 Modi), checkSpeakMatch, accentCharsFor & detectTargetLang korrekt',
+  );
+
+  const autoSet = P.parsePractice(
+    {
+      kind: 'math',
+      topic: 'Auto-Interleave + Labs',
+      bites: [
+        { title: 'B1', text: 'Erster Gedanke', labIndex: 0 },
+        { title: 'B2', text: 'Zweiter Gedanke' },
+        { title: 'B3', text: 'Dritter Gedanke' },
+      ],
+      example: { problem: 'Bsp', steps: ['Schritt 1'], answer: '10' },
+      labs: [{ type: 'coin', p: 0.5 }, { type: 'dice', dice: 2 }],
+      problems: [
+        { type: 'calc', problem: 'P1', answer: { type: 'number', value: '1' }, hints: [], steps: [] },
+        { type: 'calc', problem: 'P2', answer: { type: 'number', value: '2' }, hints: [], steps: [] },
+        { type: 'calc', problem: 'P3', answer: { type: 'number', value: '3' }, hints: [], steps: [] },
+        { type: 'calc', problem: 'Boss', answer: { type: 'number', value: '4' }, hints: [], steps: [] },
+      ],
+    },
+    'lt-auto',
+    Date.now(),
+  )!;
+  const autoSteps = LT.buildLessonTimeline(autoSet, { hasExample: true, labCount: 2 });
+  const retryList = LT.collectRetryTasks(
+    {
+      ...autoSet,
+      progress: [
+        { solved: true, tries: 1, hints: 0 },
+        { solved: true, tries: 2, hints: 0 },
+        { solved: false, tries: 1, hints: 0, dunno: true },
+        { solved: true, tries: 1, hints: 0, extra: true },
+      ],
+    },
+    new Set([0]),
+  );
+  ok(
+    autoSteps.map((s) => s.id).join(',') === 'bite-0,bite-1,task-0,bite-2,example,lab,task-1,task-2,task-3' &&
+      retryList.join(',') === '0,1,2',
+    'lessonTimeline: Auto-Interleaving ab 3 Bites, example/lab-Split (ohne embedded Lab-Duplikat) & collectRetryTasks korrekt',
   );
 }
 
