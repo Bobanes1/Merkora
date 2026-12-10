@@ -3,7 +3,7 @@ import { recordAiUsage } from './aiUsage';
 import { SLIDE_IMAGE_RULE } from './slideImages';
 import { cardBackText, sideText } from './content';
 import { sampleCards, spreadClip } from './sample';
-import { splitMaterial } from './chunks';
+import { chunkLimitFor, splitMaterial } from './chunks';
 import { DIAGRAM_KINDS, DIAGRAM_RULE, parseDiagram, type Diagram } from './diagram';
 import { ICON_NAMES } from './diagramIcons';
 import { EMPHASIS_RULE } from './emphasis';
@@ -620,7 +620,17 @@ export type PartInfo = {
   gaps?: string[];
 };
 
-export function cardsPrompt(text: string, count: number, focus = '', graphics = false, part?: PartInfo, figures = false, slides: string[] = [], density: CardDensity = 'compact'): Prompt {
+export function cardsPrompt(
+  text: string,
+  count: number,
+  focus = '',
+  graphics = false,
+  part?: PartInfo,
+  figures = false,
+  slides: string[] = [],
+  density: CardDensity = 'compact',
+  materialLimit = CARD_MATERIAL_LIMIT,
+): Prompt {
   const slideNote = slides.length ? `\n\nAngehängte Folienbilder (in dieser Reihenfolge): ${slides.map((l, i) => `Bild ${i + 1} = ${l}`).join('; ')}.` : '';
   const known = part?.avoid?.length ? `:\n- ${part.avoid.join('\n- ')}` : '.';
   const moreNote = part?.more
@@ -650,7 +660,7 @@ Regeln: Eine Idee pro Karte. Vorderseite = präzise Frage oder Begriff. Rücksei
 ${TERM_RULE}
 ${FORMULA_RULE}
 Wähle prüfungsorientiert aus: Karten zu dem, was in einer Prüfung zu diesem Stoff gefragt werden kann – nicht zu Organisatorischem, Agenda oder Literaturlisten.${boldOn() ? '\n' + EMPHASIS_RULE : ''}
-${graphics ? DIAGRAM_RULE + '\n' : ''}${figures ? FIGURE_RULE + '\n' : ''}${slides.length ? SLIDE_IMAGE_RULE + '\n' : ''}Format: {${withTopics ? '"topics":["Thema 1","Thema 2"],' : ''}"cards":[{"front":"...","back":"..."${auto && !part?.gaps?.length ? ',"topic":1' : ''}${graphics ? ',"diagram":{"type":"scene","title":"…","actors":[{"id":"a","label":"…","icon":"…"},{"id":"b","label":"…","icon":"…"}],"arrows":[{"from":"a","to":"b","label":"…"}]}' : ''}${figures ? ',"figure":7 (optional)' : ''}}]}${graphics ? ' – Nutze "diagram" im Erklärvideo-Stil (bevorzugt scene, forces, callout, layers, plot oder Bild-compare mit "icon" statt trockener Texttabellen!) bei allen Karten, bei denen ein Bild das Verstehen erleichtert (etwa jede 2.–3. Karte), sonst weglassen.' : ''}${JSON_RULE}`,
+${graphics ? DIAGRAM_RULE + '\n' : ''}${figures ? FIGURE_RULE + '\n' : ''}${slides.length ? SLIDE_IMAGE_RULE + '\n' : ''}Format: {${withTopics ? '"topics":["Thema 1","Thema 2"],' : ''}"cards":[{"front":"...","back":"..."${auto && !part?.gaps?.length ? ',"topic":1' : ''}${graphics ? ',"diagram":{"type":"scene","title":"…","actors":[{"id":"a","label":"…","icon":"…"},{"id":"b","label":"…","icon":"…"}],"arrows":[{"from":"a","to":"b","label":"…"}]}' : ''}${figures ? ',"figure":7 (optional)' : ''}}]}${graphics ? ' – Nutze "diagram" im Erklärvideo-Stil (bevorzugt scene, forces, callout, layers, plot, table oder compare!) bei allen Karten, bei denen ein Bild oder eine Tabelle das Verstehen erleichtert (etwa jeder dritten Karte), sonst weglassen.' : ''}${JSON_RULE}`,
     user: `${
       count > 0
         ? `Erstelle genau ${count} Karteikarten zu diesem Material.`
@@ -659,7 +669,7 @@ ${graphics ? DIAGRAM_RULE + '\n' : ''}${figures ? FIGURE_RULE + '\n' : ''}${slid
           : listed
             ? 'Erstelle die Karten zu den Themen dieses Materials – Qualität vor Menge, Dopplungen weglassen.'
             : autoCardInstruction(text.length, density)
-    }${focus ? ` Schwerpunkt: ${focus}.` : ''}${partNote}${moreNote}${topicNote}\n\n${clip(text, CARD_MATERIAL_LIMIT)}${slideNote}`,
+    }${focus ? ` Schwerpunkt: ${focus}.` : ''}${partNote}${moreNote}${topicNote}\n\n${clip(text, materialLimit)}${slideNote}`,
     // automatic: generous room so the limit never decides the number (only written tokens are billed)
     maxTokens: count > 0 ? Math.min(32000, 400 + count * (graphics ? 500 : 220)) : 16000,
     json: true,
@@ -844,7 +854,8 @@ export async function generateCardsInfo(
   density: CardDensity = 'compact',
 ) {
   // with several parts (or a continuation, or missing topics), a part without exam-relevant content may give no cards
-  const p = cardsPrompt(text, count, focus, graphics, part, figures, slides?.map((s) => s.label), density);
+  const { tailMax } = chunkLimitFor(aiConfig('gen').provider);
+  const p = cardsPrompt(text, count, focus, graphics, part, figures, slides?.map((s) => s.label), density, tailMax);
   return runCards(withSlideImages(p, slides), (!!part && part.n > 1) || !!part?.more || !!part?.gaps?.length, onImagesDropped, signal);
 }
 

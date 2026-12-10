@@ -64,7 +64,6 @@ import {
   askQuestions,
   ensureLesson,
   redoLesson,
-  makePlacement,
   makeProposal,
   makeReview,
   makeStageTest,
@@ -107,7 +106,6 @@ import {
   skillProgress,
   wantsNextIdeas,
   stageReady,
-  suggestsPlacement,
   toggleKnown,
   type Lesson,
   type Skill,
@@ -297,6 +295,9 @@ export default function SkillPage() {
 /** A mini skill is being built (one AI call) – then it opens as a path right away. */
 function MiniBuilder({ skill }: { skill: Skill }) {
   const t = useSkillTask(skill.id + ':mini');
+  useEffect(() => {
+    if (skill.status === 'planning' && !t.busy && !t.error) void buildMini(skill.id);
+  }, [skill.id, skill.status, t.busy, t.error]);
   return (
     <>
       <Link to="/skills" className="btn ghost sm">
@@ -306,7 +307,7 @@ function MiniBuilder({ skill }: { skill: Skill }) {
         <h1>{skill.title}</h1>
         <p className="muted">Mini-Skill: drei kurze Lektionen zum Ausprobieren.</p>
       </header>
-      {(t.busy || !t.error) && <Busy kind="mini" task={t} text="Pip baut deinen Mini-Skill …" />}
+      {(t.busy || !t.error) && <Busy kind="mini" task={t} text="Pip baut deinen Mini-Skill …" bgHint />}
       <Failed error={t.error} retry={() => void buildMini(skill.id)} />
     </>
   );
@@ -383,8 +384,17 @@ function CheckNote({ skillId, set }: { skillId: string; set?: PracticeSet }) {
 }
 
 /** While the AI works: steps, a bar from the usual duration and the time so far (components/AiProgress). */
-function Busy({ text, kind, task }: { text: string; kind: AiKind; task?: { since?: number } }) {
-  return <AiProgress kind={kind} text={text} since={task?.since} />;
+function Busy({ text, kind, task, bgHint = false }: { text: string; kind: AiKind; task?: { since?: number }; bgHint?: boolean }) {
+  return (
+    <>
+      <AiProgress kind={kind} text={text} since={task?.since} />
+      {bgHint && (
+        <p className="muted small" style={{ marginTop: 8 }}>
+          Läuft im Hintergrund weiter – du kannst dich frei in der App bewegen und jederzeit über „KI-Aufträge“ oder „Skills“ hierher zurückkehren.
+        </p>
+      )}
+    </>
+  );
 }
 function Failed({ error, retry }: { error?: string; retry: () => void }) {
   if (!error) return null;
@@ -403,17 +413,21 @@ function Planner({ skill }: { skill: Skill }) {
   const data = useData();
   const navigate = useNavigate();
   const q = useSkillTask(skill.id + ':questions');
-  const pl = useSkillTask(skill.id + ':placement');
   const pr = useSkillTask(skill.id + ':proposal');
-  const [testing, setTesting] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(Boolean(skill.targetDate));
   const questions = skill.plan.questions ?? [];
   const linkedCourse = skill.courseId ? data.courses.find((c) => c.id === skill.courseId) : undefined;
   const linkedWs = linkedCourse ? data.workspaces.find((w) => w.id === linkedCourse.workspaceId) : undefined;
   const answeredCount = questions.filter((_, i) => Boolean(skill.plan.answers?.[i]?.trim())).length;
   const answeredPct = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0;
-  const wantPlacement = suggestsPlacement(skill);
-  const activeStepIdx = testing ? 2 : pr.busy ? 3 : 1;
+  const activeStepIdx = pr.busy ? 2 : 1;
+
+  // Auto-resume question generation if user navigated away/reloaded before questions finished
+  useEffect(() => {
+    if (skill.status === 'planning' && !questions.length && !q.busy && !q.error) {
+      void askQuestions(skill.id);
+    }
+  }, [skill.id, skill.status, questions.length, q.busy, q.error]);
 
   return (
     <>
@@ -447,39 +461,30 @@ function Planner({ skill }: { skill: Skill }) {
       </header>
       <SkillMaterial skill={skill} />
 
-      {!questions.length && (q.busy || !q.error) && <Busy kind="questions" task={q} text="Pip überlegt sich Fragen zu deinem Ziel …" />}
+      {!questions.length && (q.busy || !q.error) && <Busy kind="questions" task={q} text="Pip überlegt sich Fragen zu deinem Ziel …" bgHint />}
       <Failed error={q.error} retry={() => void askQuestions(skill.id)} />
 
       {questions.length > 0 && !skill.stages.length && (
         <ol className="planner-stepper" aria-label="Schritte der Lernpfad-Planung">
           {[
             { n: 1, label: 'Ziel & Kontext' },
-            { n: 2, label: 'Einstufung' },
-            { n: 3, label: 'Lernpfad' },
+            { n: 2, label: 'Lernpfad' },
           ].map((st, idx) => {
             const cls = st.n < activeStepIdx ? 'done' : st.n === activeStepIdx ? 'on' : '';
-            const canGoBack = st.n === 1 && testing && !pr.busy;
             return (
               <li key={st.n} className={cls}>
                 {idx > 0 && <span className={'planner-step-line' + (st.n <= activeStepIdx ? ' done' : '')} aria-hidden="true" />}
-                {canGoBack ? (
-                  <button type="button" className="planner-step-btn" onClick={() => setTesting(false)}>
-                    <span className="planner-step-dot">{st.n < activeStepIdx ? <IconCheck size={11} /> : st.n}</span>
-                    <span>{st.label}</span>
-                  </button>
-                ) : (
-                  <span className="planner-step-label">
-                    <span className="planner-step-dot">{st.n < activeStepIdx ? <IconCheck size={11} /> : st.n}</span>
-                    <span>{st.label}</span>
-                  </span>
-                )}
+                <span className="planner-step-label">
+                  <span className="planner-step-dot">{st.n < activeStepIdx ? <IconCheck size={11} /> : st.n}</span>
+                  <span>{st.label}</span>
+                </span>
               </li>
             );
           })}
         </ol>
       )}
 
-      {questions.length > 0 && !skill.stages.length && !testing && (
+      {questions.length > 0 && !skill.stages.length && (
         <section className={`panel planner-panel${pr.busy ? ' is-planning' : ''}`}>
           {pr.busy ? (
             <div className="planner-busy-view">
@@ -489,7 +494,7 @@ function Planner({ skill }: { skill: Skill }) {
                   {skill.targetLevel + 1}. {skill.levels[skill.targetLevel] ?? ''}
                 </span>
               </div>
-              <Busy kind="proposal" task={pr} text="Pip plant deinen Lernpfad …" />
+              <Busy kind="proposal" task={pr} text="Pip plant deinen Lernpfad …" bgHint />
             </div>
           ) : (
             <>
@@ -557,71 +562,18 @@ function Planner({ skill }: { skill: Skill }) {
               </div>
               <div className="planner-actions-bar">
                 <div className="planner-actions">
-                  {wantPlacement ? (
-                    <>
-                      <button type="button" className="btn primary" onClick={() => (setTesting(true), skill.plan.placement || void makePlacement(skill.id))} disabled={pl.busy || pr.busy}>
-                        <IconSparkle size={15} /> Kurzer Einstufungstest (~2 Min. · empfohlen)
-                      </button>
-                      <button type="button" className="btn outline" onClick={() => void makeProposal(skill.id)} disabled={pr.busy}>
-                        Ohne Test: Lernpfad vorschlagen
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button type="button" className="btn primary" onClick={() => void makeProposal(skill.id)} disabled={pr.busy}>
-                        <IconSparkle size={15} /> Direkt Lernpfad vorschlagen (empfohlen)
-                      </button>
-                      <button type="button" className="btn outline" onClick={() => (setTesting(true), skill.plan.placement || void makePlacement(skill.id))} disabled={pl.busy || pr.busy}>
-                        Trotzdem Einstufungstest (~2 Min.)
-                      </button>
-                    </>
-                  )}
+                  <button type="button" className="btn primary" onClick={() => void makeProposal(skill.id)} disabled={pr.busy}>
+                    <IconSparkle size={15} /> Lernpfad vorschlagen
+                  </button>
                 </div>
                 <p className="muted small planner-note">
-                  {wantPlacement
-                    ? 'Der Einstufungstest (5 kurze Praxis-Aufgaben) zeigt, was du schon sicher kannst – Bekanntes überspringst du danach.'
-                    : 'Ohne Vorwissen startest du am besten direkt am Anfang – den Einstufungstest brauchst du nicht.'}
+                  Pip erstellt anhand deiner Angaben einen passenden Lernpfad, den du danach noch anpassen kannst.
                 </p>
               </div>
             </>
           )}
           <Failed error={pr.error} retry={() => void makeProposal(skill.id)} />
         </section>
-      )}
-
-      {testing && !skill.stages.length && (
-        <>
-          <div className="row-gap" style={{ marginBottom: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => setTesting(false)} disabled={pr.busy}>
-              ‹ Fragen anpassen
-            </button>
-          </div>
-          {pl.busy && <Busy kind="placement" task={pl} text="Pip stellt den Einstufungstest zusammen …" />}
-          <Failed error={pl.error} retry={() => void makePlacement(skill.id)} />
-          {skill.plan.placement && (
-            <div className="practice">
-              <PracticeSetView
-                key={skill.plan.placement.id}
-                set={skill.plan.placement}
-                host={cardHost(
-                  skill,
-                  (i, patch) => updateSkill(skill.id, (s) => ({ plan: { ...s.plan, placement: s.plan.placement && patchSet(s.plan.placement, i, patch) } })),
-                  (patch) => updateSkill(skill.id, (s) => ({ plan: { ...s.plan, placement: s.plan.placement && { ...s.plan.placement, ...patch } } })),
-                )}
-                head={<p className="muted small">Einstufung – löse, was du kannst; überspringe, was du nicht weißt.</p>}
-                onDone={<p className="form-ok">Fertig – jetzt plant Pip deinen Lernpfad.</p>}
-              />
-              <div className="row-gap">
-                <button type="button" className="btn ghost sm" onClick={() => setTesting(false)} disabled={pr.busy}>
-                  ‹ Fragen anpassen
-                </button>
-                <button type="button" className="btn primary" onClick={() => (setTesting(false), void makeProposal(skill.id))} disabled={pr.busy}>
-                  <IconSparkle size={16} /> Fertig – Lernpfad vorschlagen
-                </button>
-              </div>
-            </div>
-          )}
-        </>
       )}
 
       {skill.stages.length > 0 && <Proposal skill={skill} />}

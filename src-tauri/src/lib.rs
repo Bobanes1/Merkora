@@ -13,7 +13,7 @@ use base64::Engine;
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::Mutex;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -429,6 +429,107 @@ fn finish_close(app: AppHandle) {
 #[tauri::command]
 fn set_tray_mode(state: tauri::State<'_, CloseState>, on: bool) {
     state.tray.store(on, Ordering::SeqCst);
+}
+
+// ---------- independent always-on-top floating tool windows (desktop) ----------
+static SERVER_PORT: AtomicU16 = AtomicU16::new(0);
+
+#[cfg(desktop)]
+fn is_valid_tool_id(tool_id: &str) -> bool {
+    matches!(tool_id, "pomodoro" | "todos" | "sounds" | "notes" | "calc")
+}
+
+#[cfg(desktop)]
+fn tool_window_url(tool_id: &str) -> WebviewUrl {
+    if cfg!(debug_assertions) {
+        WebviewUrl::App(format!("popup/{tool_id}").into())
+    } else {
+        let port = SERVER_PORT.load(Ordering::SeqCst);
+        if port > 0 {
+            WebviewUrl::External(format!("http://localhost:{port}/popup/{tool_id}").parse().unwrap())
+        } else {
+            WebviewUrl::App(format!("popup/{tool_id}").into())
+        }
+    }
+}
+
+#[tauri::command]
+fn open_tool_window(app: AppHandle, tool_id: String, title: String, width: f64, height: f64) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        let _ = (app, tool_id, title, width, height);
+        Err("Eigene Tool-Fenster sind nur am Computer verfügbar.".into())
+    }
+    #[cfg(desktop)]
+    {
+        if !is_valid_tool_id(&tool_id) {
+            return Err("Unbekanntes Tool-Fenster.".into());
+        }
+        let label = format!("tool-{tool_id}");
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_always_on_top(true);
+            let _ = w.set_focus();
+            return Ok(());
+        }
+        let mut builder = WebviewWindowBuilder::new(&app, &label, tool_window_url(&tool_id))
+            .title(&title)
+            .inner_size(width.clamp(220.0, 900.0), height.clamp(180.0, 900.0))
+            .min_inner_size(220.0, 200.0)
+            .decorations(false)
+            .always_on_top(true)
+            .resizable(true)
+            .skip_taskbar(true)
+            .disable_drag_drop_handler()
+            .visible(true);
+        if std::env::var("MERKORA_SMOKE").is_ok() {
+            builder = builder.data_directory(storage::data_dir().join("webview-test"));
+        }
+        let w = builder.build().map_err(|e| format!("Tool-Fenster konnte nicht geöffnet werden: {e}"))?;
+        let _ = w.set_always_on_top(true);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn close_tool_window(app: AppHandle, tool_id: String) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        let _ = (app, tool_id);
+        Ok(())
+    }
+    #[cfg(desktop)]
+    {
+        if !is_valid_tool_id(&tool_id) {
+            return Ok(());
+        }
+        let label = format!("tool-{tool_id}");
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.close();
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn set_tool_window_pin(app: AppHandle, tool_id: String, pinned: bool) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        let _ = (app, tool_id, pinned);
+        Ok(())
+    }
+    #[cfg(desktop)]
+    {
+        if !is_valid_tool_id(&tool_id) {
+            return Ok(());
+        }
+        let label = format!("tool-{tool_id}");
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.set_always_on_top(pinned);
+        }
+        Ok(())
+    }
 }
 
 // ---------- backups ----------
@@ -1125,11 +1226,17 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(CloseState::default())
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                     api.prevent_close();
                     begin_close(window.app_handle());
                 }
+                tauri::WindowEvent::Destroyed => {
+                    if let Some(tool_id) = window.label().strip_prefix("tool-") {
+                        let _ = window.app_handle().emit("tool-window-closed", tool_id.to_string());
+                    }
+                }
+                _ => {}
             }
         })
         .manage(OpenFiles(Mutex::new(anki_paths(&std::env::args().collect::<Vec<_>>()))))
@@ -1201,6 +1308,9 @@ pub fn run() {
             sync_folder_media_list,
             sync_folder_media_put,
             sync_folder_media_get,
+            open_tool_window,
+            close_tool_window,
+            set_tool_window_pin,
         ])
         .setup(|app| {
             // Android: learning data and pictures live in the app's own private folder
@@ -1215,7 +1325,10 @@ pub fn run() {
                 WebviewUrl::App("dashboard".into())
             } else {
                 match server::start(&handle) {
-                    Some(port) => WebviewUrl::External(format!("http://localhost:{port}/dashboard").parse().unwrap()),
+                    Some(port) => {
+                        SERVER_PORT.store(port, Ordering::SeqCst);
+                        WebviewUrl::External(format!("http://localhost:{port}/dashboard").parse().unwrap())
+                    }
                     None => WebviewUrl::App("dashboard".into()),
                 }
             };

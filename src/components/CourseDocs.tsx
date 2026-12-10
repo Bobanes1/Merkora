@@ -1,8 +1,8 @@
 import { Suspense, lazy, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { hasKey } from '../lib/ai';
+import { aiConfig, hasKey } from '../lib/ai';
 import type { CardDensity } from '../lib/cardCount';
-import { splitMaterial } from '../lib/chunks';
+import { chunkLimitFor, splitMaterial } from '../lib/chunks';
 import { estimate } from '../lib/costs';
 import { combineMaterialsText, fileSize, stemOfName, unifiedCourseMaterials, type ModuleMaterialItem } from '../lib/courseDocs';
 import { addCourseTextNote, linkExistingFilesToDeck, materialAsDeckFile, uploadCourseFiles } from '../lib/deckFiles';
@@ -203,6 +203,7 @@ export function CourseDocs({ course }: { course: Course }) {
       <LocalFoldersPanel
         mode="materials"
         courseId={course.id}
+        existingMaterials={items}
         onImportFiles={handleFiles}
         onOpenAsHomework={openLocalAsHomework}
       />
@@ -394,11 +395,12 @@ function CourseDecksChoiceModal({
   const folders = course.folders ?? [];
   const graphics = data.settings.cardGraphics !== false;
 
+  const { partSize, tailMax } = chunkLimitFor(aiConfig('gen').provider);
   const est = useMemo(() => {
     if (!aiReady || mode !== 'per-file') return null;
-    const allLengths = withText.flatMap((it) => splitMaterial([{ name: it.name, text: it.text }]).map((p) => p.text.length));
+    const allLengths = withText.flatMap((it) => splitMaterial([{ name: it.name, text: it.text }], partSize, tailMax).map((p) => p.text.length));
     return estimate.cardsParts(allLengths, allLengths.map(() => 0), graphics, 1600, [], density);
-  }, [aiReady, mode, withText, graphics, density]);
+  }, [aiReady, mode, withText, graphics, density, partSize, tailMax]);
 
   const startPerFileAi = () => {
     let created = 0;
@@ -410,7 +412,7 @@ function CourseDecksChoiceModal({
       const df = materialAsDeckFile(it);
       if (df) linkExistingFilesToDeck(deck.id, [df]);
       const fresh = getState().data.decks.find((d) => d.id === deck.id)!;
-      const parts = splitMaterial([{ name: it.name, text: it.text }]);
+      const parts = splitMaterial([{ name: it.name, text: it.text }], partSize, tailMax);
       startCardJobs(
         fresh,
         parts.map((p) => p.text),

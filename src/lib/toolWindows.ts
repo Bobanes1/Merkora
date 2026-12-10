@@ -1,17 +1,27 @@
 /**
- * Floating popup window state for Merkora Tools (Pomodoro, To-do-Liste).
- * Shared across the sidebar toolbar, /tools page, and global ToolWindows overlay.
+ * Floating popup window state for Merkora Tools (Pomodoro, To-do-Liste, Klänge, Notizen, Rechner).
+ * Shared across the sidebar toolbar, /tools page, global ToolWindows overlay, and Desktop native OS windows.
  */
 import { useSyncExternalStore } from 'react';
+import { closeDesktopToolWindow, inTauri, isAndroid, onDesktopToolWindowClosed, openDesktopToolWindow } from './desktop';
 
 export type ToolWindowId = 'pomodoro' | 'todos' | 'sounds' | 'notes' | 'calc';
 
 export type ToolWindowState = {
   open: boolean;
   minimized: boolean;
+  detached?: boolean;
   z: number;
   x?: number;
   y?: number;
+};
+
+export const TOOL_WINDOW_META: Record<ToolWindowId, { title: string; width: number; height: number }> = {
+  pomodoro: { title: 'Pomodoro-Timer', width: 268, height: 330 },
+  todos: { title: 'To-do-Liste', width: 390, height: 520 },
+  sounds: { title: 'Lern-Klänge', width: 336, height: 440 },
+  notes: { title: 'Notizblock', width: 360, height: 480 },
+  calc: { title: 'Rechner & Einheiten', width: 330, height: 470 },
 };
 
 type WindowsMap = Record<ToolWindowId, ToolWindowState>;
@@ -31,15 +41,41 @@ const emit = () => {
   listeners.forEach((l) => l());
 };
 
+const useNativeToolWindows = () => typeof window !== 'undefined' && inTauri && !isAndroid;
+
+if (typeof window !== 'undefined' && inTauri && !isAndroid) {
+  void onDesktopToolWindowClosed((toolId) => {
+    if (!(toolId in state)) return;
+    const id = toolId as ToolWindowId;
+    if (!state[id].open && !state[id].detached) return;
+    state = { ...state, [id]: { ...state[id], open: false, minimized: false, detached: false } };
+    emit();
+  });
+}
+
 export const toolWindows = {
   open(id: ToolWindowId) {
     zCounter++;
+    if (useNativeToolWindows()) {
+      const meta = TOOL_WINDOW_META[id];
+      state = { ...state, [id]: { ...state[id], open: true, minimized: false, detached: true, z: zCounter } };
+      emit();
+      void openDesktopToolWindow(id, meta.title, meta.width, meta.height).catch(() => {
+        // Fallback to in-app overlay if native window creation fails
+        state = { ...state, [id]: { ...state[id], open: true, minimized: false, detached: false, z: zCounter } };
+        emit();
+      });
+      return;
+    }
     state = { ...state, [id]: { ...state[id], open: true, minimized: false, z: zCounter } };
     emit();
   },
   close(id: ToolWindowId) {
-    if (!state[id].open) return;
-    state = { ...state, [id]: { ...state[id], open: false, minimized: false } };
+    if (useNativeToolWindows()) {
+      void closeDesktopToolWindow(id);
+    }
+    if (!state[id].open && !state[id].detached) return;
+    state = { ...state, [id]: { ...state[id], open: false, minimized: false, detached: false } };
     emit();
   },
   toggle(id: ToolWindowId) {

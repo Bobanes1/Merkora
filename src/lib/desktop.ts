@@ -352,6 +352,30 @@ export async function onGlobalQuickCapture(cb: () => void): Promise<() => void> 
   return listen('global-quick-capture', () => cb());
 }
 
+// ---------- floating OS tool popups (desktop only) ----------
+export async function openDesktopToolWindow(toolId: string, title: string, width: number, height: number): Promise<void> {
+  if (!inTauri || isAndroid) return;
+  await invoke<void>('open_tool_window', { toolId, title, width, height });
+}
+
+export async function closeDesktopToolWindow(toolId: string): Promise<void> {
+  if (!inTauri || isAndroid) return;
+  await invoke<void>('close_tool_window', { toolId }).catch(() => undefined);
+}
+
+export async function setDesktopToolWindowPin(toolId: string, pinned: boolean): Promise<void> {
+  if (!inTauri || isAndroid) return;
+  await invoke<void>('set_tool_window_pin', { toolId, pinned }).catch(() => undefined);
+}
+
+export async function onDesktopToolWindowClosed(cb: (toolId: string) => void): Promise<() => void> {
+  if (!inTauri || isAndroid) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<string>('tool-window-closed', (e) => {
+    if (typeof e.payload === 'string') cb(e.payload);
+  });
+}
+
 // ---------- LAN / QR sync ----------
 export type LanSyncInfo = {
   url: string;

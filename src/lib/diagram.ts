@@ -38,6 +38,7 @@ type DiagramBase =
   | { type: 'cycle'; title?: string; steps: string[]; highlight?: string }
   | { type: 'hierarchy'; title?: string; root: string; children: { label: string; children?: string[] }[]; highlight?: string }
   | { type: 'compare'; title?: string; columns: { title: string; items: string[]; icon?: string }[] }
+  | { type: 'table'; title?: string; headers: string[]; rows: string[][] }
   | { type: 'timeline'; title?: string; events: { when: string; label: string }[] }
   | { type: 'concept'; title?: string; center: string; branches: string[]; highlight?: string }
   | { type: 'matrix'; title?: string; x: string; y: string; cells: string[] }
@@ -174,6 +175,8 @@ function boxLabels(d: DiagramBase): string[] {
       return [d.root, ...d.children.flatMap((c) => [c.label, ...(c.children ?? [])])];
     case 'compare':
       return d.columns.map((c) => c.title);
+    case 'table':
+      return [...d.headers, ...d.rows.flat()];
     case 'matrix':
       return d.cells;
     case 'model':
@@ -208,7 +211,8 @@ const TYPE_ALIASES: Record<string, string> = {
   process: 'flow', ablauf: 'flow', prozess: 'flow', steps: 'flow', sequence: 'flow', flowchart: 'flow',
   kreislauf: 'cycle', zyklus: 'cycle', loop: 'cycle',
   tree: 'hierarchy', gliederung: 'hierarchy', baum: 'hierarchy',
-  comparison: 'compare', vergleich: 'compare', table: 'compare', tabelle: 'compare',
+  comparison: 'compare', vergleich: 'compare',
+  table: 'table', tabelle: 'table', datentabelle: 'table', dataframe: 'table', 'data-frame': 'table', grid: 'table',
   zeitstrahl: 'timeline', zeitleiste: 'timeline',
   begriff: 'concept', merkmale: 'concept',
   quadrant: 'matrix', vierfeldertafel: 'matrix', swot: 'matrix',
@@ -383,6 +387,27 @@ function parseBase(raw: unknown): DiagramBase | null {
         .slice(0, 3);
       if (columns.length < 2) return null;
       return { type: 'compare', title, columns };
+    }
+    case 'table': {
+      const rawCols = Array.isArray(r.headers) ? r.headers : Array.isArray(r.columns) ? r.columns : Array.isArray(r.cols) ? r.cols : [];
+      const headers = rawCols.map((c) => str(typeof c === 'string' ? c : (c as { title?: unknown; label?: unknown })?.title ?? (c as { label?: unknown })?.label, 32)).filter(Boolean).slice(0, 6);
+      if (headers.length < 2) return null;
+      const rawRows = Array.isArray(r.rows) ? r.rows : [];
+      const rows = rawRows
+        .map((row) => {
+          if (Array.isArray(row)) {
+            return headers.map((_, ci) => str(row[ci] ?? '', 72));
+          }
+          if (row && typeof row === 'object') {
+            const obj = row as Record<string, unknown>;
+            return headers.map((h) => str(obj[h] ?? obj[h.toLowerCase()] ?? '', 72));
+          }
+          return null;
+        })
+        .filter((row): row is string[] => !!row && row.some((cell) => cell.length > 0))
+        .slice(0, 8);
+      if (!rows.length) return null;
+      return { type: 'table', title, headers, rows };
     }
     case 'timeline': {
       const events = (Array.isArray(r.events) ? r.events : [])
@@ -897,9 +922,11 @@ export type Box = {
   icon?: string;
   /** optional small circular step badge drawn on the top-left corner */
   badge?: string;
+  /** 0-based step index for step-by-step tag/connector reveal */
+  step?: number;
 };
 const ICON_KINDS = new Set<Box['kind']>(['node', 'accent', 'node2', 'accent2', 'soft', 'text', 'textOn']);
-export type Line = { pts: [number, number][]; arrow?: boolean; dashed?: boolean; curve?: boolean; both?: boolean; tone?: number; muted?: boolean; width?: number; quad?: [number, number]; dotStart?: boolean };
+export type Line = { pts: [number, number][]; arrow?: boolean; dashed?: boolean; curve?: boolean; both?: boolean; tone?: number; muted?: boolean; width?: number; quad?: [number, number]; dotStart?: boolean; step?: number };
 /** Filled areas behind everything (Venn circles, pyramid steps), in colour `hue` (1–5). */
 export type Area = { circle?: [number, number, number]; poly?: [number, number][]; fill: 'node' | 'accent' | 'soft'; hue?: number };
 /** Illustrated motif or circular badge placed inside a visual diagram (forces, scene, callout, layers, flow, compare, cycle). */
@@ -978,6 +1005,17 @@ export type Layout = {
     legendX: number;
     legendW: number;
     slices: { a0: number; a1: number; pct: number; labelLines: string[]; ly: number; lh: number; tone: number }[];
+  };
+  tableSlot?: {
+    x: number;
+    y: number;
+    w: number;
+    totalH: number;
+    headerH: number;
+    colWidths: number[];
+    headersWrapped: string[][];
+    rowsWrapped: string[][][];
+    rowHeights: number[];
   };
   fs: number;
 };
@@ -1305,6 +1343,9 @@ function layoutModel(d: Extract<Diagram, { type: 'model' }>, top: number, boxes:
   return bottom;
 }
 
+const isMatrixYTopDown = (label: string) =>
+  /\boben\b.*\bunten\b|\btop\b.*\bbottom\b|\bzeilen?\b|\bvon\s+oben\b/i.test(label);
+
 const NODE_KINDS = (hl: boolean, i: number, highlightIndex: number): Box['kind'] => (hl ? (i === highlightIndex ? 'accent' : 'node') : i === 0 ? 'accent' : 'node');
 
 export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
@@ -1323,6 +1364,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
   let timelineSlot: Layout['timelineSlot'];
   let barsSlot: Layout['barsSlot'];
   let pieSlot: Layout['pieSlot'];
+  let tableSlot: Layout['tableSlot'];
   let y = PAD;
   if (d.title) {
     const tl = wrap(d.title, W - 2 * PAD, 17);
@@ -1338,7 +1380,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const hasArt = n <= 6 && matched.some(Boolean);
     const stagePad = hasArt ? 0 : 12;
     const flowInner = inner - 2 * stagePad;
-    const gap = hasArt ? 24 : 26;
+    const gap = cols <= 3 ? 34 : 30;
     const bw = (flowInner - (cols - 1) * gap) / cols;
     const artH = hasArt ? (cols <= 3 ? 54 : 46) : 0;
     const artW = hasArt ? Math.min(bw - 12, cols <= 3 ? 86 : 72) : 0;
@@ -1391,7 +1433,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       const arrowTone = b.tone ?? hueOf(i);
       const arrowW = hasArt ? 2.6 : 2.2;
       if (nb.y === b.y) {
-        lines.push({ pts: [[b.x + b.w + 4, b.y + b.h / 2], [nb.x - 6, nb.y + nb.h / 2]], arrow: true, tone: arrowTone, width: arrowW });
+        lines.push({ pts: [[b.x + b.w + 3, b.y + b.h / 2], [nb.x - 3, nb.y + nb.h / 2]], arrow: true, tone: arrowTone, width: arrowW, step: i + 1 });
       } else {
         const midY = b.y + b.h + 20;
         lines.push({
@@ -1399,11 +1441,12 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
             [b.x + b.w / 2, b.y + b.h + 4],
             [b.x + b.w / 2, midY],
             [nb.x + nb.w / 2, midY],
-            [nb.x + nb.w / 2, nb.y - (hasArt ? artH + 16 : 6)],
+            [nb.x + nb.w / 2, nb.y - (hasArt ? artH + 14 : 4)],
           ],
           arrow: true,
           tone: arrowTone,
           width: arrowW,
+          step: i + 1,
         });
       }
     });
@@ -1459,7 +1502,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       if (centerArt && R >= 110 && rY >= 70) {
         art.push({ icon: centerArt, subject: d.title, x: cx - 44, y: cy - 30, w: 88, h: 60, tone: 1 });
       }
-      nodes.forEach((b, i) => lines.push({ ...connect(b, nodes[(i + 1) % n]), curve: true, tone: b.tone ?? hueOf(i) }));
+      nodes.forEach((b, i) => lines.push({ ...connect(b, nodes[(i + 1) % n]), curve: true, tone: b.tone ?? hueOf(i), step: i < n - 1 ? i + 1 : n - 1 }));
     }
     y = cy + rY + bh / 2;
   } else if (d.type === 'hierarchy') {
@@ -1604,11 +1647,39 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     const x0 = PAD + lab + 10;
     cl.forEach((l, i) => boxes.push({ x: x0 + (i % 2) * (cw + 6), y: y + Math.floor(i / 2) * (chh + 6), w: cw - 3, h: chh, lines: l, kind: 'node', tone: hueOf(i) }));
     const gridH = 2 * chh + 6;
-    lines.push({ pts: [[x0 - 8, y + gridH], [x0 - 8, y - 4]], arrow: true });
+    const yDown = isMatrixYTopDown(d.y);
+    lines.push({
+      pts: yDown ? [[x0 - 8, y - 2], [x0 - 8, y + gridH + 2]] : [[x0 - 8, y + gridH], [x0 - 8, y - 4]],
+      arrow: true,
+    });
     lines.push({ pts: [[x0 - 8, y + gridH + 8], [W - PAD, y + gridH + 8]], arrow: true });
     boxes.push({ x: PAD, y, w: lab, h: gridH, lines: [d.y], kind: 'label' }); // drawn rotated
     boxes.push({ x: x0, y: y + gridH + 14, w: W - PAD - x0, h: 20, lines: [d.x], kind: 'label' });
     y += gridH + 34;
+  } else if (d.type === 'table') {
+    const ncols = d.headers.length;
+    const colWeights = d.headers.map((h, ci) => {
+      const maxLen = Math.max(h.length + 2, ...d.rows.map((r) => (r[ci] ?? '').length));
+      return Math.max(6, Math.min(28, maxLen));
+    });
+    const sumW = colWeights.reduce((a, b) => a + b, 0) || ncols;
+    const minColW = Math.min(72, Math.floor((inner * 0.72) / ncols));
+    const remW = Math.max(0, inner - minColW * ncols);
+    const colWidths = colWeights.map((wt) => minColW + (remW * wt) / sumW);
+    const cellPadX = 16;
+    const headersWrapped = d.headers.map((h, ci) => wrap(h, Math.max(32, colWidths[ci] - cellPadX), 13, 2));
+    const headerLines = Math.max(1, ...headersWrapped.map((ls) => ls.length));
+    const headerH = headerLines * 17 + 16;
+    const rowsWrapped = d.rows.map((row) =>
+      d.headers.map((_, ci) => wrap(row[ci] ?? '', Math.max(32, colWidths[ci] - cellPadX), 12.5, 3)),
+    );
+    const rowHeights = rowsWrapped.map((rCols) => {
+      const mx = Math.max(1, ...rCols.map((ls) => ls.length));
+      return mx * 16.5 + 14;
+    });
+    const totalH = headerH + rowHeights.reduce((a, b) => a + b, 0);
+    tableSlot = { x: PAD, y, w: inner, totalH, headerH, colWidths, headersWrapped, rowsWrapped, rowHeights };
+    y += totalH + 6;
   } else if (d.type === 'axes') {
     const plotH = 230;
     const x0 = PAD + 30, y0 = y + 26 + plotH, x1 = W - PAD - 10, y1 = y + 26;
@@ -2048,7 +2119,8 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       return nd;
     };
     const root = build(d.question, 0, d.yes, d.no);
-    const mark = (nd: N, no: boolean) => ((nd.no = no), nd.kids.forEach((k) => mark(k.n, no || !k.yes)));
+    // Semantic coloring: every "Ja" branch stays teal (tone 1), every "Nein" branch stays berry (tone 2)
+    const mark = (nd: N, no: boolean) => ((nd.no = no), nd.kids.forEach((k) => mark(k.n, !k.yes)));
     mark(root, false);
     const cols = root.leaves, gap = 14;
     const cw = (inner - (cols - 1) * gap) / cols;
@@ -2060,10 +2132,11 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     NF = nodeFont(all.filter(isQ).map((nd) => ({ text: nd.text, w: widthOf(nd) - 16 - iw(nd.text) })));
     const label = (nd: N) => wrap(nd.text, widthOf(nd) - 16 - iw(nd.text), isQ(nd) ? NF : 13, 3);
     const depthH = [0, 1, 2].map((dp) => Math.max(0, ...all.filter((nd) => nd.depth === dp).map((nd) => (isQ(nd) ? boxH(label(nd)) : label(nd).length * 17 + 16))));
-    const rowGap = 56;
+    const rowGap = 66;
     const rowY = [y, y + depthH[0] + rowGap, y + depthH[0] + depthH[1] + 2 * rowGap];
     const place = new Map<N, Box>();
-    for (const nd of all) {
+    const stepOfNode = new Map<N, number>();
+    for (const [idx, nd] of all.entries()) {
       const span = nd.leaves * cw + (nd.leaves - 1) * gap;
       const cx = PAD + nd.leaf0 * (cw + gap) + span / 2;
       const w = widthOf(nd);
@@ -2071,6 +2144,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       const h = isQ(nd) ? boxH(ls) : ls.length * 17 + 16;
       const b: Box = { x: cx - w / 2, y: rowY[nd.depth], w, h, lines: ls, kind: nd.depth === 0 ? 'accent' : isQ(nd) ? 'node' : 'soft', ...(isQ(nd) ? {} : { fs: 13 }), ...(nd.no ? { tone: 2 } : {}) };
       place.set(nd, b);
+      stepOfNode.set(nd, idx);
       boxes.push(b);
       y = Math.max(y, b.y + b.h);
     }
@@ -2078,9 +2152,10 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       const p = place.get(nd)!;
       for (const { n: c, yes } of nd.kids) {
         const b = place.get(c)!;
-        const px = p.x + p.w / 2, cx = b.x + b.w / 2, midY = p.y + p.h + 18;
-        lines.push({ pts: [[px, p.y + p.h + 2], [px, midY], [cx, midY], [cx, b.y - 6]], arrow: true, ...(c.no ? { tone: 2 } : {}) });
-        boxes.push({ ...tag(yes ? 'Ja' : 'Nein', cx, (midY + b.y - 6) / 2 + 2, 60), ...(c.no ? { tone: 2 } : {}) });
+        const cStep = stepOfNode.get(c);
+        const px = p.x + p.w / 2, cx = b.x + b.w / 2, midY = p.y + p.h + 16;
+        lines.push({ pts: [[px, p.y + p.h + 2], [px, midY], [cx, midY], [cx, b.y - 3]], arrow: true, ...(c.no ? { tone: 2 } : {}), ...(cStep !== undefined ? { step: cStep } : {}) });
+        boxes.push({ ...tag(yes ? 'Ja' : 'Nein', cx, midY + 18, 60), ...(c.no ? { tone: 2 } : {}), ...(cStep !== undefined ? { step: cStep } : {}) });
       }
     }
   } else if (d.type === 'forces') {
@@ -2471,6 +2546,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     ...(timelineSlot ? { timelineSlot } : {}),
     ...(barsSlot ? { barsSlot } : {}),
     ...(pieSlot ? { pieSlot } : {}),
+    ...(tableSlot ? { tableSlot } : {}),
     fs: NF,
   };
 }
@@ -2593,9 +2669,13 @@ export function hideLabel(d: Diagram, i: number): { label: string; front: Diagra
   return { label: labels[i], front: { hide: i }, back: { reveal: i } };
 }
 
+function isStepBox(b: Box, bi: number, d: Diagram): boolean {
+  return !!b.lines.length && b.kind !== 'tag' && !(d.title && bi === 0 && b.kind === 'bold');
+}
+
 /** How many text boxes a graphic has (the steps when it is built up). */
 export function diagramBoxCount(d: Diagram): number {
-  return layoutDiagram(d).boxes.filter((b) => b.lines.length).length;
+  return layoutDiagram(d).boxes.filter((b, bi) => isStepBox(b, bi, d)).length;
 }
 
 /** Graphics that read best when they appear box by box. */
@@ -2615,12 +2695,40 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
   const id = 'dg' + (p.tones[0].line + p.tones[1].line + (p.bg ?? '')).replace(/[^0-9a-z]/gi, '');
   const tn = (h?: number) => p.tones[(Math.max(1, h ?? 1) - 1) % p.tones.length];
   const out: string[] = [];
-  const marker = (name: string, color: string, sz = 8, refX = 9) =>
-    `<marker id="${id}-${name}" viewBox="0 0 10 10" refX="${refX}" refY="5" markerWidth="${sz}" markerHeight="${sz}" orient="auto-start-reverse"><path d="M0 1.2 L10 5 L0 8.8 z" fill="${color}"/></marker>`;
+  const marker = (name: string, color: string, mw = 10, mh = 8) =>
+    `<marker id="${id}-${name}" viewBox="0 0 10 8" refX="2.4" refY="4" markerWidth="${mw}" markerHeight="${mh}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0.4 0.8 L9.6 4 L0.4 7.2 L2.4 4 z" fill="${color}"/></marker>`;
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg"${anim ? ` class="dg-animated dg-type-${d.type}"` : ''} viewBox="0 0 ${L.width} ${L.height}" width="${L.width}" height="${L.height}" font-family="Manrope, Arial, sans-serif" role="img">`,
-    `<defs>${p.tones.map((t, i) => marker('a' + (i + 1), t.line) + marker('b' + (i + 1), t.line, 5.5, 7.5)).join('')}${marker('m', p.muted)}<filter id="${id}-s" x="-10%" y="-10%" width="120%" height="150%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="${p.shadow}"/></filter>${L.waveSlot ? `<clipPath id="${id}-wc"><rect x="${r1(L.waveSlot.x0)}" y="${r1(L.waveSlot.y1)}" width="${r1(L.waveSlot.x1 - L.waveSlot.x0)}" height="${r1(L.waveSlot.y0 - L.waveSlot.y1)}"/></clipPath>` : ''}${L.numberlineSlot || L.timelineSlot ? `<linearGradient id="${id}-nlg" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="${p.tones[0].line}"/><stop offset="55%" stop-color="${p.tones[3].line}"/><stop offset="100%" stop-color="${p.tones[4].line}"/></linearGradient>` : ''}</defs>`,
+    `<defs>${p.tones.map((t, i) => marker('a' + (i + 1), t.line) + marker('b' + (i + 1), t.line, 13, 10.4)).join('')}${marker('m', p.muted)}<filter id="${id}-s" x="-10%" y="-10%" width="120%" height="150%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="${p.shadow}"/></filter>${L.waveSlot ? `<clipPath id="${id}-wc"><rect x="${r1(L.waveSlot.x0)}" y="${r1(L.waveSlot.y1)}" width="${r1(L.waveSlot.x1 - L.waveSlot.x0)}" height="${r1(L.waveSlot.y0 - L.waveSlot.y1)}"/></clipPath>` : ''}${L.tableSlot ? `<clipPath id="${id}-tc"><rect x="${r1(L.tableSlot.x)}" y="${r1(L.tableSlot.y)}" width="${r1(L.tableSlot.w)}" height="${r1(L.tableSlot.totalH)}" rx="12"/></clipPath>` : ''}${L.numberlineSlot || L.timelineSlot ? `<linearGradient id="${id}-nlg" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="${p.tones[0].line}"/><stop offset="55%" stop-color="${p.tones[3].line}"/><stop offset="100%" stop-color="${p.tones[4].line}"/></linearGradient>` : ''}</defs>`,
   );
+  const stepBoxList = view?.upto !== undefined
+    ? L.boxes.map((b, bi) => (isStepBox(b, bi, d) ? b : null)).filter((b): b is Box => b !== null)
+    : [];
+  const AXIS_DIAGRAMS = new Set<Diagram['type']>(['plot', 'axes', 'matrix', 'bars', 'timeline', 'numberline', 'balance', 'wave']);
+  const nearestStepIdx = (pt: [number, number]): number | undefined => {
+    let best = Infinity;
+    let bestIdx: number | undefined;
+    for (let i = 0; i < stepBoxList.length; i++) {
+      const b = stepBoxList[i];
+      const cx = Math.max(b.x, Math.min(pt[0], b.x + b.w));
+      const cy = Math.max(b.y, Math.min(pt[1], b.y + b.h));
+      const dist = Math.hypot(pt[0] - cx, pt[1] - cy);
+      if (dist < best) {
+        best = dist;
+        bestIdx = i;
+      }
+    }
+    return best <= 90 ? bestIdx : undefined;
+  };
+  const lineRevealStep = (l: Line): number | undefined => {
+    if (view?.upto === undefined) return undefined;
+    if (l.step !== undefined) return l.step;
+    if (AXIS_DIAGRAMS.has(d.type) || !l.pts.length || !stepBoxList.length) return undefined;
+    const s = nearestStepIdx(l.pts[0]);
+    const e = nearestStepIdx(l.pts[l.pts.length - 1]);
+    if (s === undefined && e === undefined) return undefined;
+    return Math.max(s ?? 0, e ?? 0);
+  };
   if (p.bg) out.push(`<rect width="100%" height="100%" fill="${p.bg}"/>`);
   let areaIdx = 0;
   for (const a of L.areas) {
@@ -2779,6 +2887,50 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
     out.push(`<text x="${r1(cx)}" y="${r1(cy)}" font-size="14" font-weight="800" fill="${p.muted}" text-anchor="middle" dominant-baseline="central">${esc(centerLabel)}</text>`);
     out.push(`</g>`);
   }
+  if (L.tableSlot) {
+    const ts = L.tableSlot;
+    const t0 = tn(1);
+    out.push(`<g class="dg-table"${anim ? ' style="animation-delay:0.06s"' : ''}>`);
+    out.push(`<rect x="${r1(ts.x)}" y="${r1(ts.y)}" width="${r1(ts.w)}" height="${r1(ts.totalH)}" rx="12" fill="${t0.node}" stroke="${t0.stroke}" stroke-opacity="0.7" stroke-width="1.4" filter="url(#${id}-s)"/>`);
+    out.push(`<g clip-path="url(#${id}-tc)">`);
+    out.push(`<rect x="${r1(ts.x)}" y="${r1(ts.y)}" width="${r1(ts.w)}" height="${r1(ts.headerH)}" fill="${t0.soft}"/>`);
+    let cx = ts.x;
+    ts.colWidths.forEach((cw, ci) => {
+      const colTone = tn((ci % 5) + 1);
+      out.push(`<rect x="${r1(cx + 8)}" y="${r1(ts.y + ts.headerH - 2.5)}" width="${r1(Math.max(12, cw - 16))}" height="2.5" rx="1.2" fill="${colTone.line}" fill-opacity="0.78"/>`);
+      const ls = ts.headersWrapped[ci];
+      const topY = ts.y + ts.headerH / 2 - ((ls.length - 1) * 17) / 2;
+      const spans = ls.map((ln, li) => `<tspan x="${r1(cx + 10)}" y="${r1(topY + li * 17)}">${esc(ln)}</tspan>`).join('');
+      out.push(`<text font-size="13" font-weight="700" fill="${p.text}" text-anchor="start" dominant-baseline="middle">${spans}</text>`);
+      if (ci > 0) {
+        out.push(`<line x1="${r1(cx)}" y1="${r1(ts.y)}" x2="${r1(cx)}" y2="${r1(ts.y + ts.totalH)}" stroke="${t0.stroke}" stroke-opacity="0.28" stroke-width="1"/>`);
+      }
+      cx += cw;
+    });
+    out.push(`<line x1="${r1(ts.x)}" y1="${r1(ts.y + ts.headerH)}" x2="${r1(ts.x + ts.w)}" y2="${r1(ts.y + ts.headerH)}" stroke="${t0.line}" stroke-opacity="0.55" stroke-width="1.3"/>`);
+    let ry = ts.y + ts.headerH;
+    ts.rowsWrapped.forEach((rCols, ri) => {
+      const rh = ts.rowHeights[ri];
+      if (ri % 2 === 1) {
+        out.push(`<rect x="${r1(ts.x)}" y="${r1(ry)}" width="${r1(ts.w)}" height="${r1(rh)}" fill="${t0.soft}" fill-opacity="0.34"/>`);
+      }
+      if (ri > 0) {
+        out.push(`<line x1="${r1(ts.x)}" y1="${r1(ry)}" x2="${r1(ts.x + ts.w)}" y2="${r1(ry)}" stroke="${t0.stroke}" stroke-opacity="0.24" stroke-width="1"/>`);
+      }
+      let rcx = ts.x;
+      rCols.forEach((ls, ci) => {
+        const cw = ts.colWidths[ci];
+        if (ls.length) {
+          const topY = ry + rh / 2 - ((ls.length - 1) * 16.5) / 2;
+          const spans = ls.map((ln, li) => `<tspan x="${r1(rcx + 10)}" y="${r1(topY + li * 16.5)}">${esc(ln)}</tspan>`).join('');
+          out.push(`<text font-size="12.5" font-weight="${ci === 0 ? 600 : 500}" fill="${p.text}" text-anchor="start" dominant-baseline="middle">${spans}</text>`);
+        }
+        rcx += cw;
+      });
+      ry += rh;
+    });
+    out.push(`</g></g>`);
+  }
   if (L.waveSlot) {
     const { x0, x1, y0, y1, waves, showLength, showAmp } = L.waveSlot;
     const plotW = x1 - x0;
@@ -2903,6 +3055,50 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
     out.push(`<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(rIn - 2)}" fill="${p.tones[0].soft}" fill-opacity="0.55"/>`);
     out.push(`<text x="${r1(cx)}" y="${r1(cy)}" font-size="14" font-weight="800" fill="${p.muted}" text-anchor="middle" dominant-baseline="central">${esc(centerLabel)}</text>`);
     out.push(`</g>`);
+  }
+  if (L.tableSlot) {
+    const ts = L.tableSlot;
+    const t0 = tn(1);
+    out.push(`<g class="dg-table"${anim ? ' style="animation-delay:0.06s"' : ''}>`);
+    out.push(`<rect x="${r1(ts.x)}" y="${r1(ts.y)}" width="${r1(ts.w)}" height="${r1(ts.totalH)}" rx="12" fill="${t0.node}" stroke="${t0.stroke}" stroke-opacity="0.7" stroke-width="1.4" filter="url(#${id}-s)"/>`);
+    out.push(`<g clip-path="url(#${id}-tc)">`);
+    out.push(`<rect x="${r1(ts.x)}" y="${r1(ts.y)}" width="${r1(ts.w)}" height="${r1(ts.headerH)}" fill="${t0.soft}"/>`);
+    let cx = ts.x;
+    ts.colWidths.forEach((cw, ci) => {
+      const colTone = tn((ci % 5) + 1);
+      out.push(`<rect x="${r1(cx + 8)}" y="${r1(ts.y + ts.headerH - 2.5)}" width="${r1(Math.max(12, cw - 16))}" height="2.5" rx="1.2" fill="${colTone.line}" fill-opacity="0.78"/>`);
+      const ls = ts.headersWrapped[ci];
+      const topY = ts.y + ts.headerH / 2 - ((ls.length - 1) * 17) / 2;
+      const spans = ls.map((ln, li) => `<tspan x="${r1(cx + 10)}" y="${r1(topY + li * 17)}">${esc(ln)}</tspan>`).join('');
+      out.push(`<text font-size="13" font-weight="700" fill="${p.text}" text-anchor="start" dominant-baseline="middle">${spans}</text>`);
+      if (ci > 0) {
+        out.push(`<line x1="${r1(cx)}" y1="${r1(ts.y)}" x2="${r1(cx)}" y2="${r1(ts.y + ts.totalH)}" stroke="${t0.stroke}" stroke-opacity="0.28" stroke-width="1"/>`);
+      }
+      cx += cw;
+    });
+    out.push(`<line x1="${r1(ts.x)}" y1="${r1(ts.y + ts.headerH)}" x2="${r1(ts.x + ts.w)}" y2="${r1(ts.y + ts.headerH)}" stroke="${t0.line}" stroke-opacity="0.55" stroke-width="1.3"/>`);
+    let ry = ts.y + ts.headerH;
+    ts.rowsWrapped.forEach((rCols, ri) => {
+      const rh = ts.rowHeights[ri];
+      if (ri % 2 === 1) {
+        out.push(`<rect x="${r1(ts.x)}" y="${r1(ry)}" width="${r1(ts.w)}" height="${r1(rh)}" fill="${t0.soft}" fill-opacity="0.34"/>`);
+      }
+      if (ri > 0) {
+        out.push(`<line x1="${r1(ts.x)}" y1="${r1(ry)}" x2="${r1(ts.x + ts.w)}" y2="${r1(ry)}" stroke="${t0.stroke}" stroke-opacity="0.24" stroke-width="1"/>`);
+      }
+      let rcx = ts.x;
+      rCols.forEach((ls, ci) => {
+        const cw = ts.colWidths[ci];
+        if (ls.length) {
+          const topY = ry + rh / 2 - ((ls.length - 1) * 16.5) / 2;
+          const spans = ls.map((ln, li) => `<tspan x="${r1(rcx + 10)}" y="${r1(topY + li * 16.5)}">${esc(ln)}</tspan>`).join('');
+          out.push(`<text font-size="12.5" font-weight="${ci === 0 ? 600 : 500}" fill="${p.text}" text-anchor="start" dominant-baseline="middle">${spans}</text>`);
+        }
+        rcx += cw;
+      });
+      ry += rh;
+    });
+    out.push(`</g></g>`);
   }
   if (L.balanceSlot) {
     const { cx, y: by, tilt, leftLabel, rightLabel, fulcrum } = L.balanceSlot;
@@ -3068,9 +3264,56 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
     out.push(`<text x="${r1(cx)}" y="${r1(cy)}" font-size="14" font-weight="800" fill="${p.muted}" text-anchor="middle" dominant-baseline="central">${esc(centerLabel)}</text>`);
     out.push(`</g>`);
   }
+  if (L.tableSlot) {
+    const ts = L.tableSlot;
+    const t0 = tn(1);
+    out.push(`<g class="dg-table"${anim ? ' style="animation-delay:0.06s"' : ''}>`);
+    out.push(`<rect x="${r1(ts.x)}" y="${r1(ts.y)}" width="${r1(ts.w)}" height="${r1(ts.totalH)}" rx="12" fill="${t0.node}" stroke="${t0.stroke}" stroke-opacity="0.7" stroke-width="1.4" filter="url(#${id}-s)"/>`);
+    out.push(`<g clip-path="url(#${id}-tc)">`);
+    out.push(`<rect x="${r1(ts.x)}" y="${r1(ts.y)}" width="${r1(ts.w)}" height="${r1(ts.headerH)}" fill="${t0.soft}"/>`);
+    let cx = ts.x;
+    ts.colWidths.forEach((cw, ci) => {
+      const colTone = tn((ci % 5) + 1);
+      out.push(`<rect x="${r1(cx + 8)}" y="${r1(ts.y + ts.headerH - 2.5)}" width="${r1(Math.max(12, cw - 16))}" height="2.5" rx="1.2" fill="${colTone.line}" fill-opacity="0.78"/>`);
+      const ls = ts.headersWrapped[ci];
+      const topY = ts.y + ts.headerH / 2 - ((ls.length - 1) * 17) / 2;
+      const spans = ls.map((ln, li) => `<tspan x="${r1(cx + 10)}" y="${r1(topY + li * 17)}">${esc(ln)}</tspan>`).join('');
+      out.push(`<text font-size="13" font-weight="700" fill="${p.text}" text-anchor="start" dominant-baseline="middle">${spans}</text>`);
+      if (ci > 0) {
+        out.push(`<line x1="${r1(cx)}" y1="${r1(ts.y)}" x2="${r1(cx)}" y2="${r1(ts.y + ts.totalH)}" stroke="${t0.stroke}" stroke-opacity="0.28" stroke-width="1"/>`);
+      }
+      cx += cw;
+    });
+    out.push(`<line x1="${r1(ts.x)}" y1="${r1(ts.y + ts.headerH)}" x2="${r1(ts.x + ts.w)}" y2="${r1(ts.y + ts.headerH)}" stroke="${t0.line}" stroke-opacity="0.55" stroke-width="1.3"/>`);
+    let ry = ts.y + ts.headerH;
+    ts.rowsWrapped.forEach((rCols, ri) => {
+      const rh = ts.rowHeights[ri];
+      if (ri % 2 === 1) {
+        out.push(`<rect x="${r1(ts.x)}" y="${r1(ry)}" width="${r1(ts.w)}" height="${r1(rh)}" fill="${t0.soft}" fill-opacity="0.34"/>`);
+      }
+      if (ri > 0) {
+        out.push(`<line x1="${r1(ts.x)}" y1="${r1(ry)}" x2="${r1(ts.x + ts.w)}" y2="${r1(ry)}" stroke="${t0.stroke}" stroke-opacity="0.24" stroke-width="1"/>`);
+      }
+      let rcx = ts.x;
+      rCols.forEach((ls, ci) => {
+        const cw = ts.colWidths[ci];
+        if (ls.length) {
+          const topY = ry + rh / 2 - ((ls.length - 1) * 16.5) / 2;
+          const spans = ls.map((ln, li) => `<tspan x="${r1(rcx + 10)}" y="${r1(topY + li * 16.5)}">${esc(ln)}</tspan>`).join('');
+          out.push(`<text font-size="12.5" font-weight="${ci === 0 ? 600 : 500}" fill="${p.text}" text-anchor="start" dominant-baseline="middle">${spans}</text>`);
+        }
+        rcx += cw;
+      });
+      ry += rh;
+    });
+    out.push(`</g></g>`);
+  }
   if (L.art?.length) {
     let artIdx = 0;
-    for (const item of L.art) {
+    const stepMatchArt = view?.upto !== undefined && L.art.length === stepBoxList.length;
+    for (let ai = 0; ai < L.art.length; ai++) {
+      const item = L.art[ai];
+      const artMark = out.length;
       const t = tn(item.tone);
       const cx = r1(item.x + item.w / 2), cy = r1(item.y + item.h / 2);
       if (item.badge) {
@@ -3081,29 +3324,34 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
         out.push(
           `<g class="${badgeCls}"${badgeStyle}><circle cx="${cx}" cy="${cy}" r="${rad}" fill="${t.accent}" stroke="${p.onAccent}" stroke-width="2" filter="url(#${id}-s)"/><text x="${cx}" y="${cy}" font-size="${fs}" font-weight="800" fill="${p.onAccent}" text-anchor="middle" dominant-baseline="central">${esc(item.badge)}</text></g>`,
         );
-        continue;
-      }
-      const artPal: IllustrationPalette = {
-        accent: t.accent,
-        node: t.node,
-        stroke: t.stroke,
-        text: p.text,
-        onAccent: p.onAccent,
-        berry: p.tones[1].line,
-        amber: p.tones[2].line,
-        blue: p.tones[3].line,
-        violet: p.tones[4].line,
-      };
-      const inner = renderIllustration(item.icon, item.subject, item.x, item.y, item.w, item.h, artPal);
-      if (anim) {
-        const ent = dly(0.09, artIdx++, 0.09, 0.8);
-        const liveDelay = (Number(ent) + 0.45).toFixed(2);
-        const mot = illustrationMotion(item.icon, item.subject);
-        out.push(
-          `<g class="dg-art-wrap dg-anim-art" style="animation-delay:${ent}s"><g class="dg-art"${item.tilt ? ` transform="rotate(${item.tilt} ${cx} ${cy})"` : ''}><g class="dg-alive dg-alive-${mot}" style="animation-delay:${liveDelay}s">${inner}</g></g></g>`,
-        );
       } else {
-        out.push(item.tilt ? `<g class="dg-art" transform="rotate(${item.tilt} ${cx} ${cy})">${inner}</g>` : `<g class="dg-art">${inner}</g>`);
+        const artPal: IllustrationPalette = {
+          accent: t.accent,
+          node: t.node,
+          stroke: t.stroke,
+          text: p.text,
+          onAccent: p.onAccent,
+          berry: p.tones[1].line,
+          amber: p.tones[2].line,
+          blue: p.tones[3].line,
+          violet: p.tones[4].line,
+        };
+        const inner = renderIllustration(item.icon, item.subject, item.x, item.y, item.w, item.h, artPal);
+        if (anim) {
+          const ent = dly(0.09, artIdx++, 0.09, 0.8);
+          const liveDelay = (Number(ent) + 0.45).toFixed(2);
+          const mot = illustrationMotion(item.icon, item.subject);
+          out.push(
+            `<g class="dg-art-wrap dg-anim-art" style="animation-delay:${ent}s"><g class="dg-art"${item.tilt ? ` transform="rotate(${item.tilt} ${cx} ${cy})"` : ''}><g class="dg-alive dg-alive-${mot}" style="animation-delay:${liveDelay}s">${inner}</g></g></g>`,
+          );
+        } else {
+          out.push(item.tilt ? `<g class="dg-art" transform="rotate(${item.tilt} ${cx} ${cy})">${inner}</g>` : `<g class="dg-art">${inner}</g>`);
+        }
+      }
+      if (stepMatchArt && out.length > artMark) {
+        const on = ai < view!.upto!;
+        out.splice(artMark, 0, `<g class="dg-build-line${on ? ' on' : ''}"${on ? '' : ' opacity="0"'}>`);
+        out.push('</g>');
       }
     }
   }
@@ -3150,13 +3398,23 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
     seg.push(`L ${r1(last[0])} ${r1(last[1])}`);
     return seg.join(' ');
   };
+  const trimPoint = (from: [number, number], to: [number, number], reach: number): [number, number] => {
+    const dx = to[0] - from[0], dy = to[1] - from[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-3) return to;
+    const pull = Math.min(reach, len * 0.45);
+    return [to[0] - (dx / len) * pull, to[1] - (dy / len) * pull];
+  };
   let lineIdx = 0;
   let curveIdx = 0;
   for (const l of L.lines) {
+    const lineMark = out.length;
     const color = l.muted ? p.muted : tn(l.tone).line;
     const sw = l.width ?? (l.muted && !l.arrow ? 1.5 : l.pts.length > 10 ? 2.6 : 2);
     const toneIdx = ((Math.max(1, l.tone ?? 1) - 1) % p.tones.length) + 1;
     const m = `url(#${id}-${l.muted ? 'm' : (sw >= 3.5 ? 'b' : 'a') + toneIdx})`;
+    const headReach = sw >= 3.5 ? 9.36 : 7.2;
+    const cap = l.arrow || l.both ? 'butt' : 'round';
     const isCurve = l.pts.length > 10;
     const lineDelay = anim
       ? d.type === 'plot' || d.type === 'axes'
@@ -3173,44 +3431,53 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
     const streamDelay = anim ? (Number(lineDelay) + 0.45).toFixed(2) : '';
     const streamSw = r1(Math.max(1.3, sw * 0.5));
     const streamDash = d.type === 'forces' ? '8 18' : '4 22';
-    if (l.quad && l.pts.length === 2) {
-      const [[x1, y1], [x2, y2]] = l.pts;
+    const drawPts = l.pts.map((pt) => [pt[0], pt[1]] as [number, number]);
+    if (l.quad && drawPts.length === 2) {
       const [qx, qy] = l.quad;
+      if (l.arrow) drawPts[1] = trimPoint([qx, qy], drawPts[1], headReach);
+      if (l.both) drawPts[0] = trimPoint([qx, qy], drawPts[0], headReach);
+      const [[x1, y1], [x2, y2]] = drawPts;
       const pathD = `M ${r1(x1)} ${r1(y1)} Q ${r1(qx)} ${r1(qy)} ${r1(x2)} ${r1(y2)}`;
       const cls = anim ? `dg-vec ${l.dashed ? 'dg-anim-dashed' : 'dg-anim-draw'}` : 'dg-vec';
       const animAttr = anim ? `${l.dashed ? '' : ' pathLength="100"'} style="animation-delay:${lineDelay}s"` : '';
       out.push(
-        `<path class="${cls}"${animAttr} d="${pathD}" fill="none" stroke="${color}" stroke-width="${sw}"${l.dashed ? ' stroke-dasharray="6 5"' : ''} stroke-linecap="round"${l.arrow ? ` marker-end="${m}"` : ''}${l.both ? ` marker-start="${m}"` : ''}/>`,
+        `<path class="${cls}"${animAttr} d="${pathD}" fill="none" stroke="${color}" stroke-width="${sw}"${l.dashed ? ' stroke-dasharray="6 5"' : ''} stroke-linecap="${cap}"${l.arrow ? ` marker-end="${m}"` : ''}${l.both ? ` marker-start="${m}"` : ''}/>`,
       );
       if (canStream) {
         out.push(
-          `<path class="dg-flow-stream${d.type === 'forces' ? ' dg-flow-force' : ''}" d="${pathD}" fill="none" stroke="${p.onAccent}" stroke-opacity="0.52" stroke-width="${streamSw}" stroke-dasharray="${streamDash}" stroke-linecap="round" style="animation-delay:${streamDelay}s"/>`,
+          `<path class="dg-flow-stream${d.type === 'forces' ? ' dg-flow-force' : ''}" d="${pathD}" fill="none" stroke="${p.onAccent}" stroke-opacity="0.52" stroke-width="${streamSw}" stroke-dasharray="${streamDash}" stroke-linecap="${cap}" style="animation-delay:${streamDelay}s"/>`,
         );
       }
-    } else if (!isCurve && l.pts.length >= 3) {
-      const pathD = roundedPath(l.pts);
+    } else if (!isCurve && drawPts.length >= 3) {
+      if (l.arrow) drawPts[drawPts.length - 1] = trimPoint(drawPts[drawPts.length - 2], drawPts[drawPts.length - 1], headReach);
+      if (l.both) drawPts[0] = trimPoint(drawPts[1], drawPts[0], headReach);
+      const pathD = roundedPath(drawPts);
       const baseCls = sw >= 3 ? 'dg-vec' : '';
       const cls = anim ? [baseCls, l.dashed ? 'dg-anim-dashed' : 'dg-anim-draw'].filter(Boolean).join(' ') : baseCls;
       const animAttr = anim ? `${l.dashed ? '' : ' pathLength="100"'} style="animation-delay:${lineDelay}s"` : '';
       out.push(
-        `<path${cls ? ` class="${cls}"` : ''}${animAttr} d="${pathD}" fill="none" stroke="${color}" stroke-width="${sw}"${l.dashed ? ' stroke-dasharray="6 5"' : ''} stroke-linejoin="round" stroke-linecap="round"${l.arrow ? ` marker-end="${m}"` : ''}${l.both ? ` marker-start="${m}"` : ''}/>`,
+        `<path${cls ? ` class="${cls}"` : ''}${animAttr} d="${pathD}" fill="none" stroke="${color}" stroke-width="${sw}"${l.dashed ? ' stroke-dasharray="6 5"' : ''} stroke-linejoin="round" stroke-linecap="${cap}"${l.arrow ? ` marker-end="${m}"` : ''}${l.both ? ` marker-start="${m}"` : ''}/>`,
       );
       if (canStream) {
         out.push(
-          `<path class="dg-flow-stream${d.type === 'forces' ? ' dg-flow-force' : ''}" d="${pathD}" fill="none" stroke="${p.onAccent}" stroke-opacity="0.52" stroke-width="${streamSw}" stroke-dasharray="${streamDash}" stroke-linejoin="round" stroke-linecap="round" style="animation-delay:${streamDelay}s"/>`,
+          `<path class="dg-flow-stream${d.type === 'forces' ? ' dg-flow-force' : ''}" d="${pathD}" fill="none" stroke="${p.onAccent}" stroke-opacity="0.52" stroke-width="${streamSw}" stroke-dasharray="${streamDash}" stroke-linejoin="round" stroke-linecap="${cap}" style="animation-delay:${streamDelay}s"/>`,
         );
       }
     } else {
-      const pts = l.pts.map(([x, y]) => `${r1(x)},${r1(y)}`).join(' ');
+      if (drawPts.length >= 2) {
+        if (l.arrow) drawPts[drawPts.length - 1] = trimPoint(drawPts[drawPts.length - 2], drawPts[drawPts.length - 1], headReach);
+        if (l.both) drawPts[0] = trimPoint(drawPts[1], drawPts[0], headReach);
+      }
+      const pts = drawPts.map(([x, y]) => `${r1(x)},${r1(y)}`).join(' ');
       const baseCls = sw >= 3 ? 'dg-vec' : '';
       const cls = anim ? [baseCls, l.dashed ? 'dg-anim-dashed' : isCurve ? 'dg-anim-curve' : 'dg-anim-draw'].filter(Boolean).join(' ') : baseCls;
       const animAttr = anim ? `${l.dashed ? '' : ' pathLength="100"'} style="animation-delay:${lineDelay}s"` : '';
       out.push(
-        `<polyline${cls ? ` class="${cls}"` : ''}${animAttr} points="${pts}" fill="none" stroke="${color}" stroke-width="${sw}"${l.dashed ? ' stroke-dasharray="6 5"' : l.muted && l.width ? ' stroke-opacity="0.4"' : ''} stroke-linejoin="round" stroke-linecap="round"${l.arrow ? ` marker-end="${m}"` : ''}${l.both ? ` marker-start="${m}"` : ''}/>`,
+        `<polyline${cls ? ` class="${cls}"` : ''}${animAttr} points="${pts}" fill="none" stroke="${color}" stroke-width="${sw}"${l.dashed ? ' stroke-dasharray="6 5"' : l.muted && l.width ? ' stroke-opacity="0.4"' : ''} stroke-linejoin="round" stroke-linecap="${cap}"${l.arrow ? ` marker-end="${m}"` : ''}${l.both ? ` marker-start="${m}"` : ''}/>`,
       );
       if (canStream) {
         out.push(
-          `<polyline class="dg-flow-stream${d.type === 'forces' ? ' dg-flow-force' : ''}" points="${pts}" fill="none" stroke="${p.onAccent}" stroke-opacity="0.52" stroke-width="${streamSw}" stroke-dasharray="${streamDash}" stroke-linejoin="round" stroke-linecap="round" style="animation-delay:${streamDelay}s"/>`,
+          `<polyline class="dg-flow-stream${d.type === 'forces' ? ' dg-flow-force' : ''}" points="${pts}" fill="none" stroke="${p.onAccent}" stroke-opacity="0.52" stroke-width="${streamSw}" stroke-dasharray="${streamDash}" stroke-linejoin="round" stroke-linecap="${cap}" style="animation-delay:${streamDelay}s"/>`,
         );
       }
     }
@@ -3222,6 +3489,12 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
       } else {
         out.push(`<circle cx="${dx}" cy="${dy}" r="3.6" fill="${color}"/>`);
       }
+    }
+    const rStep = lineRevealStep(l);
+    if (rStep !== undefined && out.length > lineMark) {
+      const on = rStep < view!.upto!;
+      out.splice(lineMark, 0, `<g class="dg-build-line${on ? ' on' : ''}"${on ? '' : ' opacity="0"'}>`);
+      out.push('</g>');
     }
   }
   const isMatrixY = (b: Box) => d.type === 'matrix' && b.kind === 'label' && b.w < 40;
@@ -3282,7 +3555,8 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
     const weight = b.kind === 'accent' || b.kind === 'accent2' || b.kind === 'bold' || b.kind === 'textOn' ? 700 : b.kind === 'node' || b.kind === 'node2' || b.kind === 'tag' ? 600 : 500;
     if (isMatrixY(b)) {
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-      out.push(`<text x="${r1(cx)}" y="${r1(cy)}" font-size="13" fill="${p.muted}" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(-90 ${r1(cx)} ${r1(cy)})">${esc(b.lines[0])}</text>`);
+      const rotDeg = isMatrixYTopDown(b.lines[0] ?? '') ? 90 : -90;
+      out.push(`<text x="${r1(cx)}" y="${r1(cy)}" font-size="13" fill="${p.muted}" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(${rotDeg} ${r1(cx)} ${r1(cy)})">${esc(b.lines[0])}</text>`);
       return;
     }
     const start = b.align === 'start';
@@ -3312,10 +3586,19 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
     const mark = out.length;
     drawBox(b, bi);
     if (view?.upto !== undefined && out.length > mark && b.lines.length) {
-      // built up step by step: boxes from number `upto` on are hidden (they fade in when it is their turn)
-      const on = shown++ < view.upto;
-      out.splice(mark, 0, `<g class="dg-build${on ? ' on' : ''}"${on ? '' : ' opacity="0.06"'}>`);
-      out.push('</g>');
+      if (isStepBox(b, bi, d)) {
+        // built up step by step: boxes from number `upto` on are hidden (they fade in when it is their turn)
+        const on = shown++ < view.upto;
+        out.splice(mark, 0, `<g class="dg-build${on ? ' on' : ''}"${on ? '' : ' opacity="0.06"'}>`);
+        out.push('</g>');
+      } else if (b.kind === 'tag') {
+        const tagStep = b.step ?? nearestStepIdx([b.x + b.w / 2, b.y + b.h / 2]);
+        if (tagStep !== undefined) {
+          const on = tagStep < view.upto;
+          out.splice(mark, 0, `<g class="dg-build-line${on ? ' on' : ''}"${on ? '' : ' opacity="0"'}>`);
+          out.push('</g>');
+        }
+      }
     } else if (steps && out.length > mark && b.lines.length) {
       out.splice(mark, 0, `<g class="dg-step" style="animation-delay:${(step++ * 0.15).toFixed(2)}s">`);
       out.push('</g>');
@@ -3388,18 +3671,19 @@ export function diagramsToSvg(html: string): string {
 export const RULE_ICONS = ['person', 'gruppe', 'gehirn', 'idee', 'frage', 'warnung', 'haken', 'kreuz', 'uhr', 'kalender', 'geld', 'trend', 'ziel', 'suche', 'chat', 'megafon', 'fernseher', 'smartphone', 'internet', 'zeitung', 'buch', 'schule', 'herz', 'gesundheit', 'firma', 'gesetz', 'politik', 'natur', 'wasser', 'zahnrad', 'daten', 'dokument', 'liste', 'waage', 'forschung', 'experiment', 'rechnen', 'wachstum', 'austausch', 'beziehung', 'erfolg', 'schutz', 'gesellschaft', 'familie', 'technik', 'loesung', 'medizin', 'stufen'];
 
 /** What the AI is told when cards may get a graphic: describe it, never draw it. Kept short – it goes with every card request. */
-export const DIAGRAM_RULE = `Grafiken im Erklärvideo-Stil: Gib mindestens etwa jeder dritten Karte ein Feld "diagram" – nutze bildhafte Formen (scene, forces, callout, layers, plot) statt trockener Textkästen/Tabellen! Stichworte max. 6 Wörter. Formen:
+export const DIAGRAM_RULE = `Grafiken im Erklärvideo-Stil: Etwa jeder dritten Karte ein Feld "diagram" geben (scene, forces, callout, layers, plot, table) – max. 6 Wörter:
 forces {"subject":"Flugzeug","icon":"flugzeug","vectors":[{"dir":"up","label":"Auftrieb"},{"dir":"down","label":"Gewicht"}]} Kräfte (dir: up|down|left|right; nie concept!)
 scene {"actors":[{"id":"a","label":"Sender","icon":"computer"},{"id":"b","label":"Router","icon":"router"}],"arrows":[{"from":"a","to":"b","label":"Paket"}]} 2–4 Akteure & Pfeile (Abläufe, Netze, Handel, Bio)
 callout {"subject":"Zelle","icon":"zelle","parts":[{"side":"left","label":"Kern"},{"side":"right","label":"Membran"}]} 2–6 Teile · layers {"layers":[{"label":"Schicht","note":"Aufgabe","icon":"paket"}]} 2–7 Ebenen
-compare {"columns":[{"title":"A","icon":"kabel","items":["…"]},{"title":"B","icon":"paket","items":["…"]}]} Bild-Vergleich (mit "icon") · venn {"sets":[{"label":"…","items":[…]},{…}],"shared":[…]}
-flow {"steps":["…","…"]} Bild-Ablauf 2–6 · cycle {"steps":[…]} Kreislauf 3–8 · timeline {"events":[{"when":"1990","label":"…"}]}
+table {"headers":["Sp1","Sp2"],"rows":[["…","…"]]} Tabelle (Data Frames, Übersichten; nie matrix!)
+compare {"columns":[{"title":"A","icon":"kabel","items":["…"]},{"title":"B","icon":"paket","items":["…"]}]} Bild-Vergleich · venn {"sets":[{"label":"…","items":[…]},{…}],"shared":[…]}
+flow {"steps":["…","…"]} Ablauf 2–6 · cycle {"steps":[…]} Kreislauf 3–8 · timeline {"events":[{"when":"1990","label":"…"}]}
 hierarchy {"root":"…","children":[{"label":"…","children":["…"]}]} · concept {"center":"…","branches":[…]} · pyramid {"levels":["Spitze",…,"Basis"]}
-matrix {"x":"…","y":"…","cells":["o.l.","o.r.","u.l.","u.r."]} · decision {"question":"…?","yes":"…","no":{"question":"…?","yes":"…","no":"…"}}
+matrix {"x":"links → rechts","y":"unten → oben","cells":["o.l.","o.r.","u.l.","u.r."]} 2×2-Vierfeldertafel · decision {"question":"…?","yes":"…","no":{"question":"…?","yes":"…","no":"…"}}
 model {"nodes":["A","B","M"],"links":[{"from":"A","to":"B","label":"+"},{"from":"M","to":"A -> B","label":"moderiert"}]} · network {"nodes":[…],"links":[{"from":"A","to":"B","label":"…"}]}
 bars {"unit":"%","bars":[{"label":"…","value":42}]} · pie {"slices":[{"label":"…","value":40},…]} · numberline {"min":0,"max":14,"marks":[{"value":7,"label":"…"}]}
 plot {"x":{"label":"…","min":0,"max":10},"y":{…},"functions":[{"label":"…","expr":"10 - x"}]} · axes {"x":"…","y":"…","shape":"steigend|fallend|u|umgekehrtes-u|s-kurve|linear"} · fishbone {"effect":"…","causes":[{"label":"…","items":["…"]}]}
-Mit "type"+"title". Bildmotive ("icon"): ${ILLUSTRATION_NAMES.slice(0, 32).join(',')} u.a. Optional "highlight" & "icons":{"Label":"symbol"}; Symbole: ${RULE_ICONS.join(',')}.`;
+Mit "type"+"title". Motive ("icon"): ${ILLUSTRATION_NAMES.slice(0, 32).join(',')} u.a. Optional "highlight" & "icons":{"Label":"symbol"}; Symbole: ${RULE_ICONS.join(',')}.`;
 
 // ---------- graphics of one card (improve per card) ----------
 const DIAGRAM_RE = /<div class="diagram" data-diagram="([^"]*)"><\/div>/;
@@ -3451,6 +3735,7 @@ export const DIAGRAM_KINDS: { id: Diagram['type']; label: string }[] = [
   { id: 'zoom', label: 'Zoom-Stufen (Makro → Mikro)' },
   { id: 'flow', label: 'Bild-Ablauf (Schritte)' },
   { id: 'compare', label: 'Bild-Vergleich (Gegenüberstellung)' },
+  { id: 'table', label: 'Tabelle (Spalten & Zeilen)' },
   { id: 'cycle', label: 'Kreislauf' },
   { id: 'plot', label: 'Exakte Kurve (Formel)' },
   { id: 'axes', label: 'Graph / Verlauf' },

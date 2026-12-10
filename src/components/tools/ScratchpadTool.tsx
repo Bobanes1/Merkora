@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { addCards, useStore } from '../../lib/store';
 import { Markdown } from '../Markdown';
 import { IconCheck, IconCopy, IconEye, IconPlus, IconTrash } from '../Icons';
@@ -7,6 +7,8 @@ type Note = { id: string; title: string; body: string; updatedAt: number };
 type ViewMode = 'write' | 'split' | 'preview';
 
 const STORE_KEY = 'merkora.scratchpad.v1';
+const SCRATCH_WIN_ID = Math.random().toString(36).slice(2, 10);
+const scratchChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('merkora-scratchpad-v1') : null;
 
 function loadNotes(): Note[] {
   try {
@@ -30,14 +32,51 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
   const [deckId, setDeckId] = useState<string>(() => decks[0]?.id ?? '');
   const [savedMsg, setSavedMsg] = useState('');
   const [copied, setCopied] = useState(false);
+  const fromRemoteRef = useRef(false);
 
   useEffect(() => {
+    if (fromRemoteRef.current) {
+      fromRemoteRef.current = false;
+      return;
+    }
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify(notes));
     } catch {
       /* ignore */
     }
+    try {
+      scratchChannel?.postMessage({ sender: SCRATCH_WIN_ID, notes });
+    } catch {
+      /* ignore */
+    }
   }, [notes]);
+
+  useEffect(() => {
+    const onBc = (ev: MessageEvent) => {
+      const msg = ev.data as { sender?: string; notes?: Note[] } | null;
+      if (!msg || msg.sender === SCRATCH_WIN_ID || !Array.isArray(msg.notes) || !msg.notes.length) return;
+      fromRemoteRef.current = true;
+      setNotes(msg.notes);
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key !== STORE_KEY || !ev.newValue) return;
+      try {
+        const parsed = JSON.parse(ev.newValue) as Note[] | null;
+        if (Array.isArray(parsed) && parsed.length) {
+          fromRemoteRef.current = true;
+          setNotes(parsed);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    scratchChannel?.addEventListener('message', onBc);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      scratchChannel?.removeEventListener('message', onBc);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   const active = notes.find((n) => n.id === activeId) ?? notes[0];
   const patch = (upd: Partial<Note>) =>

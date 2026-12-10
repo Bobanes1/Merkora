@@ -246,6 +246,18 @@ export function nextDue(due: string | undefined, repeat: TodoRepeat, now = Date.
   return keyOf(d);
 }
 
+/** Builds the fresh next instance when checking off a repeating to-do (omitting done state, order, and `myDay`). */
+export function nextRecurringTodo(t: Todo, now = Date.now()): Omit<Todo, 'id' | 'createdAt'> {
+  if (!t.repeat) throw new Error('Todo is not repeating');
+  const { id: _id, createdAt: _c, doneAt: _d, updatedAt: _u, order: _o, myDay: _m, ...rest } = t;
+  void _id, _c, _d, _u, _o, _m;
+  return {
+    ...rest,
+    due: nextDue(t.due, t.repeat, now),
+    subtasks: t.subtasks?.map((s) => ({ ...s, done: false })),
+  };
+}
+
 /** "2/5" of the sub-tasks (null without sub-tasks). */
 export function subtaskProgress(t: { subtasks?: Subtask[] }): { done: number; total: number } | null {
   const s = t.subtasks ?? [];

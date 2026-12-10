@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { pomodoro, usePomodoroMeta } from '../lib/pomodoro';
+import { pomodoro, usePomodoro, usePomodoroMeta } from '../lib/pomodoro';
 import { addTodo, toggleTodo, useData } from '../lib/store';
 import {
   dueText,
@@ -28,6 +28,7 @@ const SHOWN = 6;
 export function HomeTodos() {
   const { todos = [], decks } = useData();
   const { activeTodoId } = usePomodoroMeta();
+  const pomo = usePomodoro();
   const [text, setText] = useState('');
   const [doneIds, setDoneIds] = useState<Set<string>>(() => new Set());
 
@@ -188,13 +189,13 @@ export function HomeTodos() {
         <ul className="ht-list">
           {visible.map((t) => {
             const late = overdueIds.has(t.id);
-            const active = activeTodoId === t.id;
+            const active = pomo.running && activeTodoId === t.id;
             const deckName = t.deckId ? deckNames.get(t.deckId) : undefined;
             const hasMeta = Boolean(t.priority || t.due || t.minutes || deckName);
             return (
               <li
                 key={t.id}
-                className={`ht-row${doneIds.has(t.id) ? ' pop' : ''}${active ? ' active' : ''}`}
+                className={`ht-row${doneIds.has(t.id) ? ' pop' : ''}`}
               >
                 <button
                   type="button"

@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { attachSkillFiles, removeSkillFile } from '../lib/deckFiles';
+import { attachSkillFiles, linkExistingFilesToSkill, materialAsDeckFile, removeSkillFile } from '../lib/deckFiles';
+import { combineMaterialsText } from '../lib/courseDocs';
 import { MATERIAL_ACCEPT, readFileText } from '../lib/files';
 import type { Skill } from '../lib/skills';
 import { updateSkill, useData, type DeckFile } from '../lib/store';
 import { CreateWithAI } from './CreateWithAI';
 import { FileViewer } from './FileViewer';
-import { IconCards, IconClose, IconNote, IconUpload } from './Icons';
+import { IconCards, IconClose, IconFolder, IconNote, IconUpload } from './Icons';
+import { MaterialFolderPicker } from './MaterialFolderPicker';
 import { SelectMenu } from './SelectMenu';
 
 /**
@@ -17,6 +19,7 @@ export function SkillMaterial({ skill }: { skill: Skill }) {
   const files = skill.files ?? [];
   const [open, setOpen] = useState<DeckFile | null>(null);
   const [makeDeck, setMakeDeck] = useState(false);
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [note, setNote] = useState('');
 
   const add = async (list: FileList | null) => {
@@ -103,12 +106,40 @@ export function SkillMaterial({ skill }: { skill: Skill }) {
           <IconUpload size={14} /> Dateien hinzufügen
           <input type="file" multiple accept={MATERIAL_ACCEPT} hidden onChange={(e) => void add(e.target.files)} />
         </label>
+        <button
+          type="button"
+          className={`btn outline sm${folderPickerOpen ? ' active' : ''}`}
+          aria-expanded={folderPickerOpen}
+          onClick={() => setFolderPickerOpen((o) => !o)}
+        >
+          <IconFolder size={14} /> Aus Materialordner wählen
+        </button>
         {(hasMaterial || deckFallbackText.length >= 40) && (
           <button type="button" className="btn outline sm" onClick={() => setMakeDeck(true)}>
             <IconCards size={14} /> Kartendeck daraus erstellen
           </button>
         )}
       </div>
+
+      {folderPickerOpen && (
+        <MaterialFolderPicker
+          courseId={skill.courseId}
+          alreadyPickedNames={files.map((f) => f.name)}
+          onClose={() => setFolderPickerOpen(false)}
+          onPick={(items, resolvedCourseId) => {
+            if (!items.length) return;
+            const dfs = items.map((m) => materialAsDeckFile(m)).filter((f): f is DeckFile => f !== null);
+            if (dfs.length) linkExistingFilesToSkill(skill.id, dfs);
+            const newText = combineMaterialsText(items, 60000);
+            updateSkill(skill.id, (s) => ({
+              ...(newText ? { material: [s.material, newText].filter(Boolean).join('\n\n').slice(0, 60000) } : {}),
+              ...(resolvedCourseId && !s.courseId ? { courseId: resolvedCourseId } : {}),
+            }));
+            setNote(`${items.length} ${items.length === 1 ? 'Element' : 'Elemente'} aus dem Materialordner verknüpft.`);
+            setFolderPickerOpen(false);
+          }}
+        />
+      )}
 
       {note && <small className="muted"> {note}</small>}
       {open && <FileViewer file={open} onClose={() => setOpen(null)} />}

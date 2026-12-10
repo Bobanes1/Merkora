@@ -11,6 +11,7 @@ import {
   pickAndLinkLocalFolder,
   removeLocalFolderLink,
   scanFolderLink,
+  selectFilesToAutoSync,
   supportsLiveFolders,
   updateLocalFolderLink,
   useLocalFolders,
@@ -36,6 +37,7 @@ import {
 type Props = {
   mode: 'materials' | 'homework';
   courseId?: string;
+  existingMaterials?: { name: string; size?: number }[];
   onImportFiles?: (files: File[]) => Promise<void>;
   onOpenAsHomework?: (file: File, courseId?: string) => Promise<void>;
 };
@@ -56,7 +58,7 @@ function splitRelDir(relPath: string): string {
  * and Homework Studio (`mode="homework"`): scans linked OS directories on-demand,
  * highlights newly added / updated files, previews zero-copy in FileViewer, and triggers 1-click imports.
  */
-export function LocalFoldersPanel({ mode, courseId, onImportFiles, onOpenAsHomework }: Props) {
+export function LocalFoldersPanel({ mode, courseId, existingMaterials, onImportFiles, onOpenAsHomework }: Props) {
   const allLinks = useLocalFolders();
   const courses = useStore((s) => s.data.courses);
   const courseMap = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
@@ -70,9 +72,16 @@ export function LocalFoldersPanel({ mode, courseId, onImportFiles, onOpenAsHomew
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [busyFileKey, setBusyFileKey] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState('');
+  const [syncNotes, setSyncNotes] = useState<Record<string, string>>({});
   const [viewing, setViewing] = useState<{ file: DeckFile; blob: Blob; localPath?: string } | null>(null);
 
   const fallbackDirRef = useRef<HTMLInputElement>(null);
+  const existingMatRef = useRef(existingMaterials);
+  const onImportRef = useRef(onImportFiles);
+  const syncedVersionsRef = useRef<Set<string>>(new Set());
+  const autoSyncBusyRef = useRef<Set<string>>(new Set());
+  existingMatRef.current = existingMaterials;
+  onImportRef.current = onImportFiles;
   const liveSupported = supportsLiveFolders();
 
   const runScan = useCallback(async (link: LocalFolderLink, requestPerm = false) => {
@@ -82,7 +91,58 @@ export function LocalFoldersPanel({ mode, courseId, onImportFiles, onOpenAsHomew
     }));
     const res = await scanFolderLink(link, requestPerm);
     setScans((cur) => ({ ...cur, [link.id]: { ...res, busy: false } }));
-  }, []);
+
+    const importer = onImportRef.current;
+    if (
+      mode === 'materials' &&
+      link.autoSync !== false &&
+      importer &&
+      !res.error &&
+      !res.needsPermission &&
+      !autoSyncBusyRef.current.has(link.id)
+    ) {
+      const { batch, overflow } = selectFilesToAutoSync(res.entries, existingMatRef.current ?? []);
+      const freshBatch = batch.filter((e) => !syncedVersionsRef.current.has(`${link.id}:${e.relPath}:${e.mtimeMs}`));
+      if (freshBatch.length > 0) {
+        autoSyncBusyRef.current.add(link.id);
+        for (const e of freshBatch) syncedVersionsRef.current.add(`${link.id}:${e.relPath}:${e.mtimeMs}`);
+        setSyncNotes((cur) => ({
+          ...cur,
+          [link.id]: `Übernehme ${freshBatch.length} ${freshBatch.length === 1 ? 'Datei' : 'Dateien'} automatisch ins Material …`,
+        }));
+        try {
+          const loaded: File[] = [];
+          for (const e of freshBatch) {
+            try {
+              loaded.push(await loadLocalFileAsFile(link, e.relPath, e.name));
+            } catch {
+              /* skip single unreadable file without aborting batch */
+            }
+          }
+          if (loaded.length > 0) {
+            await importer(loaded);
+            markFolderSeen(link.id, freshBatch);
+            setSyncNotes((cur) => ({
+              ...cur,
+              [link.id]: `✓ ${loaded.length} ${loaded.length === 1 ? 'Datei' : 'Dateien'} automatisch ins Material übernommen${
+                overflow > 0 ? ` (+${overflow} weitere per Auswahl)` : ''
+              }`,
+            }));
+          } else {
+            setSyncNotes((cur) => {
+              const next = { ...cur };
+              delete next[link.id];
+              return next;
+            });
+          }
+        } catch (e) {
+          setActionErr(e instanceof Error ? e.message : 'Automatische Übernahme fehlgeschlagen.');
+        } finally {
+          autoSyncBusyRef.current.delete(link.id);
+        }
+      }
+    }
+  }, [mode]);
 
   // Auto-scan visible linked folders on mount or when folder settings (recursive / role) change
   useEffect(() => {
@@ -252,7 +312,7 @@ export function LocalFoldersPanel({ mode, courseId, onImportFiles, onOpenAsHomew
             <div>
               <b>Verknüpfte Computer-Ordner</b>
               <small className="muted">
-                Vorlesungsfolien &amp; Skripte direkt vom PC ansehen, ohne alles zu kopieren — bei Bedarf per Klick als Deck, Skill oder Aufgabe übernehmen.
+                Dateien aus verknüpften Ordnern werden automatisch als Lernmaterial übernommen – neue oder geänderte Dateien synchronisieren beim Öffnen mit.
               </small>
             </div>
           </div>
@@ -406,6 +466,19 @@ export function LocalFoldersPanel({ mode, courseId, onImportFiles, onOpenAsHomew
                           >
                             <IconCheck size={14} /> Unterordner {link.recursive ? 'ausblenden' : 'einbeziehen'}
                           </button>
+                          {mode === 'materials' && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="nav-c5"
+                              onClick={() => {
+                                setMenuId(null);
+                                updateLocalFolderLink(link.id, { autoSync: link.autoSync === false });
+                              }}
+                            >
+                              <IconCheck size={14} /> Automatisch als Material übernehmen{link.autoSync !== false ? ' ✓' : ''}
+                            </button>
+                          )}
                           {freshCount > 0 && (
                             <button
                               type="button"
@@ -462,6 +535,11 @@ export function LocalFoldersPanel({ mode, courseId, onImportFiles, onOpenAsHomew
 
                 {!isCollapsed && !isConfirmRemove && (
                   <div className="lf-body">
+                    {syncNotes[link.id] && (
+                      <p className="muted small" style={{ margin: '0 4px 6px' }}>
+                        {syncNotes[link.id]}
+                      </p>
+                    )}
                     {scan.needsPermission ? (
                       <div className="lf-perm-bar">
                         <span className="small">

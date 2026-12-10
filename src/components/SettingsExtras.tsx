@@ -38,6 +38,7 @@ import { flush, replaceAll, setDailyGoal, setSettings, useStore } from '../lib/s
 import { createSnapshot, listSnapshots, restoreSnapshot, type SnapshotMeta } from '../lib/snapshots';
 import { IconCheck, IconDownload, IconSpeaker, IconTrash } from './Icons';
 import { ConfirmModal } from './Modal';
+import { TimePicker } from './TimePicker';
 
 /** Daily reminder, tray, autostart and the Pomodoro lengths. */
 export function RemindersPanel() {
@@ -72,7 +73,7 @@ export function RemindersPanel() {
           <label className="field-label" htmlFor="rem-time">
             Uhrzeit
           </label>
-          <input id="rem-time" type="time" className="input" value={s.reminderTime} onChange={(e) => setSettings({ reminderTime: e.target.value || '18:00' })} />
+          <TimePicker id="rem-time" value={s.reminderTime} clearable={false} ariaLabel="Erinnerungs-Uhrzeit" onChange={(v) => setSettings({ reminderTime: v || '18:00' })} />
           <button
             type="button"
             className="btn ghost sm"
@@ -359,8 +360,8 @@ export function CostSettings() {
         <details className="cost-price" open={s.priceIn !== undefined || s.priceOut !== undefined}>
           <summary>Eigener Preis (optional)</summary>
           <p className="muted small">
-            Für einen eigenen Server, unbekannte Modelle oder wenn sich Preise geändert haben – in US-$ pro 1 Million Tokens. Leer lassen, um
-            die eingebaute Preisliste (bei OpenRouter: aktuelle Preise) zu nutzen.
+            Wenn du hier eigene Preise (in US-$ pro 1 Million Tokens) einträgst, zeigt Merkora vor KI-Aufgaben zusätzlich die geschätzten
+            Kosten an. Leer lassen, um nur Tokens ohne Preis anzuzeigen.
           </p>
           <div className="form-grid">
             <div>

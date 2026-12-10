@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { askNotifications, cancelRun, canSurviveClose, JOB_LABEL, JOB_TAB, JOB_VERB, runProgress, retryJob } from '../lib/jobs';
+import { skillTaskLabel, useActiveSkillTasks } from '../lib/skillRun';
 import { UndoToast } from './UndoToast';
 import { deckUrl, getState, removeJob, useStore, type Job, type JobKind } from '../lib/store';
 import { IconBell, IconCheck, IconClose, IconSparkle, IconStop } from './Icons';
@@ -155,6 +156,7 @@ export function JobError({ job }: { job?: Job }) {
 export function JobsIndicator() {
   const jobs = useStore((s) => s.data.jobs);
   const data = useStore((s) => s.data);
+  const activeSkillTasks = useActiveSkillTasks();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -163,25 +165,56 @@ export function JobsIndicator() {
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
   }, [open]);
+
+  const skillEntries = useMemo(() => {
+    const skills = data.skills ?? [];
+    const seen = new Set<string>();
+    const out: { id: string; title: string; status: string; busy: boolean }[] = [];
+    for (const sk of skills) {
+      if (sk.status !== 'planning') continue;
+      seen.add(sk.id);
+      const task = activeSkillTasks.find((t) => t.skillId === sk.id);
+      const status = task
+        ? skillTaskLabel(task.kind)
+        : sk.stages.length
+          ? 'Lernpfad bereit – ansehen'
+          : sk.plan.questions?.length
+            ? 'Fragen bereit – fortsetzen'
+            : sk.mini
+              ? 'Mini-Skill wird vorbereitet …'
+              : 'Wird vorbereitet …';
+      out.push({ id: sk.id, title: sk.title, status, busy: Boolean(task) });
+    }
+    for (const task of activeSkillTasks) {
+      if (seen.has(task.skillId)) continue;
+      seen.add(task.skillId);
+      const sk = skills.find((s) => s.id === task.skillId);
+      if (!sk) continue;
+      out.push({ id: sk.id, title: sk.title, status: skillTaskLabel(task.kind), busy: true });
+    }
+    return out;
+  }, [data.skills, activeSkillTasks]);
+
   const running = jobs.filter(isActive);
+  const runningTotal = running.length + activeSkillTasks.length;
   // the estimates move on every few seconds while something runs
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    if (!running.length) return;
+    if (!runningTotal) return;
     const t = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(t);
-  }, [running.length]);
+  }, [runningTotal]);
   const prog = overallProgress(jobs, now);
   const recent = [...jobs].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
-  if (!recent.length) return null;
+  if (!recent.length && !skillEntries.length) return null;
   return (
     <div className="jobs-ind" ref={ref}>
-      <button type="button" className={`jobs-btn ${running.length ? 'busy' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} title="KI-Aufträge">
+      <button type="button" className={`jobs-btn ${runningTotal ? 'busy' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} title="KI-Aufträge">
         <span className="job-spinner small" aria-hidden="true">
-          {running.length ? <IconSparkle size={14} /> : <IconCheck size={14} />}
+          {runningTotal ? <IconSparkle size={14} /> : <IconCheck size={14} />}
         </span>
         <span className="grow">
-          {running.length ? `${running.length} KI-Auftrag${running.length > 1 ? 'e' : ''} läuft` : 'KI-Aufträge'}
+          {runningTotal ? `${runningTotal} KI-Auftrag${runningTotal > 1 ? 'e' : ''} läuft` : skillEntries.length ? `Skills in Planung (${skillEntries.length})` : 'KI-Aufträge'}
           {running.length > 0 && (
             <span className="jobs-progress" aria-label={`etwa ${Math.round(prog.share * 100)} % geschafft`}>
               <i style={{ width: `${Math.round(prog.share * 100)}%` }} />
@@ -189,10 +222,21 @@ export function JobsIndicator() {
           )}
         </span>
       </button>
-      {running.length > 0 && !open && <small className="jobs-hint">Du kannst währenddessen ganz normal weiterarbeiten.</small>}
+      {runningTotal > 0 && !open && <small className="jobs-hint">Du kannst währenddessen ganz normal weiterarbeiten.</small>}
       {open && (
         <div className="jobs-pop">
           <b>Hintergrund-Aufträge</b>
+          {skillEntries.map((sk) => (
+            <div key={`skill-${sk.id}`} className={`job-row ${sk.busy ? 'running' : 'done'}`}>
+              <span className="job-dot" />
+              <span className="job-row-text">
+                <Link to={`/skills/${sk.id}`} onClick={() => setOpen(false)}>
+                  Skill · {sk.title}
+                </Link>
+                <small>{sk.status}</small>
+              </span>
+            </div>
+          ))}
           {recent.map((j) => {
             const deck = data.decks.find((d) => d.id === j.deckId);
             return (

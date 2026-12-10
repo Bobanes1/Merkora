@@ -1,69 +1,164 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isLeech } from '../lib/cardLinks';
 import { cardBackText, cardFrontText, cardHasMedia } from '../lib/content';
-import { formatTime, isPair, makeTiles, pickMatchCards, type Tile } from '../lib/match';
+import { buildMatchRounds, formatTime, isPair, makeTiles, type Tile } from '../lib/match';
+import { playUi } from '../lib/uiSound';
 import { updateDeck, type Deck } from '../lib/store';
 import { Confetti } from './Mascot';
 
 const PENALTY = 1000;
+const ROUND_SIZE = 6;
 
-/** Matching game: pair questions with answers as fast as possible. Does not change the learning plan. */
-export function MatchGame({ deck, onClose }: { deck: Deck; onClose: () => void }) {
+export type MatchMode = 'all' | 'quick';
+
+/**
+ * Matching game supporting both practicing ALL cards across balanced rounds (`mode="all"`)
+ * with missed-card retry, and a single 6-pair time sprint (`mode="quick"`).
+ */
+export function MatchGame({
+  deck,
+  initialMode = 'all',
+  onClose,
+}: {
+  deck: Deck;
+  initialMode?: MatchMode;
+  onClose: () => void;
+}) {
   const candidates = useMemo(
     () =>
-      deck.cards.map((c) => ({ id: c.id, front: cardFrontText(c), back: cardBackText(c), due: c.srs.due, leech: isLeech(c), media: cardHasMedia(c) })),
-    // a round is fixed once started
+      deck.cards.map((c) => ({
+        id: c.id,
+        front: cardFrontText(c),
+        back: cardBackText(c),
+        due: c.srs.due,
+        leech: isLeech(c),
+        media: cardHasMedia(c),
+      })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [deck.id],
+    [deck.id, deck.cards.length],
   );
-  const [round, setRound] = useState(0);
-  const tiles = useMemo(() => makeTiles(pickMatchCards(candidates, 6)), [candidates, round]);
+
+  const [mode, setMode] = useState<MatchMode>(initialMode);
+  const [sessionSeed, setSessionSeed] = useState(0);
+  const [retryIds, setRetryIds] = useState<string[] | null>(null);
+  const [roundIdx, setRoundIdx] = useState(0);
+
+  const rounds = useMemo(() => {
+    const pool = retryIds?.length
+      ? candidates.filter((c) => retryIds.includes(c.id))
+      : candidates;
+    const allRounds = buildMatchRounds(pool, ROUND_SIZE);
+    if (mode === 'quick' && !retryIds?.length) return allRounds.slice(0, 1);
+    return allRounds;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candidates, mode, sessionSeed, retryIds]);
+
+  const currentPairs = rounds[roundIdx] ?? [];
+  const tiles = useMemo(() => makeTiles(currentPairs), [currentPairs]);
+
   const [picked, setPicked] = useState<Tile | null>(null);
   const [gone, setGone] = useState<Set<string>>(new Set());
   const [wrong, setWrong] = useState<string[]>([]);
+  const [mistakes, setMistakes] = useState(0);
+  const [missedIds, setMissedIds] = useState<string[]>([]);
+  const [streak, setStreak] = useState(0);
+  const [matchedBeforeRound, setMatchedBeforeRound] = useState(0);
   const [penalty, setPenalty] = useState(0);
   const [start, setStart] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [roundTransition, setRoundTransition] = useState(false);
   const [result, setResult] = useState<{ ms: number; best: boolean } | null>(null);
-  const wrongTimer = useRef<number>();
 
-  const pairs = tiles.length / 2;
+  const wrongTimer = useRef<number>();
+  const nextTimer = useRef<number>();
+
+  const totalPairs = rounds.reduce((s, r) => s + r.length, 0);
+  const matchedInCurrent = gone.size / 2;
+  const matchedTotal = matchedBeforeRound + matchedInCurrent;
   const finished = result !== null;
 
-  // the clock runs from the first click until the last pair
   useEffect(() => {
     if (start === null || finished) return;
     const t = window.setInterval(() => setNow(Date.now()), 100);
     return () => window.clearInterval(t);
   }, [start, finished]);
 
-  const restart = () => {
-    setRound((r) => r + 1);
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(wrongTimer.current);
+      window.clearTimeout(nextTimer.current);
+    };
+  }, []);
+
+  const resetRun = (nextMode: MatchMode, nextRetry: string[] | null = null) => {
+    window.clearTimeout(wrongTimer.current);
+    window.clearTimeout(nextTimer.current);
+    setMode(nextMode);
+    setRetryIds(nextRetry);
+    setSessionSeed((s) => s + 1);
+    setRoundIdx(0);
     setPicked(null);
     setGone(new Set());
     setWrong([]);
+    setMistakes(0);
+    setMissedIds([]);
+    setStreak(0);
+    setMatchedBeforeRound(0);
     setPenalty(0);
     setStart(null);
+    setRoundTransition(false);
     setResult(null);
   };
 
   const click = (t: Tile) => {
-    if (finished || gone.has(t.key)) return;
+    if (finished || roundTransition || gone.has(t.key)) return;
     if (start === null) setStart(Date.now());
-    if (!picked) return setPicked(t);
-    if (picked.key === t.key) return setPicked(null);
+    if (!picked) {
+      setPicked(t);
+      return;
+    }
+    if (picked.key === t.key) {
+      setPicked(null);
+      return;
+    }
     if (isPair(picked, t)) {
+      playUi('right');
       const next = new Set(gone).add(picked.key).add(t.key);
       setGone(next);
       setPicked(null);
+      setStreak((s) => s + 1);
       if (next.size === tiles.length) {
-        const ms = Date.now() - (start ?? Date.now()) + penalty;
-        const best = !deck.matchBest || ms < deck.matchBest;
-        if (best) updateDeck(deck.id, { matchBest: ms });
-        setResult({ ms, best });
+        const hasMoreRounds = roundIdx + 1 < rounds.length;
+        if (hasMoreRounds) {
+          setRoundTransition(true);
+          window.clearTimeout(nextTimer.current);
+          nextTimer.current = window.setTimeout(() => {
+            setMatchedBeforeRound((m) => m + currentPairs.length);
+            setRoundIdx((r) => r + 1);
+            setGone(new Set());
+            setPicked(null);
+            setWrong([]);
+            setRoundTransition(false);
+          }, 520);
+        } else {
+          const rawMs = Date.now() - (start ?? Date.now()) + penalty;
+          const isQuickRecordRun = mode === 'quick' && !retryIds?.length;
+          const best = isQuickRecordRun && (!deck.matchBest || rawMs < deck.matchBest);
+          if (best) updateDeck(deck.id, { matchBest: rawMs });
+          setResult({ ms: rawMs, best });
+        }
       }
     } else {
+      playUi('wrong');
       setWrong([picked.key, t.key]);
+      setMistakes((m) => m + 1);
+      setStreak(0);
+      setMissedIds((cur) => {
+        const s = new Set(cur);
+        s.add(picked.pairId);
+        s.add(t.pairId);
+        return [...s];
+      });
       setPenalty((p) => p + PENALTY);
       setPicked(null);
       window.clearTimeout(wrongTimer.current);
@@ -71,37 +166,89 @@ export function MatchGame({ deck, onClose }: { deck: Deck; onClose: () => void }
     }
   };
 
-  if (pairs < 4)
+  if (totalPairs < 2) {
     return (
       <div className="empty">
         <b>Zu wenige passende Karten</b>
-        <p className="muted">Für das Zuordnen-Spiel brauchst du mindestens 4 Karten mit kurzem Text (ohne Bilder, höchstens etwa 90 Zeichen pro Seite).</p>
+        <p className="muted">Für das Zuordnen-Spiel brauchst du mindestens 2 Karten mit Frage und Antwort.</p>
         <button type="button" className="btn outline" onClick={onClose}>
           Zurück
         </button>
       </div>
     );
+  }
 
+  const totalPlayable = buildMatchRounds(candidates, ROUND_SIZE).reduce((s, r) => s + r.length, 0);
   const elapsed = start === null ? 0 : (finished ? result!.ms - penalty : now - start) + penalty;
+  const accuracy =
+    totalPairs + mistakes > 0 ? Math.max(0, Math.round((totalPairs / (totalPairs + mistakes)) * 100)) : 100;
+  const pct = totalPairs > 0 ? Math.round((matchedTotal / totalPairs) * 100) : 0;
+
   return (
     <div className="match">
       {result?.best && <Confetti count={60} />}
       <div className="match-top">
-        <b>Zuordnen</b>
-        <span className="muted small">Finde zu jeder Frage die Antwort. Ein falsches Paar kostet 1 Sekunde.</span>
+        <b>{retryIds?.length ? 'Fehler-Runde' : 'Zuordnen'}</b>
+        {rounds.length > 1 ? (
+          <span className="match-round-pill">
+            Runde {roundIdx + 1} / {rounds.length} · {matchedTotal}/{totalPairs} Karten
+          </span>
+        ) : (
+          <span className="muted small">Finde zu jeder Frage die passende Antwort.</span>
+        )}
         <span className="grow" />
+        {!finished && totalPlayable > ROUND_SIZE && !retryIds?.length && (
+          <div className="seg compact match-mode-seg" role="radiogroup" aria-label="Modus wählen">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={mode === 'all'}
+              className={mode === 'all' ? 'on' : ''}
+              onClick={() => mode !== 'all' && resetRun('all')}
+            >
+              Alle ({totalPlayable})
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={mode === 'quick'}
+              className={mode === 'quick' ? 'on' : ''}
+              onClick={() => mode !== 'quick' && resetRun('quick')}
+            >
+              Schnellrunde
+            </button>
+          </div>
+        )}
+        {streak >= 3 && !finished && <span className="match-streak-pill">{streak}× in Folge</span>}
         <span className="match-time" aria-live="off">
           {formatTime(elapsed)}
         </span>
-        {deck.matchBest && <span className="muted small">Bestzeit {formatTime(deck.matchBest)}</span>}
+        {mode === 'quick' && deck.matchBest && !retryIds?.length && (
+          <span className="muted small">Bestzeit {formatTime(deck.matchBest)}</span>
+        )}
       </div>
+
+      {!finished && totalPairs > ROUND_SIZE && (
+        <div className="match-prog" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="match-prog-fill" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+
       {finished ? (
         <div className="empty match-done">
-          <b>{result!.best ? 'Neue Bestzeit!' : 'Geschafft!'}</b>
+          <b>{result!.best ? 'Neue Bestzeit!' : rounds.length > 1 ? `Alle ${totalPairs} Karten zugeordnet!` : 'Geschafft!'}</b>
           <p className="match-result">{formatTime(result!.ms)}</p>
-          {penalty > 0 && <p className="muted small">davon {penalty / 1000} s Strafzeit</p>}
-          <div className="row-gap center">
-            <button type="button" className="btn primary" onClick={restart}>
+          <p className="muted small">
+            {totalPairs} {totalPairs === 1 ? 'Paar' : 'Paare'} · {accuracy} % Trefferquote
+            {penalty > 0 ? ` · davon ${penalty / 1000} s Strafzeit` : ''}
+          </p>
+          <div className="row-gap center" style={{ flexWrap: 'wrap' }}>
+            {missedIds.length >= 2 && (
+              <button type="button" className="btn outline" onClick={() => resetRun('all', missedIds)}>
+                Fehler wiederholen ({missedIds.length})
+              </button>
+            )}
+            <button type="button" className="btn primary" onClick={() => resetRun(mode, null)}>
               Nochmal
             </button>
             <button type="button" className="btn ghost" onClick={onClose}>
@@ -111,20 +258,33 @@ export function MatchGame({ deck, onClose }: { deck: Deck; onClose: () => void }
         </div>
       ) : (
         <div className="match-grid">
-          {tiles.map((t) => (
-            <button
-              key={t.key + round}
-              type="button"
-              className={'match-tile' + (picked?.key === t.key ? ' picked' : '') + (wrong.includes(t.key) ? ' wrong' : '') + (gone.has(t.key) ? ' gone' : '') + (t.side === 'back' ? ' back' : '')}
-              disabled={gone.has(t.key)}
-              aria-pressed={picked?.key === t.key}
-              onClick={() => click(t)}
-            >
-              {t.text}
-            </button>
-          ))}
+          {tiles.map((t) => {
+            const isGone = gone.has(t.key);
+            const isPicked = picked?.key === t.key;
+            const isWrong = wrong.includes(t.key);
+            return (
+              <button
+                key={`${roundIdx}-${t.key}-${sessionSeed}`}
+                type="button"
+                className={
+                  'match-tile' +
+                  (isPicked ? ' picked' : '') +
+                  (isWrong ? ' wrong' : '') +
+                  (isGone ? ' gone' : '') +
+                  (t.side === 'back' ? ' back' : ' front')
+                }
+                disabled={isGone || roundTransition}
+                aria-pressed={isPicked}
+                onClick={() => click(t)}
+              >
+                <span className="match-tile-role">{t.side === 'front' ? 'Frage' : 'Antwort'}</span>
+                <span className="match-tile-text">{t.text}</span>
+              </button>
+            );
+          })}
         </div>
       )}
+
       {!finished && (
         <div className="row-gap center">
           <button type="button" className="btn ghost sm" onClick={onClose}>

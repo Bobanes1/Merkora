@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { addExam, updateExam, useStore, type Exam } from '../lib/store';
 import { dayKey } from '../lib/util';
 import { DatePicker } from './DatePicker';
+import { TimePicker } from './TimePicker';
 import { ScopePicker, type Scope } from './DeckPicker';
 import { Modal } from './Modal';
 
@@ -78,7 +79,7 @@ export function ExamDialog({ exam, presetDeckId, presetDate, onClose }: { exam?:
           <label className="field-label" htmlFor="exam-time">
             Uhrzeit (optional)
           </label>
-          <input id="exam-time" type="time" className="input" value={time} onChange={(e) => setTime(e.target.value)} />
+          <TimePicker id="exam-time" value={time} placeholder="Uhrzeit wählen" ariaLabel="Uhrzeit" onChange={setTime} />
         </div>
       </div>
       <span className="field-label">Was kommt dran?</span>

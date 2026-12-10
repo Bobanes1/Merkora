@@ -1,6 +1,29 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { clampPos, toolWindows, type ToolWindowId, type ToolWindowState } from '../../lib/toolWindows';
-import { IconClose, IconMinus } from '../Icons';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { clampPos, TOOL_WINDOW_META, toolWindows, type ToolWindowId, type ToolWindowState } from '../../lib/toolWindows';
+import { IconClose, IconMinus, IconPopout } from '../Icons';
+
+type DocPipApi = {
+  requestWindow: (opts?: { width?: number; height?: number }) => Promise<Window>;
+};
+
+function syncDocumentThemeToPopup(targetDoc: Document) {
+  const srcRoot = document.documentElement;
+  const dstRoot = targetDoc.documentElement;
+  dstRoot.className = srcRoot.className;
+  for (const attr of ['data-theme', 'data-accent']) {
+    const val = srcRoot.getAttribute(attr);
+    if (val !== null) dstRoot.setAttribute(attr, val);
+    else dstRoot.removeAttribute(attr);
+  }
+}
+
+function copyStylesToPopup(targetDoc: Document) {
+  syncDocumentThemeToPopup(targetDoc);
+  for (const node of Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))) {
+    targetDoc.head.appendChild(node.cloneNode(true));
+  }
+}
 
 type Props = {
   id: ToolWindowId;
@@ -15,11 +38,13 @@ type Props = {
 
 /**
  * Draggable, minimizable floating popup window for Merkora Tools.
- * Persists across page navigation while mounted in AppLayout.
+ * Supports floating above other apps/minimized browser via Document Picture-in-Picture (Chromium)
+ * or standalone popup window fallback, and hides in-app when Desktop OS window mode (`win.detached`) is active.
  */
 export function FloatingWindow({ id, win, title, badge, icon, defaultPos, width = 340, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const [pipWin, setPipWin] = useState<Window | null>(null);
 
   // safety net: releasing the mouse anywhere ends a drag
   useEffect(() => {
@@ -46,7 +71,104 @@ export function FloatingWindow({ id, win, title, badge, icon, defaultPos, width 
     return () => window.removeEventListener('resize', onResize);
   }, [id, win.x, win.y]);
 
-  if (!win.open) return null;
+  // Keep PiP window theme attributes in sync & clean up when FloatingWindow closes
+  useEffect(() => {
+    if (!pipWin) return;
+    if (!win.open) {
+      pipWin.close();
+      setPipWin(null);
+      return;
+    }
+    const obs = new MutationObserver(() => syncDocumentThemeToPopup(pipWin.document));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-accent'] });
+    const onHide = () => setPipWin(null);
+    pipWin.addEventListener('pagehide', onHide);
+    return () => {
+      obs.disconnect();
+      pipWin.removeEventListener('pagehide', onHide);
+    };
+  }, [pipWin, win.open]);
+
+  if (!win.open || win.detached) return null;
+
+  const detachToFloatingWindow = async () => {
+    if (pipWin) {
+      pipWin.close();
+      setPipWin(null);
+      return;
+    }
+    const meta = TOOL_WINDOW_META[id];
+    const pipApi = (window as unknown as { documentPictureInPicture?: DocPipApi }).documentPictureInPicture;
+    if (pipApi?.requestWindow) {
+      try {
+        const w = await pipApi.requestWindow({ width: meta.width, height: meta.height });
+        copyStylesToPopup(w.document);
+        w.document.title = `${title} · Merkora`;
+        w.document.body.style.margin = '0';
+        w.document.body.style.overflow = 'hidden';
+        setPipWin(w);
+        return;
+      } catch {
+        /* fallback below if PiP blocked or unsupported */
+      }
+    }
+    const pop = window.open(
+      `/popup/${id}`,
+      `merkora-popup-${id}`,
+      `popup=yes,width=${meta.width},height=${meta.height},resizable=yes`,
+    );
+    if (pop) {
+      pop.focus();
+      toolWindows.close(id);
+    }
+  };
+
+  if (pipWin) {
+    return createPortal(
+      <div className="native-tool-popup pip-tool-popup" data-mode={id}>
+        <header className="tool-win-head native-tool-popup-head">
+          <span className="tool-win-title">
+            {icon && (
+              <span className="tool-win-ico" aria-hidden="true">
+                {icon}
+              </span>
+            )}
+            <b>{title}</b>
+            {badge && <span className="tool-win-badge">{badge}</span>}
+          </span>
+          <span className="tool-win-actions">
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label="Zurück in die App andocken"
+              title="Zurück in die App andocken"
+              onClick={() => {
+                pipWin.close();
+                setPipWin(null);
+              }}
+            >
+              <IconPopout size={13} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label="Schließen"
+              title="Schließen"
+              onClick={() => {
+                pipWin.close();
+                setPipWin(null);
+                toolWindows.close(id);
+              }}
+            >
+              <IconClose size={14} />
+            </button>
+          </span>
+        </header>
+        <div className="native-tool-popup-body">{children}</div>
+      </div>,
+      pipWin.document.body,
+    );
+  }
 
   // Dragging by the title bar. The pointer is captured by the title bar itself (not the whole window), so
   // move and release always reach these handlers; any end of the gesture stops dragging.
@@ -123,6 +245,15 @@ export function FloatingWindow({ id, win, title, badge, icon, defaultPos, width 
           {badge && <span className="tool-win-badge">{badge}</span>}
         </span>
         <span className="tool-win-actions">
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label="Immer sichtbar (als schwebendes Fenster abdocken)"
+            title="Immer sichtbar (abdocken – bleibt beim Minimieren sichtbar)"
+            onClick={() => void detachToFloatingWindow()}
+          >
+            <IconPopout size={13} />
+          </button>
           <button
             type="button"
             className="icon-btn sm"

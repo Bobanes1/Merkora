@@ -7,6 +7,7 @@
  * Results are saved into the deck as soon as they arrive.
  */
 import {
+  aiConfig,
   AiError,
   AiFormatError,
   cardsPrompt,
@@ -38,7 +39,7 @@ import { parsePractice, practicePrompt, type PracticeKind } from './practice';
 import { parsePodcast, podcastPrompt, type PodcastLength } from './podcast';
 import { renderSlides, slidesInPart } from './slideImages';
 import { deckFileBlob } from './deckFiles';
-import { avoidList, dropDuplicates } from './chunks';
+import { avoidList, chunkLimitFor, dropDuplicates } from './chunks';
 import { cardFrontText } from './content';
 import { addCards, addJob, deleteCard, getState, patchJob, subscribe, updateDeck, type Deck, type Job, type JobKind } from './store';
 import { applyCuration, shouldCurate, uncovered, type CardDensity } from './cardCount';
@@ -106,7 +107,17 @@ function promptFor(job: Job, deck: Deck, slides: string[] = []): Prompt {
         n > 1 || cp.more || cp.few || cp.topics?.length || cp.gaps?.length
           ? { i: part?.i ?? 1, n, avoid, ...(cp.more ? { more: true } : {}), ...(cp.few ? { few: true } : {}), ...(cp.topics?.length ? { topics: cp.topics } : {}), ...(cp.gaps?.length ? { gaps: cp.gaps } : {}) }
           : undefined;
-      return cardsPrompt(p.text || deck.source, p.count ?? 0, p.focus ?? '', !!p.graphics, info, !!cp.figureSet, slides, cp.density ?? 'compact');
+      return cardsPrompt(
+        p.text || deck.source,
+        p.count ?? 0,
+        p.focus ?? '',
+        !!p.graphics,
+        info,
+        !!cp.figureSet,
+        slides,
+        cp.density ?? 'compact',
+        chunkLimitFor(aiConfig('gen').provider).tailMax,
+      );
     }
   }
 }
@@ -360,11 +371,11 @@ async function finish(job: Job, text: string, pre?: CardResult) {
       });
       return;
     }
-    // every topic of the part should have a card: once, the missing ones are asked for
+    // every topic of the part should have a card: once, the missing ones are asked for (skip extra round for 1 minor subtopic when >= 3 cards already arrived)
     if (!(cp.count ?? 0) && !cp.gaps && topics.length) {
       const mine = getState().data.jobs.filter((j) => j.kind === 'cards' && (j.id === job.id || (!!cp.run && (j.params as CardParams).run === cp.run && (j.params as CardParams).part?.i === part?.i && !(j.params as CardParams).gaps)));
       const gaps = uncovered(topics, mine.flatMap((j) => (j.id === job.id ? res.hits : (j.hits ?? []))));
-      if (gaps.length) {
+      if (gaps.length >= 2 || (gaps.length === 1 && res.made < 3)) {
         const params: CardParams = { ...cp, more: undefined, few: undefined, topics, gaps };
         addJob({ kind: 'cards', deckId: deck.id, title: `${partTitle(deck, cp)} (fehlende Themen)`, params });
         pushToast({ text: `${label || 'Karteikarten'}: ${gaps.length} ${gaps.length === 1 ? 'Thema hat' : 'Themen haben'} noch keine Karte – Merkora ergänzt sie …`, jobId: job.id, ok: true });

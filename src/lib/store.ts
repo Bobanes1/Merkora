@@ -10,7 +10,7 @@ import { newSrs, schedule, setSchedulerOptions, type Rating, type Srs } from './
 import { dayKey, uid, uniqueSlug } from './util';
 import type { Diagram } from './diagram';
 import type { AskSide } from './askSide';
-import { nextDue, type Todo } from './todos';
+import { nextRecurringTodo, type Todo } from './todos';
 import { moveCardsIn } from './moveCards';
 import type { HomeworkDoc } from './homework';
 import { normalizeStoredGrades, type StoredGrades } from './grades';
@@ -789,9 +789,28 @@ export function useStore<T>(sel: (s: Snapshot) => T): T {
 }
 export const useData = () => useStore((s) => s.data);
 
+const STORE_WIN_ID = Math.random().toString(36).slice(2, 10);
+const storeChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('merkora-store-v1') : null;
+if (storeChannel) {
+  storeChannel.addEventListener('message', (ev) => {
+    const msg = ev.data as { sender?: string; todos?: Data['todos']; settings?: Data['settings']; game?: Data['game'] } | null;
+    if (!msg || msg.sender === STORE_WIN_ID || !msg.settings || !msg.game) return;
+    data = { ...data, todos: msg.todos, settings: msg.settings, game: msg.game };
+    lastSavedData = data;
+    setSchedulerOptions({ fsrs: !!data.settings.fsrs, retention: data.settings.retention ?? 0.9 });
+    snapshot = { data, apiKey, chatKey, privacy, storageWarning, savedAt };
+    listeners.forEach((l) => l());
+  });
+}
+
 export function update(fn: (d: Data) => Data) {
   data = fn(data);
   emit();
+  try {
+    storeChannel?.postMessage({ sender: STORE_WIN_ID, todos: data.todos, settings: data.settings, game: data.game });
+  } catch {
+    /* ignore */
+  }
 }
 
 // ---------- privacy & key ----------
@@ -1233,9 +1252,7 @@ export function toggleTodo(id: string): string | undefined {
   if (!t) return;
   updateTodo(id, { doneAt: t.doneAt ? undefined : Date.now() });
   if (!t.doneAt && t.repeat) {
-    const { id: _id, createdAt: _c, doneAt: _d, updatedAt: _u, order: _o, ...rest } = t;
-    void _id, _c, _d, _u, _o;
-    return addTodo({ ...rest, due: nextDue(t.due, t.repeat), subtasks: t.subtasks?.map((s) => ({ ...s, done: false })) }).id;
+    return addTodo(nextRecurringTodo(t)).id;
   }
 }
 export function deleteTodo(id: string) {

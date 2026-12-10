@@ -6,6 +6,16 @@
 export const PART_SIZE = 40000;
 /** A small rest may make the last part this long (the AI reads up to 60k characters per request). */
 const TAIL_MAX = 60000;
+/** Cloud models (128k–1M context) read up to 120k–150k characters in one single non-overlapping request. */
+export const CLOUD_PART_SIZE = 120000;
+export const CLOUD_TAIL_MAX = 150000;
+
+/** Context-aware chunk ceiling: keeps cloud requests in one pass when possible, while local models stay smaller. */
+export function chunkLimitFor(provider?: string): { partSize: number; tailMax: number } {
+  if (provider === 'local') return { partSize: 28000, tailMax: 36000 };
+  if (provider === 'custom') return { partSize: PART_SIZE, tailMax: TAIL_MAX };
+  return { partSize: CLOUD_PART_SIZE, tailMax: CLOUD_TAIL_MAX };
+}
 
 export type Part = { label: string; text: string };
 
@@ -32,7 +42,11 @@ function cut(text: string, max: number): string[] {
  * (each at most `max` characters). All documents are treated as one stream cut at paragraph boundaries,
  * so small documents share a part and big ones continue in the next. Labels name the documents.
  */
-export function splitMaterial(docs: { name: string; text: string }[], max = PART_SIZE): Part[] {
+export function splitMaterial(
+  docs: { name: string; text: string }[],
+  max = PART_SIZE,
+  tailMax = Math.max(TAIL_MAX, Math.round(max * 1.25)),
+): Part[] {
   const ds = docs.map((d) => ({ name: d.name, text: d.text.trim() })).filter((d) => d.text);
   if (!ds.length) return [];
   const total = ds.reduce((n, d) => n + d.text.length + 2, 0);
@@ -65,7 +79,7 @@ export function splitMaterial(docs: { name: string; text: string }[], max = PART
   if (groups.length > 1) {
     const last = groups[groups.length - 1];
     const prev = groups[groups.length - 2];
-    if (size(last) < target * 0.25 && size(prev) + size(last) <= TAIL_MAX) groups.splice(groups.length - 2, 2, [...prev, ...last]);
+    if (size(last) < target * 0.25 && size(prev) + size(last) <= tailMax) groups.splice(groups.length - 2, 2, [...prev, ...last]);
   }
   // label: the documents of a part; a document spread over several parts is marked as start/continuation
   const partsOf = new Map<string, number[]>();

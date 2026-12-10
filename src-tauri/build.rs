@@ -64,6 +64,9 @@ const COMMANDS: &[&str] = &[
     "local_ai_import_gguf",
     "local_ai_ensure_ready",
     "local_ai_stop",
+    "open_tool_window",
+    "close_tool_window",
+    "set_tool_window_pin",
 ];
 
 fn main() {

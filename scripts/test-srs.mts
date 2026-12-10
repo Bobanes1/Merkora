@@ -577,6 +577,20 @@ console.log('Diagramme');
   const out = diagramsToSvg(html);
   ok(!out.includes('data-diagram') && out.includes('<svg') && out.includes('Forschungsfrage') && out.includes('#ffffff'), 'Anki-Export: Platzhalter → fertiges SVG auf Weiß');
   ok(!/<svg/i.test(DIAGRAM_RULE) && /\bflow \{/.test(DIAGRAM_RULE), 'KI-Anweisung verlangt Beschreibung, kein SVG');
+
+  // Keine Kreise um reine Symbole (daten / suche)
+  const { renderIllustration } = await import('../src/lib/illustrations');
+  const iconSvg = renderIllustration('daten', 'Data Frame', 0, 0, 60, 60, { accent: '#0b8f8b', node: '#dff5f4', stroke: '#0b8f8b', text: '#111', onAccent: '#fff', berry: '#e0538b', amber: '#f29e2e', blue: '#2e7ef2', violet: '#7a5af8' });
+  ok(iconSvg.includes('<g ') && !iconSvg.includes('<circle '), 'Symbole werden sauber ohne umschließenden Kreis gezeichnet');
+
+  // Echte Tabelle (`table` + Alias `tabelle`) & Matrix `oben → unten`
+  const tbl = parseDiagram({ type: 'tabelle', title: 'Data Frame', headers: ['mpg', 'cyl', 'hp'], rows: [['21.0', '6', '110'], ['22.8', '4', '93']] });
+  const tblSvg = tbl ? renderDiagram(tbl, PALETTES.dark) : '';
+  ok(tbl?.type === 'table' && tblSvg.includes('<svg') && tblSvg.includes('mpg') && tblSvg.includes('22.8') && !tblSvg.includes('NaN'), 'Tabellen-Typ & Alias `tabelle` rendern sauber als SVG-Tabelle');
+
+  const matDown = parseDiagram({ type: 'matrix', x: 'links → rechts', y: 'oben → unten', cells: ['Oben links', 'Oben rechts', 'Unten links', 'Unten rechts'] })!;
+  const matDownSvg = renderDiagram(matDown, PALETTES.dark);
+  ok(matDownSvg.includes('rotate(90 ') && !matDownSvg.includes('rotate(-90 '), 'Matrix mit y="oben → unten" dreht Achsenbeschriftung nach unten (+90°)');
 }
 
 console.log('Modelle aus PDF-Folien');
@@ -683,6 +697,22 @@ console.log('Zuordnen-Spiel');
   const tiles = makeTiles(picked, () => 0.5);
   ok(tiles.length === 12 && isPair(tiles.find((t) => t.key === 'd1:f')!, tiles.find((t) => t.key === 'd1:b')!) && !isPair(tiles.find((t) => t.key === 'd1:f')!, tiles.find((t) => t.key === 'd2:b')!), '12 Kacheln, Paare werden richtig erkannt');
   ok(formatTime(23456) === '23,5 s', 'Zeit wird lesbar angezeigt');
+
+  const { buildMatchRounds, playableMatchCount } = await import('../src/lib/match');
+  const allPool = [
+    c('long1', 'Sehr lange Prüfungsfrage mit ausführlichem Kontext über Datenstrukturen und Algorithmen im ersten Semester der Informatik '.repeat(2), 'Antwort mit längerer Erklärung '.repeat(5)),
+    c('img1', 'Bildkarte Frage', 'Bildkarte Antwort', now - 1, false, true),
+    ...Array.from({ length: 8 }, (_, i) => c('m' + i, 'Frage ' + i, 'Antwort ' + i)),
+  ];
+  ok(playableMatchCount(allPool) === 10, 'Zuordnen: alle Karten mit Frage & Antwort sind spielbar (inkl. langer & Medien-Karten)');
+  const rounds = buildMatchRounds(allPool, 6, now, () => 0.4);
+  const flatIds = new Set(rounds.flatMap((r) => r.map((p) => p.id)));
+  ok(rounds.length === 2 && flatIds.size === 10 && rounds.every((r) => r.length >= 4 && r.length <= 6), 'Zuordnen: alle 10 Karten in ausgewogenen Runden ohne Duplikat-Kollision');
+
+  const { chunkLimitFor, splitMaterial } = await import('../src/lib/chunks');
+  ok(chunkLimitFor('gemini').partSize >= 120000 && chunkLimitFor('local').partSize < 40000, 'Chunks: Cloud-Modelle lesen große Kontexte am Stück, lokal kleiner');
+  const bigCloud = splitMaterial([{ name: 'Skript.pdf', text: Array.from({ length: 400 }, (_, i) => `Abschnitt ${i}: ` + 'Wichtiges Konzept. '.repeat(12)).join('\n\n') }], chunkLimitFor('gemini').partSize, chunkLimitFor('gemini').tailMax);
+  ok(bigCloud.length === 1, 'Cloud-Material (~90k Zeichen) wird als eine einzige Anfrage ohne Aufspaltung verarbeitet');
 }
 
 console.log('Vorlesen');
@@ -1654,6 +1684,36 @@ console.log('To-do-Seite: Schnelleingabe, Wiederholen, Unteraufgaben');
   ok(T.parseQuickTodo('Termin 99:99 #unbekannt', decks, now).text === 'Termin 99:99 #unbekannt', 'Unbekanntes bleibt im Text');
   ok(T.nextDue('2026-11-20', 'daily') === '2026-11-21' && T.nextDue('2026-11-20', 'weekdays') === '2026-11-23' && T.nextDue('2026-11-20', 'weekly') === '2026-11-27', 'nächstes Datum: täglich, werktags (Fr → Mo), wöchentlich');
   ok(T.nextDue('2026-01-31', 'monthly') === '2026-02-28' && T.nextDue('2026-12-15', 'monthly') === '2027-01-15', 'monatlich, auch am Monatsende und Jahreswechsel');
+  const nextRec = T.nextRecurringTodo(
+    {
+      id: 'orig',
+      text: 'Wochenrückblick',
+      due: '2026-11-21',
+      myDay: '2026-11-21',
+      order: 2,
+      repeat: 'weekly',
+      subtasks: [{ id: 's1', text: 'Teil 1', done: true }],
+      createdAt: 1,
+    },
+    now,
+  );
+  ok(
+    nextRec.due === '2026-11-28' &&
+      nextRec.myDay === undefined &&
+      !('order' in nextRec) &&
+      !('doneAt' in nextRec) &&
+      nextRec.subtasks?.[0].done === false,
+    'wiederkehrendes To-do: +7 Tage, myDay & order entfernt, Unteraufgaben zurückgesetzt',
+  );
+  const { parseTimeHm } = await import('../src/components/TimePicker');
+  ok(
+    parseTimeHm('14:30')?.h === 14 &&
+      parseTimeHm('14:30')?.m === 30 &&
+      parseTimeHm('9:05')?.h === 9 &&
+      parseTimeHm('24:00') === null &&
+      parseTimeHm('12:60') === null,
+    'TimePicker: parseTimeHm prüft gültige und ungültige Uhrzeiten',
+  );
   ok(JSON.stringify(T.subtaskProgress({ subtasks: [{ id: 'a', text: 'a', done: true }, { id: 'b', text: 'b' }] })) === '{"done":1,"total":2}' && T.subtaskProgress({}) === null, 'Fortschritt der Unteraufgaben');
   const sorted = T.sortTodos([{ createdAt: 1, priority: 'low' as const }, { createdAt: 2, priority: 'high' as const }, { createdAt: 3, order: 0 }]);
   ok(sorted[0].createdAt === 3 && sorted[1].priority === 'high', 'Sortierung: eigene Reihenfolge, dann Priorität');
@@ -4219,16 +4279,38 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   );
 
   const normLinks = LF.normalizeLocalFolderLinks([
-    { id: 'f1', courseId: 'c1', name: 'Folien', role: 'materials', recursive: true, mode: 'tauri', path: 'C:\\Uni\\Folien', linkedAt: 1 },
+    { id: 'f1', courseId: 'c1', name: 'Folien', role: 'materials', recursive: true, autoSync: false, mode: 'tauri', path: 'C:\\Uni\\Folien', linkedAt: 1 },
     { id: 'f2', courseId: 'c1', name: 'Alles', role: 'both', recursive: false, mode: 'web-fsa', linkedAt: 2 },
     { id: 'bad', courseId: 'c1', name: 'Defekt', role: 'materials', mode: 'tauri' },
   ]);
   ok(
     normLinks.length === 2 &&
+      normLinks[0].autoSync === false &&
+      normLinks[1].autoSync === undefined &&
       LF.filterLinksForCourse(normLinks, 'c1', 'materials').length === 2 &&
       LF.filterLinksForCourse(normLinks, 'c1', 'homework').length === 1 &&
       LF.filterLinksForCourse(normLinks, 'c1', 'homework')[0].id === 'f2',
-    'LocalFolders: normalizeLocalFolderLinks & filterLinksForCourse filtern nach Fach & Rolle',
+    'LocalFolders: normalizeLocalFolderLinks (inkl. autoSync) & filterLinksForCourse filtern nach Fach & Rolle',
+  );
+
+  const autoSyncRes = LF.selectFilesToAutoSync(
+    [
+      { linkId: 'f1', relPath: 'Neu.pdf', name: 'Neu.pdf', size: 100, mtimeMs: 1, status: 'new' },
+      { linkId: 'f1', relPath: 'Bekannt.pdf', name: 'Bekannt.pdf', size: 200, mtimeMs: 2, status: 'seen' },
+      { linkId: 'f1', relPath: 'Aktualisiert.pdf', name: 'Aktualisiert.pdf', size: 300, mtimeMs: 3, status: 'updated' },
+      { linkId: 'f1', relPath: 'GeändertGröße.pdf', name: 'GeändertGröße.pdf', size: 450, mtimeMs: 2, status: 'seen' },
+      { linkId: 'f1', relPath: 'NochEins.pdf', name: 'NochEins.pdf', size: 500, mtimeMs: 4, status: 'new' },
+    ],
+    [
+      { name: 'Bekannt.pdf', size: 200 },
+      { name: 'Aktualisiert.pdf', size: 300 },
+      { name: 'GeändertGröße.pdf', size: 400 },
+    ],
+    3,
+  );
+  ok(
+    autoSyncRes.batch.map((x) => x.name).join(',') === 'Neu.pdf,Aktualisiert.pdf,GeändertGröße.pdf' && autoSyncRes.overflow === 1,
+    'LocalFolders: selectFilesToAutoSync übernimmt neue/aktualisierte Dateien, überspringt bekannte & zählt Überlauf',
   );
 
   // Trading Simulator: Engine, Limit/Stop-Loss & Szenarien
@@ -7375,6 +7457,61 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
       !LT.shouldShowBiteCheck(gapConcept, nextTask) &&
       LT.shouldShowBiteCheck(tfHook),
     'lessonTimeline: unterdrückt „Stimmt oder Irrtum?“ & redundante Theorie-Checks vor Praxisschritten',
+  );
+}
+
+console.log('Grafiken: Schritt-für-Schritt-Pfeile, Decision-Farben & schlanke Pfeilspitzen');
+{
+  const D = await import('../src/lib/diagram');
+  const flow5 = {
+    type: 'flow' as const,
+    title: 'Weg zur prüfbaren Hypothese',
+    steps: ['Beobachtung', 'Präzise Frage', 'Konstrukt benennen', 'Operationalisieren', 'Wenn-dann-Hypothese'],
+  };
+  const s1 = D.renderDiagram(flow5, D.PALETTES.dark, { upto: 1 });
+  const s2 = D.renderDiagram(flow5, D.PALETTES.dark, { upto: 2 });
+  ok(
+    D.diagramBoxCount(flow5) === 5 &&
+      (s1.match(/opacity="0\.06"/g) ?? []).length === 4 &&
+      (s1.match(/class="dg-build-line" opacity="0"/g) ?? []).length === 4 &&
+      (s1.match(/class="dg-build-line on"/g) ?? []).length === 0 &&
+      (s2.match(/class="dg-build-line on"/g) ?? []).length === 1 &&
+      (s2.match(/class="dg-build-line" opacity="0"/g) ?? []).length === 3,
+    'flow Schritt für Schritt: Titel bleibt sichtbar, künftige Pfeile bleiben bis zu ihrem Schritt verborgen',
+  );
+  ok(
+    s1.includes('markerUnits="userSpaceOnUse"') &&
+      s1.includes('markerWidth="10"') &&
+      s1.includes('refX="2.4"') &&
+      s1.includes('M0.4 0.8 L9.6 4 L0.4 7.2 L2.4 4 z') &&
+      /stroke-linecap="butt" marker-end=/.test(s1),
+    'Pfeilspitzen nutzen fixe userSpaceOnUse-Größe und butt-Linecap ohne Überstand',
+  );
+
+  const dec = {
+    type: 'decision' as const,
+    question: 'Kann ein Ergebnis gegen meine Aussage sprechen?',
+    yes: 'Prüfbar – formuliere die Wenn-dann-Vorhersage',
+    no: {
+      question: 'Kann ich das Verhalten messen oder beobachten?',
+      yes: 'Dann operationalisiere zuerst: Wie messe ich?',
+      no: 'Aussage präzisieren: wer, was, wann?',
+    },
+  };
+  const dLayout = D.layoutDiagram(dec);
+  const jaTags = dLayout.boxes.filter((b) => b.kind === 'tag' && b.lines[0] === 'Ja');
+  const neinTags = dLayout.boxes.filter((b) => b.kind === 'tag' && b.lines[0] === 'Nein');
+  const opBox = dLayout.boxes.find((b) => b.lines.join(' ').includes('operationalisiere'))!;
+  const opArrow = dLayout.lines.find((l) => Math.abs(l.pts[l.pts.length - 1][0] - (opBox.x + opBox.w / 2)) < 1 && Math.abs(l.pts[l.pts.length - 1][1] - (opBox.y - 3)) < 1);
+  ok(
+    jaTags.length === 2 &&
+      jaTags.every((t) => !t.tone || t.tone === 1) &&
+      neinTags.length === 2 &&
+      neinTags.every((t) => t.tone === 2) &&
+      (!opBox.tone || opBox.tone === 1) &&
+      !!opArrow &&
+      (!opArrow.tone || opArrow.tone === 1),
+    'decision: jeder Ja-Weg (auch nach Nein) bleibt türkis, Nein-Wege bleiben beerenfarben',
   );
 }
 

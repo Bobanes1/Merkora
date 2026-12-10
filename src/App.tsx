@@ -21,6 +21,7 @@ const Stats = lazy(() => import('./pages/Stats'));
 const Skills = lazy(() => import('./pages/Skills'));
 const SkillPage = lazy(() => import('./pages/SkillPage'));
 const Tools = lazy(() => import('./pages/Tools'));
+const ToolPopup = lazy(() => import('./pages/ToolPopup'));
 const SyncCallback = lazy(() => import('./pages/SyncCallback'));
 const HomeworkStudio = lazy(() => import('./components/tools/HomeworkStudio').then((m) => ({ default: m.HomeworkStudio })));
 const ClaveaApp = lazy(() => import('./apps/clavea/ClaveaApp'));
@@ -63,7 +64,8 @@ export default function App() {
     location.pathname.startsWith('/clavea') ||
     location.pathname.startsWith('/sketchcraft') ||
     location.pathname.startsWith('/keyflow') ||
-    location.pathname.startsWith('/chesslab');
+    location.pathname.startsWith('/chesslab') ||
+    location.pathname.startsWith('/popup/');
   const trayOnClose = useStore((s) => s.data.settings.trayOnClose);
   useEffect(() => {
     void setTrayMode(!!trayOnClose);
@@ -99,6 +101,7 @@ export default function App() {
           <Route path="/skills/:id" element={<AppLayout><SkillPage /></AppLayout>} />
           <Route path="/homework" element={<AppLayout><div className="page wide"><HomeworkStudio /></div></AppLayout>} />
           <Route path="/tools" element={<AppLayout><Tools /></AppLayout>} />
+          <Route path="/popup/:toolId" element={<ToolPopup />} />
           <Route path="/clavea" element={<ClaveaApp />} />
           <Route path="/sketchcraft" element={<SketchcraftApp />} />
           <Route path="/keyflow" element={<KeyflowApp />} />

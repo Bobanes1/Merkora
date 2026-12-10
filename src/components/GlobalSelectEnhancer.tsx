@@ -16,6 +16,16 @@ function isEligibleSelect(el: EventTarget | null): el is HTMLSelectElement {
   );
 }
 
+function findTargetSelect(target: EventTarget | null): HTMLSelectElement | null {
+  if (isEligibleSelect(target)) return target;
+  if (!(target instanceof Element)) return null;
+  // Don't hijack interactive controls (links, buttons, inputs) nested inside a <label>.
+  if (target.closest('a, button, input, textarea, [role="button"], [role="option"]')) return null;
+  const lbl = target.closest('label');
+  if (lbl && isEligibleSelect(lbl.control)) return lbl.control;
+  return null;
+}
+
 function readSelectItems(sel: HTMLSelectElement): ParsedItem[] {
   const out: ParsedItem[] = [];
   let idx = 0;
@@ -65,7 +75,13 @@ export function GlobalSelectEnhancer() {
   const [highlightIdx, setHighlightIdx] = useState(-1);
   const [pos, setPos] = useState<{ left: number; top: number; width: number }>({ left: 0, top: 0, width: 220 });
   const activeSelRef = useRef<HTMLSelectElement | null>(null);
+  const itemsRef = useRef<ParsedItem[]>(items);
+  const highlightIdxRef = useRef<number>(highlightIdx);
+  const handledDownRef = useRef<{ sel: HTMLSelectElement; ts: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  itemsRef.current = items;
+  highlightIdxRef.current = highlightIdx;
 
   const closeMenu = useCallback((refocus = false) => {
     const prev = activeSelRef.current;
@@ -122,13 +138,29 @@ export function GlobalSelectEnhancer() {
     return () => cancelAnimationFrame(raf);
   }, [activeSel, updatePos]);
 
-  // Capture mouse/keyboard triggers on any native <select> in the app
+  // Capture mouse/click/keyboard triggers on any native <select> (or its <label>) in the app
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      if (!isEligibleSelect(e.target)) return;
-      const sel = e.target;
+      if (e.button !== 0) return;
+      const sel = findTargetSelect(e.target);
+      if (!sel) return;
       e.preventDefault();
+      handledDownRef.current = { sel, ts: Date.now() };
+      sel.focus();
+      if (activeSelRef.current === sel) closeMenu(false);
+      else openMenu(sel);
+    };
+
+    const onClick = (e: MouseEvent) => {
+      const sel = findTargetSelect(e.target);
+      if (!sel) return;
+      e.preventDefault();
+      const recent = handledDownRef.current;
+      if (recent && recent.sel === sel && Date.now() - recent.ts < 450) {
+        // Already toggled in mousedown; keep record briefly so synthetic label->select click is also swallowed.
+        return;
+      }
+      handledDownRef.current = { sel, ts: Date.now() };
       sel.focus();
       if (activeSelRef.current === sel) closeMenu(false);
       else openMenu(sel);
@@ -136,6 +168,8 @@ export function GlobalSelectEnhancer() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       const cur = activeSelRef.current;
+      const curItems = itemsRef.current;
+      const curHighlight = highlightIdxRef.current;
       if (cur) {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -147,14 +181,14 @@ export function GlobalSelectEnhancer() {
           closeMenu(false);
           return;
         }
-        const enabledIndices = items
+        const enabledIndices = curItems
           .map((it, idx) => (it.kind === 'option' && !it.disabled ? idx : -1))
           .filter((idx) => idx >= 0);
         if (!enabledIndices.length) return;
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
           e.stopPropagation();
-          const curPos = enabledIndices.indexOf(highlightIdx);
+          const curPos = enabledIndices.indexOf(curHighlight);
           const nextPos =
             e.key === 'ArrowDown'
               ? (curPos + 1) % enabledIndices.length
@@ -165,7 +199,7 @@ export function GlobalSelectEnhancer() {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           e.stopPropagation();
-          const picked = items[highlightIdx];
+          const picked = curItems[curHighlight];
           if (picked && picked.kind === 'option' && !picked.disabled) {
             commitSelectValue(cur, picked.value);
           }
@@ -181,12 +215,14 @@ export function GlobalSelectEnhancer() {
     };
 
     document.addEventListener('mousedown', onMouseDown, true);
+    document.addEventListener('click', onClick, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('mousedown', onMouseDown, true);
+      document.removeEventListener('click', onClick, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [closeMenu, highlightIdx, items, openMenu]);
+  }, [closeMenu, openMenu]);
 
   // Outside click + resize/scroll repositioning while open
   useEffect(() => {
@@ -194,7 +230,7 @@ export function GlobalSelectEnhancer() {
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
-      if (menuRef.current?.contains(target) || activeSelRef.current?.contains(target)) return;
+      if (menuRef.current?.contains(target) || activeSelRef.current?.contains(target) || findTargetSelect(target)) return;
       closeMenu(false);
     };
     const onRepos = (e: Event) => {

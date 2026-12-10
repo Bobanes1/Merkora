@@ -1,4 +1,4 @@
-import { avoidList, dropDuplicates, shareCount, splitMaterial } from '../lib/chunks';
+import { avoidList, chunkLimitFor, dropDuplicates, shareCount, splitMaterial } from '../lib/chunks';
 import { cardFrontText } from '../lib/content';
 import { CostHint } from './CostHint';
 import { estimate } from '../lib/costs';
@@ -10,14 +10,16 @@ import { helpfulSlides, MAX_SLIDE_IMAGES, renderSlides, slidesInPart } from '../
 import { isPdf, MATERIAL_ACCEPT, MATERIAL_LABEL, readFileText, readPdfDetailed } from '../lib/files';
 import { figureLabel, markFigures, pickFigurePages } from '../lib/slides';
 import { figureInfo, figurePreview, registerFigures } from '../lib/figureFiles';
-import { attachFiles, linkExistingFilesToDeck } from '../lib/deckFiles';
+import { attachFiles, linkExistingFilesToDeck, materialAsDeckFile } from '../lib/deckFiles';
+import { stemOfName, unifiedCourseMaterials } from '../lib/courseDocs';
 import { SLIDE_FIGURES } from '../config';
 import { canSurviveClose, MAX_PARALLEL, startCardJobs } from '../lib/jobs';
 import { cleanSvg, withGraphics } from '../lib/graphics';
 import { parseDiagram, PALETTES, renderDiagram } from '../lib/diagram';
 import { useResolvedTheme } from '../lib/theme';
 import { addCards, addCourse, addDeck, addWorkspace, deckUrl, getState, setSettings, updateDeck, useData, useStore, type DeckFile } from '../lib/store';
-import { IconClose, IconDoc, IconSparkle, IconStop, IconTrash, IconUpload } from './Icons';
+import { IconClose, IconDoc, IconFolder, IconSparkle, IconStop, IconTrash, IconUpload } from './Icons';
+import { MaterialFolderPicker } from './MaterialFolderPicker';
 import { Modal } from './Modal';
 import { NoKeyNotice } from './NoKey';
 
@@ -114,15 +116,18 @@ export function CreateWithAI({
   const oldSource = existing?.source.trim() ?? '';
   // everything the AI should use: attached files, own notes and (if ticked) the deck's earlier material
   const text = [...files.map((x) => x.text), notes.trim(), useSource ? oldSource : ''].filter(Boolean).join('\n\n');
-  // long material is split into parts the AI works through one after another
+  // long material is split according to the provider's context capacity (cloud models process up to 120k–150k in one request)
+  const { partSize, tailMax } = chunkLimitFor(aiConfig('gen').provider);
   const parts = splitMaterial([
     // with figures: the text of PDFs carries markers like "[Abbildung 7 – Folie 12 aus …]"
     ...files.map((x) => ({ name: x.name, text: (marked && x.pdf && marked.texts.find((t) => t.name === x.name)?.text) || x.text })),
     ...(notes.trim() ? [{ name: 'Notizen', text: notes.trim() }] : []),
     ...(useSource && oldSource ? [{ name: 'Bisheriges Lernmaterial', text: oldSource }] : []),
-  ]);
+  ], partSize, tailMax);
   const [name, setName] = useState(initialTitle ?? '');
   const [webImportOpen, setWebImportOpen] = useState(false);
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
+  const totalCourseMaterials = data.courses.reduce((sum, c) => sum + unifiedCourseMaterials(c, data.decks).length, 0);
   // 0 = automatic (as many cards as the material needs)
   const [count, setCount] = useState(0);
   // „Automatisch“: compact (main topics, the default) or thorough – remembered
@@ -467,6 +472,48 @@ export function CreateWithAI({
           }}
         />
       </div>
+      <div className="row-gap between" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className={`btn outline sm${folderPickerOpen ? ' active' : ''}`}
+          aria-expanded={folderPickerOpen}
+          onClick={() => setFolderPickerOpen((o) => !o)}
+        >
+          <IconFolder size={14} /> Aus Materialordner wählen{totalCourseMaterials > 0 ? ` (${totalCourseMaterials})` : ''}
+        </button>
+      </div>
+      {folderPickerOpen && (
+        <MaterialFolderPicker
+          courseId={existing?.courseId ?? courseId}
+          alreadyPickedNames={files.map((x) => x.name)}
+          onClose={() => setFolderPickerOpen(false)}
+          onPick={(pickedItems, pickedCourseId) => {
+            if (!pickedItems.length) return;
+            setFiles((cur) => {
+              const next = [...cur];
+              const ts = Date.now();
+              for (const [idx, it] of pickedItems.entries()) {
+                const df = materialAsDeckFile(it);
+                const withoutDup = next.filter((x) => x.name !== it.name);
+                next.length = 0;
+                next.push(
+                  ...withoutDup,
+                  {
+                    id: ts + idx,
+                    name: it.name,
+                    text: it.text,
+                    ...(df ? { linked: df } : {}),
+                  },
+                );
+              }
+              return next;
+            });
+            if (!name.trim()) setName(stemOfName(pickedItems[0].name));
+            if (!existing && pickedCourseId) setCourseId(pickedCourseId);
+            setFolderPickerOpen(false);
+          }}
+        />
+      )}
       {files.length > 0 && (
         <div className="attachments">
           {files.map((x) => (

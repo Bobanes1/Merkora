@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "Merkora main window (bundled app served from this computer)",
   "windows": [
-    "main"
+    "main",
+    "tool-*"
   ],
   "remote": {
     "urls": [
@@ -43,6 +44,8 @@
     "core:window:allow-destroy",
     "core:window:allow-set-fullscreen",
     "core:window:allow-is-fullscreen",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-always-on-top",
     "allow-finish-close",
     "allow-set-tray-mode",
     "allow-get-backup-dir",
@@ -85,7 +88,10 @@
     "allow-local-ai-uninstall-all",
     "allow-local-ai-import-gguf",
     "allow-local-ai-ensure-ready",
-    "allow-local-ai-stop"
+    "allow-local-ai-stop",
+    "allow-open-tool-window",
+    "allow-close-tool-window",
+    "allow-set-tool-window-pin"
   ],
   "platforms": [
     "windows",

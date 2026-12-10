@@ -24,7 +24,8 @@ import { SelectMenu } from '../components/SelectMenu';
 import { SkillEmblem, SkillEmblemPicker, SkillProgressRing } from '../components/SkillEmblem';
 import { hasKey } from '../lib/ai';
 import { useT } from '../lib/i18n';
-import { combineMaterialsText, unifiedCourseMaterials } from '../lib/courseDocs';
+import { combineMaterialsText, stemOfName, unifiedCourseMaterials, type ModuleMaterialItem } from '../lib/courseDocs';
+import { MaterialFolderPicker } from '../components/MaterialFolderPicker';
 import { attachSkillFiles, materialAsDeckFile } from '../lib/deckFiles';
 import { MATERIAL_ACCEPT, readFileText } from '../lib/files';
 import { levelLabel } from '../lib/mockExamCore';
@@ -32,7 +33,7 @@ import { pokeMove, type PokeMove } from '../lib/pipLines';
 import { DOMAIN_LABEL } from '../lib/practice';
 import { materializeSkillBundle } from '../lib/shareBundles';
 import { resolveSkillEmblem, SKILL_EMBLEMS, STARTER_GROUP_LABELS, starterCategoryOf, type StarterCategory } from '../lib/skillIcons';
-import { startMiniSkill, startSkill } from '../lib/skillRun';
+import { skillTaskLabel, startMiniSkill, startSkill, useActiveSkillTasks } from '../lib/skillRun';
 import {
   bestStreakAll,
   effectiveTargetDate,
@@ -132,6 +133,8 @@ export default function Skills() {
   const [dropOver, setDropOver] = useState(false);
   const [linkedCourseId, setLinkedCourseId] = useState('');
   const [linkedFiles, setLinkedFiles] = useState<DeckFile[]>([]);
+  const [pickedCourseMats, setPickedCourseMats] = useState<ModuleMaterialItem[]>([]);
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
 
   const selectedCourse = linkedCourseId ? data.courses.find((c) => c.id === linkedCourseId) : undefined;
   const selectedCourseMats = useMemo(
@@ -166,6 +169,8 @@ export default function Skills() {
 
   const allBig = skills.filter((s) => !s.mini);
   const allSmall = skills.filter((s) => s.mini);
+  const planningSkills = skills.filter((s) => s.status === 'planning');
+  const activeSkillTasks = useActiveSkillTasks();
   const big = filterAndSort(allBig);
   const small = filterAndSort(allSmall);
 
@@ -199,14 +204,26 @@ export default function Skills() {
     navigate(`/skills/${res.id}`);
   };
 
+  const applyCourseMaterials = (itemsToApply: ModuleMaterialItem[], resolvedCourseId?: string, labelName?: string) => {
+    if (!itemsToApply.length) return;
+    setPickedCourseMats((cur) => {
+      const merged = [...cur.filter((x) => !itemsToApply.some((a) => a.id === x.id)), ...itemsToApply];
+      const text = combineMaterialsText(merged, 60000);
+      setCourseMaterialText(text);
+      return merged;
+    });
+    const dfs = itemsToApply.map((m) => materialAsDeckFile(m)).filter((f): f is DeckFile => f !== null);
+    if (dfs.length) setLinkedFiles((cur) => [...cur.filter((x) => !dfs.some((d) => d.id === x.id)), ...dfs]);
+    if (resolvedCourseId && !linkedCourseId) setLinkedCourseId(resolvedCourseId);
+    if (!topic.trim()) setTopic(labelName ?? stemOfName(itemsToApply[0].name));
+    setFileNote(
+      `${itemsToApply.length} ${itemsToApply.length === 1 ? 'Datei / Notiz' : 'Dateien & Notizen'} aus dem Materialordner übernommen.`,
+    );
+  };
+
   const pullCourseMaterials = () => {
     if (!selectedCourse || !selectedCourseMats.length) return;
-    const text = combineMaterialsText(selectedCourseMats, 60000);
-    const dfs = selectedCourseMats.map((m) => materialAsDeckFile(m)).filter((f): f is DeckFile => f !== null);
-    if (text) setCourseMaterialText(text);
-    if (dfs.length) setLinkedFiles((cur) => [...cur.filter((x) => !dfs.some((d) => d.id === x.id)), ...dfs]);
-    if (!topic.trim()) setTopic(selectedCourse.name);
-    setFileNote(`${selectedCourseMats.length} ${selectedCourseMats.length === 1 ? 'Datei / Notiz' : 'Dateien & Notizen'} aus „${selectedCourse.name}“ übernommen.`);
+    applyCourseMaterials(selectedCourseMats, selectedCourse.id, selectedCourse.name);
   };
 
   const onFiles = async (list: FileList | null) => {
@@ -341,6 +358,15 @@ export default function Skills() {
             </label>
             <button
               type="button"
+              className={`sk-composer-tool${folderPickerOpen ? ' on' : ''}`}
+              aria-expanded={folderPickerOpen}
+              onClick={() => setFolderPickerOpen((o) => !o)}
+              title="Material direkt aus einem Modul-Materialordner auswählen"
+            >
+              <IconFolder size={13} /> Aus Materialordner
+            </button>
+            <button
+              type="button"
               className={`sk-composer-tool${builderOptsOpen ? ' on' : ''}`}
               aria-expanded={builderOptsOpen}
               onClick={() => setBuilderOptsOpen((o) => !o)}
@@ -357,6 +383,18 @@ export default function Skills() {
         </div>
       </div>
 
+      {folderPickerOpen && (
+        <MaterialFolderPicker
+          courseId={linkedCourseId || undefined}
+          alreadyPickedNames={[...files.map((f) => f.name), ...pickedCourseMats.map((m) => m.name)]}
+          onClose={() => setFolderPickerOpen(false)}
+          onPick={(items, resolvedCourseId) => {
+            applyCourseMaterials(items, resolvedCourseId);
+            setFolderPickerOpen(false);
+          }}
+        />
+      )}
+
       {(fileNote || files.length > 0 || linkedFiles.length > 0) && (
         <div className="sk-files-wrap">
           {fileNote && <small className="muted">{fileNote}</small>}
@@ -369,13 +407,14 @@ export default function Skills() {
                     type="button"
                     className="icon-btn sm"
                     aria-label={`${f.name} entfernen`}
-                    onClick={() =>
-                      setLinkedFiles((x) => {
-                        const next = x.filter((y) => y.id !== f.id);
-                        if (next.length === 0) setCourseMaterialText('');
-                        return next;
-                      })
-                    }
+                    onClick={() => {
+                      setLinkedFiles((x) => x.filter((y) => y.id !== f.id));
+                      setPickedCourseMats((cur) => {
+                        const nextMats = cur.filter((m) => m.id !== f.id);
+                        setCourseMaterialText(nextMats.length ? combineMaterialsText(nextMats, 60000) : '');
+                        return nextMats;
+                      });
+                    }}
                   >
                     <IconClose size={12} />
                   </button>
@@ -685,6 +724,41 @@ export default function Skills() {
           </label>
         </div>
       </header>
+
+      {/* Laufende Skill-Erstellungen direkt fortsetzen */}
+      {planningSkills.length > 0 && (
+        <section className="panel sk-planning-bar" aria-label="Laufende Skill-Erstellungen">
+          <div className="sk-planning-head">
+            <IconSparkle size={15} />
+            <b>Skill-Erstellung fortsetzen ({planningSkills.length})</b>
+            <small className="muted">Hier geht es genau dort weiter, wo du aufgehört hast:</small>
+          </div>
+          <div className="sk-planning-list">
+            {planningSkills.map((sk) => {
+              const runningTask = activeSkillTasks.find((t) => t.skillId === sk.id);
+              const statusText = runningTask
+                ? skillTaskLabel(runningTask.kind)
+                : sk.stages.length
+                  ? 'Lernpfad bereit'
+                  : sk.plan.questions?.length
+                    ? 'Fragen bereit'
+                    : sk.mini
+                      ? 'Mini-Skill wird vorbereitet …'
+                      : 'Wird vorbereitet …';
+              return (
+                <Link key={sk.id} to={`/skills/${sk.id}`} className="sk-planning-chip">
+                  <SkillEmblem emblem={resolveSkillEmblem(sk)} size={26} />
+                  <span className="sk-planning-copy">
+                    <b>{sk.title}</b>
+                    <small>{statusText}</small>
+                  </span>
+                  <span className="sk-planning-go">Fortsetzen ›</span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* TAB 1: MEINE SKILLS */}
       {mainTab === 'mine' && (
@@ -1115,8 +1189,11 @@ function SkillTile({ skill, onRename, onPickIcon }: { skill: Skill; onRename: ()
           {dueDate && <span className="badge course-badge">{daysUntil(dueDate)}</span>}
           {!skill.mini && !course && !dueDate && (
             <span className="small muted">
-              {skill.status === 'planning' ? 'Planung' : `${p.done}/${p.total} Lektionen`}
+              {skill.status === 'planning' ? 'In Planung' : `${p.done}/${p.total} Lektionen`}
             </span>
+          )}
+          {skill.status === 'planning' && (course || dueDate || skill.mini) && (
+            <span className="badge course-badge">In Planung</span>
           )}
         </span>
       </div>

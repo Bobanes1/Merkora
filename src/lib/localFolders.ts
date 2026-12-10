@@ -25,6 +25,8 @@ export type LocalFolderLink = {
   name: string;
   role: LocalFolderRole;
   recursive: boolean;
+  /** Automatically import missing/updated files into the course Materialbox (default true). */
+  autoSync?: boolean;
   /** Desktop only: absolute path on disk (device-local, never cloud-synced). */
   path?: string;
   mode: 'tauri' | 'web-fsa';
@@ -102,6 +104,30 @@ export function diffFolderEntries(
   });
 }
 
+export const AUTO_SYNC_MAX_BATCH = 40;
+
+/** Selects folder files missing from `existingMaterials` or updated on disk (capped per pass). Pure – tested. */
+export function selectFilesToAutoSync(
+  entries: ScannedLocalFile[],
+  existingMaterials: readonly { name: string; size?: number }[],
+  maxBatch = AUTO_SYNC_MAX_BATCH,
+): { batch: ScannedLocalFile[]; overflow: number } {
+  const byName = new Map<string, number | undefined>();
+  for (const m of existingMaterials) byName.set(m.name.toLowerCase(), m.size);
+  const needed = entries.filter((e) => {
+    const key = e.name.toLowerCase();
+    if (!byName.has(key)) return true;
+    const knownSize = byName.get(key);
+    if (e.status === 'updated') return true;
+    if (knownSize !== undefined && knownSize !== e.size) return true;
+    return false;
+  });
+  return {
+    batch: needed.slice(0, maxBatch),
+    overflow: Math.max(0, needed.length - maxBatch),
+  };
+}
+
 /** Safely parses and validates persisted folder link records. */
 export function normalizeLocalFolderLinks(raw: unknown): LocalFolderLink[] {
   if (!Array.isArray(raw)) return [];
@@ -119,6 +145,7 @@ export function normalizeLocalFolderLinks(raw: unknown): LocalFolderLink[] {
       name: o.name,
       role,
       recursive: o.recursive !== false,
+      ...(typeof o.autoSync === 'boolean' ? { autoSync: o.autoSync } : {}),
       ...(typeof o.path === 'string' ? { path: o.path } : {}),
       mode,
       linkedAt: typeof o.linkedAt === 'number' ? o.linkedAt : Date.now(),

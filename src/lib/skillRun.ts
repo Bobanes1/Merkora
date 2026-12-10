@@ -37,11 +37,30 @@ import {
 import { LANG_RULE } from './ai';
 import { caseGradePrompt, fullGrade, matchesSolution, parseCaseGrade } from './tasks';
 import { addSkill, getState, updateSkill } from './store';
+import { pushAppToast } from './undo';
+
+export type ActiveSkillTask = { key: string; skillId: string; kind: string; since?: number };
+const EMPTY_ACTIVE: ActiveSkillTask[] = [];
 
 type Status = { busy: boolean; error?: string; /** When the request started (for the progress display). */ since?: number };
 const status = new Map<string, Status>();
 const subs = new Set<() => void>();
-const emit = () => subs.forEach((f) => f());
+let activeTasksSnap: ActiveSkillTask[] = [];
+const rebuildActiveTasks = () => {
+  const out: ActiveSkillTask[] = [];
+  for (const [key, st] of status.entries()) {
+    if (!st.busy) continue;
+    const idx = key.indexOf(':');
+    const skillId = idx >= 0 ? key.slice(0, idx) : key;
+    const kind = idx >= 0 ? key.slice(idx + 1) : '';
+    out.push({ key, skillId, kind, since: st.since });
+  }
+  activeTasksSnap = out;
+};
+const emit = () => {
+  rebuildActiveTasks();
+  subs.forEach((f) => f());
+};
 const EMPTY: Status = { busy: false };
 
 export function useSkillTask(key: string): Status {
@@ -50,6 +69,33 @@ export function useSkillTask(key: string): Status {
     () => status.get(key) ?? EMPTY,
     () => EMPTY,
   );
+}
+
+export function useActiveSkillTasks(): ActiveSkillTask[] {
+  return useSyncExternalStore(
+    (cb) => (subs.add(cb), () => subs.delete(cb)),
+    () => activeTasksSnap,
+    () => EMPTY_ACTIVE,
+  );
+}
+
+export function skillTaskLabel(kind: string): string {
+  if (kind === 'questions') return 'Fragen werden erstellt …';
+  if (kind === 'proposal') return 'Lernpfad wird erstellt …';
+  if (kind === 'mini') return 'Mini-Skill wird erstellt …';
+  if (kind === 'review') return 'Wiederholung wird erstellt …';
+  if (kind === 'next') return 'Ideen werden gesucht …';
+  if (kind.startsWith('test:')) return 'Stufentest wird erstellt …';
+  if (kind.startsWith('project:')) return 'Projekt wird entworfen …';
+  if (kind.startsWith('sheet:')) return 'Spickzettel wird erstellt …';
+  if (kind.startsWith('check:')) return 'Aufgaben werden geprüft …';
+  return 'Lektion wird erstellt …';
+}
+
+function notifyAway(skillId: string, text: string) {
+  if (typeof window !== 'undefined' && window.location.pathname !== `/skills/${skillId}`) {
+    pushAppToast({ text, ok: true });
+  }
 }
 
 /** Runs `fn` once per key; errors are kept for the page to show („Nochmal versuchen“). */
@@ -112,6 +158,7 @@ export function buildMini(id: string) {
     const dom = toDomain(raw?.domain);
     const tl = dom === 'language' ? detectTargetLang(`${s.topic} ${p.title}`) : undefined;
     updateSkill(id, { title: p.title || s.title, domain: dom, ...(tl ? { targetLang: tl } : {}), stages, status: 'active', plan: { approach: p.approach } });
+    notifyAway(id, `Mini-Skill „${p.title || s.title}“ ist bereit!`);
   });
 }
 
@@ -218,6 +265,7 @@ export function askQuestions(id: string) {
       targetLevel: Math.max(0, q.levels.length - 2),
       plan: { ...x.plan, questions: q.questions, answers: {} },
     }));
+    notifyAway(id, `Skill „${q.title || s.title}“: Fragen bereit – jetzt fortsetzen.`);
   });
 }
 
@@ -249,6 +297,7 @@ export function makeProposal(id: string) {
     const p = parseProposal(await ask(proposalPrompt(withNote)), s.stages);
     if (!p) throw new Error('Die KI hat keinen Lernpfad geliefert. Bitte versuche es noch einmal.');
     updateSkill(id, (x) => ({ title: p.title || x.title, stages: p.stages, plan: { ...x.plan, ...(note ? { placementNote: note } : {}), approach: p.approach, duration: p.duration } }));
+    notifyAway(id, `Lernpfad für „${p.title || s.title}“ ist fertig!`);
   });
 }
 

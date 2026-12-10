@@ -23,6 +23,7 @@ import {
   type TaskSize,
 } from '../../lib/workPlan';
 import { IconCalendar, IconCheck, IconChecklist, IconClock, IconFlag, IconPlay, IconPlus, IconSparkle, IconTimer, IconTrash } from '../Icons';
+import { TimePicker } from '../TimePicker';
 
 const TIME_PRESETS = [
   { label: '30 Min', min: 30 },
@@ -387,10 +388,10 @@ export function WorkPlanner() {
               </label>
             </div>
             <div className="wp-time-row">
-              <label className="wp-start">
-                <span className="muted small">Los geht’s um</span>
-                <input type="time" className="input" value={start} onChange={(e) => setStart(e.target.value || nextStartTime())} />
-              </label>
+              <div className="wp-start">
+                <label className="muted small" htmlFor="wp-start-time">Los geht’s um</label>
+                <TimePicker id="wp-start-time" value={start} clearable={false} compact ariaLabel="Startzeit" onChange={(v) => setStart(v || nextStartTime())} />
+              </div>
               <button type="button" className="btn ghost sm" onClick={() => setStart(nextStartTime())}>
                 Jetzt
               </button>

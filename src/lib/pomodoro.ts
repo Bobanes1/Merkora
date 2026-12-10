@@ -7,6 +7,10 @@ import { addStudyMinutes, getState, setSettings } from './store';
 import { dayKey } from './util';
 
 const TODAY_KEY = 'merkora.pomo.today';
+const STATE_KEY = 'merkora.pomo.state.v1';
+const END_LOCK_KEY = 'merkora.pomo.lastEnd.v1';
+const WIN_ID = Math.random().toString(36).slice(2, 10);
+const pomoChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('merkora-pomo-v1') : null;
 function loadTodayRounds(): number {
   try {
     const raw = JSON.parse(localStorage.getItem(TODAY_KEY) ?? 'null') as { day?: string; rounds?: number } | null;
@@ -44,12 +48,66 @@ const soundIsOn = () => getState().data.settings.pomodoroSound !== false;
 
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
-const set = (p: Pomo) => {
+const set = (p: Pomo, broadcast = false) => {
   pomo = p;
+  if (broadcast) persistPomo(true);
   emit();
 };
 let timer: ReturnType<typeof setInterval> | null = null;
 let now = Date.now();
+
+type SyncedPomoPayload = {
+  sender?: string;
+  pomo: Pomo;
+  activeTodoId: string | null;
+  customWorkMin: number | null;
+  at: number;
+};
+
+function persistPomo(broadcast = true) {
+  if (typeof window === 'undefined') return;
+  const payload: SyncedPomoPayload = { sender: WIN_ID, pomo, activeTodoId, customWorkMin, at: Date.now() };
+  try {
+    localStorage.setItem(STATE_KEY, JSON.stringify(payload));
+  } catch {
+    /* ignore */
+  }
+  if (broadcast) {
+    try {
+      pomoChannel?.postMessage(payload);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function applyRemotePomo(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return;
+  const msg = raw as Partial<SyncedPomoPayload>;
+  if (msg.sender === WIN_ID || !msg.pomo || typeof msg.pomo.running !== 'boolean' || typeof msg.pomo.phase !== 'string') return;
+  pomo = msg.pomo;
+  activeTodoId = msg.activeTodoId ?? null;
+  customWorkMin = typeof msg.customWorkMin === 'number' ? msg.customWorkMin : null;
+  if (pomo.running) ensureInterval();
+  else if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+  emit();
+}
+
+function claimPhaseEndLock(): boolean {
+  if (typeof localStorage === 'undefined') return true;
+  try {
+    const t = Date.now();
+    const prev = Number(localStorage.getItem(END_LOCK_KEY) || 0);
+    if (Number.isFinite(prev) && t - prev < 2500) return false;
+    localStorage.setItem(END_LOCK_KEY, String(t));
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 function currentWorkMin() {
   return customWorkMin ?? settings().work;
@@ -115,21 +173,26 @@ function loop() {
   const work = currentWorkMin();
   const { brk, longBrk, autoStart } = settings();
   const r = tick(pomo, now, work, brk, longBrk, autoStart);
-  if (r.studied) addStudyMinutes(r.studied);
-  if (r.ended === 'work') {
-    saveTodayRounds(r.pomo.rounds);
-    playChime();
-    syncAmbient('break', true);
-    const dur = r.pomo.longBreak ? longBrk : brk;
-    void notify(r.pomo.longBreak ? 'Lange Pause! 🌟' : 'Pause! ☕', `${work} Minuten geschafft – gönn dir ${dur} Minuten Pause.`);
+  if (r.ended) {
+    const wonEnd = claimPhaseEndLock();
+    if (wonEnd && r.studied) addStudyMinutes(r.studied);
+    if (r.ended === 'work') {
+      saveTodayRounds(r.pomo.rounds);
+      if (wonEnd) {
+        playChime();
+        syncAmbient('break', true);
+        const dur = r.pomo.longBreak ? longBrk : brk;
+        void notify(r.pomo.longBreak ? 'Lange Pause! 🌟' : 'Pause! ☕', `${work} Minuten geschafft – gönn dir ${dur} Minuten Pause.`);
+      }
+    }
+    if (r.ended === 'break' && wonEnd) {
+      playChime();
+      if (autoStart) syncAmbient('work', true);
+      void notify('Weiter geht’s 🌱', autoStart ? 'Die nächste Fokus-Runde läuft bereits.' : 'Die Pause ist vorbei. Starte die nächste Lernrunde, wenn du bereit bist.');
+    }
   }
-  if (r.ended === 'break') {
-    playChime();
-    if (autoStart) syncAmbient('work', true);
-    void notify('Weiter geht’s 🌱', autoStart ? 'Die nächste Fokus-Runde läuft bereits.' : 'Die Pause ist vorbei. Starte die nächste Lernrunde, wenn du bereit bist.');
-  }
-  // a new object each second so the displays redraw the clock
-  set(r.pomo !== pomo ? r.pomo : { ...pomo });
+  // a new object each second so the displays redraw the clock; broadcast on phase/state transitions
+  set(r.pomo !== pomo ? r.pomo : { ...pomo }, Boolean(r.ended));
   if (!pomo.running && timer) {
     clearInterval(timer);
     timer = null;
@@ -140,6 +203,29 @@ function ensureInit() {
   if (initialised) return;
   initialised = true;
   pomo = { ...initialPomo(settings().work), rounds: loadTodayRounds() };
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STATE_KEY) ?? 'null') as Partial<SyncedPomoPayload> | null;
+      if (saved?.pomo && typeof saved.pomo.running === 'boolean' && typeof saved.pomo.phase === 'string') {
+        pomo = saved.pomo;
+        activeTodoId = saved.activeTodoId ?? null;
+        customWorkMin = typeof saved.customWorkMin === 'number' ? saved.customWorkMin : null;
+        if (pomo.running) ensureInterval();
+      }
+    } catch {
+      /* ignore */
+    }
+    pomoChannel?.addEventListener('message', (ev) => applyRemotePomo(ev.data));
+    window.addEventListener('storage', (ev) => {
+      if (ev.key === STATE_KEY && ev.newValue) {
+        try {
+          applyRemotePomo(JSON.parse(ev.newValue));
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+  }
 }
 
 function ensureInterval() {
@@ -151,13 +237,13 @@ export const pomodoro = {
     ensureInit();
     unlockAudio();
     const next = start(pomo, Date.now());
-    set(next);
+    set(next, true);
     syncAmbient(next.phase, true);
     ensureInterval();
   },
   pause() {
     const next = pause(pomo, Date.now());
-    set(next);
+    set(next, true);
     syncAmbient(next.phase, false);
   },
   reset() {
@@ -166,7 +252,7 @@ export const pomodoro = {
     const done = workedSoFar(pomo, t, work);
     if (pomo.running && done >= 1) addStudyMinutes(Math.round(done));
     const dur = pomo.phase === 'work' ? work : pomo.longBreak ? settings().longBrk : settings().brk;
-    set({ phase: pomo.phase, running: false, endsAt: 0, left: dur * MIN, rounds: pomo.rounds });
+    set({ phase: pomo.phase, running: false, endsAt: 0, left: dur * MIN, rounds: pomo.rounds }, true);
     syncAmbient(pomo.phase, false);
   },
   setPhase(phase: Phase) {
@@ -177,7 +263,7 @@ export const pomodoro = {
       if (done >= 1) addStudyMinutes(Math.round(done));
     }
     const dur = phase === 'work' ? currentWorkMin() : settings().brk;
-    set({ phase, running: false, endsAt: 0, left: dur * MIN, rounds: pomo.rounds });
+    set({ phase, running: false, endsAt: 0, left: dur * MIN, rounds: pomo.rounds }, true);
     syncAmbient(phase, false);
   },
   setDurations(workMin: number, breakMin: number, longBreakMin?: number) {
@@ -188,8 +274,9 @@ export const pomodoro = {
     setSettings({ pomodoroWork: w, pomodoroBreak: b, pomodoroLongBreak: lb });
     if (!pomo.running) {
       const dur = pomo.phase === 'work' ? w : pomo.longBreak ? lb : b;
-      set({ ...pomo, left: dur * MIN });
+      set({ ...pomo, left: dur * MIN }, true);
     } else {
+      persistPomo(true);
       emit();
     }
   },
@@ -209,6 +296,7 @@ export const pomodoro = {
   setActiveTodo(todoId: string | null) {
     activeTodoId = todoId;
     if (!todoId) customWorkMin = null;
+    persistPomo(true);
     emit();
   },
   startForTodo(todoId: string | null, minutes?: number) {
@@ -218,7 +306,7 @@ export const pomodoro = {
     const dur = minutes && minutes >= 1 ? Math.min(180, Math.round(minutes)) : settings().work;
     customWorkMin = minutes && minutes >= 1 ? dur : null;
     const t = Date.now();
-    set({ phase: 'work', running: true, endsAt: t + dur * MIN, left: dur * MIN, rounds: pomo.rounds });
+    set({ phase: 'work', running: true, endsAt: t + dur * MIN, left: dur * MIN, rounds: pomo.rounds }, true);
     syncAmbient('work', true);
     ensureInterval();
   },

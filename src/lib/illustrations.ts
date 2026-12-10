@@ -753,11 +753,8 @@ export function renderIllustration(
   }
   const cx = x + w / 2, cy = y + h / 2, r = Math.min(w, h) * 0.44;
   if (match?.kind === 'icon') {
-    const s = (r * 1.15) / 12;
-    return (
-      `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${pal.node}" stroke="${pal.stroke}" stroke-width="2.2"/>` +
-      `<g transform="translate(${(cx - 12 * s).toFixed(1)} ${(cy - 12 * s).toFixed(1)}) scale(${s.toFixed(3)})" fill="none" stroke="${pal.accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[match.key]}</g>`
-    );
+    const s = (Math.min(w, h) * 0.72) / 24;
+    return `<g transform="translate(${(cx - 12 * s).toFixed(1)} ${(cy - 12 * s).toFixed(1)}) scale(${s.toFixed(3)})" fill="none" stroke="${pal.accent}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${ICONS[match.key]}</g>`;
   }
   // Clean geometric Studyflix object badge if no motif matches
   return `<rect x="${(cx - r * 1.25).toFixed(1)}" y="${(cy - r * 0.72).toFixed(1)}" width="${(r * 2.5).toFixed(1)}" height="${(r * 1.44).toFixed(1)}" rx="14" fill="${pal.accent}"/>`;

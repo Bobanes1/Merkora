@@ -21,6 +21,7 @@ import {
   type SheetAnnotation,
   type TutorAction,
 } from '../../lib/homework';
+import { deckFileBlob } from '../../lib/deckFiles';
 import { ACCEPT_HOMEWORK_FILES, importHomeworkFile, parseHomeworkFile } from '../../lib/homeworkImport';
 import { useHomeworkDocs } from '../../lib/useHomework';
 import { pickAndLinkLocalFolder, supportsLiveFolders } from '../../lib/localFolders';
@@ -30,6 +31,7 @@ import { notify, undoable } from '../../lib/undo';
 import { accentFor, dayKey } from '../../lib/util';
 import { DatePicker } from '../DatePicker';
 import { LocalFoldersPanel } from '../LocalFoldersPanel';
+import { MaterialFolderPicker } from '../MaterialFolderPicker';
 import { SelectMenu } from '../SelectMenu';
 import {
   IconBulb,
@@ -169,6 +171,7 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
   // Quick-add form state
   const [quickTitle, setQuickTitle] = useState('');
   const [quickCourse, setQuickCourse] = useState<string>(() => courseId ?? searchParams.get('course') ?? '');
+  const [matPickerOpen, setMatPickerOpen] = useState(false);
   const [quickDue, setQuickDue] = useState('');
   const [quickRepeat, setQuickRepeat] = useState<HomeworkRepeat>('none');
   const [busyImport, setBusyImport] = useState(false);
@@ -1047,8 +1050,39 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
                 <span>Ordner</span>
               </button>
             )}
+            <button
+              type="button"
+              className={`hw-sheet-btn nav-c2${matPickerOpen ? ' active' : ''}`}
+              aria-expanded={matPickerOpen}
+              onClick={() => setMatPickerOpen((o) => !o)}
+              title="Datei aus einem Modul-Materialordner als Arbeitsblatt übernehmen"
+            >
+              <IconFolder size={14} />
+              <span>Materialordner</span>
+            </button>
           </div>
         </div>
+
+        {matPickerOpen && (
+          <MaterialFolderPicker
+            courseId={courseId ?? (courseFilter !== '__all__' && courseFilter !== '__none__' ? courseFilter : undefined)}
+            filesOnly
+            single
+            onClose={() => setMatPickerOpen(false)}
+            onPick={async (items, pickedCid) => {
+              const item = items[0];
+              if (!item) return;
+              const blob = await deckFileBlob(item.id);
+              if (!blob) {
+                setImportErr(`Datei „${item.name}“ ist auf diesem Gerät noch nicht geladen.`);
+                return;
+              }
+              const file = new File([blob], item.name, { type: item.type || blob.type });
+              await handleFile(file, pickedCid);
+              setMatPickerOpen(false);
+            }}
+          />
+        )}
 
         {importErr && <div className="alert bad">{importErr}</div>}
 

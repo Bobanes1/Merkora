@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-tool-window-pin"
+description = "Enables the set_tool_window_pin command without any pre-configured scope."
+commands.allow = ["set_tool_window_pin"]
+
+[[permission]]
+identifier = "deny-set-tool-window-pin"
+description = "Denies the set_tool_window_pin command without any pre-configured scope."
+commands.deny = ["set_tool_window_pin"]

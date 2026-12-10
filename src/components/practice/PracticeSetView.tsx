@@ -9,7 +9,7 @@ import { CodeEditor } from '../CodeEditor';
 import { Confetti, Mascot } from '../Mascot';
 import { Markdown } from '../Markdown';
 import { JavaSetup } from '../JavaSetup';
-import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconImage, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconStar, IconTarget } from '../Icons';
+import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconStar, IconTarget } from '../Icons';
 import { speak } from '../../lib/speech';
 import { detectSpeechLang } from '../../lib/speechLang';
 import { useLearnFocus } from '../../lib/learnFocus';
@@ -23,7 +23,7 @@ import { matchTimelineLabForTopic } from '../../lib/timelines';
 import { completeJson, gradeAnswer, hasKey } from '../../lib/ai';
 import { gapCheckPrompt, parseGapCheck } from '../../lib/tasks';
 import { buildHarness, harnessOffset, localJava, mapErrors, parseResults, runJavaLocal, runJavaOnline, type RunResult, type TestResult } from '../../lib/javaRun';
-import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, nextOpen, parseHarder, parseSingleFigure, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, simplerPrompt, visualForSectionPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeFigure, type PracticeSet, type ProblemProgress } from '../../lib/practice';
+import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, nextOpen, parseHarder, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeFigure, type PracticeSet, type ProblemProgress } from '../../lib/practice';
 import { setSettings, useStore } from '../../lib/store';
 import { CaseTaskView, ClassifyTaskView, ClozeTaskView, MultiTaskView, OrderTaskView } from './ActiveTasks';
 import { LanguageTaskView } from './LanguageTask';
@@ -468,21 +468,23 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
   if (!g)
     return (
       <>
-        {guided && onBack && (
-          <button type="button" className="btn ghost sm" style={{ marginBottom: 8 }} onClick={onBack}>
-            ‹ {backLabel || 'Zurück'}
-          </button>
+        {guided && (onBack || readAll) && (
+          <div className="lesson-readall-bar">
+            {onBack && (
+              <button type="button" className="btn ghost sm" onClick={onBack}>
+                ‹ {backLabel || 'Zurück'}
+              </button>
+            )}
+            <button type="button" className="btn outline sm lesson-readall-back" onClick={() => switchReadAll(false)}>
+              <IconPlay size={13} /> Zurück zu Schritt für Schritt
+            </button>
+          </div>
         )}
         <section className="panel">
           {head}
           <span className={'badge ' + set.kind}>{DOMAIN_LABEL[set.kind] ?? 'Übung'}</span>
           <h2>{set.topic}</h2>
           <Explanation set={set} host={host} />
-          {guided && (
-            <button type="button" className="link-btn small read-mode" onClick={() => switchReadAll(false)}>
-              Lieber Schritt für Schritt lernen
-            </button>
-          )}
         </section>
         {labs}
         {taskBox}
@@ -1129,8 +1131,6 @@ function WorkedExample({
     }
   });
   const [shownSteps, setShownSteps] = useState(0);
-  const [figBusy, setFigBusy] = useState(false);
-  const [figErr, setFigErr] = useState('');
   const switchMode = (stepwise: boolean) => {
     setStepMode(stepwise);
     setShownSteps(0);
@@ -1138,22 +1138,6 @@ function WorkedExample({
       localStorage.setItem(THINK_KEY, stepwise ? '1' : '0');
     } catch {
       /* only for now */
-    }
-  };
-  const visualizeExample = async () => {
-    if (!set || !host?.updateSet || !set.example) return;
-    setFigBusy(true);
-    setFigErr('');
-    try {
-      const txt = `${example.problem}\n${example.steps.join('\n')}${example.answer ? `\nErgebnis: ${example.answer}` : ''}`;
-      const p = visualForSectionPrompt(set.topic, set.kind, 'Durchgerechnetes Beispiel', txt, 'flow', host.level);
-      const fig = parseSingleFigure(await completeJson(p.system, p.user, p.maxTokens));
-      if (!fig) throw new Error('Die KI hat gerade keine Grafik geliefert. Bitte nochmal versuchen.');
-      host.updateSet({ example: { ...set.example, figure: fig } });
-    } catch (e) {
-      setFigErr((e as Error).message);
-    } finally {
-      setFigBusy(false);
     }
   };
   const totalSteps = example.steps.length;
@@ -1215,14 +1199,6 @@ function WorkedExample({
               figures={[example.figure]}
               onSaveCard={(f) => host.saveCard(`${set.topic} – Beispiel`, `${f.caption ? `<p>${esc(f.caption)}</p>` : ''}${diagramHtml(f.diagram)}`, true)}
             />
-          )}
-          {resultShown && hasKey() && set?.example && host?.updateSet && (
-            <div className="row-gap" style={{ marginTop: 4 }}>
-              <button type="button" className="btn outline sm" onClick={() => void visualizeExample()} disabled={figBusy}>
-                <IconImage size={14} /> {figBusy ? 'Grafik wird gezeichnet …' : example.figure ? 'Grafik neu zeichnen' : 'Als Grafik erklären'}
-              </button>
-              {figErr && <span className="form-error small">{figErr}</span>}
-            </div>
           )}
         </>
       )}
@@ -1346,23 +1322,6 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
   const [show, setShow] = useState(!!ctx.prog.shown);
   const [note, setNote] = useState('');
   const [why, setWhy] = useState<'' | 'busy' | string>('');
-  const [mFigBusy, setMFigBusy] = useState(false);
-  const [mFigErr, setMFigErr] = useState('');
-  const visualizeMistake = async () => {
-    if (!ctx.prog.mistake) return;
-    setMFigBusy(true);
-    setMFigErr('');
-    try {
-      const p = visualForSectionPrompt(ctx.set.topic, ctx.set.kind, 'Fehler-Erklärung', ctx.prog.mistake, 'auto', ctx.host.level);
-      const fig = parseSingleFigure(await completeJson(p.system, p.user, p.maxTokens));
-      if (!fig) throw new Error('Die KI hat gerade keine Grafik geliefert.');
-      ctx.host.progress(ctx.i, { mistakeFigure: fig });
-    } catch (e) {
-      setMFigErr((e as Error).message);
-    } finally {
-      setMFigBusy(false);
-    }
-  };
   // „Warum falsch?“: Pip explains the last wrong answer and adds a similar, easier task right after this one
   const canExplain = !ctx.prog.solved && !!ctx.prog.last && !ctx.prog.dunno && !!ctx.host.updateSet;
   const explain = async (dunno = false) => {
@@ -1424,14 +1383,6 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
               figures={[ctx.prog.mistakeFigure]}
               onSaveCard={(f) => ctx.host.saveCard(`${ctx.set.topic} – Merksatz`, `${f.caption ? `<p>${esc(f.caption)}</p>` : ''}${diagramHtml(f.diagram)}`, true)}
             />
-          )}
-          {hasKey() && (
-            <div className="row-gap" style={{ marginTop: 6 }}>
-              <button type="button" className="btn outline sm" onClick={() => void visualizeMistake()} disabled={mFigBusy}>
-                <IconImage size={14} /> {mFigBusy ? 'Grafik wird gezeichnet …' : ctx.prog.mistakeFigure ? 'Grafik neu zeichnen' : 'Als Grafik erklären'}
-              </button>
-              {mFigErr && <span className="form-error small">{mFigErr}</span>}
-            </div>
           )}
           {!ctx.prog.extra && <small className="muted">Etwas später wartet eine ähnliche Aufgabe in anderer Form zum Üben.</small>}
         </div>

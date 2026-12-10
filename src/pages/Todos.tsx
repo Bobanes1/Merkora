@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
 import { createPortal } from 'react-dom';
 import { playUi } from '../lib/uiSound';
 import { DatePicker } from '../components/DatePicker';
+import { TimePicker } from '../components/TimePicker';
 import { Mascot } from '../components/Mascot';
 import { Confetti } from '../components/Mascot';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -14,6 +15,7 @@ import {
   dueText,
   groupMinutes,
   isInToday,
+  nextDue,
   parseQuickTodo,
   plannedDays,
   PRIORITY_LABEL,
@@ -967,7 +969,13 @@ function TodoDetails({ t, today, tomorrow, inToday, deckLink, onCheck, onToggleT
               ariaLabel="Fälligkeitsdatum"
               onChange={(v) => set({ due: v || undefined })}
             />
-            <input className="input sm" type="time" value={t.time ?? ''} onChange={(e) => set({ time: e.target.value || undefined })} aria-label="Uhrzeit" />
+            <TimePicker
+              value={t.time ?? ''}
+              placeholder="Uhrzeit"
+              compact
+              ariaLabel="Uhrzeit"
+              onChange={(v) => set({ time: v || undefined })}
+            />
           </span>
         </div>
         <div className="td-prop">
@@ -1047,6 +1055,11 @@ function TodoDetails({ t, today, tomorrow, inToday, deckLink, onCheck, onToggleT
             </select>
           </span>
         </label>
+        {t.repeat && !t.doneAt && (
+          <p className="td-repeat-hint muted small">
+            Beim Abhaken wird automatisch die nächste Aufgabe für {dueText(nextDue(t.due, t.repeat))} erstellt.
+          </p>
+        )}
       </div>
 
       <div className="td-subs">

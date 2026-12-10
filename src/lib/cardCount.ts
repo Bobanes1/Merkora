@@ -24,7 +24,8 @@ export function autoCardInstruction(chars = CARD_MATERIAL_LIMIT, density: CardDe
     return (
       'Gehe vor wie bei einer guten Zusammenfassung: Liste zuerst in "topics" die HAUPTTHEMEN dieses Materials auf – auf Kapitel- oder Abschnittsebene, etwa 4–12 Stück. ' +
       'Details, Beispiele, Aufzählungen und Einzelfakten gehören zu ihrem Hauptthema und sind KEINE eigenen Themen. Nichts Organisatorisches (Termine, Agenda, Folientitel, Literaturlisten). ' +
-      'Erstelle dann zu jedem Hauptthema genau eine Karte, mit der man es wirklich versteht (nur wirklich zentrale Themen bekommen eine zweite), und gib bei jeder Karte die Nummer ihres Themas an ("topic", ab 1). ' +
+      'Erstelle dann zu jedem Hauptthema genau eine starke, klar abgegrenzte Karte, mit der man es wirklich versteht, und gib bei jeder Karte die Nummer ihres Themas an ("topic", ab 1). ' +
+      'Keine Dopplungen, keine Umformulierungen desselben Konzepts, keine trivialen Fakten oder reinen Beispiel-Karten – lieber wenige, starke Karten ohne Überschneidung. ' +
       'Auch wenn das Material schon eine Zusammenfassung ist: nicht jeden Satz zu einer Karte machen – nur das, was man für das Verständnis wirklich lernen muss. ' +
       `Qualität vor Menge – höchstens ${maxCardsFor(chars, density)} Karten für dieses Material.`
     );
@@ -32,7 +33,7 @@ export function autoCardInstruction(chars = CARD_MATERIAL_LIMIT, density: CardDe
     'Gehe vor wie bei einer guten Zusammenfassung: Liste zuerst in "topics" ALLE wichtigen Themen dieses Materials auf – ' +
     'Konzepte, Definitionen, Modelle, Theorien, zentrale Zusammenhänge, typische Prüfungsfragen; je Thema ein kurzer Name, nichts Organisatorisches (Termine, Agenda, Folientitel, Literaturlisten). ' +
     'Erstelle dann zu JEDEM Thema mindestens eine Karte, mit der man es wirklich versteht, und gib bei jeder Karte die Nummer ihres Themas an ("topic", ab 1). ' +
-    'Nur große Themen bekommen 2–3 Karten. Fasse Zusammengehörendes auf einer Karte zusammen; lass Detailfakten ohne Lernwert, einzelne Beispiele und Dopplungen weg. ' +
+    'Nur große Themen bekommen 2 Karten. Fasse Zusammengehörendes auf einer Karte zusammen; lass Detailfakten ohne Lernwert, einzelne Beispiele, Umformulierungen und Dopplungen konsequent weg, damit sich die Karten nicht überschneiden. ' +
     `Qualität vor Menge – höchstens ${maxCardsFor(chars, density)} Karten für dieses Material.`
   );
 }

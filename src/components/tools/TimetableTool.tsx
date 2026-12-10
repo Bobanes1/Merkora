@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { IconDownload, IconEdit, IconPlus, IconTrash, IconUpload } from '../Icons';
 import { Modal } from '../Modal';
+import { TimePicker } from '../TimePicker';
 import { readFileText } from '../../lib/files';
 import { setTimetable, useData } from '../../lib/store';
 import {
@@ -303,11 +304,11 @@ export function TimetableTool() {
             <div className="row-gap">
               <div className="grow">
                 <label className="field-label" htmlFor="tt-start">Von</label>
-                <input id="tt-start" type="time" className="input" value={startHm} onChange={(e) => setStartHm(e.target.value)} />
+                <TimePicker id="tt-start" value={startHm} clearable={false} ariaLabel="Beginn" onChange={setStartHm} />
               </div>
               <div className="grow">
                 <label className="field-label" htmlFor="tt-end">Bis</label>
-                <input id="tt-end" type="time" className="input" value={endHm} onChange={(e) => setEndHm(e.target.value)} />
+                <TimePicker id="tt-end" value={endHm} clearable={false} ariaLabel="Ende" onChange={setEndHm} />
               </div>
             </div>
             <div>
