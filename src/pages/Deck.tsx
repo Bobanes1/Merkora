@@ -14,6 +14,7 @@ import { masteryPercent } from '../lib/stats';
 import { usePhone } from '../lib/phone';
 import { Sheet } from '../components/Sheet';
 import { Mascot } from '../components/Mascot';
+import { PortalMenu } from '../components/PortalMenu';
 import CardsTab from './tabs/CardsTab';
 import LearnTab from './tabs/LearnTab';
 
@@ -87,27 +88,6 @@ export default function DeckPage() {
   const [customRound, setCustomRound] = useState<{ ids: string[]; label: string } | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const checkTabs = useCallback(() => undefined, []);
-
-  useEffect(() => {
-    if (!openGroup && !deckMenu) return;
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (openGroup && !target?.closest('.tab-dropdown')) setOpenGroup(null);
-      if (deckMenu && !target?.closest('.deck-more-wrap')) setDeckMenu(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpenGroup(null);
-        setDeckMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [openGroup, deckMenu]);
 
   useEffect(() => {
     if (deck) document.title = `${deck.name} – Merkora`;
@@ -185,7 +165,7 @@ export default function DeckPage() {
                 ⋯
               </button>
               {deckMenu && (
-                <div className="deck-more-menu" role="menu">
+                <PortalMenu className="deck-more-menu" align="right" onClose={() => setDeckMenu(false)}>
                   <button
                     type="button"
                     role="menuitem"
@@ -220,7 +200,7 @@ export default function DeckPage() {
                   >
                     <DeckCoverTile cover={coverOf(deck)} size={16} /> Cover ändern
                   </button>
-                </div>
+                </PortalMenu>
               )}
             </div>
           </div>
@@ -306,7 +286,7 @@ export default function DeckPage() {
                   <IconChevronDown size={13} className="tab-chev" />
                 </button>
                 {isOpen && (
-                  <div className="tab-dropdown-menu" role="menu">
+                  <PortalMenu className="tab-dropdown-menu" align="left" onClose={() => setOpenGroup(null)}>
                     {items.map((t) => (
                       <button
                         key={t.id}
@@ -344,7 +324,7 @@ export default function DeckPage() {
                         </button>
                       </>
                     )}
-                  </div>
+                  </PortalMenu>
                 )}
               </div>
             );

@@ -11,7 +11,7 @@ import { isPdf, MATERIAL_ACCEPT, MATERIAL_LABEL, readFileText, readPdfDetailed }
 import { figureLabel, markFigures, pickFigurePages } from '../lib/slides';
 import { figureInfo, figurePreview, registerFigures } from '../lib/figureFiles';
 import { attachFiles, linkExistingFilesToDeck, materialAsDeckFile } from '../lib/deckFiles';
-import { stemOfName, unifiedCourseMaterials } from '../lib/courseDocs';
+import { combineMaterialsText, stemOfName, unifiedCourseMaterials } from '../lib/courseDocs';
 import { SLIDE_FIGURES } from '../config';
 import { canSurviveClose, MAX_PARALLEL, startCardJobs } from '../lib/jobs';
 import { cleanSvg, withGraphics } from '../lib/graphics';
@@ -114,16 +114,29 @@ export function CreateWithAI({
     marked && withFigures ? registerFigures(Object.fromEntries(files.filter((f) => f.pdf).map((f) => [f.name, f.pdf!.file])), marked.figures) : undefined;
   const [useSource, setUseSource] = useState(false);
   const oldSource = existing?.source.trim() ?? '';
-  // everything the AI should use: attached files, own notes and (if ticked) the deck's earlier material
-  const text = [...files.map((x) => x.text), notes.trim(), useSource ? oldSource : ''].filter(Boolean).join('\n\n');
-  // long material is split according to the provider's context capacity (cloud models process up to 120k–150k in one request)
-  const { partSize, tailMax } = chunkLimitFor(aiConfig('gen').provider);
-  const parts = splitMaterial([
-    // with figures: the text of PDFs carries markers like "[Abbildung 7 – Folie 12 aus …]"
-    ...files.map((x) => ({ name: x.name, text: (marked && x.pdf && marked.texts.find((t) => t.name === x.name)?.text) || x.text })),
+  const fileDocs = (() => {
+    const seenTexts = new Set<string>();
+    return files
+      .map((x) => ({
+        name: x.name,
+        text: ((marked && x.pdf && marked.texts.find((t) => t.name === x.name)?.text) || x.text).trim(),
+      }))
+      .filter((d) => {
+        if (!d.text) return false;
+        if (d.text.length > 200 && seenTexts.has(d.text)) return false;
+        seenTexts.add(d.text);
+        return true;
+      });
+  })();
+  const extraDocs = [
     ...(notes.trim() ? [{ name: 'Notizen', text: notes.trim() }] : []),
     ...(useSource && oldSource ? [{ name: 'Bisheriges Lernmaterial', text: oldSource }] : []),
-  ], partSize, tailMax);
+  ];
+  const allDocs = [...fileDocs, ...extraDocs];
+  const text = combineMaterialsText(allDocs);
+  // long material is split according to the provider's context capacity (cloud models process up to 120k–150k in one request)
+  const { partSize, tailMax } = chunkLimitFor(aiConfig('gen').provider);
+  const parts = splitMaterial(allDocs, partSize, tailMax);
   const [name, setName] = useState(initialTitle ?? '');
   const [webImportOpen, setWebImportOpen] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -203,7 +216,11 @@ export function CreateWithAI({
     }
     // the presentations themselves stay with the deck (shown under "Lernmaterial")
     linkExistingFilesToDeck(target.id, files.flatMap((x) => (x.linked ? [x.linked] : [])));
-    await attachFiles(target.id, files.flatMap((x) => (x.src ? [x.src] : [])));
+    await attachFiles(
+      target.id,
+      files.flatMap((x) => (x.src ? [x.src] : [])),
+      Object.fromEntries(files.map((x) => [x.name, x.text])),
+    );
     const fresh = getState().data.decks.find((d) => d.id === target!.id)!;
     // long material: one part after another, each knowing the cards made before
     startCardJobs(fresh, parts.map((p) => p.text), { counts, focus, graphics, figureSet: prepareFigures(), slideImages: withSlideImages, density });
@@ -327,7 +344,11 @@ export function CreateWithAI({
     }
     addCards(target.id, await withGraphics(keep, figSet));
     linkExistingFilesToDeck(target.id, files.flatMap((x) => (x.linked ? [x.linked] : [])));
-    await attachFiles(target.id, files.flatMap((x) => (x.src ? [x.src] : [])));
+    await attachFiles(
+      target.id,
+      files.flatMap((x) => (x.src ? [x.src] : [])),
+      Object.fromEntries(files.map((x) => [x.name, x.text])),
+    );
     const fresh = getState().data.decks.find((d) => d.id === target!.id)!;
     onClose();
     navigate(deckUrl(getState().data, fresh, 'cards'));

@@ -33,7 +33,8 @@ function initialScrambledSteps(correct: string[]): string[] {
 
 export function CaseStudioTool() {
   const [params, setParams] = useSearchParams();
-  const decks = useStore((s) => s.data.decks.filter((d) => !d.archived));
+  const allDecks = useStore((s) => s.data.decks);
+  const decks = useMemo(() => allDecks.filter((d) => !d.archived), [allDecks]);
   const installedPacks = useInstalledPacks();
   const allCases = useMemo(() => [...OFFLINE_CASES, ...getExtraCases(installedPacks)], [installedPacks]);
   const hasLawRef = installedPacks.includes('pack-law-codes');

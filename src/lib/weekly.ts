@@ -2,7 +2,9 @@
  * Weekly review ("Wochenrückblick"): the last 7 days compared with the 7 days before, and which
  * decks made the biggest jump in mastery (from a small daily snapshot of the mastery per deck).
  */
-import { masteryPercent, streak } from './stats';
+import { holisticStreak, skillAccuracyStats, skillTasksInWindow } from './holisticStats';
+import type { Skill } from './skills';
+import { masteryPercent } from './stats';
 import type { Data } from './store';
 import { DAY, dayKey, startOfDay } from './util';
 
@@ -10,6 +12,11 @@ export type WeekDeck = { id: string; name: string; from: number; to: number };
 export type WeekReview = {
   reviews: number;
   prevReviews: number;
+  skillTasks: number;
+  prevSkillTasks: number;
+  totalUnits: number;
+  prevTotalUnits: number;
+  skillLessonsDone: number;
   activeDays: number;
   minutes: number;
   correct: number | null;
@@ -31,7 +38,10 @@ export function withSnapshot(snaps: Record<string, Record<string, number>> | und
   return out;
 }
 
-export function weekReview(d: Pick<Data, 'decks' | 'reviews' | 'game'>, now = Date.now()): WeekReview {
+export function weekReview(
+  d: Pick<Data, 'decks' | 'reviews' | 'game'> & { skills?: Skill[] },
+  now = Date.now(),
+): WeekReview {
   const from = startOfDay(now) - 6 * DAY;
   const week = d.reviews.filter((r) => r.at >= from);
   const prev = d.reviews.filter((r) => r.at >= from - 7 * DAY && r.at < from);
@@ -39,8 +49,26 @@ export function weekReview(d: Pick<Data, 'decks' | 'reviews' | 'game'>, now = Da
   for (const r of week) perDay.set(startOfDay(r.at), (perDay.get(startOfDay(r.at)) ?? 0) + 1);
   let busiest: WeekReview['busiestDay'] = null;
   for (const [day, n] of perDay) if (!busiest || n > busiest.n) busiest = { day, n };
+
+  const skills = d.skills ?? [];
+  const skillTasks = skillTasksInWindow(skills, from);
+  const prevSkillTasks = skillTasksInWindow(skills, from - 7 * DAY, from - DAY);
+  const skillLessonsDone = skills.reduce(
+    (sum, sk) => sum + sk.stages.reduce((acc, st) => acc + st.lessons.filter((l) => l.doneAt !== undefined && l.doneAt >= from).length, 0),
+    0,
+  );
+
   let minutes = 0;
-  for (let i = 0; i < 7; i++) minutes += d.game.minutesByDay?.[dayKey(from + i * DAY)] ?? 0;
+  let activeDays = 0;
+  for (let i = 0; i < 7; i++) {
+    const t = from + i * DAY;
+    const dk = dayKey(t);
+    const m = d.game.minutesByDay?.[dk] ?? 0;
+    minutes += m;
+    const hasSkillTask = skills.some((sk) => (sk.activity?.[dk] ?? 0) > 0);
+    const hasXp = (d.game.xpByDay?.[dk] ?? 0) > 0;
+    if (perDay.has(startOfDay(t)) || hasSkillTask || m >= 0.5 || hasXp) activeDays++;
+  }
   const newLearned = d.decks.reduce((n, x) => n + x.cards.filter((c) => c.srs.introduced !== undefined && c.srs.introduced >= from).length, 0);
 
   // mastery then (oldest snapshot of the last 7 days) and now
@@ -56,14 +84,26 @@ export function weekReview(d: Pick<Data, 'decks' | 'reviews' | 'game'>, now = Da
     .sort((a, b) => b.to - b.from - (a.to - a.from))
     .slice(0, 4);
 
+  const skillAcc = skillAccuracyStats(skills);
+  const correct = week.length
+    ? Math.round((week.filter((r) => r.rating >= 3).length / week.length) * 100)
+    : skillTasks > 0
+      ? skillAcc.percent
+      : null;
+
   return {
     reviews: week.length,
     prevReviews: prev.length,
-    activeDays: perDay.size,
-    minutes: Math.round(minutes),
-    correct: week.length ? Math.round((week.filter((r) => r.rating >= 3).length / week.length) * 100) : null,
+    skillTasks,
+    prevSkillTasks,
+    totalUnits: week.length + skillTasks,
+    prevTotalUnits: prev.length + prevSkillTasks,
+    skillLessonsDone,
+    activeDays,
+    minutes: minutes > 0 && minutes < 1 ? Math.round(minutes * 10) / 10 : Math.round(minutes),
+    correct,
     newLearned,
-    streak: streak(d.reviews, now),
+    streak: holisticStreak(d, now),
     decks,
     busiestDay: busiest,
   };

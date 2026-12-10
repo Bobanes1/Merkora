@@ -23,6 +23,7 @@ import {
   IconTimer,
 } from '../Icons';
 import { TOOL_ICONS } from './toolIcons';
+import { PortalMenu } from '../PortalMenu';
 
 type Props = {
   current: ToolMeta;
@@ -51,7 +52,6 @@ export function ToolsTopbar({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
-  const popWrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const { t } = useT();
@@ -105,22 +105,6 @@ export function ToolsTopbar({
   useEffect(() => {
     if (!open) return;
     requestAnimationFrame(() => inputRef.current?.focus());
-    const onPointerDown = (e: MouseEvent) => {
-      if (popWrapRef.current && !popWrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
   }, [open]);
 
   const choose = (id: ToolId) => {
@@ -141,7 +125,7 @@ export function ToolsTopbar({
 
         <span className="tools-topbar-div" aria-hidden="true" />
 
-        <div className="tools-switcher" ref={popWrapRef}>
+        <div className="tools-switcher">
           <button
             type="button"
             className={`tools-switcher-trigger mode-${current.id}${open ? ' open' : ''}`}
@@ -157,7 +141,7 @@ export function ToolsTopbar({
           </button>
 
           {open && (
-            <div className="tools-switcher-pop" role="dialog" aria-label="Werkzeug wechseln">
+            <PortalMenu className="tools-switcher-pop" role="dialog" ariaLabel="Werkzeug wechseln" align="left" onClose={() => setOpen(false)}>
               <div className="tools-switcher-search">
                 <IconSearch size={14} />
                 <input
@@ -258,7 +242,7 @@ export function ToolsTopbar({
                   <p className="muted small tools-switcher-empty">Kein Tool für „{query}“.</p>
                 )}
               </div>
-            </div>
+            </PortalMenu>
           )}
         </div>
       </div>

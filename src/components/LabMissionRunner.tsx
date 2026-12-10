@@ -91,7 +91,8 @@ function phColor(ph: number): string {
 }
 
 export function LabMissionRunner({ spec, compact = false, onSolved }: Props) {
-  const decks = useStore((s) => s.data.decks.filter((d) => !d.archived));
+  const allDecks = useStore((s) => s.data.decks);
+  const decks = useMemo(() => allDecks.filter((d) => !d.archived), [allDecks]);
   const [attempts, setAttempts] = useState(0);
   const [showHint, setShowHint] = useState(false);
   const [outcome, setOutcome] = useState<MissionCheckOutcome | null>(null);

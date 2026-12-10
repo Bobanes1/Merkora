@@ -32,7 +32,7 @@ import { FocusButton } from './Pomodoro';
 import { PdfSourceDrawer } from './PdfStudio';
 import { pdfFiles } from '../lib/deckFiles';
 import { resolveCardPage } from '../lib/interference';
-import { countAnswerTime } from '../lib/pomodoro';
+import { noteStudyActivity, useTrackStudyTime } from '../lib/studyTime';
 import { cardFrontText, htmlToText } from '../lib/content';
 import { playUi } from '../lib/uiSound';
 
@@ -153,6 +153,7 @@ export function StudySession({
   const item = queue[0];
   const deck = item ? data.decks.find((d) => d.id === item.deckId) : undefined;
   const card = deck?.cards.find((c) => c.id === item.cardId);
+  useTrackStudyTime(Boolean(card));
 
   const resetCardExtras = () => {
     setFlipped(false);
@@ -200,7 +201,7 @@ export function StudySession({
       const xp = r === 1 ? 2 : r === 2 ? 5 : r === 3 ? 8 : 10;
       addXp(xp);
       setUndo({ deckId: deck.id, cardId: card.id, prevSrs: card.srs, at, xp, queue, done });
-      countAnswerTime();
+      noteStudyActivity();
       const back = r === 1;
       const hadMissed = missed.some((x) => x.deckId === deck.id && x.cardId === card.id);
       if (back) {

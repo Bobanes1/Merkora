@@ -112,6 +112,7 @@ import {
   type Stage,
 } from '../lib/skills';
 import { cleanSolve, DOMAIN_LABEL, LESSON_FORMAT_META, problemCount, settledCount, solvedCount, type PracticeSet, type ProblemProgress } from '../lib/practice';
+import { noteStudyActivity, useTrackStudyTime } from '../lib/studyTime';
 import {
   addCards,
   addCourse,
@@ -262,6 +263,7 @@ const patchSet = (set: PracticeSet, i: number, patch: Partial<ProblemProgress>):
  */
 function tracked(skillId: string, setIn: (s: Skill) => PracticeSet | undefined, progress: SetHost['progress']): SetHost['progress'] {
   return (i, patch) => {
+    noteStudyActivity();
     const s = getState().data.skills?.find((x) => x.id === skillId);
     const rec = s ? recordSolved(s, setIn(s), i, patch) : {};
     progress(i, patch);
@@ -1932,6 +1934,7 @@ function findLesson(skill: Skill, lessonId: string): { stage: Stage; lesson: Les
 function ChallengeView({ skill, stageId, onBack }: { skill: Skill; stageId: string; onBack: () => void }) {
   const stage = skill.stages.find((s) => s.id === stageId);
   const challenge = stage?.challenge;
+  useTrackStudyTime(Boolean(challenge));
   if (!stage || !challenge) {
     return (
       <div className="practice">
@@ -1966,9 +1969,14 @@ function ChallengeView({ skill, stageId, onBack }: { skill: Skill; stageId: stri
           challenge={challenge}
           alreadyDone={doneCh}
           onComplete={() => {
+            noteStudyActivity();
             const cur = skill.completedChallenges ?? [];
             if (!cur.includes(challenge.id)) {
-              updateSkill(skill.id, { completedChallenges: [...cur, challenge.id] });
+              const k = dayKey(Date.now());
+              updateSkill(skill.id, (s) => ({
+                completedChallenges: [...(s.completedChallenges ?? []), challenge.id],
+                activity: { ...(s.activity ?? {}), [k]: (s.activity?.[k] ?? 0) + 1 },
+              }));
               addXp(25);
               notify('Labor-Challenge verifiziert & abgeschlossen (+25 XP)');
             }
@@ -2004,16 +2012,11 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
   }, [skill.id, lessonId, curSet, settled, coreTotal]);
 
   // the time spent in the lesson (for „noch ca. … Std.“) – at most an hour per visit
-  useEffect(() => {
-    const start = Date.now();
-    return () => {
-      const m = Math.min(60, (Date.now() - start) / 60000);
-      if (m < 0.5) return;
-      updateSkill(skill.id, (s) => ({
-        stages: s.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, minutes: Math.round(((l.minutes ?? 0) + m) * 10) / 10 } : l)) })),
-      }));
-    };
-  }, [skill.id, lessonId]);
+  useTrackStudyTime(Boolean(curSet), (m) => {
+    updateSkill(skill.id, (s) => ({
+      stages: s.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, minutes: Math.round(((l.minutes ?? 0) + m) * 10) / 10 } : l)) })),
+    }));
+  });
   if (!found) return null;
   const { lesson } = found;
   const all = skill.stages.flatMap((st) => st.lessons);
@@ -2293,6 +2296,7 @@ function StageTestView({
     if (aiOk && stage && !stage.test) void makeStageTest(skill.id, stageId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stageId, aiOk]);
+  useTrackStudyTime(Boolean(stage?.test));
   if (!stage) return null;
   const nextStageLesson = skill.stages[stageIdx + 1]?.lessons[0];
   const showProjectTeaser = !skill.mini && !stage.project?.done && (aiOk || !!stage.project);
@@ -2399,6 +2403,7 @@ function ReviewView({ skill, plan, onBack }: { skill: Skill; plan?: ReviewPlan; 
   const aiOk = hasKey();
   const t = useSkillTask(skill.id + ':review');
   const [noOffline, setNoOffline] = useState(false);
+  useTrackStudyTime(Boolean(skill.review && !t.busy));
   useEffect(() => {
     if (!t.busy && (plan || !skill.review || skill.review.progress.every((p) => p.solved))) {
       const built = buildOfflineReviewSet(skill, { focusIds: plan?.focus, count: plan?.count ?? 6 });

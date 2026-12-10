@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { PortalMenu } from '../PortalMenu';
 import DOMPurify from 'dompurify';
 import { complete, hasKey, supportsImages } from '../../lib/ai';
 import { mediaDeleteMany, mediaGet } from '../../lib/db';
@@ -227,26 +228,15 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
     }
   }, [searchParams, courseId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Close row menu / delete confirmation on outside click or Escape
+  // Close delete confirmation on Escape
   useEffect(() => {
-    if (!rowMenuId && !confirmDeleteId) return;
+    if (!confirmDeleteId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setRowMenuId(null);
-        setConfirmDeleteId(null);
-      }
-    };
-    const onPointer = (e: PointerEvent) => {
-      const targetEl = e.target as HTMLElement | null;
-      if (rowMenuId && !targetEl?.closest('.hw-menu-wrap')) setRowMenuId(null);
+      if (e.key === 'Escape') setConfirmDeleteId(null);
     };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', onPointer);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onPointer);
-    };
-  }, [rowMenuId, confirmDeleteId]);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmDeleteId]);
 
   const openDoc = (id: string | null) => {
     setActiveId(id);
@@ -830,7 +820,7 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
                 </button>
 
                 {isMenuOpen && (
-                  <div className="add-menu hw-row-menu" role="menu">
+                  <PortalMenu className="add-menu hw-row-menu" align="right" onClose={() => setRowMenuId(null)}>
                     <button
                       type="button"
                       role="menuitem"
@@ -865,7 +855,7 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
                     >
                       <IconTrash size={14} /> Löschen …
                     </button>
-                  </div>
+                  </PortalMenu>
                 )}
               </div>
             </div>

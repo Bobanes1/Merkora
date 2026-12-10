@@ -2,9 +2,10 @@
  * Holistic activity, skills progress, and studio log aggregators for Merkora's Statistics page.
  * Pure & Node-safe (uses guarded localStorage access) – tested in scripts/test-srs.mts.
  */
+import { cleanSolve } from './practice';
 import { skillProgress, skillStreak, weakLessons, type Skill } from './skills';
 import type { Data } from './store';
-import { dayKey } from './util';
+import { DAY, dayKey, startOfDay } from './util';
 
 export type StudioId = 'clavea' | 'sketchcraft' | 'keyflow' | 'chesslab';
 
@@ -213,5 +214,137 @@ export function summarizeSkillsStats(skills: Skill[] = [], now = Date.now()): Sk
     solvedTasks,
     bestStreak,
     items: items.sort((a, b) => b.streak - a.streak || b.share - a.share),
+  };
+}
+
+function parseDayKeyMs(k: string): number {
+  const [y, m, d] = k.split('-').map(Number);
+  if (!y || !m || !d) return NaN;
+  return new Date(y, m - 1, d).getTime();
+}
+
+/**
+ * Returns all `YYYY-MM-DD` calendar dates with any recorded study activity:
+ * flashcard reviews, solved Skill tasks, XP earned, or >= 0.5 min tracked study time.
+ */
+export function activeDayKeys(
+  data: Pick<Data, 'reviews' | 'game'> & { skills?: Skill[] },
+): Set<string> {
+  const keys = new Set<string>();
+  for (const r of data.reviews) keys.add(dayKey(r.at));
+  for (const sk of data.skills ?? []) {
+    for (const [k, count] of Object.entries(sk.activity ?? {})) {
+      if ((Number(count) || 0) > 0) keys.add(k);
+    }
+  }
+  for (const [k, xp] of Object.entries(data.game.xpByDay ?? {})) {
+    if ((Number(xp) || 0) > 0) keys.add(k);
+  }
+  for (const [k, mins] of Object.entries(data.game.minutesByDay ?? {})) {
+    if ((Number(mins) || 0) >= 0.5) keys.add(k);
+  }
+  return keys;
+}
+
+/** Current consecutive study-day streak across flashcards, Skills, XP, study minutes & frozen days. */
+export function holisticStreak(
+  data: Pick<Data, 'reviews' | 'game'> & { skills?: Skill[] },
+  now = Date.now(),
+): number {
+  const days = activeDayKeys(data);
+  const frozen = new Set(data.game.frozenDays ?? []);
+  const has = (t: number) => {
+    const k = dayKey(t);
+    return days.has(k) || frozen.has(k);
+  };
+  let day = startOfDay(now);
+  if (!has(day)) day = startOfDay(day - DAY / 2);
+  let n = 0;
+  let guard = 0;
+  while (has(day) && guard < 3650) {
+    n++;
+    day = startOfDay(day - DAY / 2);
+    guard++;
+  }
+  return n;
+}
+
+/** Longest consecutive study-day streak across flashcards, Skills, XP & study minutes. */
+export function holisticBestStreak(
+  data: Pick<Data, 'reviews' | 'game'> & { skills?: Skill[] },
+): number {
+  const active = activeDayKeys(data);
+  if (active.size === 0) return 0;
+  const combined = new Set(active);
+  for (const k of data.game.frozenDays ?? []) combined.add(k);
+  const sorted = [...combined]
+    .map(parseDayKeyMs)
+    .filter((t) => Number.isFinite(t))
+    .sort((a, b) => a - b);
+  if (!sorted.length) return 0;
+  let best = 1;
+  let cur = 1;
+  for (let i = 1; i < sorted.length; i++) {
+    const diff = Math.round((sorted[i] - sorted[i - 1]) / DAY);
+    if (diff === 1) {
+      cur++;
+      if (cur > best) best = cur;
+    } else if (diff > 1) {
+      cur = 1;
+    }
+  }
+  return best;
+}
+
+/** Counts solved Skill tasks recorded inside `[dayKey(fromMs), dayKey(toMs)]`. */
+export function skillTasksInWindow(skills: Skill[] = [], fromMs: number, toMs = Infinity): number {
+  const fromKey = dayKey(fromMs);
+  const toKey = toMs === Infinity ? null : dayKey(toMs);
+  let total = 0;
+  for (const sk of skills) {
+    for (const [k, raw] of Object.entries(sk.activity ?? {})) {
+      if (k < fromKey || (toKey && k > toKey)) continue;
+      total += Math.max(0, Math.round(Number(raw) || 0));
+    }
+  }
+  return total;
+}
+
+export type SkillAccuracySummary = {
+  settled: number;
+  clean: number;
+  known: number;
+  solved: number;
+  percent: number | null;
+};
+
+/** Computes accuracy across all attempted Skill lesson & stage-test tasks. */
+export function skillAccuracyStats(skills: Skill[] = []): SkillAccuracySummary {
+  let settled = 0;
+  let clean = 0;
+  let known = 0;
+  let solved = 0;
+  for (const sk of skills) {
+    const sets = [
+      ...sk.stages.flatMap((st) => [...st.lessons.map((l) => l.set), st.test]),
+      sk.review,
+    ];
+    for (const set of sets) {
+      if (!set) continue;
+      for (const p of set.progress) {
+        if (!p || !(p.solved || p.shown || p.dunno || p.tries > 0)) continue;
+        settled++;
+        if (p.solved) solved++;
+        if (cleanSolve(p)) clean++;
+        if (p.solved && !p.shown && !p.dunno) known++;
+      }
+    }
+  }
+  return {
+    settled,
+    clean,
+    known,
+    solved,
+    percent: settled ? Math.round((known / settled) * 100) : null,
   };
 }

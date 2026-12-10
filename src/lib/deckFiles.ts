@@ -1,17 +1,21 @@
 /** The original material files of decks, skills, and courses (PDF, Word, PowerPoint, text …): stored once in media store, linkable everywhere without duplicating blobs. */
 import { mediaGet, mediaPutMany } from './db';
+import type { ModuleMaterialItem } from './courseDocs';
 import { fileKind, mimeOf } from './fileKind';
 import { readFileText } from './files';
 import { addCourseMaterials, collectMediaGarbage, updateDeck, updateSkill, type CourseMaterial, type DeckFile } from './store';
 import { uid } from './util';
 
 /** Stores the material files with the deck (a file with the same name replaces the older one). Returns how many. */
-export async function attachFiles(deckId: string, files: File[]): Promise<number> {
+export async function attachFiles(deckId: string, files: File[], textsByName?: Record<string, string>): Promise<number> {
   const keep = files.filter((f) => fileKind(f.name, f.type) !== 'other');
   if (!keep.length) return 0;
   const recs = keep.map((f) => ({ id: 'mat-' + uid(), f, type: mimeOf(f.name, f.type) }));
   await mediaPutMany(recs.map(({ id, f, type }) => ({ id, rec: { blob: f, name: f.name, type } })));
-  const added: DeckFile[] = recs.map(({ id, f, type }) => ({ id, name: f.name, size: f.size, addedAt: Date.now(), type }));
+  const added: DeckFile[] = recs.map(({ id, f, type }) => {
+    const txt = textsByName?.[f.name]?.trim();
+    return { id, name: f.name, size: f.size, addedAt: Date.now(), type, ...(txt ? { text: txt } : {}) };
+  });
   // a replaced file is cleaned up later (not now: pictures of cards being made may not be saved on a card yet)
   updateDeck(deckId, (d) => ({ files: [...(d.files ?? []).filter((x) => !added.some((a) => a.name === x.name)), ...added] }));
   return added.length;
@@ -46,6 +50,41 @@ export function removeDeckFile(deckId: string, id: string) {
 export async function deckFileBlob(id: string): Promise<Blob | null> {
   const r = await mediaGet(id).catch(() => undefined);
   return r?.blob ?? null;
+}
+
+/**
+ * Resolves exact per-file extracted text for any Materialbox item that currently lacks isolated text
+ * (e.g. legacy multi-file decks) by reading its single binary blob and caching `file.text` back onto the deck.
+ */
+export async function resolveMaterialItemsText<T extends ModuleMaterialItem>(items: readonly T[]): Promise<T[]> {
+  const resolved: T[] = [];
+  for (const it of items) {
+    if (it.text.trim() || !it.isFile) {
+      resolved.push(it);
+      continue;
+    }
+    try {
+      const blob = await deckFileBlob(it.id);
+      if (!blob) {
+        resolved.push(it);
+        continue;
+      }
+      const file = new File([blob], it.name, { type: it.type || blob.type || 'application/octet-stream' });
+      const text = (await readFileText(file)).trim();
+      const refs = it.deckRefs?.length ? it.deckRefs : it.deckId ? [{ deckId: it.deckId, fileId: it.id }] : [];
+      if (text) {
+        for (const ref of refs) {
+          updateDeck(ref.deckId, (d) => ({
+            files: (d.files ?? []).map((f) => (f.id === ref.fileId ? { ...f, text } : f)),
+          }));
+        }
+      }
+      resolved.push({ ...it, text, sharedSource: false });
+    } catch {
+      resolved.push(it);
+    }
+  }
+  return resolved;
 }
 
 /** Stores the material files of a skill (same as for decks; a file with the same name replaces the older one). */

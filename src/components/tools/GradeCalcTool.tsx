@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { PortalMenu } from '../PortalMenu';
 import {
   calcPlusPoints,
   calcWeightedAverage,
@@ -188,28 +189,17 @@ export function GradeCalcTool() {
 
   // Close menus, confirmations, or settings on Escape / outside click
   useEffect(() => {
-    if (!menuId && !settingsOpen && !confirmDeleteId) return;
+    if (!settingsOpen && !confirmDeleteId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setMenuId(null);
         setSettingsOpen(false);
         setConfirmDeleteId(null);
         setConfirmSubDeleteKey(null);
       }
     };
-    const onPointer = (e: PointerEvent) => {
-      const targetEl = e.target as HTMLElement | null;
-      if (menuId && !targetEl?.closest('.gc-menu-wrap')) {
-        setMenuId(null);
-      }
-    };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', onPointer);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onPointer);
-    };
-  }, [menuId, settingsOpen, confirmDeleteId]);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [settingsOpen, confirmDeleteId]);
 
   useEffect(() => {
     if (adding) {
@@ -1209,7 +1199,7 @@ export function GradeCalcTool() {
                           </button>
 
                           {isMenuOpen && (
-                            <div className="add-menu gc-card-menu" role="menu">
+                            <PortalMenu className="add-menu gc-card-menu" align="right" onClose={() => setMenuId(null)}>
                               <button
                                 type="button"
                                 role="menuitem"
@@ -1236,7 +1226,7 @@ export function GradeCalcTool() {
                               >
                                 <IconTrash size={14} /> Löschen …
                               </button>
-                            </div>
+                            </PortalMenu>
                           )}
                         </div>
                       </div>

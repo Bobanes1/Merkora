@@ -5,11 +5,13 @@ import type { CardDensity } from '../lib/cardCount';
 import { chunkLimitFor, splitMaterial } from '../lib/chunks';
 import { estimate } from '../lib/costs';
 import { combineMaterialsText, fileSize, stemOfName, unifiedCourseMaterials, type ModuleMaterialItem } from '../lib/courseDocs';
-import { addCourseTextNote, linkExistingFilesToDeck, materialAsDeckFile, uploadCourseFiles } from '../lib/deckFiles';
+import { addCourseTextNote, linkExistingFilesToDeck, materialAsDeckFile, removeDeckFile, resolveMaterialItemsText, uploadCourseFiles } from '../lib/deckFiles';
+import { dismissAutoSyncFiles } from '../lib/localFolders';
 import { FILE_KIND_LABEL, fileKind } from '../lib/fileKind';
 import { MATERIAL_ACCEPT } from '../lib/files';
 import { importHomeworkFile } from '../lib/homeworkImport';
 import { pushToast, startCardJobs } from '../lib/jobs';
+import { notify } from '../lib/undo';
 import { useHomeworkDocs } from '../lib/useHomework';
 import {
   addDeck,
@@ -17,6 +19,7 @@ import {
   getState,
   removeCourseMaterial,
   setSettings,
+  updateDeck,
   useData,
   type Course,
   type DeckFile,
@@ -103,13 +106,52 @@ export function CourseDocs({ course }: { course: Course }) {
     setAddingNote(false);
   };
 
-  const onCreateDecks = () => {
-    if (!picked.length) return;
-    if (picked.length === 1 && hasKey()) {
-      setAiDeckItems(picked);
-    } else {
-      setDeckChoice(picked);
+  const preparePicked = async (list: ModuleMaterialItem[]): Promise<ModuleMaterialItem[]> => {
+    const needsRead = list.some((it) => it.isFile && (!it.text.trim() || it.sharedSource));
+    if (!needsRead) return list;
+    setBusy('Dateien werden einzeln eingelesen …');
+    try {
+      return await resolveMaterialItemsText(list);
+    } finally {
+      setBusy('');
     }
+  };
+
+  const onCreateDecks = async () => {
+    if (!picked.length) return;
+    const ready = await preparePicked(picked);
+    if (ready.length === 1 && hasKey()) {
+      setAiDeckItems(ready);
+    } else {
+      setDeckChoice(ready);
+    }
+  };
+
+  const onCreateSkill = async () => {
+    if (!picked.length) return;
+    const ready = await preparePicked(picked);
+    setSkillItems(ready);
+  };
+
+  const removeItems = (list: ModuleMaterialItem[]) => {
+    if (!list.length) return;
+    dismissAutoSyncFiles(course.id, list.map((it) => it.name));
+    for (const it of list) {
+      const matIds = it.courseMaterialIds?.length ? it.courseMaterialIds : it.origin === 'course' ? [it.id] : [];
+      for (const mid of matIds) removeCourseMaterial(course.id, mid);
+      const refs = it.deckRefs?.length
+        ? it.deckRefs
+        : it.origin === 'deck' && it.deckId && it.isFile
+          ? [{ deckId: it.deckId, fileId: it.id }]
+          : [];
+      for (const ref of refs) removeDeckFile(ref.deckId, ref.fileId);
+      if (it.origin === 'deck' && !it.isFile && it.deckId) {
+        updateDeck(it.deckId, { source: '' });
+      }
+    }
+    const rmKeys = new Set(list.map((it) => it.key));
+    setSelected((cur) => cur.filter((k) => !rmKeys.has(k)));
+    notify(list.length === 1 ? `„${list[0].name}“ aus dem Materialordner entfernt` : `${list.length} Dokumente aus dem Materialordner entfernt`);
   };
 
   const openLocalAsHomework = async (file: File) => {
@@ -221,11 +263,14 @@ export function CourseDocs({ course }: { course: Course }) {
             </label>
             {picked.length > 0 && (
               <div className="mbox-action-btns">
-                <button type="button" className="btn primary sm" onClick={onCreateDecks}>
+                <button type="button" className="btn primary sm" disabled={Boolean(busy)} onClick={() => void onCreateDecks()}>
                   <IconCards size={14} /> Kartendeck{picked.length > 1 ? 's' : ''} erstellen
                 </button>
-                <button type="button" className="btn outline sm" onClick={() => setSkillItems(picked)}>
+                <button type="button" className="btn outline sm" disabled={Boolean(busy)} onClick={() => void onCreateSkill()}>
                   <IconSparkle size={14} /> Skill erstellen
+                </button>
+                <button type="button" className="btn ghost sm" onClick={() => removeItems(picked)} title="Ausgewählte Dokumente aus dem Materialordner entfernen (Karten bleiben erhalten)">
+                  <IconTrash size={14} /> Entfernen
                 </button>
               </div>
             )}
@@ -290,17 +335,15 @@ export function CourseDocs({ course }: { course: Course }) {
                       </span>
                     </div>
                   )}
-                  {it.origin === 'course' && (
-                    <button
-                      type="button"
-                      className="icon-btn sm"
-                      title="Aus Modul-Materialbox entfernen"
-                      aria-label={`${it.name} entfernen`}
-                      onClick={() => removeCourseMaterial(course.id, it.id)}
-                    >
-                      <IconTrash size={14} />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    title="Aus Materialordner entfernen (bestehende Karten bleiben erhalten)"
+                    aria-label={`${it.name} entfernen`}
+                    onClick={() => removeItems([it])}
+                  >
+                    <IconTrash size={14} />
+                  </button>
                 </li>
               );
             })}

@@ -13,6 +13,7 @@ import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconPlay, IconPl
 import { speak } from '../../lib/speech';
 import { detectSpeechLang } from '../../lib/speechLang';
 import { useLearnFocus } from '../../lib/learnFocus';
+import { useTrackStudyTime } from '../../lib/studyTime';
 import { Lab } from '../labs/Labs';
 import { matchChemistryLabForTopic } from '../../lib/chemistryLab';
 import { matchLabMissionForTopic, MISSION_KIND_META } from '../../lib/labMissions';
@@ -95,6 +96,7 @@ export type PracticeSetViewProps = {
  * `focus`: focus mode for the tasks (stage tests, reviews).
  */
 export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack, backLabel, lessonTitle, lessonNote, onLessonNote }: PracticeSetViewProps) {
+  useTrackStudyTime(true);
   const tasks = taskList(set);
   // n = core tasks (for „x von y gelöst“ and finishing); total = all, also extra tasks Pip added
   const n = problemCount(set);

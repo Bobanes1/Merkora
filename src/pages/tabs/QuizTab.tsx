@@ -10,6 +10,7 @@ import { isActive, JobBanner, JobError, useJob } from '../../components/Jobs';
 import { Confetti, Mascot } from '../../components/Mascot';
 import { NoKeyNotice } from '../../components/NoKey';
 import { startJob } from '../../lib/jobs';
+import { noteStudyActivity, useTrackStudyTime } from '../../lib/studyTime';
 import type { Deck, QuizQuestion } from '../../lib/store';
 import { useAiReady } from './SummaryTab';
 
@@ -49,10 +50,12 @@ export default function QuizTab({ deck }: { deck: Deck }) {
   const finished = !!activeQuiz && activeQuiz.length > 0 && index >= activeQuiz.length;
   const currentQ = activeQuiz && !finished ? activeQuiz[index] : undefined;
   const picked = currentQ ? answers[index] : undefined;
+  useTrackStudyTime(Boolean(currentQ));
 
   const choose = useCallback(
     (k: number) => {
       if (!currentQ || picked !== undefined || k < 0 || k >= currentQ.options.length) return;
+      noteStudyActivity();
       playUi(k === currentQ.answer ? 'right' : 'wrong');
       setAnswers((prev) => ({ ...prev, [index]: k }));
     },

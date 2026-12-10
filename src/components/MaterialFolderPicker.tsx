@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { fileSize, stemOfName, unifiedCourseMaterials, type ModuleMaterialItem } from '../lib/courseDocs';
-import { uploadCourseFiles } from '../lib/deckFiles';
+import { resolveMaterialItemsText, uploadCourseFiles } from '../lib/deckFiles';
 import { FILE_KIND_LABEL, fileKind } from '../lib/fileKind';
 import {
+  clearDismissedAutoSyncFiles,
   loadLocalFileAsFile,
   markFolderSeen,
   pickAndLinkLocalFolder,
@@ -133,6 +134,7 @@ export function MaterialFolderPicker({
           }
         }
         if (files.length > 0) {
+          clearDismissedAutoSyncFiles(targetCourseIdForLink, batch.map((b) => b.name));
           const res = await uploadCourseFiles(targetCourseIdForLink, files);
           markFolderSeen(link.id, batch);
           if (res.added.length > 0) {
@@ -155,7 +157,17 @@ export function MaterialFolderPicker({
     if (!picked.length) return;
     const distinctCourses = [...new Set(picked.map((p) => p.ownerCourseId))];
     const resolvedCourseId = distinctCourses.length === 1 ? distinctCourses[0] : scopeCourseId !== '__all__' ? scopeCourseId : courseId;
-    await onPick(picked, resolvedCourseId);
+    const needsResolve = picked.some((it) => it.isFile && (!it.text.trim() || it.sharedSource));
+    let ready = picked;
+    if (needsResolve) {
+      setBusy('Dateien werden eingelesen …');
+      try {
+        ready = await resolveMaterialItemsText(picked);
+      } finally {
+        setBusy('');
+      }
+    }
+    await onPick(ready, resolvedCourseId);
   };
 
   return (

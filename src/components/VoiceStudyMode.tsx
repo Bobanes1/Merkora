@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { gradeAnswer, hasKey } from '../lib/ai';
 import { htmlToText } from '../lib/content';
 import { localVoiceMatch, type LocalVoiceResult } from '../lib/interference';
-import { countAnswerTime } from '../lib/pomodoro';
+import { noteStudyActivity, useTrackStudyTime } from '../lib/studyTime';
 import { speak, stopSpeaking } from '../lib/speech';
 import { detectSpeechLang } from '../lib/speechLang';
 import { htmlSpeech } from '../lib/speechText';
@@ -43,6 +43,7 @@ export function VoiceStudyMode({
   const [speaking, setSpeaking] = useState(false);
 
   const card = useMemo(() => deck.cards.find((c) => c.id === queue[0]), [deck.cards, queue]);
+  useTrackStudyTime(Boolean(card));
   const frontText = card ? (card.html ? htmlSpeech(card.front) : card.front) : '';
   const backText = card ? (card.html ? htmlSpeech(card.back) : card.back) : '';
   const lang = useMemo(() => detectSpeechLang(frontText || deck.name, 'de'), [frontText, deck.name]);
@@ -61,7 +62,7 @@ export function VoiceStudyMode({
       if (scheduled) reviewCard(deck.id, c.id, r);
       else logReview(deck.id, c.id, r);
       addXp(r === 1 ? 2 : r === 2 ? 5 : r === 3 ? 8 : 10);
-      countAnswerTime();
+      noteStudyActivity();
       setQueue((q) => (r === 1 ? [...q.slice(1), q[0]] : q.slice(1)));
       if (r !== 1) setDone((n) => n + 1);
       setPhase('question');

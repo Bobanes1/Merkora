@@ -28,8 +28,9 @@ import { usePhone } from '../lib/phone';
 import { pokeMove, type PokeMove } from '../lib/pipLines';
 import { NoKeyHint } from '../components/NoKey';
 import { buildExamAutopilot, countdownText, dailyPlan, examAt, examCards, examForecast, forecastText, readiness, upcomingExams } from '../lib/exams';
-import { pathProgress, playerLevel, totalXp, xpStreak, xpToday } from '../lib/path';
-import { masteryPercent, streak } from '../lib/stats';
+import { pathProgress, playerLevel, totalXp, xpToday } from '../lib/path';
+import { holisticStreak } from '../lib/holisticStats';
+import { masteryPercent } from '../lib/stats';
 import { applyStreakProtection, deckUrl, dueCards, setSettings, useStore, type Deck } from '../lib/store';
 import { notify } from '../lib/undo';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
@@ -163,7 +164,7 @@ export default function Dashboard() {
   const hello = GREETING[tod];
   const goalReached = xpToday(data) >= data.game.dailyGoal;
   const pipName = data.game.pipName?.trim() || 'Pip';
-  const serie = Math.max(xpStreak(data), streak(data.reviews, now, { frozenDays: data.game.frozenDays }));
+  const serie = holisticStreak(data, now);
   const exams = upcomingExams(data);
   const dueDecks = activeDecks.filter((d) => dueCards(d).length > 0).sort((a, b) => dueCards(b).length - dueCards(a).length);
   // to-dos of today (and overdue ones) for the line on the start page

@@ -200,7 +200,7 @@ export type Deck = {
   mockHistory?: MockHistory[];
 };
 /** A stored material file (media id = `id`). */
-export type DeckFile = { id: string; name: string; size: number; addedAt: number; /** MIME type (missing on older entries = PDF) */ type?: string };
+export type DeckFile = { id: string; name: string; size: number; addedAt: number; /** MIME type (missing on older entries = PDF) */ type?: string; /** Per-file extracted text so multi-file decks never clone combined source onto each document */ text?: string };
 /** A file or text note stored directly in a course/module Materialbox (reusable for decks & skills without re-uploading). */
 export type CourseMaterial = {
   id: string;
@@ -1395,7 +1395,12 @@ export function applyStreakProtection(now = Date.now()): string | null {
   const g = data.game;
   const freezes = g.streakFreezes ?? 1;
   const frozen = g.frozenDays ?? [];
-  const hasDay = (k: string) => (g.xpByDay[k] ?? 0) > 0 || frozen.includes(k) || data.reviews.some((r) => dayKey(r.at) === k);
+  const hasDay = (k: string) =>
+    (g.xpByDay[k] ?? 0) > 0 ||
+    (g.minutesByDay?.[k] ?? 0) >= 0.5 ||
+    frozen.includes(k) ||
+    data.reviews.some((r) => dayKey(r.at) === k) ||
+    (data.skills ?? []).some((sk) => (sk.activity?.[k] ?? 0) > 0);
   if (freezes > 0 && !hasDay(today) && !hasDay(yesterday) && hasDay(twoDaysAgo)) {
     update((d) => ({
       ...d,

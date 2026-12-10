@@ -3422,6 +3422,47 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       ]).includes('=== A.pdf ==='),
     'Modul-Materialbox: Dateinamen-Stamm und Text-Kombination sauber formatiert',
   );
+  {
+    const multiSrc = '=== A.pdf ===\nErster Text\n\n=== B.pdf ===\nZweiter Text';
+    ok(
+      CD.extractFileTextFromSource('Einzeltext', 'Solo.pdf', 1) === 'Einzeltext' &&
+        CD.extractFileTextFromSource(multiSrc, 'A.pdf', 2) === 'Erster Text' &&
+        CD.extractFileTextFromSource(multiSrc, 'B.pdf', 2) === 'Zweiter Text' &&
+        CD.extractFileTextFromSource('Ohne Header vereint', 'A.pdf', 2) === '',
+      'courseDocs: extractFileTextFromSource trennt Multi-File-Quellen sauber und verhindert Text-Kopieren',
+    );
+    const dedupCourse = {
+      id: 'crs-dup',
+      materials: [
+        { id: 'cm-1', name: 'RTutorial1D.pdf', size: 445000, addedAt: 1, type: 'application/pdf', text: 'Tutorial 1D', isFile: true },
+        { id: 'cm-2', name: 'RTutorial1D.pdf', size: 445000, addedAt: 2, type: 'application/pdf', text: '', isFile: true },
+      ],
+    };
+    const dedupDecks = [
+      {
+        id: 'dk-legacy',
+        name: 'Dataset grades 2',
+        courseId: 'crs-dup',
+        source: 'Kombinierter Alttext ohne Marker',
+        files: [
+          { id: 'df-1', name: 'RTutorial1D.pdf', size: 445000 },
+          { id: 'df-2', name: 'RTutorial1E.pdf', size: 437000 },
+        ],
+      },
+    ];
+    const deduped = CD.unifiedCourseMaterials(dedupCourse, dedupDecks);
+    const d1 = deduped.find((x) => x.name === 'RTutorial1D.pdf')!;
+    const d2 = deduped.find((x) => x.name === 'RTutorial1E.pdf')!;
+    ok(
+      deduped.length === 2 &&
+        d1.courseMaterialIds?.length === 2 &&
+        d1.deckRefs?.length === 1 &&
+        d1.text === 'Tutorial 1D' &&
+        d2.text === '' &&
+        d2.sharedSource === true,
+      'courseDocs: dedupliziert identische Dateien nach Name+Größe und vererbt keinen Legacy-Sammeltext auf Einzeldateien',
+    );
+  }
 
   // Store: add/remove course materials & deleteCourse detaches linked skills without deleting them
   const wsM = ST2.addWorkspace('Modul-WS');
@@ -7512,6 +7553,95 @@ console.log('Grafiken: Schritt-für-Schritt-Pfeile, Decision-Farben & schlanke P
       !!opArrow &&
       (!opArrow.tone || opArrow.tone === 1),
     'decision: jeder Ja-Weg (auch nach Nein) bleibt türkis, Nein-Wege bleiben beerenfarben',
+  );
+}
+
+console.log('Ganzheitliche Statistik, Skills-Lernzeit & Wochenrückblick');
+{
+  const ST = await import('../src/lib/studyTime');
+  const HS = await import('../src/lib/holisticStats');
+  const WK = await import('../src/lib/weekly');
+  const { dayKey } = await import('../src/lib/util');
+
+  const t0 = 1_700_000_000_000;
+  ok(
+    ST.accumulateActiveMs(t0, t0 + 5_000, t0 + 2_000, true, false) === 5_000 &&
+      ST.accumulateActiveMs(t0, t0 + 5_000, t0 + 2_000, false, false) === 0 &&
+      ST.accumulateActiveMs(t0, t0 + 5_000, t0 + 2_000, true, true) === 0 &&
+      ST.accumulateActiveMs(t0, t0 + 100_000, t0 - 80_000, true, false) === 10_000 &&
+      ST.accumulateActiveMs(t0, t0 + 120_000, t0 + 100_000, true, false) === 30_000,
+    'studyTime: Vordergrundzeit aktiv, Hintergrund/Pomodoro = 0, Idle-Cut & Tick-Cap exakt',
+  );
+
+  const now = new Date(2026, 10, 15, 18).getTime();
+  const dk = (deltaDays: number) => dayKey(now + deltaDays * DAY);
+  const skillOnlyData = {
+    decks: [] as never[],
+    reviews: [],
+    game: {
+      xpByDay: { [dk(0)]: 15 },
+      dailyGoal: 50,
+      minutesByDay: { [dk(0)]: 0.4, [dk(-1)]: 3.5 },
+      frozenDays: [dk(-2)],
+    },
+    skills: [
+      {
+        id: 'sk-hol',
+        title: 'Python',
+        goal: 'Basics',
+        domain: 'code' as const,
+        dailyGoal: 6,
+        createdAt: now - 10 * DAY,
+        activity: { [dk(0)]: 4, [dk(-3)]: 2, [dk(-10)]: 1 },
+        stages: [
+          {
+            id: 'st1',
+            name: 'Start',
+            lessons: [
+              {
+                id: 'l1',
+                title: 'Variablen',
+                doneAt: now - 1 * DAY,
+                set: {
+                  id: 's1',
+                  topic: 'Vars',
+                  createdAt: now,
+                  tasks: [{} as any, {} as any, {} as any, {} as any],
+                  progress: [
+                    { solved: true, tries: 1, hints: 0 },
+                    { solved: true, tries: 2, hints: 0 },
+                    { solved: true, shown: true, tries: 2, hints: 1 },
+                    { solved: false, dunno: true, tries: 1, hints: 0 },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  } as any;
+
+  const hCur = HS.holisticStreak(skillOnlyData, now);
+  const hBest = HS.holisticBestStreak(skillOnlyData);
+  const acc = HS.skillAccuracyStats(skillOnlyData.skills);
+  const w30 = HS.skillTasksInWindow(skillOnlyData.skills, now - 29 * DAY);
+  ok(
+    hCur === 4 && hBest === 4 && acc.settled === 4 && acc.known === 2 && acc.percent === 50 && w30 === 7,
+    `holisticStats: reine Skill-/Zeit-Tage zählen für Serie (${hCur}/${hBest}), Fenster (${w30}) & Trefferquote (${acc.percent}%)`,
+  );
+
+  const wk = WK.weekReview(skillOnlyData, now);
+  ok(
+    wk.reviews === 0 &&
+      wk.skillTasks === 6 &&
+      wk.totalUnits === 6 &&
+      wk.activeDays === 3 &&
+      wk.minutes === 4 &&
+      wk.correct === 50 &&
+      wk.streak === 4 &&
+      wk.skillLessonsDone === 1,
+    'weekly: weekReview erkennt reine Skill-Woche mit Aufgaben, Lernzeit, Tagen, Trefferquote & Serie',
   );
 }
 

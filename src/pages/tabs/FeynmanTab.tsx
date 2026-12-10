@@ -21,6 +21,7 @@ import {
 import { hasKey } from '../../lib/ai';
 import { detectSpeechLang } from '../../lib/speechLang';
 import { addCards, type Deck } from '../../lib/store';
+import { noteStudyActivity, useTrackStudyTime } from '../../lib/studyTime';
 import { useVoiceInput } from '../../lib/voiceInput';
 
 export default function FeynmanTab({ deck }: { deck: Deck }) {
@@ -42,6 +43,7 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
     continuous: false,
     onFinal: (text) => setInput((prev) => (prev ? `${prev} ${text}` : text)),
   });
+  useTrackStudyTime(messages.length > 0 || busy);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
@@ -55,6 +57,7 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
   const send = async (raw?: string) => {
     const text = (raw ?? input).trim();
     if (!text || busy || !ready) return;
+    noteStudyActivity();
     voice.stop();
     setInput('');
     setError('');

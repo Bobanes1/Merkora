@@ -4,7 +4,12 @@ import { deckUrl, recordMasterySnapshot, useData } from '../lib/store';
 import { reviewWeekKey, weekReview } from '../lib/weekly';
 import { Mascot } from './Mascot';
 
-const fmtMin = (m: number) => (m < 60 ? `${m} Min.` : `${Math.floor(m / 60)} Std. ${m % 60 ? `${m % 60} Min.` : ''}`.trim());
+const fmtMin = (m: number) =>
+  m > 0 && m < 1
+    ? '< 1 Min.'
+    : Math.round(m) < 60
+      ? `${Math.round(m)} Min.`
+      : `${Math.floor(Math.round(m) / 60)} Std. ${Math.round(m) % 60 ? `${Math.round(m) % 60} Min.` : ''}`.trim();
 
 /** Takes the daily mastery snapshot – mounted once in the layout. */
 export function MasterySnapshots() {
@@ -25,13 +30,14 @@ export function WeekReview({ always = false }: { always?: boolean }) {
   const week = reviewWeekKey();
   if (!always && !week) return null;
   const w = weekReview(data);
-  if (!always && w.reviews === 0) return null;
-  const diff = w.reviews - w.prevReviews;
+  const hasActivity = w.totalUnits > 0 || w.minutes > 0 || w.skillLessonsDone > 0;
+  if (!always && !hasActivity) return null;
+  const diff = w.totalUnits - w.prevTotalUnits;
   const say =
-    w.reviews === 0
+    !hasActivity
       ? 'Diese Woche war ruhig – nächste Woche packen wir’s!'
-      : diff > 0 && w.prevReviews > 0
-        ? `${diff} Karten mehr als letzte Woche!`
+      : diff > 0 && w.prevTotalUnits > 0
+        ? `${diff} Lerneinheiten mehr als letzte Woche!`
         : w.activeDays >= 6
           ? 'Fast jeden Tag gelernt – vorbildlich!'
           : 'Schön, dass du drangeblieben bist.';
@@ -45,15 +51,26 @@ export function WeekReview({ always = false }: { always?: boolean }) {
       </div>
       {always && (
         <div className="week-top">
-          <Mascot who="pip" mood={w.reviews ? 'cheer' : 'wave'} size={72} say={say} />
+          <Mascot who="pip" mood={hasActivity ? 'cheer' : 'wave'} size={72} say={say} />
         </div>
       )}
       <div className="week-tiles">
         <div>
           <b>{w.reviews}</b>
           <small>Karten wiederholt</small>
-          {w.prevReviews > 0 && <em className={diff >= 0 ? 'up' : 'down'}>{diff >= 0 ? `+${diff}` : diff} zur Vorwoche</em>}
+          {w.prevReviews > 0 && <em className={w.reviews >= w.prevReviews ? 'up' : 'down'}>{w.reviews >= w.prevReviews ? `+${w.reviews - w.prevReviews}` : w.reviews - w.prevReviews} zur Vorwoche</em>}
         </div>
+        {(w.skillTasks > 0 || (data.skills?.length ?? 0) > 0) && (
+          <div>
+            <b>{w.skillTasks}</b>
+            <small>Skill-Aufgaben</small>
+            {w.skillLessonsDone > 0 && (
+              <em className="up">
+                {w.skillLessonsDone} {w.skillLessonsDone === 1 ? 'Lektion' : 'Lektionen'}
+              </em>
+            )}
+          </div>
+        )}
         <div>
           <b>{fmtMin(w.minutes)}</b>
           <small>Lernzeit</small>

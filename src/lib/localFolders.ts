@@ -241,6 +241,55 @@ export function markFolderSeen(id: string, entries: Pick<ScannedLocalFile, 'relP
   updateLocalFolderLink(id, { seenFiles: nextSeen, lastScannedAt: Date.now() });
 }
 
+const DISMISSED_AUTOSYNC_KEY = 'merkora.localFolders.dismissed.v1';
+
+function loadDismissedMap(): Record<string, string[]> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = JSON.parse(localStorage.getItem(DISMISSED_AUTOSYNC_KEY) || '{}');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    return raw as Record<string, string[]>;
+  } catch {
+    return {};
+  }
+}
+
+function saveDismissedMap(map: Record<string, string[]>) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(DISMISSED_AUTOSYNC_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+/** Filenames explicitly deleted from a course Materialbox so auto-sync won't immediately re-import them. */
+export function getDismissedAutoSyncSet(courseId: string): Set<string> {
+  if (!courseId) return new Set();
+  return new Set((loadDismissedMap()[courseId] ?? []).map((n) => n.toLowerCase()));
+}
+
+export function dismissAutoSyncFiles(courseId: string, names: string[]) {
+  const clean = names.map((n) => n.trim().toLowerCase()).filter(Boolean);
+  if (!courseId || !clean.length) return;
+  const map = loadDismissedMap();
+  const next = new Set([...(map[courseId] ?? []).map((n) => n.toLowerCase()), ...clean]);
+  map[courseId] = [...next].slice(-300);
+  saveDismissedMap(map);
+}
+
+export function clearDismissedAutoSyncFiles(courseId: string, names: string[]) {
+  const drop = new Set(names.map((n) => n.trim().toLowerCase()).filter(Boolean));
+  if (!courseId || !drop.size) return;
+  const map = loadDismissedMap();
+  const cur = map[courseId];
+  if (!cur?.length) return;
+  const remaining = cur.filter((n) => !drop.has(n.toLowerCase()));
+  if (remaining.length) map[courseId] = remaining;
+  else delete map[courseId];
+  saveDismissedMap(map);
+}
+
 export function supportsLiveFolders(): boolean {
   if (inTauri && !isAndroid) return true;
   return typeof window !== 'undefined' && 'showDirectoryPicker' in window;

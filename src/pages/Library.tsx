@@ -9,6 +9,7 @@ import { accentFor } from '../lib/util';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CreateWithAI } from '../components/CreateWithAI';
 import { Mastery } from '../components/Mastery';
+import { PortalMenu } from '../components/PortalMenu';
 import { ExamDialog } from '../components/ExamDialog';
 import {
   IconCalendar,
@@ -133,22 +134,6 @@ export default function Library() {
   const [libFilter, setLibFilter] = useState<LibFilter>('all');
   const [libNewMenu, setLibNewMenu] = useState(false);
   const importCourseRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!libNewMenu) return;
-    const onDown = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement | null)?.closest('.lib-new-wrap')) setLibNewMenu(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLibNewMenu(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [libNewMenu]);
 
   const importCourseFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -286,7 +271,7 @@ export default function Library() {
                   <IconPlus size={16} /> {t('nav.new')} <IconChevronDown size={13} />
                 </button>
                 {libNewMenu && (
-                  <div className="add-menu course-new-menu" role="menu">
+                  <PortalMenu className="add-menu course-new-menu" align="right" onClose={() => setLibNewMenu(false)}>
                     {workspace ? (
                       <button type="button" role="menuitem" className="nav-c5" onClick={() => (setLibNewMenu(false), setDialog({ kind: 'course', ws: workspace }))}>
                         <IconPlus size={15} /> Neues Fach / Modul
@@ -320,7 +305,7 @@ export default function Library() {
                     >
                       <IconUpload size={15} /> Fach importieren (.merkora-course)
                     </button>
-                  </div>
+                  </PortalMenu>
                 )}
               </div>
               <input ref={importCourseRef} type="file" accept=".merkora-course,.json" hidden onChange={(e) => void importCourseFile(e)} />
@@ -855,27 +840,6 @@ function CourseView({
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [addMenu, setAddMenu] = useState(false);
   const [openDeckMenu, setOpenDeckMenu] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!openDeckMenu && !newMenu) return;
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (openDeckMenu && !target?.closest('.cdeck-more-wrap')) setOpenDeckMenu(null);
-      if (newMenu && !target?.closest('.course-title-acts .add-wrap')) setNewMenu(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpenDeckMenu(null);
-        setNewMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [openDeckMenu, newMenu]);
   const deck = decks.find((d) => d.id === selected) ?? decks[0];
   const cards = activeCourseDecks.flatMap((d) => d.cards);
   const pct = masteryPercent(cards);
@@ -1004,7 +968,7 @@ function CourseView({
             ⋯
           </button>
           {menuOpen && (
-            <div className="cards-popover-menu" role="menu">
+            <PortalMenu className="cards-popover-menu" align="right" onClose={() => setOpenDeckMenu(null)}>
               <button
                 type="button"
                 role="menuitem"
@@ -1062,7 +1026,7 @@ function CourseView({
               >
                 <IconTrash size={14} /> Löschen
               </button>
-            </div>
+            </PortalMenu>
           )}
         </div>
       </div>
@@ -1089,7 +1053,7 @@ function CourseView({
                 <IconPlus size={14} /> Neu <IconChevronDown size={13} />
               </button>
               {newMenu && (
-                <div className="add-menu course-new-menu" role="menu">
+                <PortalMenu className="add-menu course-new-menu" align="right" onClose={() => setNewMenu(false)}>
                   <button type="button" role="menuitem" className="nav-c2" onClick={() => (setNewMenu(false), setDialog({ kind: 'deck', course }))}>
                     <IconCards size={15} /> Neues Deck / Karteikarten
                   </button>
@@ -1128,7 +1092,7 @@ function CourseView({
                       <IconFolder size={15} /> Semester-Archiv &amp; Rückblick
                     </button>
                   )}
-                </div>
+                </PortalMenu>
               )}
             </div>
             {studyButton(`Fach: ${course.name}`, activeCourseDecks, (n) => (n ? `Fach lernen (${n}${dueEst ? ` · ${dueEst}` : ''})` : 'Fach üben'), 'btn primary sm')}
@@ -1245,14 +1209,14 @@ function CourseView({
                   <IconPlus size={14} /> Neu hinzufügen
                 </button>
                 {addMenu && (
-                  <div className="add-menu" role="menu" onMouseLeave={() => setAddMenu(false)}>
+                  <PortalMenu className="add-menu" align="right" onClose={() => setAddMenu(false)}>
                     <button type="button" role="menuitem" className="nav-c2" onClick={() => (setAddMenu(false), setDialog({ kind: 'deck', course }))}>
                       <IconCards size={15} /> Deck
                     </button>
                     <button type="button" role="menuitem" className="nav-c5" onClick={() => (setAddMenu(false), setDialog({ kind: 'folder', course }))}>
                       <IconFolder size={15} /> Ordner
                     </button>
-                  </div>
+                  </PortalMenu>
                 )}
               </div>
             </div>

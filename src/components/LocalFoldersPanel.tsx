@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PortalMenu } from './PortalMenu';
 import { fileSize } from '../lib/courseDocs';
 import { inTauri, isAndroid, openLocalPath } from '../lib/desktop';
 import { FILE_KIND_LABEL, fileKind, mimeOf } from '../lib/fileKind';
 import {
+  clearDismissedAutoSyncFiles,
   filterLinksForCourse,
+  getDismissedAutoSyncSet,
   isSupportedFolderFile,
   joinLocalPath,
   loadLocalFileAsFile,
@@ -102,7 +105,12 @@ export function LocalFoldersPanel({ mode, courseId, existingMaterials, onImportF
       !autoSyncBusyRef.current.has(link.id)
     ) {
       const { batch, overflow } = selectFilesToAutoSync(res.entries, existingMatRef.current ?? []);
-      const freshBatch = batch.filter((e) => !syncedVersionsRef.current.has(`${link.id}:${e.relPath}:${e.mtimeMs}`));
+      const dismissed = getDismissedAutoSyncSet(courseId ?? link.courseId);
+      const freshBatch = batch.filter(
+        (e) =>
+          !dismissed.has(e.name.trim().toLowerCase()) &&
+          !syncedVersionsRef.current.has(`${link.id}:${e.relPath}:${e.mtimeMs}`),
+      );
       if (freshBatch.length > 0) {
         autoSyncBusyRef.current.add(link.id);
         for (const e of freshBatch) syncedVersionsRef.current.add(`${link.id}:${e.relPath}:${e.mtimeMs}`);
@@ -153,24 +161,13 @@ export function LocalFoldersPanel({ mode, courseId, existingMaterials, onImportF
 
   // Close folder options menu / unlink prompt on Escape or outside click
   useEffect(() => {
-    if (!menuId && !confirmRemoveId) return;
+    if (!confirmRemoveId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMenuId(null);
-        setConfirmRemoveId(null);
-      }
-    };
-    const onPointer = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (menuId && !target?.closest('.lf-menu-wrap')) setMenuId(null);
+      if (e.key === 'Escape') setConfirmRemoveId(null);
     };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', onPointer);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onPointer);
-    };
-  }, [menuId, confirmRemoveId]);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmRemoveId]);
 
   const handleLinkNewFolder = async () => {
     setActionErr('');
@@ -261,6 +258,8 @@ export function LocalFoldersPanel({ mode, courseId, existingMaterials, onImportF
       for (const e of entries) {
         loaded.push(await loadLocalFileAsFile(link, e.relPath, e.name));
       }
+      const targetCid = courseId ?? link.courseId;
+      clearDismissedAutoSyncFiles(targetCid, entries.map((e) => e.name));
       await onImportFiles(loaded);
       markFolderSeen(link.id, entries);
       setPicked((cur) => ({ ...cur, [link.id]: [] }));
@@ -421,7 +420,7 @@ export function LocalFoldersPanel({ mode, courseId, existingMaterials, onImportF
                       </button>
 
                       {isMenuOpen && (
-                        <div className="add-menu lf-card-menu" role="menu">
+                        <PortalMenu className="add-menu lf-card-menu" align="right" onClose={() => setMenuId(null)}>
                           <button
                             type="button"
                             role="menuitem"
@@ -504,7 +503,7 @@ export function LocalFoldersPanel({ mode, courseId, existingMaterials, onImportF
                           >
                             <IconTrash size={14} /> Verknüpfung lösen …
                           </button>
-                        </div>
+                        </PortalMenu>
                       )}
                     </div>
                   </div>

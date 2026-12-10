@@ -20,6 +20,7 @@ import { MarkButton } from '../../components/MarkButton';
 import { GraphicDialog } from '../../components/GraphicDialog';
 import { CardContent, lookOf } from '../../components/CardContent';
 import { CreateWithAI } from '../../components/CreateWithAI';
+import { PortalMenu } from '../../components/PortalMenu';
 import {
   IconBulb,
   IconEdit,
@@ -369,7 +370,6 @@ export default function CardsTab({
   const [toolsMenu, setToolsMenu] = useState(false);
   const [cardMenuId, setCardMenuId] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
-  const toolsMenuRef = useRef<HTMLDivElement>(null);
 
   // Esc closes overflow menus or selection
   useEffect(() => {
@@ -385,22 +385,6 @@ export default function CardsTab({
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [sel, toolsMenu, cardMenuId]);
-
-  // Click outside closes open overflow menus
-  useEffect(() => {
-    if (!toolsMenu && !cardMenuId) return;
-    const onDocDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (toolsMenu && toolsMenuRef.current && !toolsMenuRef.current.contains(target)) {
-        setToolsMenu(false);
-      }
-      if (cardMenuId && !target?.closest('.card-menu-wrap')) {
-        setCardMenuId(null);
-      }
-    };
-    document.addEventListener('mousedown', onDocDown);
-    return () => document.removeEventListener('mousedown', onDocDown);
-  }, [toolsMenu, cardMenuId]);
 
   const toggleSel = (id: string) => setSel((s) => (s ? (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])) : s));
   const markedCount = deck.cards.filter((c) => c.marked).length;
@@ -464,7 +448,7 @@ export default function CardsTab({
   };
 
   const toolsPopover = (
-    <div className="cards-menu-wrap" ref={toolsMenuRef}>
+    <div className="cards-menu-wrap">
       <button
         type="button"
         className={`icon-btn cards-more-btn${toolsMenu ? ' on' : ''}`}
@@ -478,7 +462,7 @@ export default function CardsTab({
         {dupGroups.length > 0 && <span className="cards-more-dot" aria-hidden="true" />}
       </button>
       {toolsMenu && (
-        <div className="cards-popover-menu" role="menu">
+        <PortalMenu className="cards-popover-menu" align="right" onClose={() => setToolsMenu(false)}>
           <button
             type="button"
             role="menuitem"
@@ -545,7 +529,7 @@ export default function CardsTab({
           >
             <IconDownload size={14} /> Deck exportieren
           </button>
-        </div>
+        </PortalMenu>
       )}
     </div>
   );
@@ -816,7 +800,7 @@ export default function CardsTab({
                           ⋯
                         </button>
                         {menuOpen && (
-                          <div className="cards-popover-menu card-row-menu" role="menu">
+                          <PortalMenu className="cards-popover-menu card-row-menu" align="right" onClose={() => setCardMenuId(null)}>
                             <button
                               type="button"
                               role="menuitem"
@@ -859,7 +843,7 @@ export default function CardsTab({
                             >
                               <IconTrash size={14} /> Löschen
                             </button>
-                          </div>
+                          </PortalMenu>
                         )}
                       </div>
                     </div>

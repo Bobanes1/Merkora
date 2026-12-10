@@ -2,10 +2,10 @@
  * The uploaded documents and module-level materials of a whole course.
  * Pure – tested in scripts/test-srs.mts.
  */
-type DocDeck = { id: string; name: string; courseId: string; folderId?: string; source?: string; files?: { id: string; name: string; size: number; type?: string }[] };
+type DocDeck = { id: string; name: string; courseId: string; folderId?: string; source?: string; files?: { id: string; name: string; size: number; type?: string; text?: string }[] };
 type CourseMatLike = { id: string; name: string; size: number; addedAt: number; type?: string; text: string; isFile?: boolean };
 
-export type CourseDoc = { fileId: string; name: string; size: number; type?: string; deckId: string; deckName: string; folder?: string };
+export type CourseDoc = { fileId: string; name: string; size: number; type?: string; text?: string; deckId: string; deckName: string; deckFileCount: number; folder?: string };
 export type TextMaterial = { deckId: string; deckName: string; folder?: string; chars: number };
 
 /** Unified selectable material item inside a course's Materialbox (module-level or deck-attached). */
@@ -23,7 +23,38 @@ export type ModuleMaterialItem = {
   deckName?: string;
   folder?: string;
   addedAt?: number;
+  /** True when the file lives in a legacy multi-file deck whose combined source lacks per-file boundaries. */
+  sharedSource?: boolean;
+  /** All course-level Materialbox record IDs collapsed into this item (for complete deletion). */
+  courseMaterialIds?: string[];
+  /** All deck file references collapsed into this item (for complete deletion / caching). */
+  deckRefs?: { deckId: string; fileId: string }[];
 };
+
+/**
+ * Extracts only the text belonging to `fileName` from a deck's `source` string.
+ * Legacy multi-file decks without `=== <filename> ===` section markers return `''`
+ * so combined deck text is never mistakenly duplicated onto every individual file.
+ */
+export function extractFileTextFromSource(source: string, fileName: string, fileCount: number): string {
+  const trimmed = source.trim();
+  if (!trimmed) return '';
+  if (fileCount <= 1) return trimmed;
+  const target = fileName.trim().toLowerCase();
+  const re = /^===\s+(.+?)\s+===\s*$/gm;
+  const matches: { name: string; contentStart: number; headerStart: number }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(trimmed)) !== null) {
+    matches.push({ name: m[1].trim().toLowerCase(), headerStart: m.index, contentStart: re.lastIndex });
+  }
+  if (!matches.length) return '';
+  for (let i = 0; i < matches.length; i++) {
+    if (matches[i].name !== target) continue;
+    const end = i + 1 < matches.length ? matches[i + 1].headerStart : trimmed.length;
+    return trimmed.slice(matches[i].contentStart, end).trim();
+  }
+  return '';
+}
 
 /** PDFs of all decks in the course (folders first in their order, then decks without a folder), and decks with only text material. */
 export function courseDocs(course: { id: string; folders?: { id: string; name: string }[] }, decks: DocDeck[]): { files: CourseDoc[]; texts: TextMaterial[] } {
@@ -35,59 +66,117 @@ export function courseDocs(course: { id: string; folders?: { id: string; name: s
     ...mine.filter((d) => inFolder(d) < 0),
   ];
   const folderName = (d: DocDeck) => folders.find((f) => f.id === d.folderId)?.name;
-  const files = ordered.flatMap((d) => (d.files ?? []).map((f) => ({ fileId: f.id, name: f.name, size: f.size, type: f.type, deckId: d.id, deckName: d.name, folder: folderName(d) })));
+  const files = ordered.flatMap((d) => {
+    const dFiles = d.files ?? [];
+    return dFiles.map((f) => ({
+      fileId: f.id,
+      name: f.name,
+      size: f.size,
+      type: f.type,
+      text: f.text,
+      deckId: d.id,
+      deckName: d.name,
+      deckFileCount: dFiles.length,
+      folder: folderName(d),
+    }));
+  });
   const texts = ordered
     .filter((d) => !(d.files ?? []).length && (d.source ?? '').trim())
     .map((d) => ({ deckId: d.id, deckName: d.name, folder: folderName(d), chars: (d.source ?? '').trim().length }));
   return { files, texts };
 }
 
+const fileSig = (name: string, size: number) => `${name.trim().toLowerCase()}|${Math.max(0, Number(size) || 0)}`;
+
 /**
  * Combines course-level materials (`course.materials`) with deck-attached files/texts,
- * deduplicating any file ID that already lives in the course's Materialbox.
+ * deduplicating both shared file IDs and identical filename+size duplicates across course & decks.
  */
 export function unifiedCourseMaterials(
   course: { id: string; folders?: { id: string; name: string }[]; materials?: CourseMatLike[] },
   decks: DocDeck[],
 ): ModuleMaterialItem[] {
   const out: ModuleMaterialItem[] = [];
-  const seenFileIds = new Set<string>();
+  const byFileId = new Map<string, ModuleMaterialItem>();
+  const bySig = new Map<string, ModuleMaterialItem>();
 
   for (const m of course.materials ?? []) {
-    if (m.isFile) seenFileIds.add(m.id);
-    out.push({
-      key: `mat:${m.id}`,
-      id: m.id,
-      name: m.name,
-      size: m.size,
-      type: m.type,
-      text: m.text,
-      isFile: Boolean(m.isFile),
-      origin: 'course',
-      addedAt: m.addedAt,
-    });
+    if (m.isFile) {
+      const sig = fileSig(m.name, m.size);
+      const existing = byFileId.get(m.id) ?? (m.name.trim() ? bySig.get(sig) : undefined);
+      if (existing) {
+        existing.courseMaterialIds = [...(existing.courseMaterialIds ?? []), m.id];
+        if (!existing.text && m.text.trim()) existing.text = m.text.trim();
+        byFileId.set(m.id, existing);
+        continue;
+      }
+      const item: ModuleMaterialItem = {
+        key: `mat:${m.id}`,
+        id: m.id,
+        name: m.name,
+        size: m.size,
+        type: m.type,
+        text: m.text.trim(),
+        isFile: true,
+        origin: 'course',
+        addedAt: m.addedAt,
+        courseMaterialIds: [m.id],
+      };
+      out.push(item);
+      byFileId.set(m.id, item);
+      if (m.name.trim()) bySig.set(sig, item);
+    } else {
+      out.push({
+        key: `mat:${m.id}`,
+        id: m.id,
+        name: m.name,
+        size: m.size,
+        type: m.type,
+        text: m.text.trim(),
+        isFile: false,
+        origin: 'course',
+        addedAt: m.addedAt,
+        courseMaterialIds: [m.id],
+      });
+    }
   }
 
   const { files, texts } = courseDocs(course, decks);
   const deckById = new Map(decks.map((d) => [d.id, d]));
 
   for (const f of files) {
-    if (seenFileIds.has(f.fileId)) continue;
-    seenFileIds.add(f.fileId);
     const d = deckById.get(f.deckId);
-    out.push({
+    const sig = fileSig(f.name, f.size);
+    const existing = byFileId.get(f.fileId) ?? (f.name.trim() ? bySig.get(sig) : undefined);
+    const perFileText = (f.text ?? '').trim() || extractFileTextFromSource(d?.source ?? '', f.name, f.deckFileCount);
+
+    if (existing) {
+      existing.deckRefs = [...(existing.deckRefs ?? []), { deckId: f.deckId, fileId: f.fileId }];
+      if (!existing.text && perFileText) existing.text = perFileText;
+      if (existing.text) existing.sharedSource = false;
+      byFileId.set(f.fileId, existing);
+      continue;
+    }
+
+    const isLegacyMulti = !perFileText && f.deckFileCount > 1 && Boolean((d?.source ?? '').trim());
+    const item: ModuleMaterialItem = {
       key: `deck:${f.deckId}:${f.fileId}`,
       id: f.fileId,
       name: f.name,
       size: f.size,
       type: f.type,
-      text: (d?.source ?? '').trim(),
+      text: perFileText,
       isFile: true,
       origin: 'deck',
       deckId: f.deckId,
       deckName: f.deckName,
       folder: f.folder,
-    });
+      ...(isLegacyMulti ? { sharedSource: true } : {}),
+      deckRefs: [{ deckId: f.deckId, fileId: f.fileId }],
+    };
+    out.push(item);
+    byFileId.set(f.fileId, item);
+    if (f.name.trim()) bySig.set(sig, item);
   }
 
   for (const t of texts) {

@@ -12,6 +12,7 @@ import { SECOND_MODEL } from '../config';
 import { CreateWithAI } from './CreateWithAI';
 import { Modal } from './Modal';
 import { NewDeckModal } from './NewDeck';
+import { PortalMenu } from './PortalMenu';
 import { QuickCaptureModal, type CaptureKind } from './QuickCaptureModal';
 import {
   IconCards,
@@ -198,21 +199,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
     setNewMenu(false);
     setFocus(false);
   }, [pathname]);
-  useEffect(() => {
-    if (!newMenu) return;
-    const onDown = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement | null)?.closest('.sidebar-new-wrap')) setNewMenu(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setNewMenu(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [newMenu]);
   const close = () => setOpen(false);
   const chatSeparate = useStore((s) => s.data.settings.chatSeparate);
   const chatProvider = useStore((s) => s.data.settings.chatProvider);
@@ -293,7 +279,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             {!collapsed && <IconChevronDown size={14} className="sidebar-new-chev" />}
           </button>
           {newMenu && (
-            <div className="add-menu sidebar-new-menu" role="menu">
+            <PortalMenu className="add-menu sidebar-new-menu" align="left" onClose={() => setNewMenu(false)}>
               <button type="button" role="menuitem" className="nav-c2" onClick={() => (setNewMenu(false), close(), setNewDeck(true))}>
                 <IconCards size={15} /> Neues Deck
               </button>
@@ -310,7 +296,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               <button type="button" role="menuitem" className="nav-c1" onClick={() => (setNewMenu(false), close(), setCapture('todo'))}>
                 <IconPlus size={15} /> Schnell erfassen <kbd>Strg⇧N</kbd>
               </button>
-            </div>
+            </PortalMenu>
           )}
         </div>
         <button type="button" className="search-btn" onClick={() => setSearch(true)} title="Karten, Decks und Kurse durchsuchen">

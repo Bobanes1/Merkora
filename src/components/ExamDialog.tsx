@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Skill } from '../lib/skills';
 import { addExam, updateExam, useStore, type Exam } from '../lib/store';
+
+const EMPTY_SKILLS: Skill[] = [];
 import { dayKey } from '../lib/util';
 import { DatePicker } from './DatePicker';
 import { TimePicker } from './TimePicker';
@@ -8,7 +11,8 @@ import { Modal } from './Modal';
 
 /** Create or edit an exam and choose the decks it covers. */
 export function ExamDialog({ exam, presetDeckId, presetDate, onClose }: { exam?: Exam; presetDeckId?: string; presetDate?: string; onClose: () => void }) {
-  const skills = useStore((s) => s.data.skills ?? []);
+  const rawSkills = useStore((s) => s.data.skills);
+  const skills = rawSkills ?? EMPTY_SKILLS;
   const [title, setTitle] = useState(exam?.title ?? '');
   const [date, setDate] = useState(exam?.date ?? presetDate ?? dayKey(Date.now() + 14 * 86_400_000));
   const [time, setTime] = useState(exam?.time ?? '');

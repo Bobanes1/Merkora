@@ -13,7 +13,7 @@ import { StoryExplainView } from '../../components/StoryExplainView';
 import { useLiveSpeechHighlight } from '../../components/useLiveSpeechHighlight';
 import { VoiceStudyMode } from '../../components/VoiceStudyMode';
 import { WeaknessRecap } from '../../components/WeaknessRecap';
-import { countAnswerTime } from '../../lib/pomodoro';
+import { noteStudyActivity, useTrackStudyTime } from '../../lib/studyTime';
 import { compareCards, explainCard, gradeAnswer, hasKey, quickAnalogy, transferQuestionsBatch } from '../../lib/ai';
 import { cardFrontText, htmlToText } from '../../lib/content';
 import { pdfFiles } from '../../lib/deckFiles';
@@ -118,6 +118,7 @@ export default function LearnTab({
   const [sourceOpen, setSourceOpen] = useState(false);
   const [transferOn, setTransferOn] = useState(false);
   const [transferBusy, setTransferBusy] = useState(false);
+  useTrackStudyTime(mode !== null && queue.length > 0 && !voiceMode);
   const [analogy, setAnalogy] = useState('');
   const [compareDone, setCompareDone] = useState(false);
   const [actionRec, setActionRec] = useState<Rating | null>(null);
@@ -314,7 +315,7 @@ export default function LearnTab({
       const xp = r === 1 ? 2 : r === 2 ? 5 : r === 3 ? 8 : 10;
       addXp(xp);
       setUndo({ cardId: card.id, prevSrs: card.srs, at, xp, queue, done, run, say, lastRating, leech });
-      countAnswerTime();
+      noteStudyActivity();
       setLastRating(r);
       if (r === 1) setMissedIds((m) => (m.includes(card.id) ? m : [...m, card.id]));
       // Cards that are still in a short learning step (minutes) come back later in this round.

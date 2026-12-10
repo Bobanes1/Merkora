@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { isLeech } from '../lib/cardLinks';
 import { cardBackText, cardFrontText, cardHasMedia } from '../lib/content';
 import { buildMatchRounds, formatTime, isPair, makeTiles, type Tile } from '../lib/match';
+import { useTrackStudyTime } from '../lib/studyTime';
 import { playUi } from '../lib/uiSound';
 import { updateDeck, type Deck } from '../lib/store';
 import { Confetti } from './Mascot';
@@ -76,6 +77,7 @@ export function MatchGame({
   const matchedInCurrent = gone.size / 2;
   const matchedTotal = matchedBeforeRound + matchedInCurrent;
   const finished = result !== null;
+  useTrackStudyTime(start !== null && !finished);
 
   useEffect(() => {
     if (start === null || finished) return;

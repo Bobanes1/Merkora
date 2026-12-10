@@ -6,6 +6,7 @@ import { UndoToast } from './UndoToast';
 import { deckUrl, getState, removeJob, useStore, type Job, type JobKind } from '../lib/store';
 import { IconBell, IconCheck, IconClose, IconSparkle, IconStop } from './Icons';
 import { Mascot } from './Mascot';
+import { PortalMenu } from './PortalMenu';
 import { etaText, JOB_STEPS, jobStep, overallProgress, typicalSeconds } from '../lib/jobProgress';
 import { aiProgress, aiStep } from '../lib/aiTiming';
 
@@ -158,13 +159,6 @@ export function JobsIndicator() {
   const data = useStore((s) => s.data);
   const activeSkillTasks = useActiveSkillTasks();
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
-  }, [open]);
 
   const skillEntries = useMemo(() => {
     const skills = data.skills ?? [];
@@ -208,7 +202,7 @@ export function JobsIndicator() {
   const recent = [...jobs].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
   if (!recent.length && !skillEntries.length) return null;
   return (
-    <div className="jobs-ind" ref={ref}>
+    <div className="jobs-ind">
       <button type="button" className={`jobs-btn ${runningTotal ? 'busy' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} title="KI-Aufträge">
         <span className="job-spinner small" aria-hidden="true">
           {runningTotal ? <IconSparkle size={14} /> : <IconCheck size={14} />}
@@ -224,7 +218,7 @@ export function JobsIndicator() {
       </button>
       {runningTotal > 0 && !open && <small className="jobs-hint">Du kannst währenddessen ganz normal weiterarbeiten.</small>}
       {open && (
-        <div className="jobs-pop">
+        <PortalMenu className="jobs-pop" role="dialog" ariaLabel="Hintergrund-Aufträge" align="left" preferAbove onClose={() => setOpen(false)}>
           <b>Hintergrund-Aufträge</b>
           {skillEntries.map((sk) => (
             <div key={`skill-${sk.id}`} className={`job-row ${sk.busy ? 'running' : 'done'}`}>
@@ -281,7 +275,7 @@ export function JobsIndicator() {
               </div>
             );
           })}
-        </div>
+        </PortalMenu>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { PortalMenu } from '../PortalMenu';
 import { completeJson, hasKey } from '../../lib/ai';
 import { diagramHtml } from '../../lib/diagram';
 import {
@@ -949,7 +950,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
           </button>
 
           {menuOpen && (
-            <div className="br-menu-pop" role="menu">
+            <PortalMenu className="br-menu-pop" align="right" onClose={() => setMenuOpen(false)}>
               <button
                 type="button"
                 role="menuitem"
@@ -972,7 +973,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
               >
                 Alles auf einmal (klassisch)
               </button>
-            </div>
+            </PortalMenu>
           )}
         </div>
       </header>

@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Aquarium } from '../components/Aquarium';
 import { Link } from 'react-router-dom';
-import { groupTotals, levelCounts, masteryPercent, statsTree, streak, type DeckStat, type StatTotals } from '../lib/stats';
-import { bestStreak, ratingBreakdown, statsToCsv, timeOfDayStats, weekdayStats } from '../lib/appExtras';
+import { groupTotals, levelCounts, masteryPercent, statsTree, type DeckStat, type StatTotals } from '../lib/stats';
+import { ratingBreakdown, statsToCsv, timeOfDayStats, weekdayStats } from '../lib/appExtras';
 import { deckUrl, dueCards, setSettings, useData } from '../lib/store';
 import { IconCards, IconChevronDown, IconDownload, IconFlame, IconFolder, IconPractice } from '../components/Icons';
 import { bestStreakAll, skillDays } from '../lib/skills';
-import { collectHolisticActivity, readAllStudioLogs, summarizeSkillsStats } from '../lib/holisticStats';
+import {
+  collectHolisticActivity,
+  holisticBestStreak,
+  holisticStreak,
+  readAllStudioLogs,
+  skillAccuracyStats,
+  skillTasksInWindow,
+  summarizeSkillsStats,
+} from '../lib/holisticStats';
 import { DAY, dayKey, download, startOfDay } from '../lib/util';
 import { WeekReview } from '../components/WeekReview';
 import { analyzeChronotype } from '../lib/chronotype';
@@ -26,7 +34,12 @@ function useTip() {
   return { show, hide: () => setTip(null), node };
 }
 
-const fmtMinutes = (m: number) => (m < 60 ? `${Math.round(m)} Min.` : `${Math.floor(m / 60)} Std. ${Math.round(m % 60)} Min.`);
+const fmtMinutes = (m: number) =>
+  m > 0 && m < 1
+    ? '< 1 Min.'
+    : m < 60
+      ? `${Math.round(m)} Min.`
+      : `${Math.floor(m / 60)} Std. ${Math.round(m % 60)} Min.`;
 const fmtDay = (t: number) => new Date(t).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
 
 export default function Stats() {
@@ -50,11 +63,14 @@ export default function Stats() {
   const cards = useMemo(() => activeDecks.flatMap((d) => d.cards.filter((c) => !c.suspended)), [activeDecks]);
   const counts = levelCounts(cards);
   const last30 = useMemo(() => data.reviews.filter((r) => r.at >= today - 29 * DAY), [data.reviews, today]);
-  const correct30 = last30.length ? Math.round((last30.filter((r) => r.rating >= 3).length / last30.length) * 100) : null;
-  const curStreak = streak(data.reviews, Date.now(), {
-    frozenDays: data.game?.frozenDays,
-  });
-  const longestStreak = useMemo(() => bestStreak(data.reviews), [data.reviews]);
+  const cardKnown30 = useMemo(() => last30.filter((r) => r.rating >= 3).length, [last30]);
+  const skillTasks30 = useMemo(() => skillTasksInWindow(data.skills ?? [], today - 29 * DAY), [data.skills, today]);
+  const skillAcc = useMemo(() => skillAccuracyStats(data.skills ?? []), [data.skills]);
+  const units30 = last30.length + skillTasks30;
+  const combinedTotal = last30.length + skillAcc.settled;
+  const correct30 = combinedTotal > 0 ? Math.round(((cardKnown30 + skillAcc.known) / combinedTotal) * 100) : null;
+  const curStreak = useMemo(() => holisticStreak(data, now), [data, today]);
+  const longestStreak = useMemo(() => holisticBestStreak(data), [data]);
   const ratings30 = useMemo(() => ratingBreakdown(last30), [last30]);
   const todStats = useMemo(() => timeOfDayStats(data.reviews), [data.reviews]);
   const wdStats = useMemo(() => weekdayStats(data.reviews), [data.reviews]);
@@ -203,14 +219,26 @@ export default function Stats() {
           </div>
         </div>
         <div className="stat-tile">
-          <small>Wiederholungen</small>
-          <b>{last30.length}</b>
-          <span>in den letzten 30 Tagen</span>
+          <small>{skillsSummary.totalSkills > 0 ? 'Lerneinheiten' : 'Wiederholungen'}</small>
+          <b>{units30}</b>
+          <span>
+            {last30.length > 0 && skillTasks30 > 0
+              ? `${last30.length} Karten · ${skillTasks30} Skill-Aufgaben (30 T.)`
+              : skillTasks30 > 0
+                ? 'Skill-Aufgaben (30 Tage)'
+                : 'in den letzten 30 Tagen'}
+          </span>
         </div>
         <div className="stat-tile">
           <small>Gewusst</small>
           <b>{correct30 === null ? '–' : `${correct30}%`}</b>
-          <span>„Gut“ oder „Einfach“ (30 Tage)</span>
+          <span>
+            {last30.length > 0 && skillAcc.settled > 0
+              ? 'Karten & Skill-Aufgaben'
+              : skillAcc.settled > 0
+                ? 'Skill-Aufgaben (ohne Hilfe)'
+                : '„Gut“ oder „Einfach“ (30 Tage)'}
+          </span>
         </div>
         <div className="stat-tile">
           <small>Lernzeit</small>
@@ -221,6 +249,13 @@ export default function Stats() {
           <small>Gemeistert</small>
           <b>{counts.mastered}</b>
           <span>von {cards.length} aktiven Karten</span>
+          {skillsSummary.totalLessons > 0 && (
+            <div className="stat-tile-meta">
+              <small className="muted">
+                {skillsSummary.masteredLessons}/{skillsSummary.totalLessons} Skill-Lektionen
+              </small>
+            </div>
+          )}
         </div>
       </div>
 
@@ -448,7 +483,7 @@ export default function Stats() {
       <section className="panel">
         <div className="panel-head">
           <h2>Lernzeit pro Tag</h2>
-          <small className="muted">mit Pomodoro-Timer und beim Lernen gemessen</small>
+          <small className="muted">automatisch beim Lernen &amp; mit Pomodoro gemessen</small>
         </div>
         <div className="forecast week" role="img" aria-label="Lernminuten der letzten 7 Tage">
           {week.map((w) => (
