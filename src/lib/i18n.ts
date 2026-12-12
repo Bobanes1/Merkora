@@ -1,5 +1,6 @@
 /**
- * Lightweight, strictly typed i18n dictionary for German (default), English, and French.
+ * Lightweight, strictly typed i18n dictionary for German (default), English, and French,
+ * plus helpers for seamless multi-language UI across pages and components.
  */
 import { useEffect } from 'react';
 import { useStore } from './store';
@@ -21,6 +22,30 @@ export function detectSystemLang(): UiLang {
     /* ignore */
   }
   return 'de';
+}
+
+export function localeFor(lang: UiLang = 'de'): string {
+  if (lang === 'en') return 'en-US';
+  if (lang === 'fr') return 'fr-FR';
+  return 'de-DE';
+}
+
+/** Pure inline selector for UI copy in German, English, and French (French falls back to English if omitted). */
+export function pickLang(lang: UiLang | undefined, de: string, en: string, fr?: string): string {
+  if (lang === 'en') return en;
+  if (lang === 'fr') return fr ?? en;
+  return de;
+}
+
+/** Default AI response-language instruction matching the user's interface language. */
+export function langRuleFor(lang: UiLang = 'de'): string {
+  if (lang === 'en') {
+    return 'Antworte in der Sprache des Lernmaterials (falls unklar: Englisch). Sei fachlich korrekt, klar und prägnant.';
+  }
+  if (lang === 'fr') {
+    return 'Antworte in der Sprache des Lernmaterials (falls unklar: Französisch). Sei fachlich korrekt, klar und prägnant.';
+  }
+  return 'Antworte in der Sprache des Lernmaterials (falls unklar: Deutsch). Sei fachlich korrekt, klar und prägnant.';
 }
 
 export const STRINGS = {
@@ -77,6 +102,15 @@ export const STRINGS = {
     'act.close': 'Schließen',
     'act.delete': 'Löschen',
     'act.create': 'Erstellen',
+    'act.done': 'Fertig',
+    'act.open': 'Öffnen',
+    'act.start': 'Starten',
+    'act.edit': 'Bearbeiten',
+    'act.back': 'Zurück',
+    'srs.again': 'Nochmal',
+    'srs.hard': 'Schwer',
+    'srs.good': 'Gut',
+    'srs.easy': 'Einfach',
   },
   en: {
     'nav.start': 'Home',
@@ -106,7 +140,7 @@ export const STRINGS = {
     'course.notes': 'Notes',
     'course.homework': 'Homework',
     'course.skills': 'Skills',
-    'course.material': 'Material',
+    'course.material': 'Materials',
     'course.graph': 'Graph',
     'tools.title': 'Merkora Tools',
     'tools.search': 'Search tool …',
@@ -131,6 +165,15 @@ export const STRINGS = {
     'act.close': 'Close',
     'act.delete': 'Delete',
     'act.create': 'Create',
+    'act.done': 'Done',
+    'act.open': 'Open',
+    'act.start': 'Start',
+    'act.edit': 'Edit',
+    'act.back': 'Back',
+    'srs.again': 'Again',
+    'srs.hard': 'Hard',
+    'srs.good': 'Good',
+    'srs.easy': 'Easy',
   },
   fr: {
     'nav.start': 'Accueil',
@@ -185,23 +228,41 @@ export const STRINGS = {
     'act.close': 'Fermer',
     'act.delete': 'Supprimer',
     'act.create': 'Créer',
+    'act.done': 'Terminé',
+    'act.open': 'Ouvrir',
+    'act.start': 'Démarrer',
+    'act.edit': 'Modifier',
+    'act.back': 'Retour',
+    'srs.again': 'À revoir',
+    'srs.hard': 'Difficile',
+    'srs.good': 'Bien',
+    'srs.easy': 'Facile',
   },
 } as const;
 
 export type I18nKey = keyof typeof STRINGS.de;
 
-export function t(key: I18nKey, lang: UiLang = 'de'): string {
-  return STRINGS[lang]?.[key] ?? STRINGS.de[key];
+export function t(key: I18nKey, lang: UiLang = 'de', vars?: Record<string, string | number>): string {
+  let out: string = STRINGS[lang]?.[key] ?? STRINGS.de[key];
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      out = out.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+    }
+  }
+  return out;
 }
 
 /** Reactive translation helper wired to `settings.uiLang` (falls back to German). */
 export function useT() {
   const lang = useStore((s) => s.data.settings.uiLang ?? 'de');
+  const locale = localeFor(lang);
   useEffect(() => {
     if (typeof document !== 'undefined') document.documentElement.lang = lang;
   }, [lang]);
   return {
     lang,
-    t: (key: I18nKey) => t(key, lang),
+    locale,
+    t: (key: I18nKey, vars?: Record<string, string | number>) => t(key, lang, vars),
+    l: (de: string, en: string, fr?: string) => pickLang(lang, de, en, fr),
   };
 }

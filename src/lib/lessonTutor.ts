@@ -2,7 +2,7 @@
  * Builds step-aware context and quick-question suggestions for the in-lesson AI Tutor (Pip).
  * Pure – tested in scripts/test-srs.mts.
  */
-import { LANG_RULE } from './ai';
+import { langRuleFor, pickLang, type UiLang } from './i18n';
 import { DOMAIN_LABEL, type PracticeSet, type SkillDepth, type Task } from './practice';
 import { spreadClip } from './sample';
 
@@ -20,6 +20,8 @@ export type LessonTutorContextInput = {
   level?: string;
   depth?: SkillDepth;
   focus?: LessonTutorFocus;
+  uiLang?: UiLang;
+  displayName?: string;
 };
 
 /** Compact readable summary of any active or classic PracticeSet task for the tutor prompt. */
@@ -165,7 +167,7 @@ function describeFocus(focus?: LessonTutorFocus): string {
  * Builds the system prompt for the in-lesson AI Tutor (Pip), anchored on the active lesson & step.
  * Pure – tested in scripts/test-srs.mts.
  */
-export function buildLessonTutorSystem({ set, lessonTitle, skillTitle, level, depth = 'beginner', focus }: LessonTutorContextInput): string {
+export function buildLessonTutorSystem({ set, lessonTitle, skillTitle, level, depth = 'beginner', focus, uiLang = 'de', displayName }: LessonTutorContextInput): string {
   const depthTone =
     depth === 'advanced'
       ? 'Niveau-Ton: hohes Fachniveau – erkläre präzise mit Fachbegriffen, Modellen, Trade-offs und Grenzfällen (keine kindlichen Analogien).'
@@ -185,10 +187,11 @@ export function buildLessonTutorSystem({ set, lessonTitle, skillTitle, level, de
 
   const theory = summarizeTheory(set);
   const focusBlock = describeFocus(focus);
+  const cleanName = (displayName ?? '').trim().slice(0, 32);
 
   const raw = [
-    `Du bist „Pip“, ein hilfsbereiter KI-Lerntutor direkt in einer interaktiven Lernlektion.`,
-    `Antworte gezielt auf die konkrete Frage des Lernenden, bleib eng am Thema dieser Lektion, nutze klares Markdown (Codeblöcke mit \`\`\`sprache, Formeln mit $…$ oder $$…$$) und halte Antworten kompakt und gut lesbar. ${LANG_RULE}`,
+    `Du bist „Pip“, ein hilfsbereiter KI-Lerntutor direkt in einer interaktiven Lernlektion.${cleanName ? ` Du hilfst ${cleanName}.` : ''}`,
+    `Antworte gezielt auf die konkrete Frage des Lernenden, bleib eng am Thema dieser Lektion, nutze klares Markdown (Codeblöcke mit \`\`\`sprache, Formeln mit $…$ oder $$…$$) und halte Antworten kompakt und gut lesbar. ${langRuleFor(uiLang)}`,
     header,
     theory ? `LEKTIONSINHALT:\n${theory}` : '',
     focusBlock ? `AKTUELL GEÖFFNETER SCHRITT:\n${focusBlock}` : '',
@@ -200,31 +203,32 @@ export function buildLessonTutorSystem({ set, lessonTitle, skillTitle, level, de
 }
 
 /** Returns 3 step-aware starter questions shown in the empty tutor drawer. Pure – tested. */
-export function lessonTutorSuggestions(focus?: LessonTutorFocus): string[] {
+export function lessonTutorSuggestions(focus?: LessonTutorFocus, uiLang: UiLang = 'de'): string[] {
+  const l = (de: string, en: string, fr: string) => pickLang(uiLang, de, en, fr);
   if (focus?.kind === 'task') {
     if (!focus.settled) {
       return [
-        'Gib mir einen kleinen Denkanstoß (ohne Lösung)',
-        'Welche Regel aus der Lektion brauche ich hier?',
-        'Erklär mir die Aufgabenstellung Schritt für Schritt',
+        l('Gib mir einen kleinen Denkanstoß (ohne Lösung)', 'Give me a small hint (no spoilers)', 'Donne-moi un petit indice (sans la réponse)'),
+        l('Welche Regel aus der Lektion brauche ich hier?', 'Which rule from this lesson applies here?', 'Quelle règle de la leçon s’applique ici ?'),
+        l('Erklär mir die Aufgabenstellung Schritt für Schritt', 'Explain the task step by step', 'Explique-moi l’énoncé étape par étape'),
       ];
     }
     return [
-      'Warum genau ist das die richtige Antwort?',
-      'Gib mir eine kurze Eselsbrücke dazu',
-      'Zeig mir ein ähnliches Gegenbeispiel',
+      l('Warum genau ist das die richtige Antwort?', 'Why is that the right answer?', 'Pourquoi est-ce la bonne réponse ?'),
+      l('Gib mir eine kurze Eselsbrücke dazu', 'Give me a quick mnemonic for this', 'Donne-moi un moyen mnémotechnique'),
+      l('Zeig mir ein ähnliches Gegenbeispiel', 'Show me a similar counterexample', 'Montre-moi un contre-exemple similaire'),
     ];
   }
   if (focus?.kind === 'example') {
     return [
-      'Erklär mir diesen Lösungsweg Schritt für Schritt',
-      'Zeig mir ein zweites Beispiel dazu',
-      'Wo passieren hier typische Fehler?',
+      l('Erklär mir diesen Lösungsweg Schritt für Schritt', 'Explain this worked example step by step', 'Explique cette résolution étape par étape'),
+      l('Zeig mir ein zweites Beispiel dazu', 'Show me a second example', 'Montre-moi un deuxième exemple'),
+      l('Wo passieren hier typische Fehler?', 'What mistakes happen most often here?', 'Quelles erreurs reviennent souvent ici ?'),
     ];
   }
   return [
-    'Erklär mir das an einem anderen Beispiel',
-    'Warum ist das in der Praxis wichtig?',
-    'Was ist hier der häufigste Denkfehler?',
+    l('Erklär mir das an einem anderen Beispiel', 'Explain this with another example', 'Explique-le avec un autre exemple'),
+    l('Warum ist das in der Praxis wichtig?', 'Why does this matter in practice?', 'Pourquoi est-ce important en pratique ?'),
+    l('Was ist hier der häufigste Denkfehler?', 'What is the most common misconception here?', 'Quelle est l’erreur de raisonnement la plus fréquente ?'),
   ];
 }

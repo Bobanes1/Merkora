@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { PortalMenu } from '../PortalMenu';
 import { completeJson, hasKey } from '../../lib/ai';
 import { diagramHtml } from '../../lib/diagram';
 import {
@@ -39,15 +38,16 @@ import {
   IconCheck,
   IconChevron,
   IconClose,
-  IconMore,
   IconNote,
+  IconSidebar,
   IconSparkle,
   IconSpeaker,
   IconSpeakerOff,
   IconStar,
-  IconTarget,
 } from '../Icons';
 import type { LessonTutorFocus } from '../../lib/lessonTutor';
+import { useT } from '../../lib/i18n';
+import { useStore } from '../../lib/store';
 import { LessonTutorDrawer } from './LessonTutorDrawer';
 import { Markdown } from '../Markdown';
 import { Confetti } from '../Mascot';
@@ -66,7 +66,7 @@ export type BrilliantLessonViewProps = {
   sessionStats: SessionStats;
   focusOn: boolean;
   setFocus: (on: boolean) => void;
-  onSwitchReadAll: () => void;
+  onSwitchReadAll?: () => void;
   onOpenSheet: () => void;
   onDone?: ReactNode;
   onBack?: () => void;
@@ -107,7 +107,6 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     sessionStats,
     focusOn,
     setFocus,
-    onSwitchReadAll,
     onOpenSheet,
     onDone,
     onBack,
@@ -126,6 +125,8 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
   } = props;
 
   const canSpeak = useCanSpeak();
+  const { l } = useT();
+  const calmMode = useStore((s) => s.data.settings.experienceMode === 'calm');
   const [stepIdx, setStepIdx] = useState(() => initialStepIndex(steps, set));
   const [seenList, setSeenList] = useState<string[]>(() =>
     Array.from(effectiveSeenSteps(steps, set)),
@@ -134,7 +135,6 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
   seenRef.current = seenList;
   const [checkDoneMap, setCheckDoneMap] = useState<Record<string, boolean>>({});
   const [showComplete, setShowComplete] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
@@ -230,7 +230,6 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
       setSpeaking(false);
       setSimpleErr('');
       setHideSimpler(false);
-      setMenuOpen(false);
       setWhyOpen(false);
       setRetryQueue([]);
       setRetryIdx(0);
@@ -342,7 +341,6 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
       }
       if (e.key === 'Escape') {
         if (tutorOpen) setTutorOpen(false);
-        else if (menuOpen) setMenuOpen(false);
         else if (noteOpen) setNoteOpen(false);
         return;
       }
@@ -386,7 +384,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [advance, goTo, inRetry, isCheckRequiredDone, isTaskSettled, menuOpen, noteOpen, safeIdx, showComplete, step, stepCheck, steps.length, tutorOpen]);
+  }, [advance, goTo, inRetry, isCheckRequiredDone, isTaskSettled, noteOpen, safeIdx, showComplete, step, stepCheck, steps.length, tutorOpen]);
 
   if (!step) return null;
 
@@ -619,7 +617,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
               ‹ Zurück zu Schritt {safeIdx + 1}
             </button>
           </div>
-          {allSettled && startDone < n && <Confetti count={50} />}
+          {allSettled && startDone < n && !calmMode && <Confetti count={50} />}
         </div>
       );
     }
@@ -762,13 +760,13 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
 
   const primaryLabel = inRetry
     ? retryIdx === retryQueue.length - 1
-      ? 'Lektion abschließen'
-      : 'Nächste Sicherung'
+      ? l('Lektion abschließen', 'Finish lesson', 'Terminer la leçon')
+      : l('Nächste Sicherung', 'Next review', 'Suivant')
     : safeIdx === steps.length - 1
       ? allSettled || step.kind !== 'task'
-        ? 'Lektion abschließen'
-        : 'Weiter'
-      : 'Weiter';
+        ? l('Lektion abschließen', 'Finish lesson', 'Terminer la leçon')
+        : l('Weiter', 'Continue', 'Continuer')
+      : l('Weiter', 'Continue', 'Continuer');
 
   const canAdvancePrimary =
     inRetry || step.kind === 'task' ? isTaskSettled : isCheckRequiredDone;
@@ -995,12 +993,12 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
             type="button"
             className={`btn ghost sm br-icon-tool br-tutor-btn${tutorOpen ? ' is-open' : ''}${hasChat ? ' has-chat' : ''}`}
             aria-expanded={tutorOpen}
-            onClick={() => (setTutorOpen((o) => !o), setMenuOpen(false), setNoteOpen(false))}
-            title="KI-Tutor Pip zu dieser Lektion fragen"
-            aria-label="KI-Tutor öffnen"
+            onClick={() => (setTutorOpen((o) => !o), setNoteOpen(false))}
+            title={l('KI-Tutor Pip zu dieser Lektion fragen', 'Ask AI Tutor about this lesson', 'Demander au tuteur IA')}
+            aria-label={l('KI-Tutor öffnen', 'Open AI Tutor', 'Ouvrir le tuteur IA')}
           >
             <IconChat size={15} />
-            <span className="br-tool-text">Fragen</span>
+            <span className="br-tool-text">{l('Fragen', 'Ask AI', 'Demander')}</span>
             {hasChat && <span className="br-tutor-dot" aria-hidden="true" />}
           </button>
           {onLessonNote && (
@@ -1008,7 +1006,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
               type="button"
               className={`btn ghost sm br-icon-tool${hasNote ? ' has-note' : ''}`}
               aria-expanded={noteOpen}
-              onClick={() => (setNoteOpen((o) => !o), setMenuOpen(false), setTutorOpen(false))}
+              onClick={() => (setNoteOpen((o) => !o), setTutorOpen(false))}
               title="Persönliche Lektions-Notiz"
               aria-label="Notiz öffnen"
             >
@@ -1017,40 +1015,14 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
           )}
           <button
             type="button"
-            className="btn ghost sm br-icon-tool"
-            aria-expanded={menuOpen}
-            aria-label="Weitere Optionen"
-            onClick={() => (setMenuOpen((o) => !o), setNoteOpen(false), setTutorOpen(false))}
+            className={`btn ghost sm br-icon-tool${!focusOn ? ' is-open' : ''}`}
+            aria-pressed={!focusOn}
+            onClick={() => setFocus(!focusOn)}
+            title={focusOn ? l('Seitenleiste einblenden', 'Show sidebar', 'Afficher la barre') : l('Seitenleiste ausblenden', 'Hide sidebar', 'Masquer la barre')}
+            aria-label={focusOn ? l('Seitenleiste einblenden', 'Show sidebar', 'Afficher la barre') : l('Seitenleiste ausblenden', 'Hide sidebar', 'Masquer la barre')}
           >
-            <IconMore size={16} />
+            <IconSidebar size={15} />
           </button>
-
-          {menuOpen && (
-            <PortalMenu className="br-menu-pop" align="right" onClose={() => setMenuOpen(false)}>
-              <button
-                type="button"
-                role="menuitem"
-                className="br-menu-item"
-                onClick={() => {
-                  setFocus(!focusOn);
-                  setMenuOpen(false);
-                }}
-              >
-                <IconTarget size={14} /> {focusOn ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden'}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="br-menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onSwitchReadAll();
-                }}
-              >
-                Alles auf einmal (klassisch)
-              </button>
-            </PortalMenu>
-          )}
         </div>
       </header>
 
@@ -1089,12 +1061,12 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
               <div className="br-dock-left">
                 {!inRetry && safeIdx > 0 && (
                   <button type="button" className="btn ghost sm" onClick={() => goTo(safeIdx - 1)}>
-                    ‹ Zurück
+                    ‹ {l('Zurück', 'Back', 'Retour')}
                   </button>
                 )}
                 {!inRetry && !canAdvancePrimary && (
                   <button type="button" className="btn ghost sm" onClick={skipStep}>
-                    Überspringen
+                    {l('Überspringen', 'Skip', 'Passer')}
                   </button>
                 )}
                 {dockFeedback && (
@@ -1107,14 +1079,14 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
                     aria-expanded={whyOpen}
                     onClick={() => setWhyOpen((o) => !o)}
                   >
-                    <IconBulb size={13} /> {whyOpen ? 'Ausblenden' : 'Warum?'}
+                    <IconBulb size={13} /> {whyOpen ? l('Ausblenden', 'Hide', 'Masquer') : l('Warum?', 'Why?', 'Pourquoi ?')}
                   </button>
                 )}
               </div>
               <span className="br-dock-counter muted small">{totalLabel}</span>
               <div className="br-dock-right">
                 {(inRetry || step.kind === 'task') && !isTaskSettled ? (
-                  <span className="br-dock-hint muted small">Aufgabe direkt oben lösen</span>
+                  <span className="br-dock-hint muted small">{l('Aufgabe direkt oben lösen', 'Solve task above', 'Résoudre ci-dessus')}</span>
                 ) : (
                   <button
                     type="button"

@@ -1,11 +1,13 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { DeckCoverOf } from '../components/DeckCover';
+import { DeckCoverOf, CoverIconSvg } from '../components/DeckCover';
+import { CourseStyleDialog } from '../components/CourseStyleDialog';
 import { DeckSettingsModal } from '../components/DeckSettingsModal';
 import { Mascot } from '../components/Mascot';
 import { isLeech } from '../lib/cardLinks';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
+import { courseStyleOf } from '../lib/look';
+import { recordRecentItem } from '../lib/recentActivity';
 import { notify, undoable } from '../lib/undo';
-import { accentFor } from '../lib/util';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CreateWithAI } from '../components/CreateWithAI';
 import { Mastery } from '../components/Mastery';
@@ -26,6 +28,7 @@ import {
   IconMic,
   IconMindmap,
   IconNote,
+  IconPalette,
   IconPlay,
   IconPlus,
   IconPractice,
@@ -103,6 +106,7 @@ type Dialog =
   | { kind: 'folder'; course: Course }
   | { kind: 'rename-ws'; ws: Workspace }
   | { kind: 'rename-course'; course: Course }
+  | { kind: 'style-course'; course: Course }
   | { kind: 'rename-deck'; id: string; name: string }
   | { kind: 'rename-folder'; course: Course; folder: Folder }
   | { kind: 'move-deck'; deck: Deck }
@@ -120,7 +124,7 @@ type LibFilter = 'all' | 'due' | 'hw' | 'exam' | 'leech' | 'pinned' | 'archived'
 export default function Library() {
   const { ws, course } = useParams();
   const data = useData();
-  const { t } = useT();
+  const { t, l } = useT();
   const { docs: hwDocs } = useHomeworkDocs();
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -172,16 +176,16 @@ export default function Library() {
   const exams = upcomingExams(data);
 
   useEffect(() => {
-    document.title = `${crs?.name ?? workspace?.name ?? 'Bibliothek'} – Merkora`;
-  }, [crs, workspace]);
+    document.title = `${crs?.name ?? workspace?.name ?? t('lib.title')} – Merkora`;
+  }, [crs, workspace, t]);
 
   if ((ws && !workspace) || (course && !crs))
     return (
       <div className="page">
-        <h1>Nicht gefunden</h1>
-        <p className="muted">Diesen Bereich gibt es (auf diesem Gerät) nicht.</p>
+        <h1>{l('Nicht gefunden', 'Not found', 'Introuvable')}</h1>
+        <p className="muted">{l('Diesen Bereich gibt es (auf diesem Gerät) nicht.', 'This area does not exist (on this device).', 'Cette section n’existe pas (sur cet appareil).')}</p>
         <Link className="btn primary" to="/library">
-          Zur Bibliothek
+          {l('Zur Bibliothek', 'Back to Library', 'Retour à la bibliothèque')}
         </Link>
       </div>
     );
@@ -217,8 +221,8 @@ export default function Library() {
   return (
     <div className={crs ? 'page wide' : 'page'}>
       {workspace && (
-        <nav className="crumbs" aria-label="Pfad">
-          <Link to="/library">Bibliothek</Link>
+        <nav className="crumbs" aria-label={l('Pfad', 'Breadcrumb', 'Fil d’Ariane')}>
+          <Link to="/library">{t('lib.title')}</Link>
           <span>›</span>
           {crs ? <Link to={`/library/${workspace.slug}`}>{workspace.name}</Link> : <span>{workspace.name}</span>}
           {crs && (
@@ -245,13 +249,17 @@ export default function Library() {
               <h1>{workspace?.name ?? t('lib.title')}</h1>
               {!workspace && (
                 <p className="page-intro">
-                  Deine Fächer und Module mit Karteikarten, Notizen, Hausaufgaben, Skills und Lernmaterial – alles an einem Ort.
+                  {l(
+                    'Deine Fächer und Module mit Karteikarten, Notizen, Hausaufgaben, Skills und Lernmaterial – alles an einem Ort.',
+                    'Your courses and modules with flashcards, notes, homework, skills and materials – all in one place.',
+                    'Vos cours et modules avec cartes, notes, devoirs, compétences et documents – réunis ici.',
+                  )}
                 </p>
               )}
             </div>
             <div className="row-gap">
               {!phone && (
-              <div className="seg view-toggle" role="radiogroup" aria-label="Ansicht">
+              <div className="seg view-toggle" role="radiogroup" aria-label={l('Ansicht', 'View', 'Vue')}>
                 <button type="button" role="radio" aria-checked={view === 'tiles'} className={view === 'tiles' ? 'on' : ''} title={t('lib.tiles')} onClick={() => setSettings({ libraryView: undefined })}>
                   <IconGrid size={15} /> <span>{t('lib.tiles')}</span>
                 </button>
@@ -274,24 +282,24 @@ export default function Library() {
                   <PortalMenu className="add-menu course-new-menu" align="right" onClose={() => setLibNewMenu(false)}>
                     {workspace ? (
                       <button type="button" role="menuitem" className="nav-c5" onClick={() => (setLibNewMenu(false), setDialog({ kind: 'course', ws: workspace }))}>
-                        <IconPlus size={15} /> Neues Fach / Modul
+                        <IconPlus size={15} /> {l('Neues Fach / Modul', 'New course / module', 'Nouveau cours')}
                       </button>
                     ) : (
                       <button type="button" role="menuitem" className="nav-c5" onClick={() => (setLibNewMenu(false), setDialog({ kind: 'ws' }))}>
-                        <IconPlus size={15} /> Neuer Workspace
+                        <IconPlus size={15} /> {l('Neuer Workspace', 'New workspace', 'Nouvel espace')}
                       </button>
                     )}
                     <button type="button" role="menuitem" className="nav-c3" onClick={() => (setLibNewMenu(false), setCreate({}))}>
-                      <IconSparkle size={15} /> Mit KI erstellen
+                      <IconSparkle size={15} /> {l('Mit KI erstellen', 'Create with AI', 'Créer avec l’IA')}
                     </button>
-                    <button type="button" role="menuitem" className="nav-c2" onClick={() => (setLibNewMenu(false), setLectureRec(''))} title="Vorlesung live aufnehmen oder Audiodatei in Karten verwandeln">
-                      <IconMic size={15} /> Audio / Vorlesung
+                    <button type="button" role="menuitem" className="nav-c2" onClick={() => (setLibNewMenu(false), setLectureRec(''))} title={l('Vorlesung live aufnehmen oder Audiodatei in Karten verwandeln', 'Record a lecture or convert audio to flashcards', 'Enregistrer un cours')}>
+                      <IconMic size={15} /> {l('Audio / Vorlesung', 'Audio / Lecture', 'Audio / Cours')}
                     </button>
                     <button type="button" role="menuitem" className="nav-c4" onClick={() => (setLibNewMenu(false), setWebImportCourse(''))}>
-                      🌐 YouTube / Web-Artikel
+                      🌐 {l('YouTube / Web-Artikel', 'YouTube / Web article', 'YouTube / Article web')}
                     </button>
                     <button type="button" role="menuitem" className="nav-c6" onClick={() => (setLibNewMenu(false), setScannerCourse(''))}>
-                      <IconImage size={15} /> Foto- &amp; Tafel-Scanner
+                      <IconImage size={15} /> {l('Foto- & Tafel-Scanner', 'Photo & board scanner', 'Scanner photo')}
                     </button>
                     <div className="cards-menu-sep" />
                     <button
@@ -303,7 +311,7 @@ export default function Library() {
                         importCourseRef.current?.click();
                       }}
                     >
-                      <IconUpload size={15} /> Fach importieren (.merkora-course)
+                      <IconUpload size={15} /> {l('Fach importieren (.merkora-course)', 'Import course (.merkora-course)', 'Importer cours (.merkora-course)')}
                     </button>
                   </PortalMenu>
                 )}
@@ -317,21 +325,21 @@ export default function Library() {
               <IconSearch size={15} />
               <input
                 type="search"
-                placeholder="Fächer, Module oder Decks filtern …"
+                placeholder={l('Fächer, Module oder Decks filtern …', 'Filter courses, modules or decks …', 'Filtrer cours ou paquets …')}
                 value={libQuery}
                 onChange={(e) => setLibQuery(e.target.value)}
-                aria-label="Bibliothek filtern"
+                aria-label={l('Bibliothek filtern', 'Filter library', 'Filtrer la bibliothèque')}
               />
             </div>
             <div className="chips">
               {(
                 [
-                  ['all', 'Alle'],
-                  ['due', 'Fällig'],
-                  ['hw', 'Hausaufgaben offen'],
-                  ['exam', 'Prüfung bald'],
-                  ['leech', 'Problemkarten'],
-                  ['pinned', 'Angeheftet'],
+                  ['all', l('Alle', 'All', 'Tout')],
+                  ['due', l('Fällig', 'Due', 'À revoir')],
+                  ['hw', l('Hausaufgaben offen', 'Open homework', 'Devoirs ouverts')],
+                  ['exam', l('Prüfung bald', 'Upcoming exam', 'Examen proche')],
+                  ['leech', l('Problemkarten', 'Leech cards', 'Cartes difficiles')],
+                  ['pinned', l('Angeheftet', 'Pinned', 'Épinglés')],
                 ] as [LibFilter, string][]
               ).map(([id, label]) => (
                 <button key={id} type="button" className={`chip ${libFilter === id ? 'on' : ''}`} onClick={() => setLibFilter(id)}>
@@ -340,7 +348,7 @@ export default function Library() {
               ))}
               {archivedCourseCount > 0 && (
                 <button type="button" className={`chip ${libFilter === 'archived' ? 'on' : ''}`} onClick={() => setLibFilter(libFilter === 'archived' ? 'all' : 'archived')}>
-                  Archiv ({archivedCourseCount})
+                  {l('Archiv', 'Archive', 'Archives')} ({archivedCourseCount})
                 </button>
               )}
             </div>
@@ -356,14 +364,14 @@ export default function Library() {
                   <h2>
                     <IconFolder size={18} /> <Link to={`/library/${w.slug}`}>{w.name}</Link>
                     <small className="muted">
-                      {courses.length} {courses.length === 1 ? 'Fach' : 'Fächer'}
+                      {courses.length} {courses.length === 1 ? l('Fach', 'course', 'cours') : l('Fächer', 'courses', 'cours')}
                     </small>
                   </h2>
                   <div className="row-gap">
-                    <button type="button" className="icon-btn" aria-label="Workspace umbenennen" onClick={() => setDialog({ kind: 'rename-ws', ws: w })}>
+                    <button type="button" className="icon-btn" aria-label={l('Workspace umbenennen', 'Rename workspace', 'Renommer l’espace')} onClick={() => setDialog({ kind: 'rename-ws', ws: w })}>
                       <IconEdit size={16} />
                     </button>
-                    <button type="button" className="icon-btn" aria-label="Workspace löschen" onClick={() => undoable(`Workspace „${w.name}“ gelöscht`, () => (deleteWorkspace(w.id), workspace?.id === w.id && navigate('/library')))}>
+                    <button type="button" className="icon-btn" aria-label={l('Workspace löschen', 'Delete workspace', 'Supprimer l’espace')} onClick={() => undoable(l(`Workspace „${w.name}“ gelöscht`, `Workspace “${w.name}” deleted`, `Espace « ${w.name} » supprimé`), () => (deleteWorkspace(w.id), workspace?.id === w.id && navigate('/library')))}>
                       <IconTrash size={16} />
                     </button>
                   </div>
@@ -378,8 +386,8 @@ export default function Library() {
                   {libFilter !== 'archived' && (
                     <button type="button" className="course-card add" onClick={() => setDialog({ kind: 'course', ws: w })}>
                       <IconPlus size={22} />
-                      <b>Neues Fach / Modul</b>
-                      <small>Karten, Hausaufgaben &amp; Skills bündeln</small>
+                      <b>{l('Neues Fach / Modul', 'New course / module', 'Nouveau cours')}</b>
+                      <small>{l('Karten, Hausaufgaben & Skills bündeln', 'Bundle cards, homework & skills', 'Cartes, devoirs & compétences')}</small>
                     </button>
                   )}
                 </div>
@@ -424,6 +432,9 @@ export default function Library() {
       )}
       {dialog?.kind === 'rename-course' && (
         <PromptModal title="Kurs umbenennen" label="Name" initial={dialog.course.name} onClose={() => setDialog(null)} onSubmit={(v) => renameCourse(dialog.course.id, v)} />
+      )}
+      {dialog?.kind === 'style-course' && (
+        <CourseStyleDialog course={data.courses.find((x) => x.id === dialog.course.id) ?? dialog.course} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === 'rename-folder' && (
         <PromptModal
@@ -540,6 +551,7 @@ export default function Library() {
 /** A subject/module as a card: folder look, decks, open homework, linked skills, progress, pin/archive & quick-jump buttons. */
 function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; setDialog: (d: Dialog) => void }) {
   const data = useData();
+  const { l } = useT();
   const { docs: hwDocs } = useHomeworkDocs();
   const decks = data.decks.filter((d) => d.courseId === course.id && !d.archived);
   const sum = courseSummary(course, decks, (d) => dueCards(d as Deck).length);
@@ -549,11 +561,12 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
   const skillCount = (data.skills ?? []).filter((s) => s.courseId === course.id).length;
   const exam = upcomingExams(data).find((e) => decks.some((d) => examCovers(e, d)));
   const baseUrl = `/library/${ws.slug}/${course.slug}`;
+  const cStyle = courseStyleOf(course);
   return (
-    <div className={`course-card${course.pinned ? ' pinned' : ''}${course.archived ? ' archived' : ''}`} style={{ ['--acc' as string]: `var(--c${accentFor(course.id)})` }}>
+    <div className={`course-card${course.pinned ? ' pinned' : ''}${course.archived ? ' archived' : ''}`} style={{ ['--acc' as string]: `var(--c${cStyle.color})` }}>
       <Link to={baseUrl} className="course-card-link">
         <span className="course-icon">
-          <IconFolder size={22} />
+          <CoverIconSvg icon={cStyle.icon} size={22} />
         </span>
         <b>
           {course.name}
@@ -561,8 +574,8 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
         </b>
         <small>
           {decks.length} {decks.length === 1 ? 'Deck' : 'Decks'}
-          {sum.folders > 0 && ` · ${sum.folders} Ordner`} · {sum.cards} Karten
-          {openHw > 0 ? ` · ${openHw} Aufgaben` : ''}
+          {sum.folders > 0 && ` · ${sum.folders} ${l('Ordner', 'folders', 'dossiers')}`} · {sum.cards} {l('Karten', 'cards', 'cartes')}
+          {openHw > 0 ? ` · ${openHw} ${l('Aufgaben', 'tasks', 'devoirs')}` : ''}
           {skillCount > 0 ? ` · ${skillCount} Skills` : ''}
         </small>
         <span className="course-bar">
@@ -573,13 +586,13 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
         </span>
         <span className="course-tags">
           {course.archived ? (
-            <span className="badge">Archiviert</span>
+            <span className="badge">{l('Archiviert', 'Archived', 'Archivé')}</span>
           ) : due > 0 ? (
-            <span className="pill-count">{due} fällig</span>
+            <span className="pill-count">{due} {l('fällig', 'due', 'à revoir')}</span>
           ) : (
-            <span className="pill-ok">Karten erledigt</span>
+            <span className="pill-ok">{l('Karten erledigt', 'All caught up', 'À jour')}</span>
           )}
-          {openHw > 0 && <span className="hw-due-pill tone-warn">{openHw} {openHw === 1 ? 'Aufgabe' : 'Aufgaben'}</span>}
+          {openHw > 0 && <span className="hw-due-pill tone-warn">{openHw} {openHw === 1 ? l('Aufgabe', 'task', 'devoir') : l('Aufgaben', 'tasks', 'devoirs')}</span>}
           {exam && (
             <span className="exam-chip small">
               <IconCalendar size={12} /> {countdownText(exam)}
@@ -589,17 +602,17 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
       </Link>
       {!course.archived && (
         <div className="course-card-quick">
-          <Link to={`${baseUrl}?tab=cards`} className="course-quick-btn" title="Karteikarten & Decks öffnen">
+          <Link to={`${baseUrl}?tab=cards`} className="course-quick-btn" title={l('Karteikarten & Decks öffnen', 'Open flashcards & decks', 'Ouvrir les cartes')}>
             <IconCards size={13} />
-            <span>Karten</span>
+            <span>{l('Karten', 'Cards', 'Cartes')}</span>
             {due > 0 && <span className="course-quick-n">{due}</span>}
           </Link>
-          <Link to={`${baseUrl}?tab=homework`} className="course-quick-btn" title="Hausaufgaben in diesem Fach">
+          <Link to={`${baseUrl}?tab=homework`} className="course-quick-btn" title={l('Hausaufgaben in diesem Fach', 'Homework in this course', 'Devoirs dans ce cours')}>
             <IconDoc size={13} />
-            <span>Aufgaben</span>
+            <span>{l('Aufgaben', 'Homework', 'Devoirs')}</span>
             {openHw > 0 && <span className="course-quick-n warn">{openHw}</span>}
           </Link>
-          <Link to={`${baseUrl}?tab=skills`} className="course-quick-btn" title="Skills in diesem Fach">
+          <Link to={`${baseUrl}?tab=skills`} className="course-quick-btn" title={l('Skills in diesem Fach', 'Skills in this course', 'Compétences')}>
             <IconPractice size={13} />
             <span>Skills</span>
             {skillCount > 0 && <span className="course-quick-n soft">{skillCount}</span>}
@@ -607,27 +620,30 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
         </div>
       )}
       <div className="course-card-actions">
-        <button type="button" className={'icon-btn' + (course.pinned ? ' on' : '')} aria-label={course.pinned ? 'Lösen' : 'Anheften'} title={course.pinned ? 'Nicht mehr anheften' : 'Oben anheften'} onClick={() => togglePinCourse(course.id)}>
+        <button type="button" className={'icon-btn' + (course.pinned ? ' on' : '')} aria-label={course.pinned ? l('Lösen', 'Unpin', 'Désépingler') : l('Anheften', 'Pin', 'Épingler')} title={course.pinned ? l('Nicht mehr anheften', 'Unpin course', 'Désépingler') : l('Oben & in Seitenleiste anheften', 'Pin at top & sidebar', 'Épingler')} onClick={() => togglePinCourse(course.id)}>
           {course.pinned ? <IconStar size={14} /> : <IconStarLine size={14} />}
         </button>
+        <button type="button" className="icon-btn" aria-label={l('Farbe & Symbol', 'Color & icon', 'Couleur & icône')} title={l('Farbe & Symbol ändern', 'Change color & icon', 'Changer couleur & icône')} onClick={() => setDialog({ kind: 'style-course', course })}>
+          <IconPalette size={14} />
+        </button>
         {course.archived && (
-          <button type="button" className="btn ghost sm" onClick={() => setDialog({ kind: 'recap', course, viewOnly: true })} title="Semester-Rückblick ansehen">
-            Rückblick
+          <button type="button" className="btn ghost sm" onClick={() => setDialog({ kind: 'recap', course, viewOnly: true })} title={l('Semester-Rückblick ansehen', 'View semester recap', 'Voir bilan')}>
+            {l('Rückblick', 'Recap', 'Bilan')}
           </button>
         )}
         <button
           type="button"
           className="icon-btn"
-          aria-label={course.archived ? 'Aus Archiv holen' : 'Archivieren'}
-          title={course.archived ? 'Aus Archiv holen' : 'Semester abschließen & archivieren'}
+          aria-label={course.archived ? l('Aus Archiv holen', 'Unarchive', 'Désarchiver') : l('Archivieren', 'Archive', 'Archiver')}
+          title={course.archived ? l('Aus Archiv holen', 'Restore from archive', 'Restaurer') : l('Semester abschließen & archivieren', 'Archive semester', 'Archiver le semestre')}
           onClick={() => (course.archived ? toggleArchiveCourse(course.id) : setDialog({ kind: 'recap', course }))}
         >
           <IconFolder size={14} />
         </button>
-        <button type="button" className="icon-btn" aria-label="Fach umbenennen" onClick={() => setDialog({ kind: 'rename-course', course })}>
+        <button type="button" className="icon-btn" aria-label={l('Fach umbenennen', 'Rename course', 'Renommer')} onClick={() => setDialog({ kind: 'rename-course', course })}>
           <IconEdit size={15} />
         </button>
-        <button type="button" className="icon-btn" aria-label="Fach löschen" onClick={() => undoable(`Fach „${course.name}“ gelöscht`, () => deleteCourse(course.id))}>
+        <button type="button" className="icon-btn" aria-label={l('Fach löschen', 'Delete course', 'Supprimer')} onClick={() => undoable(l(`Fach „${course.name}“ gelöscht`, `Course “${course.name}” deleted`, `Cours « ${course.name} » supprimé`), () => deleteCourse(course.id))}>
           <IconTrash size={15} />
         </button>
       </div>
@@ -638,6 +654,7 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
 /** Library as a list: one row per subject (sortable), folders and decks fold out below it. */
 function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspace; setDialog: (d: Dialog) => void }) {
   const data = useData();
+  const { l } = useT();
   const { docs: hwDocs } = useHomeworkDocs();
   const [sort, setSort] = useState<{ by: CourseSort; asc: boolean }>({ by: 'name', asc: true });
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -666,7 +683,7 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
         <span className="clist-deck-name" title={d.name}>
           {d.name}
         </span>
-        <small className="muted">{d.cards.length} {d.cards.length === 1 ? 'Karte' : 'Karten'}</small>
+        <small className="muted">{d.cards.length} {d.cards.length === 1 ? l('Karte', 'card', 'carte') : l('Karten', 'cards', 'cartes')}</small>
         {n > 0 && <span className="pill-count">{n}</span>}
       </Link>
     );
@@ -674,11 +691,11 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
   return (
     <div className="clist">
       <div className="clist-head">
-        <span className="clist-name">{head('name', 'Fach / Modul')}</span>
-        <span className="clist-num">{head('cards', 'Karten')}</span>
-        <span className="clist-pct">{head('mastery', 'Fortschritt')}</span>
-        <span className="clist-due">{head('due', 'Fällig')}</span>
-        <span className="clist-exam">Prüfung</span>
+        <span className="clist-name">{head('name', l('Fach / Modul', 'Course / Module', 'Cours / Module'))}</span>
+        <span className="clist-num">{head('cards', l('Karten', 'Cards', 'Cartes'))}</span>
+        <span className="clist-pct">{head('mastery', l('Fortschritt', 'Progress', 'Progrès'))}</span>
+        <span className="clist-due">{head('due', l('Fällig', 'Due', 'À revoir'))}</span>
+        <span className="clist-exam">{l('Prüfung', 'Exam', 'Examen')}</span>
         <span className="clist-act" />
       </div>
       {list.map(({ course: c, sum }) => {
@@ -689,21 +706,24 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
         const openHw = hwDocs.filter((h) => h.courseId === c.id && h.status !== 'done').length;
         const skillCount = (data.skills ?? []).filter((s) => s.courseId === c.id).length;
         const isOpen = open.has(c.id);
+        const cStyle = courseStyleOf(c);
         return (
-          <div key={c.id} className={'clist-course' + (isOpen ? ' open' : '')}>
+          <div key={c.id} className={'clist-course' + (isOpen ? ' open' : '')} style={{ ['--acc' as string]: `var(--c${cStyle.color})` }}>
             <div className="clist-row">
               <span className="clist-name">
                 <button
                   type="button"
                   className="icon-btn clist-toggle"
                   aria-expanded={isOpen}
-                  aria-label={isOpen ? 'Zuklappen' : 'Ordner und Decks zeigen'}
+                  aria-label={isOpen ? l('Zuklappen', 'Collapse', 'Réduire') : l('Ordner und Decks zeigen', 'Show folders and decks', 'Afficher dossiers')}
                   disabled={!decks.length}
                   onClick={() => setOpen((o) => (o.has(c.id) ? new Set([...o].filter((x) => x !== c.id)) : new Set(o).add(c.id)))}
                 >
                   <IconChevronDown size={15} className="fold-chev" />
                 </button>
-                <IconFolder size={17} className="clist-icon" />
+                <span className="clist-icon" style={{ color: 'var(--acc)', display: 'inline-flex' }} aria-hidden="true">
+                  <CoverIconSvg icon={cStyle.icon} size={17} />
+                </span>
                 <Link to={`/library/${ws.slug}/${c.slug}`} title={c.name}>
                   {c.name}
                 </Link>
@@ -711,7 +731,7 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
               <span className="clist-num">
                 <small className="muted">
                   {sum.decks} {sum.decks === 1 ? 'Deck' : 'Decks'}
-                  {openHw > 0 && ` · ${openHw} Aufg.`}
+                  {openHw > 0 && ` · ${openHw} ${l('Aufg.', 'tasks', 'dev.')}`}
                   {skillCount > 0 && ` · ${skillCount} Skills`} ·{' '}
                 </small>
                 {sum.cards}
@@ -722,7 +742,7 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
                 </span>
                 <small>{sum.mastery}%</small>
               </span>
-              <span className="clist-due">{sum.due > 0 ? <span className="pill-count">{sum.due}</span> : <span className="pill-ok">erledigt</span>}</span>
+              <span className="clist-due">{sum.due > 0 ? <span className="pill-count">{sum.due}</span> : <span className="pill-ok">{l('erledigt', 'done', 'à jour')}</span>}</span>
               <span className="clist-exam">
                 {exam && (
                   <span className="exam-chip small" title={exam.title}>
@@ -731,10 +751,13 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
                 )}
               </span>
               <span className="clist-act">
-                <button type="button" className="icon-btn" aria-label="Fach umbenennen" onClick={() => setDialog({ kind: 'rename-course', course: c })}>
+                <button type="button" className="icon-btn" aria-label={l('Farbe & Symbol ändern', 'Change color & icon', 'Couleur & icône')} onClick={() => setDialog({ kind: 'style-course', course: c })}>
+                  <IconPalette size={15} />
+                </button>
+                <button type="button" className="icon-btn" aria-label={l('Fach umbenennen', 'Rename course', 'Renommer')} onClick={() => setDialog({ kind: 'rename-course', course: c })}>
                   <IconEdit size={15} />
                 </button>
-                <button type="button" className="icon-btn" aria-label="Fach löschen" onClick={() => undoable(`Fach „${c.name}“ gelöscht`, () => deleteCourse(c.id))}>
+                <button type="button" className="icon-btn" aria-label={l('Fach löschen', 'Delete course', 'Supprimer')} onClick={() => undoable(l(`Fach „${c.name}“ gelöscht`, `Course “${c.name}” deleted`, `Cours « ${c.name} » supprimé`), () => deleteCourse(c.id))}>
                   <IconTrash size={15} />
                 </button>
               </span>
@@ -756,7 +779,7 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
         );
       })}
       <button type="button" className="clist-add" onClick={() => setDialog({ kind: 'course', ws })}>
-        <IconPlus size={15} /> Neues Fach / Modul
+        <IconPlus size={15} /> {l('Neues Fach / Modul', 'New course / module', 'Nouveau cours')}
       </button>
     </div>
   );
@@ -779,14 +802,24 @@ function CourseView({
   onStudy: (title: string, items: SessionItem[]) => void;
 }) {
   const data = useData();
-  const { t } = useT();
+  const { t, l } = useT();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    recordRecentItem({
+      kind: 'course',
+      id: course.id,
+      title: course.name,
+      sub: workspace.name,
+      to: `/library/${workspace.slug}/${course.slug}`,
+    });
+  }, [course.id, course.name, course.slug, workspace.name, workspace.slug]);
   const [deckQuery, setDeckQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [dragDeckId, setDragDeckId] = useState<string | null>(null);
   const [overTarget, setOverTarget] = useState<string | null>(null);
   const [newMenu, setNewMenu] = useState(false);
+  const [courseMenu, setCourseMenu] = useState(false);
   const [startSkillOpen, setStartSkillOpen] = useState(false);
 
   const rawTab = searchParams.get('tab');
@@ -1033,93 +1066,134 @@ function CourseView({
     );
   };
 
+  const courseStyle = courseStyleOf(course);
+
   return (
-    <div className="course-view" style={{ ['--acc' as string]: `var(--c${accentFor(course.id)})` }}>
+    <div className="course-view" style={{ ['--acc' as string]: `var(--c${courseStyle.color})` }}>
       <header className="course-head course-hero">
         <div className="course-title">
           <div className="course-title-left">
-            <span className="course-icon" aria-hidden="true">
-              <IconFolder size={22} />
-            </span>
-            <h1>{course.name}</h1>
-            <button type="button" className="icon-btn sm" aria-label="Fach umbenennen" title="Fach umbenennen" onClick={() => setDialog({ kind: 'rename-course', course })}>
-              <IconEdit size={15} />
+            <button
+              type="button"
+              className="course-icon"
+              style={{ border: 'none', cursor: 'pointer' }}
+              title={l('Farbe & Symbol ändern', 'Customize color & icon', 'Couleur & icône')}
+              aria-label={l('Farbe & Symbol ändern', 'Customize color & icon', 'Couleur & icône')}
+              onClick={() => setDialog({ kind: 'style-course', course })}
+            >
+              <CoverIconSvg icon={courseStyle.icon} size={22} />
             </button>
+            <h1>{course.name}</h1>
+            {course.pinned && <IconStar size={14} className="pin-star" />}
           </div>
 
           <div className="course-title-acts">
             <div className="add-wrap">
-              <button type="button" className="btn outline sm" aria-expanded={newMenu} onClick={() => setNewMenu((v) => !v)}>
-                <IconPlus size={14} /> Neu <IconChevronDown size={13} />
+              <button type="button" className="btn outline sm" aria-expanded={newMenu} onClick={() => (setCourseMenu(false), setNewMenu((v) => !v))}>
+                <IconPlus size={14} /> {t('nav.new')} <IconChevronDown size={13} />
               </button>
               {newMenu && (
                 <PortalMenu className="add-menu course-new-menu" align="right" onClose={() => setNewMenu(false)}>
                   <button type="button" role="menuitem" className="nav-c2" onClick={() => (setNewMenu(false), setDialog({ kind: 'deck', course }))}>
-                    <IconCards size={15} /> Neues Deck / Karteikarten
+                    <IconCards size={15} /> {l('Neues Deck / Karteikarten', 'New deck / flashcards', 'Nouveau paquet')}
                   </button>
                   <button type="button" role="menuitem" className="nav-c3" onClick={() => (setNewMenu(false), onCreateAi())}>
-                    <IconSparkle size={15} /> Karteikarten mit KI
+                    <IconSparkle size={15} /> {l('Karteikarten mit KI', 'Flashcards with AI', 'Cartes avec IA')}
                   </button>
                   <button type="button" role="menuitem" className="nav-c1" onClick={() => (setNewMenu(false), openTab('notes'))}>
-                    <IconNote size={15} /> Notiz / Cornell
+                    <IconNote size={15} /> {l('Notiz / Cornell', 'Note / Cornell', 'Note / Cornell')}
                   </button>
                   <button type="button" role="menuitem" className="nav-c4" onClick={() => (setNewMenu(false), openTab('homework'))}>
-                    <IconDoc size={15} /> Neue Hausaufgabe
+                    <IconDoc size={15} /> {l('Neue Hausaufgabe', 'New homework', 'Nouveau devoir')}
                   </button>
                   <button type="button" role="menuitem" className="nav-c3" onClick={() => (setNewMenu(false), setStartSkillOpen(true))}>
-                    <IconPractice size={15} /> Neuen Skill starten
+                    <IconPractice size={15} /> {l('Neuen Skill starten', 'Start new skill', 'Nouvelle compétence')}
                   </button>
                   <button type="button" role="menuitem" className="nav-c5" onClick={() => (setNewMenu(false), openTab('docs'))}>
-                    <IconFolder size={15} /> Material hochladen
+                    <IconFolder size={15} /> {l('Material hochladen', 'Upload material', 'Importer document')}
+                  </button>
+                </PortalMenu>
+              )}
+            </div>
+            {studyButton(
+              `${l('Fach:', 'Course:', 'Cours :')} ${course.name}`,
+              activeCourseDecks,
+              (n) => (n ? `${l('Fach lernen', 'Study course', 'Réviser')} (${n}${dueEst ? ` · ${dueEst}` : ''})` : l('Fach üben', 'Practice course', 'S’entraîner')),
+              'btn primary sm',
+            )}
+            <div className="add-wrap">
+              <button
+                type="button"
+                className="btn ghost sm"
+                aria-label={l('Fach-Optionen', 'Course options', 'Options du cours')}
+                aria-expanded={courseMenu}
+                aria-haspopup="menu"
+                onClick={() => (setNewMenu(false), setCourseMenu((v) => !v))}
+              >
+                ⋯
+              </button>
+              {courseMenu && (
+                <PortalMenu className="add-menu course-new-menu" align="right" onClose={() => setCourseMenu(false)}>
+                  <button type="button" role="menuitem" onClick={() => (setCourseMenu(false), setDialog({ kind: 'style-course', course }))}>
+                    <IconPalette size={15} /> {l('Farbe & Symbol', 'Color & icon', 'Couleur & icône')}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => (setCourseMenu(false), setDialog({ kind: 'rename-course', course }))}>
+                    <IconEdit size={15} /> {l('Umbenennen', 'Rename', 'Renommer')}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => (setCourseMenu(false), togglePinCourse(course.id))}>
+                    {course.pinned ? <IconStar size={15} /> : <IconStarLine size={15} />}
+                    {course.pinned ? l('Nicht mehr anheften', 'Unpin course', 'Désépingler') : l('Anheften', 'Pin course', 'Épingler')}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => (setCourseMenu(false), setDialog({ kind: 'exam' }))}>
+                    <IconCalendar size={15} /> {l('Prüfung festlegen', 'Set exam date', 'Définir examen')}
                   </button>
                   <div className="cards-menu-sep" />
                   <button
                     type="button"
                     role="menuitem"
-                    className="nav-c1"
                     onClick={() => {
-                      setNewMenu(false);
+                      setCourseMenu(false);
                       void exportCourseBundle(data, course.id, false).then((bundle) => {
                         download(`${course.slug || 'fach'}.merkora-course`, JSON.stringify(bundle, null, 2));
-                        notify(`Fach-Paket „${course.name}.merkora-course“ erstellt`);
+                        notify(l(`Fach-Paket „${course.name}.merkora-course“ erstellt`, `Course bundle “${course.name}.merkora-course” created`, `Paquet « ${course.name} » créé`));
                       });
                     }}
                   >
-                    <IconDownload size={15} /> Fach teilen (.merkora-course)
+                    <IconDownload size={15} /> {l('Fach teilen (.merkora-course)', 'Share course (.merkora-course)', 'Partager (.merkora-course)')}
                   </button>
                   {!course.archived && (
-                    <button type="button" role="menuitem" className="nav-c6" onClick={() => (setNewMenu(false), setDialog({ kind: 'recap', course }))}>
-                      <IconFolder size={15} /> Semester-Archiv &amp; Rückblick
+                    <button type="button" role="menuitem" onClick={() => (setCourseMenu(false), setDialog({ kind: 'recap', course }))}>
+                      <IconFolder size={15} /> {l('Semester-Archiv & Rückblick', 'Archive & recap', 'Archiver & bilan')}
                     </button>
                   )}
+                  <div className="cards-menu-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="danger nav-danger"
+                    onClick={() => {
+                      setCourseMenu(false);
+                      undoable(l(`Fach „${course.name}“ gelöscht`, `Course “${course.name}” deleted`, `Cours « ${course.name} » supprimé`), () => deleteCourse(course.id));
+                      navigate('/library');
+                    }}
+                  >
+                    <IconTrash size={15} /> {t('act.delete')}
+                  </button>
                 </PortalMenu>
               )}
             </div>
-            {studyButton(`Fach: ${course.name}`, activeCourseDecks, (n) => (n ? `Fach lernen (${n}${dueEst ? ` · ${dueEst}` : ''})` : 'Fach üben'), 'btn primary sm')}
           </div>
         </div>
 
-        <div className="course-meta-strip" aria-label="Fach-Kennzahlen">
+        <div className="course-meta-strip" aria-label={l('Fach-Kennzahlen', 'Course metrics', 'Indicateurs')}>
           <span className="course-meta-item">
-            <Mastery pct={pct} size={20} />
-            <b>{pct} %</b> beherrscht
+            <Mastery pct={pct} size={18} />
+            <b>{pct} %</b> {l('beherrscht', 'mastered', 'maîtrisé')}
           </span>
           <span className="course-meta-dot" aria-hidden="true">·</span>
           <span className="course-meta-item">
-            <b>{due}</b> fällig{dueEst ? ` (${dueEst})` : ''}
+            <b>{cards.length}</b> {l('Karten', 'cards', 'cartes')}
           </span>
-          <span className="course-meta-dot" aria-hidden="true">·</span>
-          <span className="course-meta-item">
-            <b>{cards.length}</b> Karten
-          </span>
-          <span className="course-meta-dot" aria-hidden="true">·</span>
-          <button type="button" className="course-meta-btn" onClick={() => openTab('homework')}>
-            <b>{hwCount}</b> {hwCount === 1 ? 'Aufgabe' : 'Aufgaben'}
-          </button>
-          <span className="course-meta-dot" aria-hidden="true">·</span>
-          <button type="button" className="course-meta-btn" onClick={() => openTab('skills')}>
-            <b>{skillCount}</b> {skillCount === 1 ? 'Skill' : 'Skills'}
-          </button>
           <span className="course-meta-dot" aria-hidden="true">·</span>
           {exam ? (
             <Link to="/tools?tab=exams" className="course-meta-exam">
@@ -1127,37 +1201,37 @@ function CourseView({
             </Link>
           ) : (
             <button type="button" className="course-meta-btn accent" onClick={() => setDialog({ kind: 'exam' })}>
-              <IconPlus size={12} /> Prüfung festlegen
+              <IconPlus size={12} /> {l('Prüfung festlegen', 'Set exam date', 'Définir examen')}
             </button>
           )}
         </div>
 
-        <nav className="course-tabs" role="tablist" aria-label="Fach-Bereiche">
-          <button type="button" role="tab" aria-selected={tab === 'overview'} className={`course-tab nav-c1${tab === 'overview' ? ' on' : ''}`} onClick={() => openTab('overview')}>
-            <IconGrid size={15} /> {t('course.overview')}
+        <nav className="course-tabs" role="tablist" aria-label={l('Fach-Bereiche', 'Course sections', 'Sections du cours')}>
+          <button type="button" role="tab" aria-selected={tab === 'overview'} className={`course-tab${tab === 'overview' ? ' on' : ''}`} onClick={() => openTab('overview')}>
+            <IconGrid size={14} /> {t('course.overview')}
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'cards'} className={`course-tab nav-c2${tab === 'cards' ? ' on' : ''}`} onClick={() => openTab('cards')}>
-            <IconCards size={15} /> {t('course.cards')}
+          <button type="button" role="tab" aria-selected={tab === 'cards'} className={`course-tab${tab === 'cards' ? ' on' : ''}`} onClick={() => openTab('cards')}>
+            <IconCards size={14} /> {l('Karten', 'Cards', 'Cartes')}
             {activeCourseDecks.length > 0 && <span className="count-badge">{activeCourseDecks.length}</span>}
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'notes'} className={`course-tab nav-c1${tab === 'notes' ? ' on' : ''}`} onClick={() => openTab('notes')}>
-            <IconNote size={15} /> {t('course.notes')}
+          <button type="button" role="tab" aria-selected={tab === 'notes'} className={`course-tab${tab === 'notes' ? ' on' : ''}`} onClick={() => openTab('notes')}>
+            <IconNote size={14} /> {t('course.notes')}
             {noteCount > 0 && <span className="count-badge">{noteCount}</span>}
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'homework'} className={`course-tab nav-c4${tab === 'homework' ? ' on' : ''}`} onClick={() => openTab('homework')}>
-            <IconDoc size={15} /> {t('course.homework')}
+          <button type="button" role="tab" aria-selected={tab === 'homework'} className={`course-tab${tab === 'homework' ? ' on' : ''}`} onClick={() => openTab('homework')}>
+            <IconDoc size={14} /> {l('Aufgaben', 'Homework', 'Devoirs')}
             {hwCount > 0 && <span className="pill-count">{hwCount}</span>}
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'skills'} className={`course-tab nav-c3${tab === 'skills' ? ' on' : ''}`} onClick={() => openTab('skills')}>
-            <IconPractice size={15} /> {t('course.skills')}
+          <button type="button" role="tab" aria-selected={tab === 'skills'} className={`course-tab${tab === 'skills' ? ' on' : ''}`} onClick={() => openTab('skills')}>
+            <IconPractice size={14} /> {t('course.skills')}
             {skillCount > 0 && <span className="count-badge">{skillCount}</span>}
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'docs'} className={`course-tab nav-c5${tab === 'docs' ? ' on' : ''}`} onClick={() => openTab('docs')}>
-            <IconFolder size={15} /> {t('course.material')}
+          <button type="button" role="tab" aria-selected={tab === 'docs'} className={`course-tab${tab === 'docs' ? ' on' : ''}`} onClick={() => openTab('docs')}>
+            <IconFolder size={14} /> {t('course.material')}
             {docCount > 0 && <span className="count-badge">{docCount}</span>}
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'graph'} className={`course-tab nav-c6${tab === 'graph' ? ' on' : ''}`} onClick={() => openTab('graph')}>
-            <IconMindmap size={15} /> {t('course.graph')}
+          <button type="button" role="tab" aria-selected={tab === 'graph'} className={`course-tab${tab === 'graph' ? ' on' : ''}`} onClick={() => openTab('graph')}>
+            <IconMindmap size={14} /> {t('course.graph')}
           </button>
         </nav>
       </header>
@@ -1171,7 +1245,6 @@ function CourseView({
           onNewDeck={() => setDialog({ kind: 'deck', course })}
           onCreateAi={onCreateAi}
           onStartSkill={() => setStartSkillOpen(true)}
-          onNewExam={() => setDialog({ kind: 'exam' })}
         />
       ) : tab === 'notes' ? (
         <section className="panel">

@@ -2,20 +2,20 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import {
   buildHomeWidgetPatch,
   HOME_PRESETS,
-  HOME_WIDGETS,
+  homeWidgetCopy,
   moveHomeWidget,
   reorderHomeWidget,
   resolveHomeLayout,
   type HomeWidgetId,
 } from '../lib/homeLayout';
 import { setSettings, useStore } from '../lib/store';
+import { useT } from '../lib/i18n';
 import { Modal } from './Modal';
-
-const WIDGET_META = new Map(HOME_WIDGETS.map((w) => [w.id, w]));
 
 /** Modal for showing/hiding and reordering Dashboard sections plus 1-click presets. */
 export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
   const settings = useStore((s) => s.data.settings);
+  const { lang, l, t } = useT();
   const { order, hidden } = resolveHomeLayout(settings);
   const [dragId, setDragId] = useState<HomeWidgetId | null>(null);
   const [settlingId, setSettlingId] = useState<HomeWidgetId | null>(null);
@@ -188,36 +188,39 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal
-      title="Startseite anpassen"
+      title={l('Startseite anpassen', 'Customize Home', 'Personnaliser l’accueil')}
       wide
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn ghost sm" style={{ marginRight: 'auto' }} onClick={resetAll}>
-            Zurücksetzen
+            {l('Zurücksetzen', 'Reset', 'Réinitialiser')}
           </button>
           <button type="button" className="btn primary" onClick={onClose}>
-            Fertig
+            {t('act.done')}
           </button>
         </>
       }
     >
       <p className="muted small" style={{ marginTop: 0 }}>
-        Wähle eine Vorlage, schalte Bereiche links ein oder aus und verschiebe sie rechts per Drag &amp; Drop.
+        {l(
+          'Wähle eine Vorlage, schalte Bereiche links ein oder aus und verschiebe sie rechts per Drag & Drop.',
+          'Pick a preset, toggle widgets on the left, or drag & drop to reorder on the right.',
+          'Choisissez un modèle, activez les sections ou glissez pour réorganiser.',
+        )}
       </p>
 
-      <div className="home-cust-presets" role="group" aria-label="Vorlagen für die Startseite">
+      <div className="home-cust-presets" role="group" aria-label={l('Vorlagen für die Startseite', 'Home presets', 'Modèles d’accueil')}>
         {HOME_PRESETS.map((p) => (
           <button key={p.id} type="button" className="chip sm" onClick={() => applyPreset(p.id)}>
-            {p.label}
+            {p.id === 'default' ? l('Standard · Alle', 'Default · All', 'Défaut · Tout') : p.id === 'focus' ? l('Fokus & Planung', 'Focus & Planning', 'Focus & Planif.') : l('Minimalistisch', 'Minimal', 'Minimaliste')}
           </button>
         ))}
       </div>
 
       <ul ref={listRef} className={`home-cust-list${dragId ? ' is-dragging' : ''}`}>
         {order.map((id, idx) => {
-          const meta = WIDGET_META.get(id);
-          if (!meta) return null;
+          const meta = homeWidgetCopy(id, lang);
           const visible = !hidden.has(id);
           const isDragging = dragId === id;
           const isSettling = settlingId === id;

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAmbient } from '../../lib/ambient';
-import { useT } from '../../lib/i18n';
+import { useT, type I18nKey } from '../../lib/i18n';
 import { fmtClock, usePomodoro } from '../../lib/pomodoro';
 import { remaining } from '../../lib/pomodoroRule';
 import {
   TOOL_CATALOG,
   TOOL_GROUPS,
   filterTools,
+  toolCopy,
   type ToolId,
   type ToolMeta,
 } from '../../lib/toolsCatalog';
@@ -54,7 +55,7 @@ export function ToolsTopbar({
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const { t } = useT();
+  const { lang, t, l } = useT();
   const pomo = usePomodoro();
   const amb = useAmbient();
   const soundCount = Object.keys(amb.playing).length;
@@ -120,7 +121,7 @@ export function ToolsTopbar({
           <span className="tools-back-arrow" aria-hidden="true">
             <IconChevron size={14} />
           </span>
-          <span>Alle Tools</span>
+          <span>{t('tools.allShown')}</span>
         </button>
 
         <span className="tools-topbar-div" aria-hidden="true" />
@@ -136,12 +137,12 @@ export function ToolsTopbar({
             <span className="tools-topbar-ico" aria-hidden="true">
               <CurIcon size={14} />
             </span>
-            <b>{current.label}</b>
+            <b>{toolCopy(current, lang).label}</b>
             <IconChevronDown size={14} />
           </button>
 
           {open && (
-            <PortalMenu className="tools-switcher-pop" role="dialog" ariaLabel="Werkzeug wechseln" align="left" onClose={() => setOpen(false)}>
+            <PortalMenu className="tools-switcher-pop" role="dialog" ariaLabel={l('Werkzeug wechseln', 'Switch tool', 'Changer d’outil')} align="left" onClose={() => setOpen(false)}>
               <div className="tools-switcher-search">
                 <IconSearch size={14} />
                 <input
@@ -162,13 +163,13 @@ export function ToolsTopbar({
                     }
                   }}
                   placeholder={t('tools.search')}
-                  aria-label="Werkzeug suchen"
+                  aria-label={t('tools.search')}
                 />
                 {query && (
                   <button
                     type="button"
                     className="tools-search-clear"
-                    aria-label="Suche leeren"
+                    aria-label={l('Suche leeren', 'Clear search', 'Effacer')}
                     onClick={() => setQuery('')}
                   >
                     ×
@@ -176,28 +177,28 @@ export function ToolsTopbar({
                 )}
               </div>
 
-              <div className="tools-switcher-list" role="listbox" aria-label="Merkora Tools">
+              <div className="tools-switcher-list" role="listbox" aria-label={t('tools.title')}>
                 {recentTools.length > 0 && (
                   <div className="tools-switcher-group">
-                    <span className="tools-switcher-group-lbl">Zuletzt genutzt</span>
-                    {recentTools.map((t) => {
-                      const Icon = TOOL_ICONS[t.id];
-                      const idx = flatItems.findIndex((x) => x.id === t.id);
+                    <span className="tools-switcher-group-lbl">{l('Zuletzt genutzt', 'Recently used', 'Récents')}</span>
+                    {recentTools.map((tool) => {
+                      const Icon = TOOL_ICONS[tool.id];
+                      const idx = flatItems.findIndex((x) => x.id === tool.id);
                       return (
                         <button
-                          key={`recent-${t.id}`}
+                          key={`recent-${tool.id}`}
                           type="button"
                           role="option"
-                          aria-selected={t.id === current.id}
-                          className={`tools-switcher-opt mode-${t.id}${idx === activeIdx ? ' hi' : ''}`}
+                          aria-selected={tool.id === current.id}
+                          className={`tools-switcher-opt mode-${tool.id}${idx === activeIdx ? ' hi' : ''}`}
                           onMouseEnter={() => setActiveIdx(idx)}
-                          onClick={() => choose(t.id)}
+                          onClick={() => choose(tool.id)}
                         >
                           <span className="tools-switcher-ico" aria-hidden="true">
                             <Icon size={14} />
                           </span>
-                          <span className="tools-switcher-lbl">{t.label}</span>
-                          {badges[t.id] && <span className="tab-badge">{badges[t.id]}</span>}
+                          <span className="tools-switcher-lbl">{toolCopy(tool, lang).label}</span>
+                          {badges[tool.id] && <span className="tab-badge">{badges[tool.id]}</span>}
                         </button>
                       );
                     })}
@@ -206,30 +207,30 @@ export function ToolsTopbar({
 
                 {TOOL_GROUPS.map((g) => {
                   const recentSet = new Set(recentTools.map((r) => r.id));
-                  const items = filtered.filter((t) => t.group === g.id && !recentSet.has(t.id));
+                  const items = filtered.filter((tool) => tool.group === g.id && !recentSet.has(tool.id));
                   if (!items.length) return null;
                   return (
                     <div key={g.id} className="tools-switcher-group">
-                      <span className="tools-switcher-group-lbl">{g.label}</span>
-                      {items.map((t) => {
-                        const Icon = TOOL_ICONS[t.id];
-                        const idx = flatItems.findIndex((x) => x.id === t.id);
-                        const isCur = t.id === current.id;
+                      <span className="tools-switcher-group-lbl">{t(`tools.group.${g.id}` as I18nKey)}</span>
+                      {items.map((tool) => {
+                        const Icon = TOOL_ICONS[tool.id];
+                        const idx = flatItems.findIndex((x) => x.id === tool.id);
+                        const isCur = tool.id === current.id;
                         return (
                           <button
-                            key={t.id}
+                            key={tool.id}
                             type="button"
                             role="option"
                             aria-selected={isCur}
-                            className={`tools-switcher-opt mode-${t.id}${isCur ? ' cur' : ''}${idx === activeIdx ? ' hi' : ''}`}
+                            className={`tools-switcher-opt mode-${tool.id}${isCur ? ' cur' : ''}${idx === activeIdx ? ' hi' : ''}`}
                             onMouseEnter={() => setActiveIdx(idx)}
-                            onClick={() => choose(t.id)}
+                            onClick={() => choose(tool.id)}
                           >
                             <span className="tools-switcher-ico" aria-hidden="true">
                               <Icon size={14} />
                             </span>
-                            <span className="tools-switcher-lbl">{t.label}</span>
-                            {badges[t.id] && <span className="tab-badge">{badges[t.id]}</span>}
+                            <span className="tools-switcher-lbl">{toolCopy(tool, lang).label}</span>
+                            {badges[tool.id] && <span className="tab-badge">{badges[tool.id]}</span>}
                             {isCur && <IconCheck size={13} />}
                           </button>
                         );
@@ -239,7 +240,7 @@ export function ToolsTopbar({
                 })}
 
                 {flatItems.length === 0 && (
-                  <p className="muted small tools-switcher-empty">Kein Tool für „{query}“.</p>
+                  <p className="muted small tools-switcher-empty">{l(`Kein Tool für „${query}“.`, `No tool matching “${query}”.`, `Aucun outil pour « ${query} ».`)}</p>
                 )}
               </div>
             </PortalMenu>
@@ -248,20 +249,20 @@ export function ToolsTopbar({
       </div>
 
       {pinnedTabs.length > 0 && (
-        <nav className="tools-topbar-pins" aria-label="Angeheftete Werkzeuge">
-          {pinnedTabs.map((t) => {
-            const Icon = TOOL_ICONS[t.id];
-            const active = t.id === current.id;
+        <nav className="tools-topbar-pins" aria-label={l('Angeheftete Werkzeuge', 'Pinned tools', 'Outils épinglés')}>
+          {pinnedTabs.map((tool) => {
+            const Icon = TOOL_ICONS[tool.id];
+            const active = tool.id === current.id;
             return (
               <button
-                key={t.id}
+                key={tool.id}
                 type="button"
-                className={`tools-pin-tab mode-${t.id}${active ? ' on' : ''}`}
+                className={`tools-pin-tab mode-${tool.id}${active ? ' on' : ''}`}
                 aria-current={active ? 'page' : undefined}
-                onClick={() => onSelect(t.id)}
+                onClick={() => onSelect(tool.id)}
               >
                 <Icon size={13} />
-                <span>{t.label}</span>
+                <span>{toolCopy(tool, lang).label}</span>
               </button>
             );
           })}
@@ -273,7 +274,7 @@ export function ToolsTopbar({
           <button
             type="button"
             className="tools-live-chip mode-pomodoro"
-            title="Zum laufenden Pomodoro-Timer wechseln"
+            title={l('Zum laufenden Pomodoro-Timer wechseln', 'Switch to running Pomodoro', 'Aller au Pomodoro')}
             onClick={() => onSelect('pomodoro')}
           >
             <IconTimer size={13} />
@@ -284,7 +285,7 @@ export function ToolsTopbar({
           <button
             type="button"
             className="tools-live-chip mode-sounds"
-            title="Zu aktiven Lern-Klängen wechseln"
+            title={l('Zu aktiven Lern-Klängen wechseln', 'Switch to soundscapes', 'Aller aux ambiances')}
             onClick={() => onSelect('sounds')}
           >
             <span className={`tools-live-dot${!amb.paused ? ' live' : ''}`} aria-hidden="true" />
@@ -295,23 +296,23 @@ export function ToolsTopbar({
         <button
           type="button"
           className={`btn ghost sm tools-topbar-act${isPinned ? ' is-pinned' : ''}`}
-          title={isPinned ? 'Aus Favoriten lösen' : 'Als Favorit anheften'}
-          aria-label={isPinned ? 'Aus Favoriten lösen' : 'Als Favorit anheften'}
+          title={isPinned ? l('Aus Favoriten lösen', 'Unpin', 'Désépingler') : l('Als Favorit anheften', 'Pin', 'Épingler')}
+          aria-label={isPinned ? l('Aus Favoriten lösen', 'Unpin', 'Désépingler') : l('Als Favorit anheften', 'Pin', 'Épingler')}
           onClick={() => onTogglePin(current.id)}
         >
           {isPinned ? <IconStar size={14} /> : <IconStarLine size={14} />}
-          <span className="tools-topbar-act-lbl">{isPinned ? 'Angeheftet' : 'Anheften'}</span>
+          <span className="tools-topbar-act-lbl">{isPinned ? l('Angeheftet', 'Pinned', 'Épinglé') : l('Anheften', 'Pin', 'Épingler')}</span>
         </button>
 
         {current.popupId && (
           <button
             type="button"
             className="btn outline sm tools-topbar-act"
-            title={`${current.label} als schwebendes Popup öffnen`}
+            title={l(`${toolCopy(current, lang).label} als schwebendes Popup öffnen`, `Open ${toolCopy(current, lang).label} as popup`, `Ouvrir ${toolCopy(current, lang).label} en fenêtre`)}
             onClick={() => toolWindows.toggle(current.popupId!)}
           >
             <IconPopout size={14} />
-            <span className="tools-topbar-act-lbl">Als Popup</span>
+            <span className="tools-topbar-act-lbl">{l('Als Popup', 'Pop out', 'Fenêtre')}</span>
           </button>
         )}
       </div>

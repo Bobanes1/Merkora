@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { unifiedCourseMaterials } from '../lib/courseDocs';
-import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
-import { countdownText, examCovers, upcomingExams } from '../lib/exams';
 import { createTaskHomework, cycleHomeworkStatus, formatDueLabel, sortHomeworkDocs, type HomeworkDoc } from '../lib/homework';
+import { useT } from '../lib/i18n';
 import { DOMAIN_LABEL } from '../lib/practice';
 import { allAcross, dueAcross } from '../lib/sessions';
 import { nextLesson, skillProgress } from '../lib/skills';
@@ -13,18 +12,16 @@ import { useHomeworkDocs } from '../lib/useHomework';
 import { dayKey } from '../lib/util';
 import { DatePicker } from './DatePicker';
 import {
-  IconCalendar,
   IconCards,
   IconChevron,
   IconDoc,
   IconFolder,
-  IconMindmap,
+  IconNote,
   IconPlay,
   IconPlus,
   IconPractice,
   IconSparkle,
 } from './Icons';
-import { Mastery } from './Mastery';
 import type { SessionItem } from './StudySession';
 
 export type CourseTab = 'overview' | 'cards' | 'notes' | 'homework' | 'skills' | 'docs' | 'graph';
@@ -45,25 +42,20 @@ type Props = {
   onNewDeck: () => void;
   onCreateAi: () => void;
   onStartSkill: () => void;
-  onNewExam: () => void;
 };
 
 /**
- * Full-width Fach/Modul hub overview combining Karteikarten, Hausaufgaben, and Skills
- * alongside Material & Prüfung quick-links.
+ * Clean, duplicate-free 2×2 Bento overview for a subject/module:
+ * Flashcards, Homework, Skills, and Notes & Materials.
  */
-export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, onCreateAi, onStartSkill, onNewExam }: Props) {
+export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, onCreateAi, onStartSkill }: Props) {
   const data = useData();
+  const { l } = useT();
   const { docs: hwDocs, persist: persistHw } = useHomeworkDocs();
   const [hwTitle, setHwTitle] = useState('');
   const [hwDue, setHwDue] = useState('');
 
   const today = dayKey(Date.now());
-  const allCards = decks.flatMap((d) => d.cards);
-  const pct = masteryPercent(allCards);
-  const dueCount = decks.reduce((n, d) => n + dueCards(d).length, 0);
-  const dueEst = formatEstMinutes(estimateStudyMinutes(dueCount, data.reviews));
-
   const courseHw = sortHomeworkDocs(
     hwDocs.filter((h) => h.courseId === course.id),
     today,
@@ -72,9 +64,10 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
   const doneHwCount = courseHw.length - openHw.length;
 
   const linkedSkills = (data.skills ?? []).filter((s) => s.courseId === course.id);
-  const noteCount = (data.courseNotes ?? []).filter((n) => n.courseId === course.id).length;
+  const courseNotes = [...(data.courseNotes ?? [])]
+    .filter((n) => n.courseId === course.id)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
   const materials = unifiedCourseMaterials(course, data.decks);
-  const exam = upcomingExams(data).find((e) => decks.some((d) => examCovers(e, d)));
 
   const handleQuickHomework = (e: FormEvent) => {
     e.preventDefault();
@@ -98,35 +91,26 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
   return (
     <div className="course-hub">
       <div className="course-hub-grid">
-        {/* Column 1: Karteikarten */}
-        <section className="panel course-hub-col mode-cards" aria-label="Karteikarten">
+        {/* Card 1: Karteikarten */}
+        <section className="panel course-hub-col mode-cards" aria-label={l('Karteikarten', 'Flashcards', 'Cartes')}>
           <div className="course-hub-head">
             <div className="course-hub-title">
               <span className="course-hub-ico" aria-hidden="true">
                 <IconCards size={16} />
               </span>
-              <h2>Karteikarten</h2>
+              <h2>{l('Karteikarten', 'Flashcards', 'Cartes')}</h2>
               <span className="count-badge">{decks.length}</span>
             </div>
             <button type="button" className="btn ghost sm" onClick={() => onOpenTab('cards')}>
-              Alle <IconChevron size={13} />
+              {l('Alle', 'All', 'Tout')} <IconChevron size={13} />
             </button>
-          </div>
-
-          <div className="course-hub-summary">
-            <Mastery pct={pct} size={42} />
-            <div className="grow">
-              <b>{dueCount > 0 ? `${dueCount} heute fällig` : allCards.length ? 'Alles gelernt' : 'Noch keine Karten'}</b>
-              <small className="muted">
-                {allCards.length} Karten{dueEst && dueCount > 0 ? ` · ${dueEst}` : ` · ${pct} % Beherrschung`}
-              </small>
-            </div>
           </div>
 
           {decks.length > 0 ? (
             <ul className="course-hub-list">
-              {decks.slice(0, 4).map((d) => {
+              {decks.slice(0, 5).map((d) => {
                 const n = dueCards(d).length;
+                const dPct = masteryPercent(d.cards);
                 const dItems = dueAcross([d], (x) => newCardsLeft(x as Deck));
                 return (
                   <li key={d.id} className="course-hub-item">
@@ -137,7 +121,7 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
                     >
                       <span className="course-hub-item-name">{d.name}</span>
                       <small className="muted">
-                        {d.cards.length} {d.cards.length === 1 ? 'Karte' : 'Karten'}
+                        {d.cards.length} {d.cards.length === 1 ? l('Karte', 'card', 'carte') : l('Karten', 'cards', 'cartes')} · {dPct} %
                       </small>
                     </button>
                     {n > 0 && <span className="pill-count">{n}</span>}
@@ -145,8 +129,8 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
                       <button
                         type="button"
                         className="icon-btn sm"
-                        title={`„${d.name}“ direkt lernen`}
-                        aria-label={`„${d.name}“ lernen`}
+                        title={l(`„${d.name}“ direkt lernen`, `Study “${d.name}”`, `Réviser « ${d.name} »`)}
+                        aria-label={l(`„${d.name}“ lernen`, `Study “${d.name}”`, `Réviser « ${d.name} »`)}
                         onClick={() => onStudy(d.name, dItems.length ? dItems : allAcross([d]))}
                       >
                         <IconPlay size={13} />
@@ -157,33 +141,34 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
               })}
             </ul>
           ) : (
-            <p className="muted small course-hub-empty">
-              Noch kein Kartendeck in diesem Fach – erstelle ein Deck manuell oder direkt per KI aus deinen Unterlagen.
-            </p>
+            <>
+              <p className="muted small course-hub-empty">
+                {l('Noch kein Kartendeck in diesem Fach.', 'No flashcard decks in this course yet.', 'Aucun paquet dans ce cours.')}
+              </p>
+              <div className="course-hub-actions">
+                <button type="button" className="btn outline sm" onClick={onNewDeck}>
+                  <IconPlus size={14} /> {l('Neues Deck', 'New deck', 'Nouveau paquet')}
+                </button>
+                <button type="button" className="btn ghost sm" onClick={onCreateAi}>
+                  <IconSparkle size={14} /> {l('Mit KI', 'With AI', 'Avec IA')}
+                </button>
+              </div>
+            </>
           )}
-
-          <div className="course-hub-actions">
-            <button type="button" className="btn outline sm" onClick={onNewDeck}>
-              <IconPlus size={14} /> Neues Deck
-            </button>
-            <button type="button" className="btn ghost sm" onClick={onCreateAi}>
-              <IconSparkle size={14} /> Mit KI
-            </button>
-          </div>
         </section>
 
-        {/* Column 2: Hausaufgaben */}
-        <section className="panel course-hub-col mode-plan" aria-label="Hausaufgaben">
+        {/* Card 2: Hausaufgaben */}
+        <section className="panel course-hub-col mode-plan" aria-label={l('Hausaufgaben', 'Homework', 'Devoirs')}>
           <div className="course-hub-head">
             <div className="course-hub-title">
               <span className="course-hub-ico" aria-hidden="true">
                 <IconDoc size={16} />
               </span>
-              <h2>Hausaufgaben</h2>
+              <h2>{l('Hausaufgaben', 'Homework', 'Devoirs')}</h2>
               <span className="count-badge">{openHw.length}</span>
             </div>
             <button type="button" className="btn ghost sm" onClick={() => onOpenTab('homework')}>
-              Studio <IconChevron size={13} />
+              {l('Alle', 'All', 'Tout')} <IconChevron size={13} />
             </button>
           </div>
 
@@ -193,34 +178,34 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
               className="input sm grow"
               value={hwTitle}
               onChange={(e) => setHwTitle(e.target.value)}
-              placeholder="Neue Hausaufgabe …"
-              aria-label="Neue Hausaufgabe schnell erfassen"
+              placeholder={l('Neue Hausaufgabe …', 'New homework …', 'Nouveau devoir …')}
+              aria-label={l('Neue Hausaufgabe schnell erfassen', 'Quick-add homework', 'Ajouter un devoir')}
             />
             <DatePicker
               value={hwDue}
-              placeholder="Fällig"
+              placeholder={l('Fällig', 'Due', 'Échéance')}
               compact
               className="course-hub-date"
-              ariaLabel="Abgabedatum (optional)"
-              title="Abgabedatum (optional)"
+              ariaLabel={l('Abgabedatum (optional)', 'Due date (optional)', 'Date limite')}
+              title={l('Abgabedatum (optional)', 'Due date (optional)', 'Date limite')}
               onChange={setHwDue}
             />
-            <button type="submit" className="btn primary sm" disabled={!hwTitle.trim()} aria-label="Hausaufgabe hinzufügen">
+            <button type="submit" className="btn primary sm" disabled={!hwTitle.trim()} aria-label={l('Hausaufgabe hinzufügen', 'Add homework', 'Ajouter')}>
               <IconPlus size={14} />
             </button>
           </form>
 
           {openHw.length > 0 ? (
             <ul className="course-hub-list">
-              {openHw.slice(0, 4).map((hw) => {
+              {openHw.slice(0, 5).map((hw) => {
                 const due = formatDueLabel(hw.dueDate, today);
                 return (
                   <li key={hw.id} className="course-hub-item">
                     <button
                       type="button"
                       className={`chw-check status-${hw.status}`}
-                      title="Status wechseln"
-                      aria-label={`Status von „${hw.title}“ ändern`}
+                      title={l('Status wechseln', 'Toggle status', 'Changer le statut')}
+                      aria-label={l(`Status von „${hw.title}“ ändern`, `Toggle “${hw.title}”`, `Changer « ${hw.title} »`)}
                       onClick={() => toggleHw(hw)}
                     >
                       {hw.status === 'progress' ? <span className="chw-dot" /> : null}
@@ -243,19 +228,13 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
           ) : (
             <p className="muted small course-hub-empty">
               {doneHwCount > 0
-                ? `Alle ${doneHwCount} Hausaufgaben in diesem Fach erledigt!`
-                : 'Keine offenen Hausaufgaben – trage oben eine Aufgabe ein oder öffne das Studio für Arbeitsblätter.'}
+                ? l(`Alle ${doneHwCount} Hausaufgaben in diesem Fach erledigt!`, `All ${doneHwCount} assignments completed!`, `Tous les ${doneHwCount} devoirs terminés !`)
+                : l('Keine offenen Aufgaben – oben direkt eintragen.', 'No open assignments – add one above.', 'Aucun devoir en cours – ajoutez-en un ci-dessus.')}
             </p>
           )}
-
-          <div className="course-hub-actions">
-            <button type="button" className="btn outline sm" onClick={() => onOpenTab('homework')}>
-              <IconDoc size={14} /> Arbeitsblatt / Studio öffnen
-            </button>
-          </div>
         </section>
 
-        {/* Column 3: Skills */}
+        {/* Card 3: Skills */}
         <section className="panel course-hub-col mode-practice" aria-label="Skills">
           <div className="course-hub-head">
             <div className="course-hub-title">
@@ -266,13 +245,13 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
               <span className="count-badge">{linkedSkills.length}</span>
             </div>
             <button type="button" className="btn ghost sm" onClick={() => onOpenTab('skills')}>
-              Verwalten <IconChevron size={13} />
+              {l('Alle', 'All', 'Tout')} <IconChevron size={13} />
             </button>
           </div>
 
           {linkedSkills.length > 0 ? (
             <ul className="course-hub-list">
-              {linkedSkills.slice(0, 4).map((s) => {
+              {linkedSkills.slice(0, 5).map((s) => {
                 const p = skillProgress(s);
                 const nxt = nextLesson(s);
                 return (
@@ -286,8 +265,8 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
                       </span>
                       <small className="muted">
                         {s.status === 'planning'
-                          ? 'Wird geplant …'
-                          : `${p.done}/${p.total} Lektionen${nxt ? ` · ${nxt.lesson.title}` : ' · Fertig'}`}
+                          ? l('Wird geplant …', 'Planning …', 'Planification …')
+                          : `${p.done}/${p.total} ${l('Lektionen', 'lessons', 'leçons')}${nxt ? ` · ${nxt.lesson.title}` : ` · ${l('Fertig', 'Done', 'Terminé')}`}`}
                       </small>
                       {s.status === 'active' && p.total > 0 && (
                         <span className="bar mini" aria-hidden="true">
@@ -300,66 +279,73 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
               })}
             </ul>
           ) : (
-            <p className="muted small course-hub-empty">
-              Noch kein Skill verknüpft. Starte einen interaktiven Lernpfad – bei Bedarf direkt aus deinen Fach-Unterlagen.
-            </p>
+            <>
+              <p className="muted small course-hub-empty">
+                {l('Noch kein Skill verknüpft. Starte einen interaktiven Lernpfad aus deinen Unterlagen.', 'No linked skills yet. Start an interactive learning path from your materials.', 'Aucune compétence liée. Lancez un parcours interactif.')}
+              </p>
+              <div className="course-hub-actions">
+                <button type="button" className="btn outline sm" onClick={onStartSkill}>
+                  <IconSparkle size={14} /> {l('Neuen Skill starten', 'Start new skill', 'Nouvelle compétence')}
+                </button>
+              </div>
+            </>
           )}
-
-          <div className="course-hub-actions">
-            <button type="button" className="btn primary sm" onClick={onStartSkill}>
-              <IconSparkle size={14} /> Neuen Skill starten
-            </button>
-          </div>
         </section>
-      </div>
 
-      {/* Material & Prüfung Strip */}
-      <div className="course-hub-footer">
-        <div className="panel course-hub-strip">
-          <div className="course-hub-strip-info">
-            <IconFolder size={17} />
-            <div>
-              <b>Material &amp; Wissens-Graph</b>
-              <small className="muted">
-                {materials.length > 0
-                  ? `${materials.length} ${materials.length === 1 ? 'Unterlage' : 'Unterlagen'} im Fach gespeichert`
-                  : 'PDFs, Skripte & Folien zentral für Karten und Skills ablegen'}
-              </small>
+        {/* Card 4: Notizen & Material */}
+        <section className="panel course-hub-col" aria-label={l('Notizen & Material', 'Notes & Materials', 'Notes & Supports')}>
+          <div className="course-hub-head">
+            <div className="course-hub-title">
+              <span className="course-hub-ico" aria-hidden="true">
+                <IconFolder size={16} />
+              </span>
+              <h2>{l('Notizen & Material', 'Notes & Materials', 'Notes & Supports')}</h2>
+              <span className="count-badge">{courseNotes.length + materials.length}</span>
             </div>
-          </div>
-          <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-            <button type="button" className="btn outline sm" onClick={() => onOpenTab('notes')}>
-              Notizen ({noteCount})
-            </button>
-            <button type="button" className="btn outline sm" onClick={() => onOpenTab('docs')}>
-              Material ({materials.length})
-            </button>
-            <button type="button" className="btn ghost sm" onClick={() => onOpenTab('graph')}>
-              <IconMindmap size={14} /> Graph
+            <button type="button" className="btn ghost sm" onClick={() => onOpenTab('docs')}>
+              {l('Alle', 'All', 'Tout')} <IconChevron size={13} />
             </button>
           </div>
-        </div>
 
-        <div className="panel course-hub-strip">
-          <div className="course-hub-strip-info">
-            <IconCalendar size={17} />
-            <div>
-              <b>Prüfungstermin</b>
-              <small className="muted">
-                {exam ? `${exam.title} · ${countdownText(exam)}` : 'Noch keine Prüfung für dieses Fach eingetragen'}
-              </small>
-            </div>
-          </div>
-          {exam ? (
-            <Link to="/tools?tab=exams" className="btn outline sm">
-              Im Planer öffnen
-            </Link>
+          {courseNotes.length > 0 || materials.length > 0 ? (
+            <ul className="course-hub-list">
+              {courseNotes.slice(0, 3).map((n) => (
+                <li key={`note-${n.id}`} className="course-hub-item">
+                  <button type="button" className="course-hub-item-main" onClick={() => onOpenTab('notes')}>
+                    <span className="course-hub-item-name">{n.title || l('Ohne Titel', 'Untitled note', 'Sans titre')}</span>
+                    <small className="muted">
+                      {n.mode === 'cornell' ? 'Cornell' : l('Notiz', 'Note', 'Note')}
+                    </small>
+                  </button>
+                </li>
+              ))}
+              {materials.slice(0, Math.max(2, 5 - Math.min(3, courseNotes.length))).map((m) => (
+                <li key={m.key} className="course-hub-item">
+                  <button type="button" className="course-hub-item-main" onClick={() => onOpenTab('docs')}>
+                    <span className="course-hub-item-name">{m.name}</span>
+                    <small className="muted">
+                      {m.name.includes('.') ? m.name.split('.').pop()!.toUpperCase() : m.isFile ? l('Datei', 'File', 'Fichier') : l('Material', 'Material', 'Support')}
+                    </small>
+                  </button>
+                </li>
+              ))}
+            </ul>
           ) : (
-            <button type="button" className="btn outline sm" onClick={onNewExam}>
-              <IconPlus size={14} /> Prüfung festlegen
-            </button>
+            <>
+              <p className="muted small course-hub-empty">
+                {l('PDFs, Skripte & Cornell-Notizen zentral für Karten und Skills ablegen.', 'Store PDFs, slides and notes in one place for flashcards & skills.', 'Centralisez PDF, supports et notes pour vos cartes.')}
+              </p>
+              <div className="course-hub-actions">
+                <button type="button" className="btn outline sm" onClick={() => onOpenTab('notes')}>
+                  <IconNote size={14} /> {l('Notiz', 'Note', 'Note')}
+                </button>
+                <button type="button" className="btn ghost sm" onClick={() => onOpenTab('docs')}>
+                  <IconFolder size={14} /> {l('Material', 'Materials', 'Supports')}
+                </button>
+              </div>
+            </>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

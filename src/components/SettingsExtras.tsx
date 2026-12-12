@@ -35,6 +35,7 @@ import {
   type TtsVoiceInfo,
 } from '../lib/desktop';
 import { flush, replaceAll, setDailyGoal, setSettings, useStore } from '../lib/store';
+import { useT } from '../lib/i18n';
 import { createSnapshot, listSnapshots, restoreSnapshot, type SnapshotMeta } from '../lib/snapshots';
 import { IconCheck, IconDownload, IconSpeaker, IconTrash } from './Icons';
 import { ConfirmModal } from './Modal';
@@ -43,6 +44,7 @@ import { TimePicker } from './TimePicker';
 /** Daily reminder, tray, autostart and the Pomodoro lengths. */
 export function RemindersPanel() {
   const s = useStore((x) => x.data.settings);
+  const { l } = useT();
   const [auto, setAuto] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
@@ -53,39 +55,39 @@ export function RemindersPanel() {
     try {
       await setAutostart(on);
       setAuto(on);
-      setMsg({ ok: true, text: on ? 'Merkora startet ab jetzt mit dem System (im Infobereich).' : 'Autostart ist aus.' });
+      setMsg({ ok: true, text: on ? l('Merkora startet ab jetzt mit dem System (im Infobereich).', 'Merkora will now launch with your system (in the tray).', 'Merkora démarrera avec le système.') : l('Autostart ist aus.', 'Autostart disabled.', 'Démarrage automatique désactivé.') });
     } catch (e) {
-      setMsg({ ok: false, text: `Autostart konnte nicht geändert werden: ${(e as Error)?.message ?? e}` });
+      setMsg({ ok: false, text: `Autostart error: ${(e as Error)?.message ?? e}` });
     }
   };
 
   return (
     <section className="panel">
-      <h2>Erinnerungen & Lernzeit</h2>
+      <h2>{l('Erinnerungen & Lernzeit', 'Reminders & Study Timer', 'Rappels & Minuteur')}</h2>
       <label className="check-row">
         <input type="checkbox" checked={s.reminderOn} onChange={(e) => setSettings({ reminderOn: e.target.checked })} />
         <span>
-          <b>Tägliche Lern-Erinnerung</b> als Systemmeldung, wenn Karten fällig sind
+          <b>{l('Tägliche Lern-Erinnerung', 'Daily study reminder', 'Rappel quotidien')}</b> {l('als Systemmeldung, wenn Karten fällig sind', 'as a system notification when cards are due', 'par notification système quand des cartes sont dues')}
         </span>
       </label>
       {s.reminderOn && (
         <div className="input-row reminder-time">
           <label className="field-label" htmlFor="rem-time">
-            Uhrzeit
+            {l('Uhrzeit', 'Time', 'Heure')}
           </label>
-          <TimePicker id="rem-time" value={s.reminderTime} clearable={false} ariaLabel="Erinnerungs-Uhrzeit" onChange={(v) => setSettings({ reminderTime: v || '18:00' })} />
+          <TimePicker id="rem-time" value={s.reminderTime} clearable={false} ariaLabel={l('Erinnerungs-Uhrzeit', 'Reminder time', 'Heure du rappel')} onChange={(v) => setSettings({ reminderTime: v || '18:00' })} />
           <button
             type="button"
             className="btn ghost sm"
             onClick={async () =>
               setMsg(
-                (await notify('Merkora', 'So sieht deine Lern-Erinnerung aus 🌱'))
-                  ? { ok: true, text: 'Test-Meldung gesendet.' }
-                  : { ok: false, text: 'Meldungen sind blockiert – erlaube sie in den Systemeinstellungen.' },
+                (await notify('Merkora', l('So sieht deine Lern-Erinnerung aus 🌱', 'This is how your study reminder looks 🌱', 'Voici à quoi ressemble votre rappel 🌱')))
+                  ? { ok: true, text: l('Test-Meldung gesendet.', 'Test notification sent.', 'Notification envoyée.') }
+                  : { ok: false, text: l('Meldungen sind blockiert – erlaube sie in den Systemeinstellungen.', 'Notifications are blocked – please allow them in system settings.', 'Notifications bloquées.') },
               )
             }
           >
-            Testen
+            {l('Testen', 'Test', 'Tester')}
           </button>
         </div>
       )}
@@ -94,14 +96,13 @@ export function RemindersPanel() {
           <label className="check-row">
             <input type="checkbox" checked={s.trayOnClose} onChange={(e) => setSettings({ trayOnClose: e.target.checked })} />
             <span>
-              <b>Beim Schließen im Infobereich weiterlaufen</b> – damit Erinnerungen auch kommen, wenn das Fenster zu ist. Beenden dann über
-              das Merkora-Symbol › „Beenden“.
+              <b>{l('Beim Schließen im Infobereich weiterlaufen', 'Keep running in tray on close', 'Réduire dans la barre des tâches')}</b> – {l('damit Erinnerungen auch kommen, wenn das Fenster zu ist.', 'so reminders still fire when the window is closed.', 'pour recevoir les rappels fenêtre fermée.')}
             </span>
           </label>
           <label className="check-row">
             <input type="checkbox" checked={auto} onChange={(e) => void toggleAuto(e.target.checked)} />
             <span>
-              <b>Mit dem Computer starten</b> (wartet unauffällig im Infobereich)
+              <b>{l('Mit dem Computer starten', 'Launch on system startup', 'Lancer au démarrage')}</b>
             </span>
           </label>
         </>
@@ -109,7 +110,7 @@ export function RemindersPanel() {
       <div className="form-grid">
         <div>
           <label className="field-label" htmlFor="pomo-work">
-            Pomodoro: Lernphase (Minuten)
+            {l('Pomodoro: Lernphase (Minuten)', 'Pomodoro: Focus (minutes)', 'Pomodoro : Session (min)')}
           </label>
           <input
             id="pomo-work"
@@ -123,7 +124,7 @@ export function RemindersPanel() {
         </div>
         <div>
           <label className="field-label" htmlFor="pomo-break">
-            Pause (Minuten)
+            {l('Pause (Minuten)', 'Break (minutes)', 'Pause (min)')}
           </label>
           <input
             id="pomo-break"
@@ -262,14 +263,15 @@ export function BackupsPanel() {
 
 /** How many new cards per deck and day. */
 export function LearningPanel() {
+  const { l, t } = useT();
   const perDay = useStore((x) => x.data.settings.newPerDay ?? 20);
   const fsrs = useStore((x) => !!x.data.settings.fsrs);
   const retention = useStore((x) => x.data.settings.retention ?? 0.9);
   return (
     <section className="panel">
-      <h2>Lernen</h2>
+      <h2>{t('set.area.lernen')}</h2>
       <label className="field-label" htmlFor="new-per-day">
-        Neue Karten pro Tag und Kurs
+        {l('Neue Karten pro Tag und Kurs', 'New cards per day & course', 'Nouvelles cartes par jour et cours')}
       </label>
       <div className="input-row new-per-day">
         <input
@@ -290,34 +292,40 @@ export function LearningPanel() {
         </div>
       </div>
       <p className="muted small">
-        Neue Karten werden auf die Tage verteilt, statt alle auf einmal fällig zu werden. Alle Decks eines Kurses teilen sich diese Zahl
-        (der Reihe nach), so wie Unterdecks in Anki. Wiederholungen bereits gelernter Karten kommen immer dazu. Willst du an einem Tag mehr, gibt es beim Lernen den Knopf „10 neue Karten“. Für Decks mit Prüfungstermin plant der
-        Bereich „Prüfungen“ zusätzlich, was bis zur Prüfung nötig ist.
+        {l(
+          'Neue Karten werden auf die Tage verteilt, statt alle auf einmal fällig zu werden. Alle Decks eines Kurses teilen sich diese Zahl.',
+          'New cards are spread evenly across days and shared across decks within each course. Due reviews are always included.',
+          'Les nouvelles cartes sont réparties sur les jours et partagées dans chaque cours.',
+        )}
       </p>
-      <h3 className="settings-sub">Planung der Wiederholungen</h3>
-      <div className="row-gap" role="radiogroup" aria-label="Planung">
+      <h3 className="settings-sub">{l('Planung der Wiederholungen', 'Spaced Repetition Scheduler', 'Planification des révisions')}</h3>
+      <div className="row-gap" role="radiogroup" aria-label={l('Planung', 'Scheduler', 'Algorithme')}>
         <button type="button" role="radio" aria-checked={!fsrs} className={`tag ${!fsrs ? 'on' : ''}`} onClick={() => setSettings({ fsrs: false })}>
-          Klassisch
+          {l('Klassisch', 'Classic (SM-2)', 'Classique')}
         </button>
         <button type="button" role="radio" aria-checked={fsrs} className={`tag ${fsrs ? 'on' : ''}`} onClick={() => setSettings({ fsrs: true })}>
-          FSRS (empfohlen)
+          {l('FSRS (empfohlen)', 'FSRS (recommended)', 'FSRS (recommandé)')}
         </button>
       </div>
       <p className="muted small">
         {fsrs
-          ? 'FSRS ist der moderne Algorithmus aus Anki: Er schätzt für jede Karte, wie gut du sie im Gedächtnis hast, und plant so, dass du bei gleichem Behalten meist 20–30 % weniger wiederholen musst. Bereits gelernte Karten werden übernommen.'
-          : 'Feste Faktoren wie im alten Anki: Gut verlängert den Abstand ungefähr um das 2,5-Fache.'}
+          ? l(
+              'FSRS ist der moderne Algorithmus: Er schätzt für jede Karte die Gedächtnisstabilität und spart bei gleichem Behalten meist 20–30 % Wiederholungen.',
+              'FSRS estimates memory stability per card, typically reducing review load by 20–30% at the same retention target.',
+              'FSRS estime la stabilité de chaque carte pour réduire les révisions à rétention égale.',
+            )
+          : l('Feste Faktoren: Gut verlängert den Abstand ungefähr um das 2,5-Fache.', 'Fixed multipliers: Good scales intervals by roughly 2.5×.', 'Facteurs fixes : Bien multiplie l’intervalle par ~2,5.')}
       </p>
       {fsrs && (
         <>
           <label className="field-label" htmlFor="retention">
-            Gewünschte Behaltensquote
+            {l('Gewünschte Behaltensquote', 'Target retention', 'Taux de rétention souhaité')}
           </label>
           <select id="retention" className="input" value={retention} onChange={(e) => setSettings({ retention: Number(e.target.value) })}>
-            <option value={0.8}>80 % – am wenigsten Wiederholungen</option>
+            <option value={0.8}>{l('80 % – am wenigsten Wiederholungen', '80% – fewest reviews', '80 % – le moins de révisions')}</option>
             <option value={0.85}>85 %</option>
-            <option value={0.9}>90 % – Standard</option>
-            <option value={0.95}>95 % – kurz vor Prüfungen, viele Wiederholungen</option>
+            <option value={0.9}>{l('90 % – Standard', '90% – Default', '90 % – Défaut')}</option>
+            <option value={0.95}>{l('95 % – kurz vor Prüfungen, viele Wiederholungen', '95% – high retention before exams', '95 % – rétention maximale')}</option>
           </select>
         </>
       )}
@@ -746,6 +754,7 @@ function SpeechSettings() {
 
 /** Daily goals in one place: XP (learning path, start page), cards learned and minutes (rings on the start page). */
 export function GoalSettings() {
+  const { l } = useT();
   const xp = useStore((x) => x.data.game.dailyGoal);
   const s = useStore((x) => x.data.settings);
   const row = (label: string, hint: string, value: number, options: number[], unit: string, set: (n: number) => void) => (
@@ -765,29 +774,33 @@ export function GoalSettings() {
   );
   return (
     <section className="panel">
-      <h2>Ziele</h2>
-      <p className="muted">Deine Tagesziele für die Startseite und den Lernpfad.</p>
-      {row('XP pro Tag', 'Punkte aus Lernen, Lernpfad und Quiz', xp, [20, 50, 100, 200], 'XP', setDailyGoal)}
-      {row('Karten pro Tag', 'heute gelernte Karten', s.cardGoal ?? 50, [20, 50, 100, 150], '', (n) => setSettings({ cardGoal: n }))}
-      {row('Lernminuten pro Tag', 'Lernzeit inkl. Fokus-Timer', s.minuteGoal ?? 60, [15, 30, 60, 90], 'Min.', (n) => setSettings({ minuteGoal: n }))}
+      <h2>{l('Ziele', 'Daily Goals', 'Objectifs quotidiens')}</h2>
+      <p className="muted">{l('Deine Tagesziele für die Startseite und den Lernpfad.', 'Your daily targets for Home and your learning path.', 'Vos objectifs quotidiens sur l’accueil.')}</p>
+      {row(l('XP pro Tag', 'XP per day', 'XP par jour'), l('Punkte aus Lernen, Lernpfad und Quiz', 'Points from reviews, skills & quizzes', 'Points de révision et quiz'), xp, [20, 50, 100, 200], 'XP', setDailyGoal)}
+      {row(l('Karten pro Tag', 'Cards per day', 'Cartes par jour'), l('heute gelernte Karten', 'cards reviewed today', 'cartes révisées aujourd’hui'), s.cardGoal ?? 50, [20, 50, 100, 150], '', (n) => setSettings({ cardGoal: n }))}
+      {row(l('Lernminuten pro Tag', 'Study minutes per day', 'Minutes par jour'), l('Lernzeit inkl. Fokus-Timer', 'active study & focus timer', 'temps actif et minuteur'), s.minuteGoal ?? 60, [15, 30, 60, 90], 'Min.', (n) => setSettings({ minuteGoal: n }))}
     </section>
   );
 }
 
 /** Automatic streak freeze protection panel. */
 export function StreakProtectionPanel() {
+  const { l } = useT();
   const game = useStore((x) => x.data.game);
   const freezes = game?.streakFreezes ?? 1;
 
   return (
     <section className="panel streak-protection-panel">
-      <h2>Streak-Schutz</h2>
+      <h2>{l('Streak-Schutz', 'Streak Protection', 'Protection de série')}</h2>
       <p className="muted">
-        Alle 7 Lerntage in Folge sammelst du automatisch einen Streak-Schutz (maximal 2). Verpasst du einmal einen Tag, springt der Schutz
-        automatisch ein und bewahrt deine Serie.
+        {l(
+          'Alle 7 Lerntage in Folge sammelst du automatisch einen Streak-Schutz (maximal 2). Verpasst du einmal einen Tag, springt der Schutz automatisch ein und bewahrt deine Serie.',
+          'Every 7 consecutive study days earns a streak freeze (up to 2). Miss a day and it activates automatically to protect your streak.',
+          'Tous les 7 jours actifs, vous gagnez un gel de série (max. 2) qui protège votre série automatiquement.',
+        )}
       </p>
       <div className="row-gap" style={{ alignItems: 'center', marginTop: 8 }}>
-        <span className="streak-shield-pill">🛡️ Verfügbarer Streak-Schutz: {freezes}/2</span>
+        <span className="streak-shield-pill">🛡️ {l('Verfügbarer Streak-Schutz:', 'Available streak freezes:', 'Gels disponibles :')} {freezes}/2</span>
       </div>
     </section>
   );
@@ -795,6 +808,7 @@ export function StreakProtectionPanel() {
 
 /** IndexedDB 5-snapshot rotation (works offline everywhere: Web, Android, and Desktop). */
 export function SnapshotsPanel() {
+  const { locale, l } = useT();
   const [list, setList] = useState<SnapshotMeta[]>([]);
   const [restore, setRestore] = useState<SnapshotMeta | null>(null);
   const [msg, setMsg] = useState('');
@@ -809,10 +823,13 @@ export function SnapshotsPanel() {
 
   return (
     <div className="backups">
-      <h3>Lokale Sicherheits-Snapshots (max. 5)</h3>
+      <h3>{l('Lokale Sicherheits-Snapshots (max. 5)', 'Local Safety Snapshots (max 5)', 'Instantanés locaux (max. 5)')}</h3>
       <p className="muted small">
-        Merkora legt vor jedem Sync, Import und wöchentlich automatisch einen lokalen Rückfallpunkt im App-Speicher ab – funktioniert auf
-        Desktop, Android &amp; Web.
+        {l(
+          'Merkora legt vor jedem Sync, Import und wöchentlich automatisch einen lokalen Rückfallpunkt im App-Speicher ab – funktioniert auf Desktop, Android & Web.',
+          'Merkora automatically creates a local restore point before syncs, imports, and weekly – works offline on Desktop, Android & Web.',
+          'Merkora crée un point de restauration local avant chaque synchro ou import.',
+        )}
       </p>
       <div className="row-gap">
         <button
@@ -820,12 +837,12 @@ export function SnapshotsPanel() {
           className="btn outline sm"
           onClick={() =>
             void createSnapshot('Manueller Snapshot').then((m) => {
-              if (m) setMsg(`Snapshot erstellt (${m.decks} Decks, ${m.cards} Karten).`);
+              if (m) setMsg(l(`Snapshot erstellt (${m.decks} Decks, ${m.cards} Karten).`, `Snapshot created (${m.decks} decks, ${m.cards} cards).`, `Instantané créé (${m.decks} paquets).`));
               refresh();
             })
           }
         >
-          Jetzt Snapshot erstellen
+          {l('Jetzt Snapshot erstellen', 'Create snapshot now', 'Créer un instantané')}
         </button>
       </div>
       {list.length > 0 ? (
@@ -833,34 +850,38 @@ export function SnapshotsPanel() {
           {list.map((s) => (
             <li key={s.id}>
               <span>
-                {new Date(s.at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}
+                {new Date(s.at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
                 <small className="muted">
                   {' '}
-                  · {s.reason} · {s.decks} Decks, {s.cards} Karten · {fmtSz(s.sizeBytes)}
+                  · {s.reason} · {s.decks} Decks, {s.cards} {l('Karten', 'cards', 'cartes')} · {fmtSz(s.sizeBytes)}
                 </small>
               </span>
               <button type="button" className="btn ghost sm" onClick={() => setRestore(s)}>
-                Wiederherstellen
+                {l('Wiederherstellen', 'Restore', 'Restaurer')}
               </button>
             </li>
           ))}
         </ul>
       ) : (
         <p className="muted small" style={{ marginTop: 8 }}>
-          Noch keine lokalen Snapshots vorhanden.
+          {l('Noch keine lokalen Snapshots vorhanden.', 'No local snapshots yet.', 'Aucun instantané local.')}
         </p>
       )}
       {msg && <div className="form-ok">{msg}</div>}
       {restore && (
         <ConfirmModal
-          title="Snapshot wiederherstellen?"
-          text={`Dein Stand wird auf den Snapshot vom ${new Date(restore.at).toLocaleString('de-DE')} („${restore.reason}“) zurückgesetzt. Der aktuelle Stand wird vorher automatisch gesichert.`}
-          confirm="Wiederherstellen"
+          title={l('Snapshot wiederherstellen?', 'Restore snapshot?', 'Restaurer l’instantané ?')}
+          text={l(
+            `Dein Stand wird auf den Snapshot vom ${new Date(restore.at).toLocaleString(locale)} („${restore.reason}“) zurückgesetzt. Der aktuelle Stand wird vorher automatisch gesichert.`,
+            `Your data will revert to the snapshot from ${new Date(restore.at).toLocaleString(locale)} (“${restore.reason}”). Your current state is backed up first.`,
+            `Vos données reviendront à l’instantané du ${new Date(restore.at).toLocaleString(locale)}.`,
+          )}
+          confirm={l('Wiederherstellen', 'Restore', 'Restaurer')}
           onClose={() => setRestore(null)}
           onConfirm={() =>
             void restoreSnapshot(restore.id).then((ok) => {
               setRestore(null);
-              setMsg(ok ? 'Snapshot wiederhergestellt.' : 'Snapshot konnte nicht geladen werden.');
+              setMsg(ok ? l('Snapshot wiederhergestellt.', 'Snapshot restored.', 'Instantané restauré.') : l('Snapshot konnte nicht geladen werden.', 'Could not load snapshot.', 'Impossible de charger l’instantané.'));
               refresh();
             })
           }

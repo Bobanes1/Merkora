@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PipTip } from './PipTip';
 import { MiniPlayer } from './MiniPlayer';
 import { Tour } from './Tour';
@@ -8,8 +8,12 @@ import { isAndroid, isDesktop, setSettings, useStore } from '../lib/store';
 import { inTauri, onGlobalQuickCapture, setGlobalShortcut } from '../lib/desktop';
 import { notify } from '../lib/undo';
 import { useT } from '../lib/i18n';
+import { EXPERIENCE_MODES, experienceSettingsPatch, normalizeExperienceMode } from '../lib/learnerProfile';
+import { courseStyleOf } from '../lib/look';
+import { normalizePalette, PALETTES } from '../lib/theme';
 import { SECOND_MODEL } from '../config';
 import { CreateWithAI } from './CreateWithAI';
+import { CoverIconSvg } from './DeckCover';
 import { Modal } from './Modal';
 import { NewDeckModal } from './NewDeck';
 import { PortalMenu } from './PortalMenu';
@@ -27,6 +31,7 @@ import {
   IconLibrary,
   IconMenu,
   IconMoon,
+  IconPalette,
   IconSettings,
   IconSparkle,
   IconSun,
@@ -55,7 +60,7 @@ import { toolWindows, useToolWindows } from '../lib/toolWindows';
 
 /** „Merkora Tools“ in the sidebar: one plain entry; it shows the running timer or the open to-dos. */
 function SidebarToolbar({ onNavigate }: { onNavigate: () => void }) {
-  const { t } = useT();
+  const { l, t } = useT();
   const p = usePomodoro();
   const openTodos = useStore((s) => (s.data.todos ?? []).filter((t) => !t.doneAt).length);
   const pomoClock = p.running ? fmtClock(remaining(p, Date.now())) : null;
@@ -63,10 +68,10 @@ function SidebarToolbar({ onNavigate }: { onNavigate: () => void }) {
     <NavLink to="/tools" onClick={onNavigate} title={t('nav.tools')} className={({ isActive }) => `nav-link nav-c-tools ${isActive ? 'active' : ''}`}>
         <IconTools /> <span className="grow nav-text">{t('nav.tools')}</span>
         {pomoClock ? (
-          <span className="pill-count pomo-pill" title="Pomodoro läuft">{pomoClock}</span>
+          <span className="pill-count pomo-pill" title={l('Pomodoro läuft', 'Pomodoro running', 'Pomodoro en cours')}>{pomoClock}</span>
         ) : (
           openTodos > 0 && (
-            <span className="pill-count soft" title={`${openTodos} offene To-dos`}>
+            <span className="pill-count soft" title={l(`${openTodos} offene To-dos`, `${openTodos} open to-dos`, `${openTodos} tâches ouvertes`)}>
               {openTodos}
             </span>
           )
@@ -77,7 +82,7 @@ function SidebarToolbar({ onNavigate }: { onNavigate: () => void }) {
 
 /** Shows that the learning progress is saved automatically. */
 function SaveState() {
-  const { t } = useT();
+  const { locale, l, t } = useT();
   const savedAt = useStore((s) => s.savedAt);
   const warning = useStore((s) => s.storageWarning);
   if (warning)
@@ -87,9 +92,9 @@ function SaveState() {
       </div>
     );
   return (
-    <div className="save-state" title="Merkora speichert deinen Lernstand automatisch – kurz nach jeder Änderung.">
+    <div className="save-state" title={l('Merkora speichert deinen Lernstand automatisch – kurz nach jeder Änderung.', 'Merkora saves your progress automatically after every change.', 'Merkora enregistre vos progrès automatiquement.')}>
       <IconCheck size={13} /> {t('nav.saved')}
-      {savedAt ? ` · ${new Date(savedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}
+      {savedAt ? ` · ${new Date(savedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}` : ''}
     </div>
   );
 }
@@ -105,10 +110,11 @@ export function areaOf(pathname: string): string {
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
-  const { t } = useT();
+  const { lang, l, t } = useT();
   const [open, setOpen] = useState(false);
   const [newDeck, setNewDeck] = useState(false);
   const [newMenu, setNewMenu] = useState(false);
+  const [lookMenu, setLookMenu] = useState(false);
   const [aiCourse, setAiCourse] = useState<string | null>(null);
   // Strg+K / ⌘K or "/" (outside text fields): search everything
   const [search, setSearch] = useState(false);
@@ -191,17 +197,33 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const toggleTheme = () => {
     const next = isDarkNow ? 'light' : 'dark';
     setSettings({ theme: next });
-    notify(next === 'dark' ? 'Dunkles Design aktiviert' : 'Helles Design aktiviert');
+    notify(next === 'dark' ? l('Dunkles Design aktiviert', 'Dark mode enabled', 'Mode sombre activé') : l('Helles Design aktiviert', 'Light mode enabled', 'Mode clair activé'));
   };
   const { pathname } = useLocation();
   useEffect(() => {
     setOpen(false);
     setNewMenu(false);
+    setLookMenu(false);
     setFocus(false);
   }, [pathname]);
   const close = () => setOpen(false);
   const chatSeparate = useStore((s) => s.data.settings.chatSeparate);
   const chatProvider = useStore((s) => s.data.settings.chatProvider);
+  const activePalette = useStore((s) => normalizePalette(s.data.settings.palette));
+  const experienceMode = useStore((s) => normalizeExperienceMode(s.data.settings.experienceMode));
+  const courses = useStore((s) => s.data.courses);
+  const workspaces = useStore((s) => s.data.workspaces);
+  const pinnedCourses = useMemo(
+    () =>
+      courses
+        .filter((c) => c.pinned && !c.archived)
+        .slice(0, 5)
+        .map((c) => ({
+          course: c,
+          wsSlug: workspaces.find((w) => w.id === c.workspaceId)?.slug ?? 'ws',
+        })),
+    [courses, workspaces],
+  );
   const ready = useStore((s) => aiReady(s));
   const connected = !!apiKey || provider === 'custom' || provider === 'local';
   const phone = usePhone();
@@ -209,7 +231,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell">
       <a href="#main-content" className="skip-link">
-        Zum Inhalt springen
+        {l('Zum Inhalt springen', 'Skip to content', 'Aller au contenu')}
       </a>
       {phone ? (
         <header className="mobile-bar phone-bar">
@@ -218,48 +240,48 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <button
               type="button"
               className="icon-btn"
-              aria-label={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
-              title={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
+              aria-label={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Passer en mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Passer en mode sombre')}
+              title={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Passer en mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Passer en mode sombre')}
               onClick={toggleTheme}
             >
               {isDarkNow ? <IconSun size={20} /> : <IconMoon size={20} />}
             </button>
-            <button type="button" className="icon-btn" aria-label="Suchen" onClick={() => setSearch(true)}>
+            <button type="button" className="icon-btn" aria-label={l('Suchen', 'Search', 'Rechercher')} onClick={() => setSearch(true)}>
               <IconSearch size={22} />
             </button>
           </div>
         </header>
       ) : (
         <header className="mobile-bar">
-          <button type="button" className="icon-btn" aria-label="Menü öffnen" onClick={() => setOpen(true)}>
+          <button type="button" className="icon-btn" aria-label={l('Menü öffnen', 'Open menu', 'Ouvrir le menu')} onClick={() => setOpen(true)}>
             <IconMenu size={22} />
           </button>
           <Logo className="small" />
           <button
             type="button"
             className="icon-btn"
-            aria-label={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
-            title={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
+            aria-label={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Passer en mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Passer en mode sombre')}
+            title={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Passer en mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Passer en mode sombre')}
             onClick={toggleTheme}
           >
             {isDarkNow ? <IconSun size={20} /> : <IconMoon size={20} />}
           </button>
         </header>
       )}
-      <nav className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`} aria-label="Hauptnavigation">
+      <nav className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`} aria-label={l('Hauptnavigation', 'Main navigation', 'Navigation principale')}>
         <div className="sidebar-top">
           <Logo className="small" />
           <button
             type="button"
             className="icon-btn sidebar-collapse"
-            aria-label={collapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen'}
-            title={collapsed ? 'Seitenleiste ausklappen (Strg B)' : 'Seitenleiste einklappen (Strg B)'}
+            aria-label={collapsed ? l('Seitenleiste ausklappen', 'Expand sidebar', 'Déplier la barre') : l('Seitenleiste einklappen', 'Collapse sidebar', 'Replier la barre')}
+            title={collapsed ? l('Seitenleiste ausklappen (Strg B)', 'Expand sidebar (Ctrl B)', 'Déplier la barre (Ctrl B)') : l('Seitenleiste einklappen (Strg B)', 'Collapse sidebar (Ctrl B)', 'Replier la barre (Ctrl B)')}
             aria-expanded={!collapsed}
             onClick={toggleCollapsed}
           >
             <IconSidebar size={18} />
           </button>
-          <button type="button" className="icon-btn mobile-only" aria-label="Menü schließen" onClick={close}>
+          <button type="button" className="icon-btn mobile-only" aria-label={l('Menü schließen', 'Close menu', 'Fermer le menu')} onClick={close}>
             <IconClose />
           </button>
         </div>
@@ -267,7 +289,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <button
             type="button"
             className="new-deck-btn"
-            title="Neu erstellen"
+            title={l('Neu erstellen', 'Create new', 'Créer')}
             aria-expanded={newMenu}
             aria-haspopup="menu"
             onClick={() => setNewMenu((v) => !v)}
@@ -281,25 +303,25 @@ export function AppLayout({ children }: { children: ReactNode }) {
           {newMenu && (
             <PortalMenu className="add-menu sidebar-new-menu" align="left" onClose={() => setNewMenu(false)}>
               <button type="button" role="menuitem" className="nav-c2" onClick={() => (setNewMenu(false), close(), setNewDeck(true))}>
-                <IconCards size={15} /> Neues Deck
+                <IconCards size={15} /> {l('Neues Deck', 'New deck', 'Nouveau paquet')}
               </button>
               <button type="button" role="menuitem" className="nav-c4" onClick={() => (setNewMenu(false), close(), navigate('/homework?new=1'))}>
-                <IconDoc size={15} /> Neue Hausaufgabe
+                <IconDoc size={15} /> {l('Neue Hausaufgabe', 'New homework', 'Nouveau devoir')}
               </button>
               <button type="button" role="menuitem" className="nav-c5" onClick={() => (setNewMenu(false), close(), navigate('/library?newCourse=1'))}>
-                <IconFolder size={15} /> Neues Fach / Modul
+                <IconFolder size={15} /> {l('Neues Fach / Modul', 'New course / module', 'Nouveau cours')}
               </button>
               <button type="button" role="menuitem" className="nav-c3" onClick={() => (setNewMenu(false), close(), navigate('/skills?tab=discover'))}>
-                <IconSparkle size={15} /> Neuer Skill
+                <IconSparkle size={15} /> {l('Neuer Skill', 'New skill', 'Nouvelle compétence')}
               </button>
               <div className="cards-menu-sep" />
               <button type="button" role="menuitem" className="nav-c1" onClick={() => (setNewMenu(false), close(), setCapture('todo'))}>
-                <IconPlus size={15} /> Schnell erfassen <kbd>Strg⇧N</kbd>
+                <IconPlus size={15} /> {l('Schnell erfassen', 'Quick capture', 'Capture rapide')} <kbd>Strg⇧N</kbd>
               </button>
             </PortalMenu>
           )}
         </div>
-        <button type="button" className="search-btn" onClick={() => setSearch(true)} title="Karten, Decks und Kurse durchsuchen">
+        <button type="button" className="search-btn" onClick={() => setSearch(true)} title={l('Karten, Decks und Kurse durchsuchen', 'Search cards, decks & courses', 'Rechercher cartes, cours…')}>
           <IconSearch size={16} />
           <span className="nav-text">{t('nav.search')}</span>
           <kbd>Strg K</kbd>
@@ -322,18 +344,131 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <IconSettings /> <span className="nav-text">{t('nav.settings')}</span>
           </NavLink>
         </div>
+        {pinnedCourses.length > 0 && (
+          <div className="sidebar-pinned" aria-label={l('Angeheftete Fächer', 'Pinned courses', 'Cours épinglés')}>
+            <span className="sidebar-pinned-head">{l('Angeheftet', 'Pinned', 'Épinglés')}</span>
+            {pinnedCourses.map(({ course, wsSlug }) => {
+              const st = courseStyleOf(course);
+              return (
+                <NavLink
+                  key={course.id}
+                  to={`/library/${wsSlug}/${course.slug}`}
+                  onClick={close}
+                  title={course.name}
+                  style={{ ['--acc' as string]: `var(--c${st.color})` }}
+                  className={({ isActive }) => `sidebar-pin-link${isActive ? ' active' : ''}`}
+                >
+                  <span className="sidebar-pin-ico" aria-hidden="true">
+                    <CoverIconSvg icon={st.icon} size={15} />
+                  </span>
+                  <span className="sidebar-pin-text">{course.name}</span>
+                </NavLink>
+              );
+            })}
+          </div>
+        )}
         <MiniPlayer onNavigate={close} />
         <span className="grow sidebar-spacer" />
         <JobsIndicator />
         {!isDesktop && <InstallButton />}
         <div className="sidebar-util-row">
           <SaveState />
-          <div className="sidebar-util-btns">
+          <div className="sidebar-util-btns" style={{ position: 'relative' }}>
             <button
               type="button"
               className="icon-btn sm"
-              aria-label={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
-              title={isDarkNow ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}
+              aria-label={l('Design & Farbwelt schnell anpassen', 'Quick look & color theme', 'Apparence rapide')}
+              title={l('Design & Farbwelt', 'Quick look & theme', 'Apparence rapide')}
+              aria-expanded={lookMenu}
+              onClick={() => setLookMenu((v) => !v)}
+            >
+              <IconPalette size={15} />
+            </button>
+            {lookMenu && (
+              <PortalMenu className="quick-look-pop" align="left" onClose={() => setLookMenu(false)}>
+                <div className="quick-look-section">
+                  <span className="quick-look-label">{l('Modus', 'Theme', 'Thème')}</span>
+                  <div className="seg compact" role="radiogroup" style={{ margin: 0 }}>
+                    {(
+                      [
+                        ['system', l('Auto', 'Auto', 'Auto')],
+                        ['light', l('Hell', 'Light', 'Clair')],
+                        ['dark', l('Dunkel', 'Dark', 'Sombre')],
+                      ] as const
+                    ).map(([v, label]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={(theme ?? 'system') === v}
+                        className={(theme ?? 'system') === v ? 'on' : ''}
+                        onClick={() => setSettings({ theme: v })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="quick-look-section">
+                  <span className="quick-look-label">{l('Farbwelt', 'Color world', 'Palette')}</span>
+                  <div className="quick-look-swatches" role="radiogroup" aria-label={l('Farbwelt wählen', 'Choose palette', 'Choisir la palette')}>
+                    {PALETTES.map((p) => {
+                      const on = activePalette === p.id;
+                      const sw = isDarkNow ? p.swatches.dark : p.swatches.light;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          title={p.label[lang]}
+                          aria-label={p.label[lang]}
+                          className={`quick-swatch${on ? ' on' : ''}`}
+                          style={{ background: sw[0] }}
+                          onClick={() => setSettings({ palette: p.id })}
+                        >
+                          {on && <IconCheck size={13} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="quick-look-section">
+                  <span className="quick-look-label">{l('Stil', 'Style', 'Style')}</span>
+                  <div className="seg compact cols-2" role="radiogroup" style={{ margin: 0 }}>
+                    {EXPERIENCE_MODES.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={experienceMode === m.id}
+                        className={experienceMode === m.id ? 'on' : ''}
+                        onClick={() => setSettings(experienceSettingsPatch(m.id))}
+                      >
+                        {m.label[lang]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setLookMenu(false);
+                    close();
+                    navigate('/settings#darstellung');
+                  }}
+                >
+                  {l('Alle Design- & Profil-Optionen ›', 'All appearance & profile options ›', 'Toutes les options ›')}
+                </button>
+              </PortalMenu>
+            )}
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Mode sombre')}
+              title={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Mode sombre')}
               onClick={toggleTheme}
             >
               {isDarkNow ? <IconSun size={15} /> : <IconMoon size={15} />}
@@ -341,8 +476,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <button
               type="button"
               className="icon-btn sm"
-              aria-label="Tastenkürzel anzeigen (?)"
-              title="Tastenkürzel (?)"
+              aria-label={l('Tastenkürzel anzeigen (?)', 'Keyboard shortcuts (?)', 'Raccourcis clavier (?)')}
+              title={l('Tastenkürzel (?)', 'Keyboard shortcuts (?)', 'Raccourcis (?)')}
               onClick={() => setShortcutsOpen(true)}
             >
               <IconHelp size={15} />
@@ -353,22 +488,22 @@ export function AppLayout({ children }: { children: ReactNode }) {
           to="/settings#ki"
           title={
             provider === 'local'
-              ? `Lokale KI aktiv (${model || 'GGUF'})`
+              ? `${l('Lokale KI aktiv', 'Local AI active', 'IA locale active')} (${model || 'GGUF'})`
               : connected && ready
                 ? t('nav.aiConnected')
-                : 'Lokal nutzbar – KI optional in den Einstellungen aktivieren'
+                : l('Lokal nutzbar – KI optional in den Einstellungen aktivieren', 'Works offline – optionally enable AI in Settings', 'Hors ligne prêt – IA optionnelle')
           }
           className={`ai-status ${connected ? 'ok' : ''}`}
         >
           <IconKey size={16} />
           <span>
-            <b>{provider === 'local' ? 'Lokale KI aktiv' : connected && ready ? t('nav.aiConnected') : t('nav.offlineReady')}</b>
+            <b>{provider === 'local' ? l('Lokale KI aktiv', 'Local AI active', 'IA locale active') : connected && ready ? t('nav.aiConnected') : t('nav.offlineReady')}</b>
             <small>
               {provider === 'local'
-                ? `Lokal · ${model || 'GGUF'}`
+                ? `${l('Lokal', 'Local', 'Local')} · ${model || 'GGUF'}`
                 : connected && ready
                   ? PROVIDERS[provider].short + (SECOND_MODEL && chatSeparate ? ` · Chat: ${PROVIDERS[chatProvider].short}` : '')
-                  : 'KI optional (Key hinterlegen)'}
+                  : l('KI optional (Key hinterlegen)', 'AI optional (add key)', 'IA optionnelle (ajouter clé)')}
             </small>
           </span>
         </Link>
@@ -387,39 +522,39 @@ export function AppLayout({ children }: { children: ReactNode }) {
       {capture && <QuickCaptureModal initialKind={capture} onClose={() => setCapture(null)} />}
       {shortcutsOpen && (
         <Modal
-          title="Tastenkürzel"
+          title={l('Tastenkürzel', 'Keyboard Shortcuts', 'Raccourcis clavier')}
           onClose={() => setShortcutsOpen(false)}
           footer={
             <>
               <Link to="/settings#shortcuts" className="btn ghost sm" onClick={() => setShortcutsOpen(false)}>
-                Alle Einstellungen ›
+                {l('Alle Einstellungen ›', 'All settings ›', 'Tous les paramètres ›')}
               </Link>
               <button type="button" className="btn primary sm" onClick={() => setShortcutsOpen(false)}>
-                Fertig
+                {t('act.done')}
               </button>
             </>
           }
         >
           <div className="shortcuts-modal-body">
             <div className="shortcuts-group">
-              <b>Global</b>
+              <b>{l('Global', 'Global', 'Global')}</b>
               <div className="shortcuts-list">
-                <div className="shortcut-item"><kbd>Strg K</kbd><span>Suche &amp; Schnellaktionen</span></div>
-                <div className="shortcut-item"><kbd>/</kbd><span>Suche öffnen</span></div>
-                <div className="shortcut-item"><kbd>Strg B</kbd><span>Seitenleiste ein-/ausklappen</span></div>
-                <div className="shortcut-item"><kbd>Strg ⇧ N</kbd><span>Schnell erfassen (To-do / Karte)</span></div>
-                <div className="shortcut-item"><kbd>?</kbd><span>Diese Übersicht öffnen/schließen</span></div>
+                <div className="shortcut-item"><kbd>Strg K</kbd><span>{l('Suche & Schnellaktionen', 'Search & quick actions', 'Recherche & actions')}</span></div>
+                <div className="shortcut-item"><kbd>/</kbd><span>{l('Suche öffnen', 'Open search', 'Ouvrir la recherche')}</span></div>
+                <div className="shortcut-item"><kbd>Strg B</kbd><span>{l('Seitenleiste ein-/ausklappen', 'Toggle sidebar', 'Basculer la barre')}</span></div>
+                <div className="shortcut-item"><kbd>Strg ⇧ N</kbd><span>{l('Schnell erfassen (To-do / Karte)', 'Quick capture (To-do / Card)', 'Capture rapide')}</span></div>
+                <div className="shortcut-item"><kbd>?</kbd><span>{l('Diese Übersicht öffnen/schließen', 'Toggle this overview', 'Afficher/masquer cette aide')}</span></div>
               </div>
             </div>
             <div className="shortcuts-group">
-              <b>Lernen &amp; Lektionen</b>
+              <b>{l('Lernen & Lektionen', 'Study & Lessons', 'Révision & Leçons')}</b>
               <div className="shortcuts-list">
-                <div className="shortcut-item"><kbd>1 – 4</kbd><span>Antwort wählen oder bewerten</span></div>
-                <div className="shortcut-item"><kbd>Enter</kbd><span>Prüfen / Weiter</span></div>
-                <div className="shortcut-item"><kbd>← / →</kbd><span>Schritt zurück / vor</span></div>
-                <div className="shortcut-item"><kbd>Leertaste</kbd><span>Karte umdrehen</span></div>
-                <div className="shortcut-item"><kbd>F</kbd><span>Zen-Modus umschalten</span></div>
-                <div className="shortcut-item"><kbd>Z</kbd><span>Letzte Bewertung rückgängig</span></div>
+                <div className="shortcut-item"><kbd>1 – 4</kbd><span>{l('Antwort wählen oder bewerten', 'Pick choice or rate card', 'Choisir ou noter')}</span></div>
+                <div className="shortcut-item"><kbd>Enter</kbd><span>{l('Prüfen / Weiter', 'Check / Continue', 'Vérifier / Continuer')}</span></div>
+                <div className="shortcut-item"><kbd>← / →</kbd><span>{l('Schritt zurück / vor', 'Previous / next step', 'Étape préc. / suiv.')}</span></div>
+                <div className="shortcut-item"><kbd>{l('Leertaste', 'Space', 'Espace')}</kbd><span>{l('Karte umdrehen', 'Flip card', 'Retourner la carte')}</span></div>
+                <div className="shortcut-item"><kbd>F</kbd><span>{l('Zen-Modus umschalten', 'Toggle Zen mode', 'Mode Zen')}</span></div>
+                <div className="shortcut-item"><kbd>Z</kbd><span>{l('Letzte Bewertung rückgängig', 'Undo last rating', 'Annuler la note')}</span></div>
               </div>
             </div>
           </div>

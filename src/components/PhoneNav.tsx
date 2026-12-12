@@ -30,7 +30,7 @@ export function PhoneNav({
   onNewDeck: () => void;
   onQuickCapture: (kind: CaptureKind) => void;
 }) {
-  const { t } = useT();
+  const { t, l } = useT();
   const [more, setMore] = useState(false);
   const [quick, setQuick] = useState(false);
   const { pathname } = useLocation();
@@ -81,7 +81,7 @@ export function PhoneNav({
             <IconPlus size={22} />
           </span>
         </button>
-        {item('/homework', <IconDoc size={22} />, 'Aufgaben', 5)}
+        {item('/homework', <IconDoc size={22} />, l('Aufgaben', 'Homework', 'Devoirs'), 5)}
         <button
           type="button"
           className={'pn-item' + (moreActive ? ' on' : '')}
@@ -93,27 +93,27 @@ export function PhoneNav({
           }}
         >
           <IconMore size={22} />
-          <span>Mehr</span>
+          <span>{l('Mehr', 'More', 'Plus')}</span>
         </button>
       </nav>
 
       {quick && (
-        <Sheet title="Schnell erfassen" onClose={() => setQuick(false)}>
+        <Sheet title={l('Schnell erfassen', 'Quick capture', 'Capture rapide')} onClose={() => setQuick(false)}>
           <div className="phone-quick-grid">
             <button type="button" className="phone-tile nav-c2" onClick={() => pickQuick('card')}>
               <IconCards size={24} />
-              <b>Neue Karte</b>
-              <small>Direkt ins Deck</small>
+              <b>{l('Neue Karte', 'New card', 'Nouvelle carte')}</b>
+              <small>{l('Direkt ins Deck', 'Straight to deck', 'Dans un paquet')}</small>
             </button>
             <button type="button" className="phone-tile nav-c6" onClick={() => pickQuick('todo')}>
               <IconChecklist size={24} />
-              <b>Neues To-do</b>
-              <small>Fällig &amp; Prio</small>
+              <b>{l('Neues To-do', 'New to-do', 'Nouvelle tâche')}</b>
+              <small>{l('Fällig & Prio', 'Due & priority', 'Échéance & prio')}</small>
             </button>
             <button type="button" className="phone-tile nav-c3" onClick={() => pickQuick('note')}>
               <IconNote size={24} />
-              <b>Schnellnotiz</b>
-              <small>Für unterwegs</small>
+              <b>{l('Schnellnotiz', 'Quick note', 'Note rapide')}</b>
+              <small>{l('Für unterwegs', 'On the go', 'À la volée')}</small>
             </button>
           </div>
           <div className="sheet-list" style={{ marginTop: 8 }}>

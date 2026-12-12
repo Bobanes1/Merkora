@@ -12,12 +12,15 @@ import {
   type CockpitItemKind,
 } from '../lib/cockpit';
 import { buildHomeWidgetPatch } from '../lib/homeLayout';
+import { useT } from '../lib/i18n';
 import { LEARNER_DOMAINS } from '../lib/learnerBlueprints';
+import { courseStyleOf } from '../lib/look';
 import { skillProgress } from '../lib/skills';
 import { dueCards, setSettings, useStore } from '../lib/store';
-import { TOOL_CATALOG, type ToolGroupId, type ToolId } from '../lib/toolsCatalog';
+import { TOOL_CATALOG, toolCopy, type ToolGroupId, type ToolId } from '../lib/toolsCatalog';
 import { undoableAction } from '../lib/undo';
-import { IconCheck, IconClose, IconFolder, IconGrid, IconPractice, IconSearch, IconSparkle } from './Icons';
+import { CoverIconSvg } from './DeckCover';
+import { IconCheck, IconClose, IconGrid, IconPractice, IconSearch, IconSparkle } from './Icons';
 import { Modal } from './Modal';
 import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './StudioLogos';
 import { TOOL_ICONS } from './tools/toolIcons';
@@ -60,6 +63,7 @@ const PICK_TABS: { id: 'all' | CockpitItemKind; label: string }[] = [
 /** Clean App-Dock Quick-Launcher for Extra-Apps, Tools, Courses, and Active Skills. */
 export function CockpitLauncher() {
   const data = useStore((s) => s.data);
+  const { lang, l, t } = useT();
   const [editOpen, setEditOpen] = useState(false);
   const [installedPacks, setInstalledPacks] = useState(() => loadInstalledPackIds());
 
@@ -126,7 +130,7 @@ export function CockpitLauncher() {
         id: rawId,
         kind: 'app',
         title: app.label,
-        meta: installed ? 'Studio' : 'Laden',
+        meta: installed ? 'Studio' : l('Laden', 'Get', 'Obtenir'),
         to: installed ? app.route : '/settings#addons',
         accent: app.color,
         icon:
@@ -148,15 +152,22 @@ export function CockpitLauncher() {
       const meta = TOOL_CATALOG.find((t) => t.id === (parsed.key as ToolId));
       if (!meta) return null;
       const Ico = (TOOL_ICONS as Record<string, typeof IconSparkle>)[meta.id] ?? IconSparkle;
+      const groupLabels: Record<ToolGroupId, string> = {
+        plan: l('Planung', 'Planning', 'Planif.'),
+        focus: l('Fokus', 'Focus', 'Focus'),
+        stem: l('MINT', 'STEM', 'Sciences'),
+        creative: l('Kreativ', 'Creative', 'Créatif'),
+      };
+      const tc = toolCopy(meta, lang);
       return {
         id: rawId,
         kind: 'tool',
-        title: meta.label,
-        meta: TOOL_GROUP_SHORT[meta.group],
+        title: tc.label,
+        meta: groupLabels[meta.group] ?? TOOL_GROUP_SHORT[meta.group],
         to: `/tools?tab=${meta.id}`,
         accent: TOOL_GROUP_COLOR[meta.group],
         icon: <Ico size={17} />,
-        keywords: `${meta.label} ${meta.desc} ${meta.keywords}`,
+        keywords: `${meta.label} ${tc.label} ${meta.desc} ${meta.keywords}`,
       };
     }
 
@@ -165,18 +176,17 @@ export function CockpitLauncher() {
       if (!c) return null;
       const ws = data.workspaces.find((w) => w.id === c.workspaceId);
       const st = courseStats.get(c.id) ?? { dueCount: 0, deckCount: 0 };
-      let h = 0;
-      for (let i = 0; i < c.id.length; i++) h = (h * 31 + c.id.charCodeAt(i)) | 0;
+      const cStyle = courseStyleOf(c);
       return {
         id: rawId,
         kind: 'course',
         title: c.name,
-        meta: st.dueCount > 0 ? `${st.dueCount} fällig` : `${st.deckCount} ${st.deckCount === 1 ? 'Deck' : 'Decks'}`,
+        meta: st.dueCount > 0 ? l(`${st.dueCount} fällig`, `${st.dueCount} due`, `${st.dueCount} à revoir`) : `${st.deckCount} ${st.deckCount === 1 ? 'Deck' : 'Decks'}`,
         due: st.dueCount > 0,
         to: ws ? `/library/${ws.slug}/${c.slug}` : '/library',
-        accent: `var(--c${(Math.abs(h) % 6) + 1})`,
-        icon: <IconFolder size={17} />,
-        keywords: `${c.name} ${ws?.name ?? ''} fach kurs`,
+        accent: `var(--c${cStyle.color})`,
+        icon: <CoverIconSvg icon={cStyle.icon} size={17} />,
+        keywords: `${c.name} ${ws?.name ?? ''} fach kurs course`,
       };
     }
 
@@ -199,15 +209,15 @@ export function CockpitLauncher() {
 
   return (
     <>
-      <section className="ck-launcher" aria-label="Schnellstart-Cockpit">
+      <section className="ck-launcher" aria-label={l('Schnellstart-Cockpit', 'Quick Launch', 'Accès rapide')}>
         <div className="ck-head">
           <div className="ck-title">
             <IconGrid size={15} />
-            <span>Schnellstart</span>
+            <span>{l('Schnellstart', 'Quick Launch', 'Accès rapide')}</span>
           </div>
           <div className="ck-actions">
             <button type="button" className="btn outline sm" onClick={() => setEditOpen(true)}>
-              Anpassen
+              {l('Anpassen', 'Customize', 'Personnaliser')}
             </button>
           </div>
         </div>
@@ -228,7 +238,7 @@ export function CockpitLauncher() {
           </div>
         ) : (
           <p className="muted small" style={{ margin: '4px 0 0' }}>
-            Noch keine Kacheln ausgewählt – oben rechts auf „Anpassen“ klicken.
+            {l('Noch keine Kacheln ausgewählt – oben rechts auf „Anpassen“ klicken.', 'No tiles selected yet – click “Customize” on the top right.', 'Aucune tuile sélectionnée – cliquez sur « Personnaliser ».')}
           </p>
         )}
       </section>
@@ -243,7 +253,7 @@ export function CockpitLauncher() {
           onHide={() => {
             setEditOpen(false);
             setSettings(buildHomeWidgetPatch(data.settings, 'cockpit', false));
-            undoableAction('Schnellstart ausgeblendet', () =>
+            undoableAction(l('Schnellstart ausgeblendet', 'Quick Launch hidden', 'Accès rapide masqué'), () =>
               setSettings(buildHomeWidgetPatch(data.settings, 'cockpit', true)),
             );
           }}
@@ -269,8 +279,16 @@ function CockpitCustomizerModal({
   onHide: () => void;
 }) {
   const data = useStore((s) => s.data);
+  const { l, t } = useT();
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<'all' | CockpitItemKind>('all');
+  const pickTabs: { id: 'all' | CockpitItemKind; label: string }[] = [
+    { id: 'all', label: l('Alle', 'All', 'Tout') },
+    { id: 'app', label: l('Extra-Apps', 'Extra Apps', 'Extra-Apps') },
+    { id: 'tool', label: 'Tools' },
+    { id: 'course', label: l('Fächer', 'Courses', 'Cours') },
+    { id: 'skill', label: l('Skills', 'Skills', 'Compétences') },
+  ];
 
   const catalog = useMemo(() => {
     const ids: string[] = [
@@ -296,16 +314,16 @@ function CockpitCustomizerModal({
 
   return (
     <Modal
-      title="Schnellstart anpassen"
+      title={l('Schnellstart anpassen', 'Customize Quick Launch', 'Personnaliser l’accès rapide')}
       wide
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn ghost sm" style={{ marginRight: 'auto' }} onClick={onHide}>
-            Schnellstart ausblenden
+            {l('Schnellstart ausblenden', 'Hide Quick Launch', 'Masquer l’accès rapide')}
           </button>
           <button type="button" className="btn primary" onClick={onClose}>
-            Fertig
+            {t('act.done')}
           </button>
         </>
       }
@@ -313,9 +331,9 @@ function CockpitCustomizerModal({
       <div className="ck-modal">
         <div className="ck-section">
           <div className="ck-sec-head">
-            <b>Angeheftete Kacheln ({activeTiles.length})</b>
+            <b>{l('Angeheftete Kacheln', 'Pinned tiles', 'Tuiles épinglées')} ({activeTiles.length})</b>
             <button type="button" className="btn ghost sm" onClick={onReset}>
-              Automatisch
+              {l('Automatisch', 'Auto', 'Auto')}
             </button>
           </div>
           {activeTiles.length > 0 ? (
@@ -330,7 +348,7 @@ function CockpitCustomizerModal({
                     type="button"
                     className="ck-ord-btn"
                     disabled={idx === 0}
-                    aria-label={`${item.title} nach links`}
+                    aria-label={l(`${item.title} nach links`, `Move ${item.title} left`, `Déplacer ${item.title} à gauche`)}
                     onClick={() => onChange(moveCockpitItem(activeIds, item.id, -1))}
                   >
                     ←
@@ -339,7 +357,7 @@ function CockpitCustomizerModal({
                     type="button"
                     className="ck-ord-btn"
                     disabled={idx === activeTiles.length - 1}
-                    aria-label={`${item.title} nach rechts`}
+                    aria-label={l(`${item.title} nach rechts`, `Move ${item.title} right`, `Déplacer ${item.title} à droite`)}
                     onClick={() => onChange(moveCockpitItem(activeIds, item.id, 1))}
                   >
                     →
@@ -347,7 +365,7 @@ function CockpitCustomizerModal({
                   <button
                     type="button"
                     className="ck-ord-btn del"
-                    aria-label={`${item.title} entfernen`}
+                    aria-label={l(`${item.title} entfernen`, `Remove ${item.title}`, `Retirer ${item.title}`)}
                     onClick={() => onChange(toggleCockpitItem(activeIds, item.id))}
                   >
                     <IconClose size={12} />
@@ -357,13 +375,13 @@ function CockpitCustomizerModal({
             </div>
           ) : (
             <p className="muted small" style={{ margin: 0 }}>
-              Noch nichts angeheftet – wähle unten Extra-Apps, Fächer, Skills oder Tools aus.
+              {l('Noch nichts angeheftet – wähle unten Extra-Apps, Fächer, Skills oder Tools aus.', 'Nothing pinned yet – select Extra Apps, Courses, Skills or Tools below.', 'Rien d’épinglé – choisissez ci-dessous.')}
             </p>
           )}
         </div>
 
         <div className="ck-section">
-          <b>1-Klick-Vorlage laden</b>
+          <b>{l('1-Klick-Vorlage laden', 'Load 1-click preset', 'Charger un modèle')}</b>
           <div className="ck-presets">
             {LEARNER_DOMAINS.map((dom) => (
               <button
@@ -387,21 +405,21 @@ function CockpitCustomizerModal({
                 className="input sm"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="App, Tool, Fach oder Skill suchen …"
-                aria-label="Schnellstart durchsuchen"
+                placeholder={l('App, Tool, Fach oder Skill suchen …', 'Search app, tool, course or skill …', 'Chercher app, outil, cours …')}
+                aria-label={l('Schnellstart durchsuchen', 'Search Quick Launch', 'Chercher dans l’accès rapide')}
               />
             </div>
-            <div className="seg compact" role="tablist" aria-label="Kategorie">
-              {PICK_TABS.map((t) => (
+            <div className="seg compact" role="tablist" aria-label={l('Kategorie', 'Category', 'Catégorie')}>
+              {pickTabs.map((pt) => (
                 <button
-                  key={t.id}
+                  key={pt.id}
                   type="button"
                   role="tab"
-                  aria-selected={cat === t.id}
-                  className={cat === t.id ? 'on' : ''}
-                  onClick={() => setCat(t.id)}
+                  aria-selected={cat === pt.id}
+                  className={cat === pt.id ? 'on' : ''}
+                  onClick={() => setCat(pt.id)}
                 >
-                  {t.label}
+                  {pt.label}
                 </button>
               ))}
             </div>
@@ -434,7 +452,7 @@ function CockpitCustomizerModal({
             })}
             {filtered.length === 0 && (
               <p className="muted small" style={{ margin: '8px 0' }}>
-                Kein passender Eintrag für „{query}“.
+                {l(`Kein passender Eintrag für „${query}“.`, `No matching item for “${query}”.`, `Aucun élément pour « ${query} ».`)}
               </p>
             )}
           </div>

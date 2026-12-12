@@ -21,6 +21,7 @@ import type { PdfAnnotationDoc } from './pdfAnnotations';
 import type { CourseNote } from './courseNotes';
 import type { FocusProfileId } from './focusProfiles';
 import type { UiLang } from './i18n';
+import type { CoverIcon } from './look';
 import type { LearnerDomain } from './learnerBlueprints';
 import type { HomeWidgetId } from './homeLayout';
 
@@ -235,6 +236,8 @@ export type Course = {
   pinned?: boolean;
   archived?: boolean;
   archiveSummary?: CourseArchiveSummary;
+  color?: number;
+  icon?: CoverIcon;
 };
 export type Workspace = { id: string; name: string; slug: string };
 export type Review = { deckId: string; cardId: string; at: number; rating: Rating };
@@ -308,14 +311,28 @@ export type Game = {
 };
 
 export type UserProfile = 'uni' | 'school' | 'work' | 'self';
-export type Palette = 'bunt' | 'ozean' | 'sonne' | 'beere' | 'klassisch';
+export type Palette = 'ozean' | 'indigo' | 'wald' | 'sonne' | 'beere' | 'graphit' | 'bunt' | 'klassisch';
+export type ExperienceMode = 'playful' | 'balanced' | 'calm';
+export type AiStyle = 'balanced' | 'compact' | 'visual' | 'academic';
 export type Settings = {
   provider: Provider;
   model: string;
   baseUrl: string;
   setupDone: boolean;
+  /** Optional learner first name for greetings & tutor personalization. */
+  displayName?: string;
   /** Learner role picked during onboarding (uni, school, work, self). */
   profile?: UserProfile;
+  /** Gamification & animation mood: playful, balanced, or calm & focus. */
+  experienceMode?: ExperienceMode;
+  /** System-wide AI explanation preference. */
+  aiStyle?: AiStyle;
+  /** Optional personal interests / example domains used by AI explanations. */
+  aiInterests?: string;
+  /** Optional custom instruction appended to AI system prompts. */
+  aiCustomPrompt?: string;
+  /** Automatically read aloud flashcard fronts/answers during card sessions. */
+  autoSpeakCards?: boolean;
   /** Tools Hub visibility preset ('all' | 'school' | 'uni_stem' | 'languages' | 'minimal'). */
   focusProfile?: FocusProfileId;
   /** Selected learner subject domains powering the adaptive Dashboard Cockpit & mission recommendations. */
@@ -518,7 +535,9 @@ const defaultSettings = (): Settings => ({
   claudeBatch: true,
   animations: true,
   theme: 'system',
-  palette: 'bunt',
+  palette: 'ozean',
+  experienceMode: 'playful',
+  aiStyle: 'balanced',
   newPerDay: DEFAULT_NEW_PER_DAY,
   fsrs: true,
   retention: 0.9,
@@ -582,11 +601,17 @@ function sampleData(): Data {
 
 /** Models that turned out unusable are replaced by their successor. */
 const RETIRED_MODELS: Record<string, string> = { 'nvidia/nemotron-3-ultra-550b-a55b:free': 'nvidia/nemotron-3.5-super-vl:free' };
-const migrateSettings = (s: Settings): Settings => ({
-  ...s,
-  model: RETIRED_MODELS[s.model] ?? s.model,
-  chatModel: RETIRED_MODELS[s.chatModel] ?? s.chatModel,
-});
+const migrateSettings = (s: Settings): Settings => {
+  const mode = s.experienceMode === 'calm' ? 'calm' : 'playful';
+  const migratedFromBalanced = s.experienceMode === 'balanced';
+  return {
+    ...s,
+    experienceMode: mode,
+    ...(migratedFromBalanced || !s.experienceMode ? { animations: true, pipTips: true } : {}),
+    model: RETIRED_MODELS[s.model] ?? s.model,
+    chatModel: RETIRED_MODELS[s.chatModel] ?? s.chatModel,
+  };
+};
 
 /** Brings older saved data up to date. */
 export function normalize(raw: unknown): Data | null {
@@ -992,6 +1017,24 @@ export function updateDeck(id: string, patch: Partial<Deck> | ((d: Deck) => Part
 }
 export function togglePinCourse(id: string) {
   update((d) => ({ ...d, courses: d.courses.map((c) => (c.id === id ? { ...c, pinned: c.pinned ? undefined : true } : c)) }));
+}
+export function updateCourseStyle(id: string, patch: { color?: number; icon?: CoverIcon }) {
+  update((d) => ({
+    ...d,
+    courses: d.courses.map((c) => {
+      if (c.id !== id) return c;
+      const next = { ...c };
+      if ('color' in patch) {
+        if (patch.color && patch.color >= 1 && patch.color <= 6) next.color = patch.color;
+        else delete next.color;
+      }
+      if ('icon' in patch) {
+        if (patch.icon) next.icon = patch.icon;
+        else delete next.icon;
+      }
+      return next;
+    }),
+  }));
 }
 export function toggleArchiveCourse(id: string, summary?: CourseArchiveSummary) {
   update((d) => ({

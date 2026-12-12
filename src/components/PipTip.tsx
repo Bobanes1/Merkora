@@ -15,7 +15,7 @@ const load = (): TipMemory => {
 
 /** Pip with a short tip for the area you are in – a moment after you arrive, at most once a day per area. */
 export function PipTip({ area }: { area: string }) {
-  const on = useStore((s) => s.data.settings.pipTips !== false && s.data.settings.setupDone && !!s.data.settings.tourDone);
+  const on = useStore((s) => s.data.settings.pipTips !== false && s.data.settings.experienceMode !== 'calm' && s.data.settings.setupDone && !!s.data.settings.tourDone);
   const [tip, setTip] = useState<string | null>(null);
   useEffect(() => {
     setTip(null);

@@ -80,7 +80,7 @@ function daysUntil(dateIso: string): string {
 /** „Skills“: Active learning by doing with offline Starter Skills + AI Lecture-to-Skill path builder. */
 export default function Skills() {
   const data = useData();
-  const { t } = useT();
+  const { t, l } = useT();
   const navigate = useNavigate();
   const skills = data.skills ?? [];
   const st = data.settings;
@@ -276,16 +276,16 @@ export default function Skills() {
   const hasBuilderOpts = Boolean(linkedCourseId || targetDate || material.trim());
 
   const pipSay = topic.trim()
-    ? `Klingt spannend – soll ich dir einen Lernpfad zu „${topic.trim()}“ bauen?`
+    ? l(`Klingt spannend – soll ich dir einen Lernpfad zu „${topic.trim()}“ bauen?`, `Sounds exciting – should I build a learning path for “${topic.trim()}”?`, `Intéressant – voulez-vous un parcours pour « ${topic.trim()} » ?`)
     : mainTab === 'mine'
       ? todayDoneTotal > 0
-        ? `Heute schon ${todayDoneTotal} ${todayDoneTotal === 1 ? 'Aufgabe' : 'Aufgaben'} gelöst – weiter so!`
+        ? l(`Heute schon ${todayDoneTotal} ${todayDoneTotal === 1 ? 'Aufgabe' : 'Aufgaben'} gelöst – weiter so!`, `${todayDoneTotal} ${todayDoneTotal === 1 ? 'task' : 'tasks'} solved today – keep going!`, `${todayDoneTotal} exercice(s) réussi(s) aujourd’hui !`)
         : bestStreak >= 2
-          ? `${bestStreak} Tage am Stück drangeblieben – stark!`
-          : 'Schön dich zu sehen! Wähle einen Skill oder entdecke etwas Neues.'
+          ? l(`${bestStreak} Tage am Stück drangeblieben – stark!`, `${bestStreak} days in a row – great consistency!`, `${bestStreak} jours consécutifs !`)
+          : l('Schön dich zu sehen! Wähle einen Skill oder entdecke etwas Neues.', 'Good to see you! Pick a skill or explore something new.', 'Ravi de vous revoir ! Choisissez ou explorez une compétence.')
       : aiOk
-        ? 'Erstelle deinen Lernpfad aus Vorlesungsfolien oder probiere einen Starter-Skill.'
-        : 'Such dir einen Offline-Starter-Skill aus – jeder hat sein eigenes Thema & Labor!';
+        ? l('Erstelle deinen Lernpfad aus Vorlesungsfolien oder probiere einen Starter-Skill.', 'Create a learning path from your slides or try a starter skill.', 'Créez votre parcours depuis vos cours ou essayez un starter.')
+        : l('Such dir einen Offline-Starter-Skill aus – jeder hat sein eigenes Thema & Labor!', 'Pick an offline starter skill – each comes with its own topic & lab!', 'Choisissez un starter hors ligne avec son propre laboratoire !');
 
   const starterFull = STARTER_SKILLS.filter(
     (s) => !s.mini && (starterFilter === 'all' || starterCategoryOf(s.id) === starterFilter),
@@ -319,16 +319,16 @@ export default function Skills() {
       <div className="sk-studio-head">
         <div className="sk-studio-head-copy">
           <span className="sk-studio-eyebrow">
-            <IconSparkle size={12} /> KI-Lernpfad-Planer
+            <IconSparkle size={12} /> {l('KI-Lernpfad-Planer', 'AI Learning Path Builder', 'Planificateur de parcours IA')}
           </span>
-          <h2>Eigenen Skill erstellen</h2>
+          <h2>{l('Eigenen Skill erstellen', 'Create custom skill', 'Créer une compétence')}</h2>
           <p className="muted small" style={{ margin: 0 }}>
-            Gib ein Thema ein oder ziehe deine Vorlesungsfolien direkt hinein.
+            {l('Gib ein Thema ein oder ziehe deine Vorlesungsfolien direkt hinein.', 'Enter a topic or drag and drop your lecture slides directly.', 'Entrez un sujet ou glissez vos supports de cours.')}
           </p>
         </div>
         {!aiOk && (
           <Link to="/settings#ki" className="sk-studio-key-pill">
-            <IconKey size={13} /> API-Key einrichten ›
+            <IconKey size={13} /> {l('API-Key einrichten ›', 'Set up API key ›', 'Configurer clé API ›')}
           </Link>
         )}
       </div>
@@ -342,18 +342,18 @@ export default function Skills() {
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && start()}
-            placeholder="Was möchtest du meistern? z. B. Lineare Algebra, BGB AT, Python …"
-            aria-label="Thema"
+            placeholder={l('Was möchtest du meistern? z. B. Lineare Algebra, BGB AT, Python …', 'What do you want to master? e.g. Linear Algebra, Python, Spanish …', 'Que souhaitez-vous maîtriser ? ex. Algèbre, Python …')}
+            aria-label={l('Thema', 'Topic', 'Sujet')}
           />
           <button type="button" className="sk-composer-go" onClick={start} disabled={!topic.trim() || !aiOk}>
-            <IconSparkle size={14} /> Planen
+            <IconSparkle size={14} /> {l('Planen', 'Plan', 'Planifier')}
           </button>
         </div>
 
         <div className="sk-composer-rail">
           <div className="sk-composer-tools">
-            <label className="sk-composer-tool" title="Vorlesungsfolien, PDF oder Word anhängen">
-              <IconUpload size={13} /> Folien / PDF
+            <label className="sk-composer-tool" title={l('Vorlesungsfolien, PDF oder Word anhängen', 'Attach slides, PDF or Word', 'Joindre diapos, PDF ou Word')}>
+              <IconUpload size={13} /> {l('Folien / PDF', 'Slides / PDF', 'Supports / PDF')}
               <input type="file" multiple accept={MATERIAL_ACCEPT} hidden onChange={(e) => void onFiles(e.target.files)} />
             </label>
             <button
@@ -361,9 +361,9 @@ export default function Skills() {
               className={`sk-composer-tool${folderPickerOpen ? ' on' : ''}`}
               aria-expanded={folderPickerOpen}
               onClick={() => setFolderPickerOpen((o) => !o)}
-              title="Material direkt aus einem Modul-Materialordner auswählen"
+              title={l('Material direkt aus einem Modul-Materialordner auswählen', 'Pick materials directly from a course folder', 'Choisir depuis un dossier de cours')}
             >
-              <IconFolder size={13} /> Aus Materialordner
+              <IconFolder size={13} /> {l('Aus Materialordner', 'From Materials', 'Depuis les supports')}
             </button>
             <button
               type="button"
@@ -371,14 +371,14 @@ export default function Skills() {
               aria-expanded={builderOptsOpen}
               onClick={() => setBuilderOptsOpen((o) => !o)}
             >
-              <IconEdit size={13} /> Optionen
+              <IconEdit size={13} /> {l('Optionen', 'Options', 'Options')}
               {activeOptCount > 0 && <span className="sk-opts-badge">{activeOptCount}</span>}
             </button>
           </div>
           {dropOver ? (
-            <span className="sk-drop-active">Dateien hier loslassen …</span>
+            <span className="sk-drop-active">{l('Dateien hier loslassen …', 'Drop files here …', 'Déposez ici …')}</span>
           ) : (
-            <span className="muted small sk-drop-hint">PDF / Folien per Drag &amp; Drop</span>
+            <span className="muted small sk-drop-hint">{l('PDF / Folien per Drag & Drop', 'Drag & drop PDF / slides', 'Glisser-déposer PDF')}</span>
           )}
         </div>
       </div>
@@ -536,7 +536,7 @@ export default function Skills() {
         </div>
       ) : (
         <div className="sk-studio-preview-row">
-          <span className="muted small">Zum Ausprobieren:</span>
+          <span className="muted small">{l('Zum Ausprobieren:', 'Try an example:', 'Exemples :')}</span>
           {['Lineare Algebra', 'BGB AT', 'Zellbiologie', 'Machine Learning'].map((sample) => (
             <button
               key={sample}
@@ -557,25 +557,41 @@ export default function Skills() {
       <div className="sk-showcase-head">
         <div>
           <div className="sk-starter-title-row">
-            <h2>Sofort starten – kostenlos &amp; offline</h2>
-            <span className="sk-free-pill">Ohne API-Key</span>
+            <h2>{l('Sofort starten – kostenlos & offline', 'Start now – free & offline', 'Commencer gratuitement hors ligne')}</h2>
+            <span className="sk-free-pill">{l('Ohne API-Key', 'No API key', 'Sans clé API')}</span>
           </div>
           <p className="muted small" style={{ margin: '2px 0 0' }}>
-            Kuratierte Lernpfade mit eigenem Symbol, interaktiven Laboren, Code-Tests und Grafiken.
+            {l(
+              'Kuratierte Lernpfade mit eigenem Symbol, interaktiven Laboren, Code-Tests und Grafiken.',
+              'Curated paths with interactive labs, coding exercises and rich visuals.',
+              'Parcours avec labos interactifs, code et visuels.',
+            )}
           </p>
         </div>
-        <div className="sk-showcase-cats" role="group" aria-label="Starter-Skills filtern">
-          {(['all', 'tech', 'mint', 'languages', 'knowledge'] as const).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`tag${starterFilter === cat ? ' on' : ''}`}
-              aria-pressed={starterFilter === cat}
-              onClick={() => setStarterFilter(cat)}
-            >
-              {STARTER_GROUP_LABELS[cat]}
-            </button>
-          ))}
+        <div className="sk-showcase-cats" role="group" aria-label={l('Starter-Skills filtern', 'Filter starter skills', 'Filtrer les starters')}>
+          {(['all', 'tech', 'mint', 'languages', 'knowledge'] as const).map((cat) => {
+            const catLbl =
+              cat === 'all'
+                ? l('Alle', 'All', 'Tous')
+                : cat === 'tech'
+                  ? l('Tech & Code', 'Tech & Code', 'Tech & Code')
+                  : cat === 'mint'
+                    ? l('MINT', 'STEM', 'Sciences')
+                    : cat === 'languages'
+                      ? l('Sprachen', 'Languages', 'Langues')
+                      : l('Wissen & Praxis', 'Knowledge & Practice', 'Savoir & Pratique');
+            return (
+              <button
+                key={cat}
+                type="button"
+                className={`tag${starterFilter === cat ? ' on' : ''}`}
+                aria-pressed={starterFilter === cat}
+                onClick={() => setStarterFilter(cat)}
+              >
+                {catLbl || STARTER_GROUP_LABELS[cat]}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -605,7 +621,7 @@ export default function Skills() {
                 </div>
                 <div className="sk-showcase-card-foot">
                   <span className="sk-mini-tag">{meta.highlights[0]}</span>
-                  <span className="sk-mini-showcase-cta">{added ? 'Öffnen ›' : 'Los geht\u2019s ›'}</span>
+                  <span className="sk-mini-showcase-cta">{added ? l('Öffnen ›', 'Open ›', 'Ouvrir ›') : l('Los geht\u2019s ›', 'Start ›', 'C’est parti ›')}</span>
                 </div>
               </button>
             );
@@ -616,7 +632,7 @@ export default function Skills() {
       {starterMini.length > 0 && (
         <div className="sk-mini-showcase-wrap">
           <div className="sk-group-head">
-            <h3>15-Minuten Mini-Abenteuer</h3>
+            <h3>{l('15-Minuten Mini-Abenteuer', '15-Minute Mini Quests', 'Mini-défis 15 min')}</h3>
             <span className="sk-group-count">{starterMini.length}</span>
           </div>
           <div className="sk-mini-showcase-grid">
@@ -639,7 +655,7 @@ export default function Skills() {
                     </div>
                     <small className="muted">{meta.desc}</small>
                   </div>
-                  <span className="sk-mini-showcase-cta">{added ? 'Öffnen ›' : 'Los ›'}</span>
+                  <span className="sk-mini-showcase-cta">{added ? l('Öffnen ›', 'Open ›', 'Ouvrir ›') : l('Los ›', 'Go ›', 'Go ›')}</span>
                 </button>
               );
             })}
@@ -671,14 +687,18 @@ export default function Skills() {
           <div className="sk-head-copy">
             <h1>{t('nav.skills')}</h1>
             <p className="muted small" style={{ margin: 0 }}>
-              Aktiv lernen statt nur lesen: mit Aufgaben, Laboren, Code und deinen eigenen Vorlesungsfolien.
+              {l(
+                'Aktiv lernen statt nur lesen: mit Aufgaben, Laboren, Code und deinen eigenen Vorlesungsfolien.',
+                'Learn by doing: interactive tasks, labs, code and your own course materials.',
+                'Apprenez par la pratique : exercices, labos, code et vos propres supports.',
+              )}
             </p>
             <span className="skills-pip-bubble">{pipSay}</span>
           </div>
         </div>
 
         <div className="sk-head-right">
-          <div className="sk-tabs" role="tablist" aria-label="Skills-Bereich">
+          <div className="sk-tabs" role="tablist" aria-label={l('Skills-Bereich', 'Skills section', 'Section compétences')}>
             <button
               type="button"
               role="tab"
@@ -686,7 +706,7 @@ export default function Skills() {
               className={mainTab === 'mine' ? 'sk-tab active' : 'sk-tab'}
               onClick={() => setMainTab('mine')}
             >
-              Meine Skills
+              {l('Meine Skills', 'My Skills', 'Mes compétences')}
               {skills.length > 0 && <span className="sk-tab-count">{skills.length}</span>}
             </button>
             <button
@@ -696,11 +716,11 @@ export default function Skills() {
               className={mainTab === 'discover' ? 'sk-tab active' : 'sk-tab'}
               onClick={() => setMainTab('discover')}
             >
-              <IconSparkle size={14} /> Entdecken &amp; Neu
+              <IconSparkle size={14} /> {l('Entdecken & Neu', 'Discover & New', 'Découvrir')}
             </button>
           </div>
-          <label className="btn ghost sm sk-import-btn" style={{ cursor: 'pointer' }} title="Geteiltes Skill-Paket (.merkora-skill) importieren">
-            <IconUpload size={14} /> Importieren
+          <label className="btn ghost sm sk-import-btn" style={{ cursor: 'pointer' }} title={l('Geteiltes Skill-Paket (.merkora-skill) importieren', 'Import shared skill (.merkora-skill)', 'Importer un skill (.merkora-skill)')}>
+            <IconUpload size={14} /> {t('act.import')}
             <input
               type="file"
               accept=".merkora-skill,.json"
@@ -766,13 +786,17 @@ export default function Skills() {
           {skills.length === 0 ? (
             <section className="panel sk-empty">
               <SkillEmblem emblem={SKILL_EMBLEMS.compass} size={54} />
-              <h2>Noch keine eigenen Skills</h2>
+              <h2>{l('Noch keine eigenen Skills', 'No custom skills yet', 'Aucune compétence encore')}</h2>
               <p className="muted">
-                Starte direkt einen kostenlosen Offline-Starter-Skill (ohne API-Key) oder plane mit Pip deinen eigenen Lernpfad aus Skripten &amp; Folien.
+                {l(
+                  'Starte direkt einen kostenlosen Offline-Starter-Skill (ohne API-Key) oder plane mit Pip deinen eigenen Lernpfad aus Skripten & Folien.',
+                  'Start a free offline starter skill right away (no API key needed) or plan a custom path from your slides.',
+                  'Démarrez une compétence hors ligne gratuite ou créez votre parcours avec l’IA.',
+                )}
               </p>
               <div className="row-gap">
                 <button type="button" className="btn primary" onClick={() => setMainTab('discover')}>
-                  <IconSparkle size={15} /> Zu Starter-Skills &amp; Lernpfad-Planer
+                  <IconSparkle size={15} /> {l('Zu Starter-Skills & Lernpfad-Planer', 'Explore Starter Skills & Planner', 'Découvrir les compétences')}
                 </button>
               </div>
             </section>
@@ -785,8 +809,8 @@ export default function Skills() {
                   <input
                     value={myQuery}
                     onChange={(e) => setMyQuery(e.target.value)}
-                    placeholder="Meine Skills durchsuchen …"
-                    aria-label="Meine Skills durchsuchen"
+                    placeholder={l('Meine Skills durchsuchen …', 'Search my skills …', 'Rechercher …')}
+                    aria-label={l('Meine Skills durchsuchen', 'Search my skills', 'Rechercher')}
                   />
                   {myQuery && (
                     <button type="button" className="icon-btn sm" aria-label="Suche leeren" onClick={() => setMyQuery('')}>
@@ -797,9 +821,9 @@ export default function Skills() {
 
                 <div className="sk-filter-chips">
                   {([
-                    ['all', 'Alle'],
-                    ['active', 'Aktiv'],
-                    ['done', 'Abgeschlossen'],
+                    ['all', l('Alle', 'All', 'Tous')],
+                    ['active', l('Aktiv', 'Active', 'Actifs')],
+                    ['done', l('Abgeschlossen', 'Completed', 'Terminés')],
                   ] as [SkillStatusFilter, string][]).map(([id, label]) => (
                     <button key={id} type="button" className={`tag${myStatus === id ? ' on' : ''}`} onClick={() => setMyStatus(id)}>
                       {label}
@@ -813,7 +837,7 @@ export default function Skills() {
                         className={`tag${courseFilter === '' ? ' on' : ''}`}
                         onClick={() => setCourseFilter('')}
                       >
-                        Alle Fächer
+                        {l('Alle Fächer', 'All courses', 'Tous les cours')}
                       </button>
                       {linkedCourses.map((c) => (
                         <button
@@ -830,22 +854,22 @@ export default function Skills() {
                 </div>
 
                 <div className="sk-filter-right">
-                  {todayDoneTotal > 0 && <span className="sk-kpi-pill">Heute: {todayDoneTotal}</span>}
+                  {todayDoneTotal > 0 && <span className="sk-kpi-pill">{l('Heute:', 'Today:', 'Auj. :')} {todayDoneTotal}</span>}
                   {bestStreak >= 2 && (
                     <span className="sk-kpi-pill streak">
-                      <IconFlame size={12} /> {bestStreak} T.
+                      <IconFlame size={12} /> {bestStreak} {l('T.', 'd', 'j')}
                     </span>
                   )}
                   {skills.length >= 2 && (
                     <SelectMenu
                       compact
                       className="sk-sort-select"
-                      ariaLabel="Skills sortieren"
+                      ariaLabel={l('Skills sortieren', 'Sort skills', 'Trier')}
                       value={sortBy}
                       options={[
-                        { value: 'recent', label: 'Zuletzt gelernt' },
-                        { value: 'progress', label: 'Fortschritt' },
-                        { value: 'due', label: 'Nächster Termin' },
+                        { value: 'recent', label: l('Zuletzt gelernt', 'Recently studied', 'Récents') },
+                        { value: 'progress', label: l('Fortschritt', 'Progress', 'Progrès') },
+                        { value: 'due', label: l('Nächster Termin', 'Target date', 'Échéance') },
                         { value: 'title', label: 'A–Z' },
                       ]}
                       onChange={(v) => setSortBy(v as SkillSortMode)}
@@ -857,7 +881,7 @@ export default function Skills() {
               {allBig.length > 0 && (
                 <section className="sk-group">
                   <div className="sk-group-head">
-                    <h2>Deine Lernpfade</h2>
+                    <h2>{l('Deine Lernpfade', 'Your Learning Paths', 'Vos parcours')}</h2>
                     <span className="sk-group-count">
                       {big.length !== allBig.length ? `${big.length}/${allBig.length}` : allBig.length}
                     </span>

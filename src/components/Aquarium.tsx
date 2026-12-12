@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { AQUA_FACTS, AQUA_ITEMS, PIP_ACCESSORIES, aquaStats, progressOf, unlockedAccessories, unlockedBy, type AquaItem } from '../lib/aquarium';
+import { useT } from '../lib/i18n';
 import { pushToast } from '../lib/jobs';
 import { getState, setPipCustomization, subscribe, update, useStore } from '../lib/store';
 import { Mascot } from './Mascot';
@@ -194,6 +195,7 @@ function Creature({ item, locked }: { item: AquaItem; locked?: boolean }) {
 
 /** The aquarium: unlocked inhabitants swim in a tank; the others wait as silhouettes with „so schaltest du es frei“. */
 export function Aquarium({ compact = false }: { compact?: boolean }) {
+  const { l } = useT();
   const data = useStore((s) => s.data);
   const have = data.game.aquarium ?? {};
   const stats = aquaStats(data);
@@ -228,34 +230,34 @@ export function Aquarium({ compact = false }: { compact?: boolean }) {
           </button>
         ))}
         <span className="aq-sand" aria-hidden="true" />
-        {!inside.length && <p className="aq-empty">Noch leer – lerne deine erste Karte, dann zieht die erste Muschel ein.</p>}
+        {!inside.length && <p className="aq-empty">{l('Noch leer – lerne deine erste Karte, dann zieht die erste Muschel ein.', 'Empty so far – study your first card to unlock your first shell!', 'Vide pour l’instant – révisez votre première carte !')}</p>}
       </div>
       {selectedFact && (
         <div className="aq-fact-bubble" role="status">
           <span>
             <b>{selectedFact.name}:</b> {selectedFact.text}
           </span>
-          <button type="button" className="icon-btn sm" aria-label="Hinweis schließen" onClick={() => setSelectedFact(null)}>
+          <button type="button" className="icon-btn sm" aria-label={l('Hinweis schließen', 'Close note', 'Fermer')} onClick={() => setSelectedFact(null)}>
             ×
           </button>
         </div>
       )}
       {compact && (
         <span className="aq-count">
-          {inside.length} von {AQUA_ITEMS.length} Bewohnern
+          {l(`${inside.length} von ${AQUA_ITEMS.length} Bewohnern`, `${inside.length} of ${AQUA_ITEMS.length} creatures`, `${inside.length} sur ${AQUA_ITEMS.length} habitants`)}
         </span>
       )}
       {!compact && (
         <>
           <p className="muted small">
-            {inside.length} von {AQUA_ITEMS.length} Bewohnern · Tipp auf ein Tier für einen Lerntipp!
+            {l(`${inside.length} von ${AQUA_ITEMS.length} Bewohnern · Tipp auf ein Tier für einen Lerntipp!`, `${inside.length} of ${AQUA_ITEMS.length} creatures · Tap any creature for a study tip!`, `${inside.length} sur ${AQUA_ITEMS.length} habitants · Touchez pour un conseil !`)}
           </p>
           <div className="pip-customize-panel">
             <Mascot who="pip" mood="happy" size={64} />
             <div className="grow min0">
               <div className="row-gap" style={{ flexWrap: 'wrap', marginBottom: 6 }}>
                 <label className="small muted" htmlFor="pip-name-in">
-                  Begleiter-Name:
+                  {l('Begleiter-Name:', 'Companion name:', 'Nom du compagnon :')}
                 </label>
                 <input
                   id="pip-name-in"

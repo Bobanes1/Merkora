@@ -663,12 +663,18 @@ html[data-theme='dark'] .cards-popover-menu button.nav-danger {
 .course-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-  padding: 8px 0 4px;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 8px 0 6px;
   overflow-x: auto;
   scrollbar-width: none;
   border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+@media (min-width: 761px) {
+  .course-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
 }
 .course-tabs::-webkit-scrollbar {
   display: none;
@@ -677,42 +683,37 @@ html[data-theme='dark'] .cards-popover-menu button.nav-danger {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 11px 5px 6px;
+  gap: 6px;
+  padding: 6px 11px;
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  border-radius: 12px;
+  border-radius: 10px;
   transition: color 0.14s ease, background 0.14s ease;
 }
 .course-tab svg {
-  box-sizing: content-box;
   flex: none;
-  padding: 5px;
-  border-radius: 9px;
-  background: var(--nc-soft, var(--primary-soft));
-  color: var(--nc-ink, var(--primary-ink));
-  transition: background 0.15s ease, color 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+  color: currentColor;
+  opacity: 0.85;
 }
 .course-tab:hover:not(.on) {
   color: var(--ink);
-  background: color-mix(in srgb, var(--nc-soft, var(--primary-soft)) 65%, transparent);
-}
-.course-tab:hover:not(.on) svg {
-  filter: brightness(1.04);
+  background: var(--surface-2);
 }
 .course-tab.on {
-  color: var(--nc-ink, var(--primary-ink));
-  background: var(--nc-soft, var(--primary-soft));
+  color: color-mix(in srgb, var(--acc, var(--primary)) 78%, var(--ink));
+  background: color-mix(in srgb, var(--acc, var(--primary)) 13%, transparent);
+}
+:root[data-theme='dark'] .course-tab.on {
+  color: color-mix(in srgb, var(--acc, var(--primary)) 60%, #fff);
+  background: color-mix(in srgb, var(--acc, var(--primary)) 20%, transparent);
 }
 .course-tab.on svg {
-  background: linear-gradient(135deg, var(--nc, var(--primary)), color-mix(in srgb, var(--nc, var(--primary)) 70%, var(--grad-end)));
-  color: #fff;
-  box-shadow: 0 4px 10px -4px color-mix(in srgb, var(--nc, var(--primary)) 65%, transparent);
+  opacity: 1;
 }
 
 /* Compact Embedded CardsTab Toolbar & Dynamic Polish */
@@ -758,7 +759,7 @@ html[data-theme='dark'] .cards-popover-menu button.nav-danger {
 }
 .course-hub-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   align-items: stretch;
 }
@@ -766,12 +767,19 @@ html[data-theme='dark'] .cards-popover-menu button.nav-danger {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  border-top: 3px solid color-mix(in srgb, var(--mode, var(--primary)) 65%, transparent);
+  border: 1px solid var(--line);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--mode, var(--primary)) 6%, var(--white)) 0%,
+    var(--white) 86px
+  );
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
-.course-hub-col:hover {
+.course-hub-col:hover,
+.course-hub-col:focus-within {
   transform: translateY(-2px);
-  box-shadow: var(--shadow-sm);
+  border-color: color-mix(in srgb, var(--mode, var(--primary)) 45%, var(--line));
+  box-shadow: 0 14px 28px -18px color-mix(in srgb, var(--mode, var(--primary)) 60%, transparent);
 }
 .course-hub-head {
   display: flex;
@@ -823,8 +831,11 @@ html[data-theme='dark'] .cards-popover-menu button.nav-danger {
   align-items: center;
   gap: 6px;
 }
+.course-hub-hw-add .input {
+  min-width: 0;
+}
 .course-hub-date {
-  width: 130px;
+  width: 118px;
   flex-shrink: 0;
 }
 .course-hub-list {

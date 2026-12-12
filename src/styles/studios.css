@@ -1779,11 +1779,7 @@
   box-shadow: 0 0 0 2px var(--primary-soft);
 }
 
-/* Pin & Archive States */
-.course-card.pinned {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 24%, transparent);
-}
+/* Pin & Archive States (pinned courses only glow on hover like Skills) */
 .course-card.archived {
   opacity: 0.72;
   background: var(--surface-2);

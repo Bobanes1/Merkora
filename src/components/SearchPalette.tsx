@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { isPackInstalled } from '../lib/addons';
+import { useT } from '../lib/i18n';
+import { EXPERIENCE_MODES, experienceSettingsPatch } from '../lib/learnerProfile';
+import { getRecentItems, pruneRecentItems } from '../lib/recentActivity';
+import { PALETTES } from '../lib/theme';
 import { pomodoro, usePomodoro } from '../lib/pomodoro';
 import { searchAll, type SearchHit } from '../lib/search';
 import { deckUrl, dueCards, setSettings, useData, type Deck, type DeckFile } from '../lib/store';
+import { getToolMeta, toolCopy, type ToolId } from '../lib/toolsCatalog';
 import { toolWindows } from '../lib/toolWindows';
 import { notify } from '../lib/undo';
 import { FileViewer } from './FileViewer';
@@ -19,10 +24,12 @@ import {
   IconLibrary,
   IconMoon,
   IconNote,
+  IconPalette,
   IconPlay,
   IconPlus,
   IconPractice,
   IconSearch,
+  IconSettings,
   IconSidebar,
   IconSparkle,
   IconTimer,
@@ -30,18 +37,6 @@ import {
 } from './Icons';
 import { Modal } from './Modal';
 import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './StudioLogos';
-
-const GROUP: Record<SearchHit['kind'], string> = {
-  course: 'Fächer / Module',
-  deck: 'Decks',
-  homework: 'Hausaufgaben',
-  skill: 'Skills',
-  exam: 'Prüfungen',
-  todo: 'To-dos',
-  tool: 'Werkzeuge',
-  file: 'Dateien',
-  card: 'Karten',
-};
 
 const KIND_COLOR: Record<SearchHit['kind'], string> = {
   course: 'nav-c5',
@@ -92,6 +87,7 @@ export function SearchPalette({
   onToggleSidebar?: () => void;
 }) {
   const data = useData();
+  const { lang, l } = useT();
   const pomo = usePomodoro();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
@@ -105,6 +101,18 @@ export function SearchPalette({
     document.querySelector('.search-hit.on')?.scrollIntoView({ block: 'nearest' });
   }, [active]);
 
+  const groupLabels: Record<SearchHit['kind'], string> = {
+    course: l('Fächer / Module', 'Courses / Modules', 'Cours / Modules'),
+    deck: l('Decks', 'Decks', 'Paquets'),
+    homework: l('Hausaufgaben', 'Homework', 'Devoirs'),
+    skill: l('Skills', 'Skills', 'Compétences'),
+    exam: l('Prüfungen', 'Exams', 'Examens'),
+    todo: l('To-dos', 'To-dos', 'Tâches'),
+    tool: l('Werkzeuge', 'Tools', 'Outils'),
+    file: l('Dateien', 'Files', 'Fichiers'),
+    card: l('Karten', 'Cards', 'Cartes'),
+  };
+
   const quickActions = useMemo<QuickAction[]>(() => {
     const dueDecks = data.decks.filter((d) => !d.archived && dueCards(d).length > 0).sort((a, b) => dueCards(b).length - dueCards(a).length);
     const totalDue = dueDecks.reduce((n, d) => n + dueCards(d).length, 0);
@@ -112,13 +120,37 @@ export function SearchPalette({
       data.settings.theme === 'dark' ||
       (data.settings.theme !== 'light' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
     const list: QuickAction[] = [];
+
+    // 1) Recently opened items (decks, skills, courses, tools) via recentActivity.ts
+    const recentVisited = pruneRecentItems(getRecentItems(), {
+      decks: new Set(data.decks.filter((d) => !d.archived).map((d) => d.id)),
+      skills: new Set((data.skills ?? []).map((s) => s.id)),
+      courses: new Set(data.courses.filter((c) => !c.archived).map((c) => c.id)),
+    });
+    for (const r of recentVisited) {
+      list.push({
+        id: `vis-${r.kind}-${r.id}`,
+        group: l('Zuletzt geöffnet', 'Recently opened', 'Récemment ouvert'),
+        title: r.title,
+        sub: r.sub ?? l('Direkt weitermachen', 'Pick up right where you left off', 'Reprendre là où vous étiez'),
+        color: r.kind === 'skill' ? 'nav-c3' : r.kind === 'course' ? 'nav-c5' : r.kind === 'tool' ? 'nav-c6' : 'nav-c2',
+        icon:
+          r.kind === 'skill' ? <IconSparkle size={16} /> : r.kind === 'course' ? <IconFolder size={16} /> : r.kind === 'tool' ? <IconTools size={16} /> : <IconCards size={16} />,
+        run: () => navigate(r.to),
+      });
+    }
+
+    const gQuick = l('Schnellaktionen', 'Quick actions', 'Actions rapides');
+    const gNav = l('Navigation', 'Navigation', 'Navigation');
+    const gTheme = l('Design & Modus', 'Appearance & Mood', 'Apparence & Ambiance');
+
     if (totalDue > 0 && dueDecks[0]) {
       list.push({
         id: 'act-due',
-        group: 'Schnellaktionen',
-        title: `Fällige Karten lernen (${totalDue})`,
-        sub: `Startet mit „${dueDecks[0].name}“`,
-        keywords: 'lernen fällig karten session start',
+        group: gQuick,
+        title: l(`Fällige Karten lernen (${totalDue})`, `Study due cards (${totalDue})`, `Réviser cartes dues (${totalDue})`),
+        sub: l(`Startet mit „${dueDecks[0].name}“`, `Starts with “${dueDecks[0].name}”`, `Commence par « ${dueDecks[0].name} »`),
+        keywords: 'lernen fällig karten session start study due',
         color: 'nav-c2',
         icon: <IconPlay size={16} />,
         run: () => navigate(deckUrl(data, dueDecks[0], 'learn')),
@@ -127,33 +159,33 @@ export function SearchPalette({
     list.push(
       {
         id: 'act-theme',
-        group: 'Schnellaktionen',
-        title: isDarkNow ? 'Auf helles Design wechseln' : 'Auf dunkles Design wechseln',
-        sub: 'Farbschema sofort umschalten',
-        keywords: 'dark light theme farbschema dunkel hell design modus',
+        group: gQuick,
+        title: isDarkNow ? l('Auf helles Design wechseln', 'Switch to light mode', 'Passer en mode clair') : l('Auf dunkles Design wechseln', 'Switch to dark mode', 'Passer en mode sombre'),
+        sub: l('Farbschema sofort umschalten', 'Toggle light / dark theme', 'Changer le thème'),
+        keywords: 'dark light theme farbschema dunkel hell design modus sombre clair',
         color: 'nav-c6',
         icon: <IconMoon size={16} />,
         run: () => {
           const next = isDarkNow ? 'light' : 'dark';
           setSettings({ theme: next });
-          notify(next === 'dark' ? 'Dunkles Design aktiviert' : 'Helles Design aktiviert');
+          notify(next === 'dark' ? l('Dunkles Design aktiviert', 'Dark mode enabled', 'Mode sombre activé') : l('Helles Design aktiviert', 'Light mode enabled', 'Mode clair activé'));
         },
       },
       {
         id: 'act-pomo-toggle',
-        group: 'Schnellaktionen',
-        title: pomo.running ? 'Pomodoro-Timer pausieren' : 'Pomodoro-Timer starten',
-        sub: pomo.running ? 'Laufende Fokus-Phase anhalten' : '25-Minuten-Fokusrunde direkt starten',
-        keywords: 'pomodoro timer fokus start pause stopp',
+        group: gQuick,
+        title: pomo.running ? l('Pomodoro-Timer pausieren', 'Pause Pomodoro timer', 'Mettre Pomodoro en pause') : l('Pomodoro-Timer starten', 'Start Pomodoro timer', 'Démarrer Pomodoro'),
+        sub: pomo.running ? l('Laufende Fokus-Phase anhalten', 'Pause current focus block', 'Mettre en pause') : l('25-Minuten-Fokusrunde direkt starten', 'Start a 25-minute focus round', 'Lancer 25 min de focus'),
+        keywords: 'pomodoro timer fokus start pause stopp focus',
         color: 'nav-c1',
         icon: pomo.running ? <IconTimer size={16} /> : <IconPlay size={16} />,
         run: () => {
           if (pomo.running) {
             pomodoro.pause();
-            notify('Pomodoro pausiert');
+            notify(l('Pomodoro pausiert', 'Pomodoro paused', 'Pomodoro en pause'));
           } else {
             pomodoro.start();
-            notify('Pomodoro gestartet');
+            notify(l('Pomodoro gestartet', 'Pomodoro started', 'Pomodoro démarré'));
           }
         },
       },
@@ -161,10 +193,10 @@ export function SearchPalette({
         ? [
             {
               id: 'act-new-deck',
-              group: 'Schnellaktionen',
-              title: 'Neues Deck erstellen',
-              sub: 'Karteikarten-Stapel anlegen',
-              keywords: 'neu deck karteikarten erstellen',
+              group: gQuick,
+              title: l('Neues Deck erstellen', 'Create new deck', 'Créer un paquet'),
+              sub: l('Karteikarten-Stapel anlegen', 'Create a flashcard deck', 'Créer un paquet de cartes'),
+              keywords: 'neu deck karteikarten erstellen create new',
               color: 'nav-c2',
               icon: <IconPlus size={16} />,
               run: () => onNewDeck(),
@@ -175,10 +207,10 @@ export function SearchPalette({
         ? [
             {
               id: 'act-capture',
-              group: 'Schnellaktionen',
-              title: 'Schnell erfassen (Strg+Shift+N)',
-              sub: 'To-do, Karte oder Notiz direkt festhalten',
-              keywords: 'schnell erfassen capture todo notiz karte neu',
+              group: gQuick,
+              title: l('Schnell erfassen (Strg+Shift+N)', 'Quick capture (Ctrl+Shift+N)', 'Capture rapide (Ctrl+Maj+N)'),
+              sub: l('To-do, Karte oder Notiz direkt festhalten', 'Save a to-do, card or note quickly', 'Noter tâche, carte ou note'),
+              keywords: 'schnell erfassen capture todo notiz karte neu quick',
               color: 'nav-c1',
               icon: <IconPlus size={16} />,
               run: () => onQuickCapture(),
@@ -187,10 +219,10 @@ export function SearchPalette({
         : []),
       {
         id: 'act-new-skill',
-        group: 'Schnellaktionen',
-        title: 'Neuer Skill oder Offline-Starter',
-        sub: 'Lernpfad planen oder direkt üben',
-        keywords: 'neu skill lernpfad starter offline erstellen',
+        group: gQuick,
+        title: l('Neuer Skill oder Offline-Starter', 'New skill or offline starter', 'Nouvelle compétence'),
+        sub: l('Lernpfad planen oder direkt üben', 'Plan a learning path or practice right away', 'Planifier un parcours'),
+        keywords: 'neu skill lernpfad starter offline erstellen path',
         color: 'nav-c3',
         icon: <IconSparkle size={16} />,
         run: () => navigate('/skills?tab=discover'),
@@ -199,9 +231,9 @@ export function SearchPalette({
         ? [
             {
               id: 'act-sidebar',
-              group: 'Schnellaktionen',
-              title: 'Seitenleiste ein-/ausklappen (Strg+B)',
-              sub: 'Mehr Platz für Inhalte schaffen',
+              group: gQuick,
+              title: l('Seitenleiste ein-/ausklappen (Strg+B)', 'Toggle sidebar (Ctrl+B)', 'Basculer la barre (Ctrl+B)'),
+              sub: l('Mehr Platz für Inhalte schaffen', 'Make more room for content', 'Plus d’espace pour le contenu'),
               keywords: 'sidebar seitenleiste einklappen ausklappen zen',
               color: 'nav-c5',
               icon: <IconSidebar size={16} />,
@@ -210,10 +242,20 @@ export function SearchPalette({
           ]
         : []),
       {
+        id: 'act-appearance',
+        group: gQuick,
+        title: l('Aussehen, Farbwelt & Lernprofil', 'Appearance, colors & learner profile', 'Apparence, couleurs & profil'),
+        sub: l('6 Farbwelten, KI-Stil & Erlebnis-Modus anpassen', 'Customize 6 color worlds, AI style & mood', 'Personnaliser palettes et profil IA'),
+        keywords: 'aussehen farbe palette profil personalisieren appearance color style theme',
+        color: 'nav-c6',
+        icon: <IconSettings size={16} />,
+        run: () => navigate('/settings#darstellung'),
+      },
+      {
         id: 'act-shortcuts',
-        group: 'Schnellaktionen',
-        title: 'Tastenkürzel-Übersicht (?)',
-        sub: 'Alle Shortcuts in den Einstellungen ansehen',
+        group: gQuick,
+        title: l('Tastenkürzel-Übersicht (?)', 'Keyboard shortcuts (?)', 'Raccourcis clavier (?)'),
+        sub: l('Alle Shortcuts in den Einstellungen ansehen', 'View all shortcuts in Settings', 'Voir tous les raccourcis'),
         keywords: 'tastenkürzel shortcuts hilfe hotkeys cheatsheet',
         color: 'nav-c4',
         icon: <IconHelp size={16} />,
@@ -221,9 +263,9 @@ export function SearchPalette({
       },
       {
         id: 'act-home',
-        group: 'Schnellaktionen',
-        title: 'Startseite & Schnellstart-Cockpit',
-        sub: 'Zur Übersicht und den angehefteten Kacheln',
+        group: gQuick,
+        title: l('Startseite & Schnellstart-Cockpit', 'Home & Quick Launch', 'Accueil & accès rapide'),
+        sub: l('Zur Übersicht und den angehefteten Kacheln', 'Go to overview and pinned tiles', 'Aller à l’accueil'),
         keywords: 'startseite home cockpit schnellstart dashboard',
         color: 'nav-c2',
         icon: <IconHome size={16} />,
@@ -231,9 +273,9 @@ export function SearchPalette({
       },
       {
         id: 'act-clavea',
-        group: 'Schnellaktionen',
-        title: 'Clavea Studio öffnen',
-        sub: isPackInstalled('app-clavea') ? 'Klavier, Synth & DJ Deck' : 'Extra-App im Add-on Hub laden',
+        group: gQuick,
+        title: l('Clavea Studio öffnen', 'Open Clavea Studio', 'Ouvrir Clavea Studio'),
+        sub: isPackInstalled('app-clavea') ? l('Klavier, Synth & DJ Deck', 'Piano, synth & DJ deck', 'Piano, synthé & platine') : l('Extra-App im Add-on Hub laden', 'Get extra app in Add-on Hub', 'Télécharger dans Extra-Apps'),
         keywords: 'clavea klavier piano noten synth eq dj mixdeck studio',
         color: 'nav-c6',
         icon: <ClaveaLogo size={20} />,
@@ -241,9 +283,9 @@ export function SearchPalette({
       },
       {
         id: 'act-sketchcraft',
-        group: 'Schnellaktionen',
-        title: 'Sketchcraft Studio öffnen',
-        sub: isPackInstalled('app-sketchcraft') ? 'Zeichnen, Perspektive & Atelier' : 'Extra-App im Add-on Hub laden',
+        group: gQuick,
+        title: l('Sketchcraft Studio öffnen', 'Open Sketchcraft Studio', 'Ouvrir Sketchcraft Studio'),
+        sub: isPackInstalled('app-sketchcraft') ? l('Zeichnen, Perspektive & Atelier', 'Drawing, perspective & studio', 'Dessin, perspective & atelier') : l('Extra-App im Add-on Hub laden', 'Get extra app in Add-on Hub', 'Télécharger dans Extra-Apps'),
         keywords: 'sketchcraft zeichnen perspektive atelier skizze studio',
         color: 'nav-c1',
         icon: <SketchcraftLogo size={20} />,
@@ -251,19 +293,19 @@ export function SearchPalette({
       },
       {
         id: 'act-keyflow',
-        group: 'Schnellaktionen',
-        title: 'Keyflow Studio öffnen',
-        sub: isPackInstalled('app-keyflow') ? '10-Finger-Tippen, Code-Sprint & Heatmap' : 'Extra-App im Add-on Hub laden',
-        keywords: 'keyflow tippen 10-finger zehnfinger wpm code sprint tastatur',
+        group: gQuick,
+        title: l('Keyflow Studio öffnen', 'Open Keyflow Studio', 'Ouvrir Keyflow Studio'),
+        sub: isPackInstalled('app-keyflow') ? l('10-Finger-Tippen, Code-Sprint & Heatmap', 'Touch typing, code sprint & heatmap', 'Dactylographie & code sprint') : l('Extra-App im Add-on Hub laden', 'Get extra app in Add-on Hub', 'Télécharger dans Extra-Apps'),
+        keywords: 'keyflow tippen 10-finger zehnfinger wpm code sprint tastatur typing',
         color: 'nav-c2',
         icon: <KeyflowLogo size={20} />,
         run: () => navigate(isPackInstalled('app-keyflow') ? '/keyflow' : '/settings#addons'),
       },
       {
         id: 'act-chesslab',
-        group: 'Schnellaktionen',
-        title: 'ChessLab öffnen',
-        sub: isPackInstalled('app-chesslab') ? 'Schach-Taktik, Eröffnungen & KI-Trainer' : 'Extra-App im Add-on Hub laden',
+        group: gQuick,
+        title: l('ChessLab öffnen', 'Open ChessLab', 'Ouvrir ChessLab'),
+        sub: isPackInstalled('app-chesslab') ? l('Schach-Taktik, Eröffnungen & KI-Trainer', 'Chess tactics, openings & AI coach', 'Tactiques d’échecs & coach IA') : l('Extra-App im Add-on Hub laden', 'Get extra app in Add-on Hub', 'Télécharger dans Extra-Apps'),
         keywords: 'chesslab schach chess taktik puzzle eröffnung matt ki',
         color: 'nav-c3',
         icon: <ChesslabLogo size={20} />,
@@ -271,9 +313,9 @@ export function SearchPalette({
       },
       {
         id: 'act-pomo',
-        group: 'Schnellaktionen',
-        title: 'Pomodoro-Fenster öffnen',
-        sub: 'Schwebendes Fokus-Fenster',
+        group: gQuick,
+        title: l('Pomodoro-Fenster öffnen', 'Open Pomodoro window', 'Ouvrir fenêtre Pomodoro'),
+        sub: l('Schwebendes Fokus-Fenster', 'Floating focus timer window', 'Minuteur flottant'),
         keywords: 'pomodoro fenster popup',
         color: 'nav-c1',
         icon: <IconTimer size={16} />,
@@ -281,9 +323,9 @@ export function SearchPalette({
       },
       {
         id: 'act-calc',
-        group: 'Schnellaktionen',
-        title: 'Wissenschaftlicher Rechner',
-        sub: 'Schwebender Rechner & Einheiten',
+        group: gQuick,
+        title: l('Wissenschaftlicher Rechner', 'Scientific Calculator', 'Calculatrice scientifique'),
+        sub: l('Schwebender Rechner & Einheiten', 'Floating calculator & units', 'Calculatrice flottante'),
         keywords: 'rechner taschenrechner calculator',
         color: 'nav-c3',
         icon: <IconTools size={16} />,
@@ -291,39 +333,39 @@ export function SearchPalette({
       },
       {
         id: 'act-notes',
-        group: 'Schnellaktionen',
-        title: 'Notizblock & Schmierblatt',
-        sub: 'Schwebende Notizen öffnen',
-        keywords: 'notizblock schmierblatt notizen',
+        group: gQuick,
+        title: l('Notizblock & Schmierblatt', 'Scratchpad & Notes', 'Bloc-notes & brouillon'),
+        sub: l('Schwebende Notizen öffnen', 'Open floating scratchpad', 'Ouvrir les notes flottantes'),
+        keywords: 'notizblock schmierblatt notizen notes scratchpad',
         color: 'nav-c4',
         icon: <IconNote size={16} />,
         run: () => toolWindows.open('notes'),
       },
       {
         id: 'act-lib',
-        group: 'Navigation',
-        title: 'Bibliothek',
-        sub: 'Alle Fächer, Module, Ordner und Decks',
-        keywords: 'bibliothek fächer module decks',
+        group: gNav,
+        title: l('Bibliothek', 'Library', 'Bibliothèque'),
+        sub: l('Alle Fächer, Module, Ordner und Decks', 'All courses, folders and decks', 'Tous les cours et paquets'),
+        keywords: 'bibliothek fächer module decks library courses',
         color: 'nav-c5',
         icon: <IconLibrary size={16} />,
         run: () => navigate('/library'),
       },
       {
         id: 'act-hw',
-        group: 'Navigation',
-        title: 'Hausaufgaben-Studio',
-        sub: 'Alle Aufgaben, Arbeitsblätter & KI-Tutor',
-        keywords: 'hausaufgaben studio arbeitsblatt',
+        group: gNav,
+        title: l('Hausaufgaben-Studio', 'Homework Studio', 'Studio Devoirs'),
+        sub: l('Alle Aufgaben, Arbeitsblätter & KI-Tutor', 'All assignments, sheets & AI tutor', 'Devoirs & tuteur IA'),
+        keywords: 'hausaufgaben studio arbeitsblatt homework',
         color: 'nav-c4',
         icon: <IconDoc size={16} />,
         run: () => navigate('/homework'),
       },
       {
         id: 'act-skills',
-        group: 'Navigation',
-        title: 'Skills & Mini-Skills',
-        sub: 'Interaktive Lernpfade',
+        group: gNav,
+        title: l('Skills & Mini-Skills', 'Skills & Mini-Skills', 'Compétences'),
+        sub: l('Interaktive Lernpfade', 'Interactive learning paths', 'Parcours interactifs'),
         keywords: 'skills lernpfade',
         color: 'nav-c3',
         icon: <IconPractice size={16} />,
@@ -331,44 +373,60 @@ export function SearchPalette({
       },
       {
         id: 'act-exams',
-        group: 'Navigation',
-        title: 'Prüfungen & Kalender',
-        sub: 'Termine, Tagesplan und Probeprüfungen',
-        keywords: 'prüfungen kalender klausur',
+        group: gNav,
+        title: l('Prüfungen & Kalender', 'Exams & Calendar', 'Examens & Calendrier'),
+        sub: l('Termine, Tagesplan und Probeprüfungen', 'Dates, daily schedule & mock exams', 'Dates et examens blancs'),
+        keywords: 'prüfungen kalender klausur exams',
         color: 'nav-c1',
         icon: <IconCalendar size={16} />,
         run: () => navigate('/tools?tab=exams'),
       },
       {
         id: 'act-stats',
-        group: 'Navigation',
-        title: 'Statistik & Aquarium',
-        sub: 'Serie, Lernzeit und 30-Tage-Prognose',
-        keywords: 'statistik aquarium xp serie',
+        group: gNav,
+        title: l('Statistik & Aquarium', 'Statistics & Aquarium', 'Statistiques & Aquarium'),
+        sub: l('Serie, Lernzeit und 30-Tage-Prognose', 'Streak, study time & 30-day forecast', 'Série, temps et prévisions'),
+        keywords: 'statistik aquarium xp serie stats',
         color: 'nav-c5',
         icon: <IconChart size={16} />,
         run: () => navigate('/stats'),
       },
     );
-    // Add up to 3 recently touched active decks
-    const recent = [...data.decks]
-      .filter((d) => !d.archived)
-      .sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt))
-      .slice(0, 3);
-    for (const d of recent) {
-      const n = dueCards(d).length;
+
+    // Searchable palette & mood actions
+    for (const p of PALETTES) {
       list.push({
-        id: 'rec-' + d.id,
-        group: 'Zuletzt bearbeitet',
-        title: d.name,
-        sub: `${d.cards.length} Karten${n > 0 ? ` · ${n} fällig` : ''}`,
-        color: 'nav-c2',
-        icon: <IconCards size={16} />,
-        run: () => navigate(deckUrl(data, d)),
+        id: `pal-${p.id}`,
+        group: gTheme,
+        title: `${l('Farbwelt:', 'Color world:', 'Palette :')} ${p.label[lang]}`,
+        sub: p.desc[lang],
+        keywords: `farbwelt palette color theme farbe ${p.label.de} ${p.label.en} ${p.label.fr} ${p.id}`,
+        color: 'nav-c6',
+        icon: <IconPalette size={16} />,
+        run: () => {
+          setSettings({ palette: p.id });
+          notify(`${l('Farbwelt:', 'Color world:', 'Palette :')} ${p.label[lang]}`);
+        },
       });
     }
+    for (const m of EXPERIENCE_MODES) {
+      list.push({
+        id: `exp-${m.id}`,
+        group: gTheme,
+        title: `${l('Erlebnis-Modus:', 'Experience mode:', 'Ambiance :')} ${m.label[lang]}`,
+        sub: m.desc[lang],
+        keywords: `modus mood erlebnis gamification ruhig focus playful ${m.label.de} ${m.label.en} ${m.label.fr}`,
+        color: 'nav-c1',
+        icon: <IconSparkle size={16} />,
+        run: () => {
+          setSettings(experienceSettingsPatch(m.id));
+          notify(`${m.label[lang]}`);
+        },
+      });
+    }
+
     return list;
-  }, [data, pomo.running, navigate, onNewDeck, onQuickCapture, onToggleSidebar]);
+  }, [data, lang, pomo.running, navigate, onNewDeck, onQuickCapture, onToggleSidebar]);
 
   const matchedActions = useMemo(() => {
     const words = q.trim().toLocaleLowerCase('de').split(/\s+/).filter(Boolean);
@@ -444,7 +502,7 @@ export function SearchPalette({
     if (matchedActions.length > 0) {
       rows.push(
         <li key="g-cmd" className="search-group" role="presentation">
-          Befehle &amp; Aktionen
+          {l('Befehle & Aktionen', 'Commands & Actions', 'Commandes & Actions')}
         </li>,
       );
       matchedActions.forEach((a, i) => {
@@ -473,10 +531,13 @@ export function SearchPalette({
     }
     hits.forEach((h, i) => {
       const idx = matchedActions.length + i;
+      const toolTc = h.kind === 'tool' ? toolCopy(getToolMeta(h.id as ToolId), lang) : undefined;
+      const hitTitle = toolTc ? toolTc.label : h.title;
+      const hitSub = toolTc ? toolTc.desc : h.sub;
       if (i === 0 || hits[i - 1].kind !== h.kind)
         rows.push(
           <li key={'g-' + h.kind} className="search-group" role="presentation">
-            {GROUP[h.kind]}
+            {groupLabels[h.kind]}
           </li>,
         );
       rows.push(
@@ -490,10 +551,10 @@ export function SearchPalette({
             {hitIcon(h.kind)}
             <span className="search-text">
               <b>
-                <Mark text={h.title} term={term} />
+                <Mark text={hitTitle} term={term} />
               </b>
               <small className="muted">
-                {h.sub}
+                {hitSub}
                 {h.kind === 'card' && h.snippet ? ' · ' : ''}
                 {h.kind === 'card' && <Mark text={h.snippet} term={h.term} />}
               </small>
@@ -534,14 +595,14 @@ export function SearchPalette({
 
   if (viewing) return <FileViewer file={viewing.file} deck={viewing.deck} onClose={onClose} />;
   return (
-    <Modal title="Suchen & Schnellaktionen" onClose={onClose} className="search-modal">
+    <Modal title={l('Suchen & Schnellaktionen', 'Search & Quick Actions', 'Recherche & Actions')} onClose={onClose} className="search-modal">
       <div className="search-field">
         <IconSearch size={18} />
         <input
           ref={input}
           className="input"
-          placeholder="Karten, Decks, Skills, Werkzeuge oder Befehle (z. B. „Dunkel“, „Timer“) …"
-          aria-label="Suchen"
+          placeholder={l('Karten, Decks, Skills, Werkzeuge oder Befehle (z. B. „Dunkel“, „Indigo“) …', 'Search cards, decks, skills, tools or commands (e.g. “Dark”, “Indigo”) …', 'Chercher cartes, cours, compétences ou commandes …')}
+          aria-label={l('Suchen', 'Search', 'Rechercher')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -568,14 +629,14 @@ export function SearchPalette({
         />
       </div>
       {hasQuery && !matchedActions.length && !hits.length ? (
-        <p className="muted small">Nichts gefunden.</p>
+        <p className="muted small">{l('Nichts gefunden.', 'Nothing found.', 'Aucun résultat.')}</p>
       ) : (
-        <ul className="search-list" role="listbox" aria-label={hasQuery ? 'Treffer' : 'Schnellaktionen'}>
+        <ul className="search-list" role="listbox" aria-label={hasQuery ? l('Treffer', 'Results', 'Résultats') : l('Schnellaktionen', 'Quick actions', 'Actions rapides')}>
           {rows}
         </ul>
       )}
       <p className="muted small" style={{ marginTop: 8, marginBottom: 0 }}>
-        ↑ ↓ wählen · Enter öffnen · Esc schließen · durchsucht auch Tags & Hinweise
+        {l('↑ ↓ wählen · Enter öffnen · Esc schließen · durchsucht auch Tags & Hinweise', '↑ ↓ select · Enter open · Esc close · searches tags & hints too', '↑ ↓ choisir · Entrée ouvrir · Échap fermer')}
       </p>
     </Modal>
   );

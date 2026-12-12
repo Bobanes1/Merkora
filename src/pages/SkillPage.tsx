@@ -50,6 +50,8 @@ import { FloorDecor, NodeDecor, PATH_OFFSETS, PathLink, SandFloor, SwimmingFish,
 import { Mascot } from '../components/Mascot';
 import { AiProgress } from '../components/AiProgress';
 import { hasKey } from '../lib/ai';
+import { useT } from '../lib/i18n';
+import { recordRecentItem } from '../lib/recentActivity';
 import { pokeMove, type PokeMove } from '../lib/pipLines';
 import type { AiKind } from '../lib/aiTiming';
 import { PracticeSetView, type SetHost } from '../components/practice/PracticeSetView';
@@ -286,16 +288,26 @@ function tracked(skillId: string, setIn: (s: Skill) => PracticeSet | undefined, 
 export default function SkillPage() {
   const { id = '' } = useParams();
   const data = useData();
+  const { l } = useT();
   const skill = data.skills?.find((s) => s.id === id);
   useEffect(() => {
     document.title = skill ? `${skill.title} – Merkora` : 'Skills – Merkora';
-  }, [skill]);
+    if (skill) {
+      recordRecentItem({
+        kind: 'skill',
+        id: skill.id,
+        title: skill.title,
+        sub: 'Skill',
+        to: `/skills/${skill.id}`,
+      });
+    }
+  }, [skill?.id, skill?.title]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!skill)
     return (
       <div className="page">
-        <p>Diesen Skill gibt es nicht (mehr).</p>
+        <p>{l('Diesen Skill gibt es nicht (mehr).', 'This skill no longer exists.', 'Cette compétence n’existe plus.')}</p>
         <Link to="/skills" className="btn outline">
-          Zu den Skills
+          {l('Zu den Skills', 'Back to Skills', 'Retour aux compétences')}
         </Link>
       </div>
     );

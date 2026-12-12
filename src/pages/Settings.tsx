@@ -7,10 +7,15 @@ import { ConfirmModal } from '../components/Modal';
 import { PROVIDERS, detectOllama, listModels, testConnection } from '../lib/ai';
 import { clearAiUsage, monthlyAiUsage } from '../lib/aiUsage';
 import { inTauri, setGlobalShortcut } from '../lib/desktop';
-import { FOCUS_PROFILES, isToolVisible } from '../lib/focusProfiles';
+import { FOCUS_PROFILES, focusProfileCopy, isToolVisible } from '../lib/focusProfiles';
 import { UI_LANGS, useT, type I18nKey, type UiLang } from '../lib/i18n';
+import { AI_STYLES, EXPERIENCE_MODES, experienceSettingsPatch, normalizeExperienceMode } from '../lib/learnerProfile';
+import { normalizePalette, PALETTES, useResolvedTheme } from '../lib/theme';
+import { aquaStats, PIP_ACCESSORIES, unlockedAccessories } from '../lib/aquarium';
+import { HomeCustomizeModal } from '../components/HomeCustomizeModal';
+import { Mascot } from '../components/Mascot';
 import { TOOL_CATALOG } from '../lib/toolsCatalog';
-import { desktop, getState, isAndroid, isDesktop, replaceAll, resetAll, setApiKey, setChatKey, setPrivacy, setSettings, useStore, type Data, type Provider } from '../lib/store';
+import { desktop, getState, isAndroid, isDesktop, replaceAll, resetAll, setApiKey, setChatKey, setPipCustomization, setPrivacy, setSettings, useStore, type Data, type Provider } from '../lib/store';
 import { download } from '../lib/util';
 import { notify } from '../lib/undo';
 import { APP_VERSION, SECOND_MODEL, SLIDE_FIGURES } from '../config';
@@ -19,7 +24,6 @@ import { ApkUpdatePanel } from '../components/ApkUpdate';
 import { JavaSetup } from '../components/JavaSetup';
 import { BackupsPanel, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SnapshotsPanel, StreakProtectionPanel, SlideFigureSettings } from '../components/SettingsExtras';
 import { AddonsManager, LocalAiPanel } from '../components/AddonsManager';
-import { buildHomeWidgetPatch, HOME_WIDGETS, resolveHomeLayout } from '../lib/homeLayout';
 
 const AREAS = [
   { id: 'ki', label: 'KI', icon: IconSparkle, color: 'nav-c3' },
@@ -33,7 +37,8 @@ const AREAS = [
 /** Tabs for the areas (left, or on top on small windows) plus a search over all settings. */
 function SettingsNav({ tab, setTab, query, setQuery }: { tab: string; setTab: (t: string) => void; query: string; setQuery: (q: string) => void }) {
   const location = useLocation();
-  const { t } = useT();
+  const { lang, t, l } = useT();
+  const resolvedTheme = useResolvedTheme();
   // a link like /settings#lernen or /settings#shortcuts opens that tab (and scrolls if needed)
   useEffect(() => {
     const h = location.hash.slice(1);
@@ -45,12 +50,12 @@ function SettingsNav({ tab, setTab, query, setQuery }: { tab: string; setTab: (t
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.hash]);
   return (
-    <nav className="settings-nav" aria-label="Bereiche der Einstellungen">
+    <nav className="settings-nav" aria-label={l('Bereiche der Einstellungen', 'Settings sections', 'Sections des paramètres')}>
       <input
         type="search"
         className="input settings-search"
-        placeholder="Einstellung suchen …"
-        aria-label="Einstellungen durchsuchen"
+        placeholder={l('Einstellung suchen …', 'Search settings …', 'Rechercher …')}
+        aria-label={l('Einstellungen durchsuchen', 'Search settings', 'Rechercher dans les paramètres')}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
@@ -104,12 +109,23 @@ import { checkForUpdate, installUpdate, useUpdate } from '../lib/update';
 
 
 export default function Settings() {
-  const settings = useStore((s) => s.data.settings);
-  const { lang, t } = useT();
+  const fullData = useStore((s) => s.data);
+  const settings = fullData.settings;
+  const { lang, t, l } = useT();
+  const resolvedTheme = useResolvedTheme();
   const focusProfile = settings.focusProfile ?? 'all';
   const hiddenTools = settings.hiddenTools ?? [];
   const apiKey = useStore((s) => s.apiKey);
   const privacy = useStore((s) => s.privacy);
+  const [homeCustOpen, setHomeCustOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState(settings.displayName ?? '');
+  const [interestsDraft, setInterestsDraft] = useState(settings.aiInterests ?? '');
+  const [customPromptDraft, setCustomPromptDraft] = useState(settings.aiCustomPrompt ?? '');
+  const [pipNameDraft, setPipNameDraft] = useState(fullData.game.pipName ?? 'Pip');
+  useEffect(() => setNameDraft(settings.displayName ?? ''), [settings.displayName]);
+  useEffect(() => setInterestsDraft(settings.aiInterests ?? ''), [settings.aiInterests]);
+  useEffect(() => setCustomPromptDraft(settings.aiCustomPrompt ?? ''), [settings.aiCustomPrompt]);
+  useEffect(() => setPipNameDraft(fullData.game.pipName ?? 'Pip'), [fullData.game.pipName]);
   const [tab, setTab] = useState<string>(() => {
     const h = window.location.hash.slice(1);
     if (h === 'shortcuts') return 'app';
@@ -131,8 +147,8 @@ export default function Settings() {
   void usageTick;
 
   useEffect(() => {
-    document.title = 'Einstellungen – Merkora';
-  }, []);
+    document.title = `${t('set.title')} – Merkora`;
+  }, [t]);
   useEffect(() => {
     setKey(apiKey);
   }, [apiKey]);
@@ -189,30 +205,36 @@ export default function Settings() {
       <header className="page-head">
         <div className="page-title">
           <h1>{t('set.title')}</h1>
-          <p className="page-intro">Lernen, KI, Darstellung, Sync und Daten – alles, was du an Merkora anpassen kannst.</p>
+          <p className="page-intro">
+            {l(
+              'Lernen, KI, Darstellung, Sync und Daten – alles, was du an Merkora anpassen kannst.',
+              'Learning, AI, appearance, sync and data – everything you can personalize in Merkora.',
+              'Apprentissage, IA, apparence, sync et données – tout ce que vous pouvez personnaliser.',
+            )}
+          </p>
         </div>
       </header>
       <div className="settings-layout">
       <SettingsNav tab={tab} setTab={setTab} query={query} setQuery={setQuery} />
       <div className="settings-body" data-tab={query.trim() ? '' : tab}>
-      <p className="settings-nohits muted">Keine Einstellung gefunden – versuch ein anderes Wort.</p>
+      <p className="settings-nohits muted">{l('Keine Einstellung gefunden – versuch ein anderes Wort.', 'No matching setting found – try another keyword.', 'Aucun paramètre trouvé.')}</p>
       <div id="ki" className="settings-area">
-      <h2 className="settings-area-title">KI</h2>
+      <h2 className="settings-area-title">{t('set.area.ki')}</h2>
       <section className="panel">
-        <h2>{SECOND_MODEL ? 'KI für Inhalte' : 'KI'}</h2>
+        <h2>{SECOND_MODEL ? l('KI für Inhalte', 'AI for content', 'IA pour le contenu') : t('set.area.ki')}</h2>
         <p className="muted">
           {SECOND_MODEL
-            ? 'Dieses Modell erstellt Karteikarten, Zusammenfassungen, Quiz, Grafiken und den Lernpfad. Für den Chat kannst du weiter unten ein anderes Modell wählen.'
-            : 'Dieses Modell macht alles: Karteikarten, Zusammenfassungen, Quiz, Probeprüfungen, Lernpfad, Tutor-Chat und Erklärungen.'}{' '}
-          Anfragen gehen direkt von deinem Gerät an den Anbieter.{' '}
+            ? l('Dieses Modell erstellt Karteikarten, Zusammenfassungen, Quiz, Grafiken und den Lernpfad. Für den Chat kannst du weiter unten ein anderes Modell wählen.', 'This model creates cards, summaries, quizzes, diagrams and learning paths. Below you can choose a different model for chat.', 'Ce modèle génère cartes, résumés, quiz et parcours.')
+            : l('Dieses Modell macht alles: Karteikarten, Zusammenfassungen, Quiz, Probeprüfungen, Lernpfad, Tutor-Chat und Erklärungen.', 'This model handles everything: flashcards, summaries, quizzes, mock exams, learning paths and AI tutor.', 'Ce modèle gère tout : cartes, résumés, quiz, examens blancs et tuteur IA.')}{' '}
+          {l('Anfragen gehen direkt von deinem Gerät an den Anbieter.', 'Requests go directly from your device to the provider.', 'Les requêtes partent directement de votre appareil.')}{' '}
           <Link to="/forgot-password" className="small-link">
-            Wo bekomme ich einen Key?
+            {l('Wo bekomme ich einen Key?', 'Where do I get a key?', 'Où obtenir une clé ?')}
           </Link>
         </p>
         <div className="form-grid">
           <div>
             <label className="field-label" htmlFor="s-provider">
-              Anbieter
+              {l('Anbieter', 'Provider', 'Fournisseur')}
             </label>
             <select
               id="s-provider"
@@ -233,7 +255,7 @@ export default function Settings() {
           </div>
           <div>
             <label className="field-label" htmlFor="s-model">
-              Modell
+              {l('Modell', 'Model', 'Modèle')}
             </label>
             <div className="input-row">
               <input
@@ -245,7 +267,7 @@ export default function Settings() {
                 onChange={(e) => setSettings({ model: e.target.value })}
               />
               <button type="button" className="btn outline sm" onClick={loadModels} disabled={!!busy}>
-                {busy === 'models' ? '…' : 'Laden'}
+                {busy === 'models' ? '…' : l('Laden', 'Load', 'Charger')}
               </button>
             </div>
             <datalist id="model-list">
@@ -399,21 +421,25 @@ export default function Settings() {
       </div>
 
       <div id="addons" className="settings-area">
-      <h2 className="settings-area-title">Extra-Apps</h2>
+      <h2 className="settings-area-title">{t('set.area.addons')}</h2>
       <AddonsManager />
       </div>
 
       <div id="lernen" className="settings-area">
-      <h2 className="settings-area-title">Lernen</h2>
+      <h2 className="settings-area-title">{t('set.area.lernen')}</h2>
       <LearningPanel />
       <GoalSettings />
       <StreakProtectionPanel />
       <RemindersPanel />
       {isDesktop && !isAndroid && (
         <section className="panel" id="java-runtime">
-          <h2>Lokale Laufzeiten (Java)</h2>
+          <h2>{l('Lokale Laufzeiten (Java)', 'Local Runtime (Java)', 'Environnement Java local')}</h2>
           <p className="muted">
-            Für Java-Code im Code-Labor und in Programmieraufgaben – läuft direkt auf diesem PC, schnell und ohne Internet.
+            {l(
+              'Für Java-Code im Code-Labor und in Programmieraufgaben – läuft direkt auf diesem PC, schnell und ohne Internet.',
+              'Used for Java code in Code Lab and coding tasks – runs locally on your machine, fast and offline.',
+              'Pour le code Java dans le Labo – rapide et hors ligne.',
+            )}
           </p>
           <JavaSetup />
         </section>
@@ -422,21 +448,263 @@ export default function Settings() {
 
       <div id="darstellung" className="settings-area">
       <h2 className="settings-area-title">{t('set.area.darstellung')}</h2>
+
+      {/* 1. Aussehen & Farbwelt (Live-Vorschau) */}
+      <section className="panel">
+        <h2>{l('Aussehen & Farbwelt', 'Appearance & Color Worlds', 'Apparence & Palettes')}</h2>
+        <div className="seg" role="radiogroup" aria-label={l('Farbschema', 'Theme mode', 'Thème')}>
+          {(
+            [
+              ['system', l('Wie das System', 'System', 'Système')],
+              ['light', l('Hell', 'Light', 'Clair')],
+              ['dark', l('Dunkel', 'Dark', 'Sombre')],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={(settings.theme ?? 'system') === v}
+              className={`seg-btn ${(settings.theme ?? 'system') === v ? 'on' : ''}`}
+              onClick={() => setSettings({ theme: v })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <span className="field-label">{l('Farbwelt wählen', 'Color world', 'Palette de couleurs')}</span>
+        <div className="palette-grid" role="radiogroup" aria-label={l('Farbwelt', 'Color world', 'Palette')}>
+          {PALETTES.map((p) => {
+            const activePal = normalizePalette(settings.palette);
+            const on = activePal === p.id;
+            const dark = resolvedTheme === 'dark';
+            const sw = dark ? p.swatches.dark : p.swatches.light;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className={`palette-card${on ? ' on' : ''}`}
+                onClick={() => setSettings({ palette: p.id })}
+              >
+                <div className="palette-card-top">
+                  <b>{p.label[lang]}</b>
+                  <span className="palette-dots" aria-hidden="true">
+                    <i style={{ background: sw[0] }} />
+                    <i style={{ background: sw[1] }} />
+                    <i style={{ background: sw[2] }} />
+                  </span>
+                </div>
+                <div className="palette-mini" style={{ background: sw[1] }} aria-hidden="true">
+                  <span className="palette-mini-pill" style={{ background: sw[0] }} />
+                  <span className="palette-mini-bar" style={{ background: sw[2] }} />
+                </div>
+                <small>{p.desc[lang]}</small>
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ marginTop: 14 }}>
+          <label className="check-row">
+            <input type="checkbox" checked={settings.glass !== false} onChange={(e) => setSettings({ glass: e.target.checked })} />
+            <span>{l('Glas-Optik: Seitenleiste, Leisten und Fenster leicht durchscheinend.', 'Glass look: subtle translucent sidebar, bars and modals.', 'Effet verre : barre latérale et fenêtres translucides.')}</span>
+          </label>
+          <label className="check-row">
+            <input type="checkbox" checked={settings.uiSounds !== false} onChange={(e) => setSettings({ uiSounds: e.target.checked })} />
+            <span>{l('Dezente Töne beim Abhaken, bei richtigen und falschen Antworten und beim Stufen-Aufstieg.', 'Subtle UI sounds for checkmarks, answers and level-ups.', 'Sons discrets lors des réponses et validations.')}</span>
+          </label>
+          {settings.uiSounds !== false && (
+            <label className="sound-volume-row">
+              <span className="muted small">{l('Lautstärke der Töne', 'Sound volume', 'Volume des sons')}</span>
+              <input type="range" min={0.1} max={1} step={0.05} value={settings.soundVolume ?? 0.5} onChange={(e) => setSettings({ soundVolume: Number(e.target.value) })} />
+              <button type="button" className="btn ghost sm" onClick={() => playUi('right')}>
+                {l('Probehören', 'Test', 'Tester')}
+              </button>
+            </label>
+          )}
+        </div>
+      </section>
+
+      {/* 2. Dein Lern- & KI-Profil */}
+      <section className="panel">
+        <h2>{l('Dein Lern- & KI-Profil', 'Your Learning & AI Profile', 'Profil d’apprentissage & IA')}</h2>
+        <p className="muted">
+          {l(
+            'Bestimmt Ansprache, Gamification-Stimmung sowie Stil und Beispielwelt von KI-Tutor, Lektionen und Erklärungen.',
+            'Shapes how Merkora greets you, how playful the UI feels, and how the AI tutor & lessons explain concepts.',
+            'Personnalise l’accueil, l’ambiance visuelle et le style pédagogique de l’IA.',
+          )}
+        </p>
+
+        <div className="form-grid" style={{ marginBottom: 12 }}>
+          <div>
+            <label className="field-label" htmlFor="set-display-name">
+              {l('Vorname / Rufname (optional)', 'First name (optional)', 'Prénom (optionnel)')}
+            </label>
+            <input
+              id="set-display-name"
+              className="input"
+              maxLength={32}
+              placeholder={l('z. B. Jan', 'e.g. Alex', 'ex. Camille')}
+              value={nameDraft}
+              onChange={(e) => {
+                const v = e.target.value;
+                setNameDraft(v);
+                setSettings({ displayName: v.trim() || undefined });
+              }}
+            />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="set-ai-interests">
+              {l('Beispielwelt / Interessen für die KI (optional)', 'Interests / example domains for AI (optional)', 'Centres d’intérêt pour l’IA (optionnel)')}
+            </label>
+            <input
+              id="set-ai-interests"
+              className="input"
+              maxLength={120}
+              placeholder={l('z. B. Informatik, Finanzen, Musik, Sport', 'e.g. Software, Finance, Music, Sports', 'ex. Informatique, Finance, Sport')}
+              value={interestsDraft}
+              onChange={(e) => {
+                const v = e.target.value;
+                setInterestsDraft(v);
+                setSettings({ aiInterests: v.trim() || undefined });
+              }}
+            />
+          </div>
+        </div>
+
+        <span className="field-label">{l('KI-Erklärstil (gilt für Tutor, Lektionen & Erklärungen)', 'AI explanation style (Tutor, Lessons & Cards)', 'Style d’explication IA')}</span>
+        <div className="fp-grid" role="radiogroup" aria-label={l('KI-Erklärstil', 'AI explanation style', 'Style d’explication IA')} style={{ marginBottom: 14 }}>
+          {AI_STYLES.map((st) => {
+            const on = (settings.aiStyle ?? 'balanced') === st.id;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className={`fp-card${on ? ' on' : ''}`}
+                onClick={() => setSettings({ aiStyle: st.id })}
+              >
+                <b>{st.label[lang]}</b>
+                <small className="muted">{st.desc[lang]}</small>
+              </button>
+            );
+          })}
+        </div>
+
+        <label className="field-label" htmlFor="set-ai-custom">
+          {l('Eigene KI-Anweisung (optional)', 'Custom AI instruction (optional)', 'Instruction IA personnalisée (optionnel)')}
+        </label>
+        <input
+          id="set-ai-custom"
+          className="input"
+          maxLength={220}
+          placeholder={l('z. B. „Erkläre Mathe erst intuitiv, dann mit Formel.“', 'e.g. “Explain intuition first, then formal notation.”', 'ex. « Explique d’abord l’intuition puis la formule. »')}
+          value={customPromptDraft}
+          onChange={(e) => {
+            const v = e.target.value;
+            setCustomPromptDraft(v);
+            setSettings({ aiCustomPrompt: v.trim() || undefined });
+          }}
+        />
+
+        <div style={{ marginTop: 14 }}>
+          <span className="field-label">{l('Stil & Atmosphäre', 'Style & Atmosphere', 'Style & ambiance')}</span>
+          <div className="fp-grid" role="radiogroup" aria-label={l('Stil & Atmosphäre', 'Style & Atmosphere', 'Style & ambiance')} style={{ marginBottom: 10 }}>
+            {EXPERIENCE_MODES.map((m) => {
+              const on = normalizeExperienceMode(settings.experienceMode) === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  className={`fp-card${on ? ' on' : ''}`}
+                  onClick={() => setSettings(experienceSettingsPatch(m.id))}
+                >
+                  <b>{m.label[lang]}</b>
+                  <small className="muted">{m.desc[lang]}</small>
+                </button>
+              );
+            })}
+          </div>
+          {normalizeExperienceMode(settings.experienceMode) !== 'calm' && (
+            <>
+              <label className="check-row">
+                <input type="checkbox" checked={settings.animations} onChange={(e) => setSettings({ animations: e.target.checked })} />
+                <span>{l('Verspielte Effekte: Pip, Flo, Konfetti, Sterne und weiche Übergänge.', 'Playful motion: Pip, Flo, confetti, stars and smooth transitions.', 'Effets ludiques : animations et confettis.')}</span>
+              </label>
+              <label className="check-row">
+                <input type="checkbox" checked={settings.pipTips !== false} onChange={(e) => setSettings({ pipTips: e.target.checked })} />
+                <span>{l('Pip-Tipps: ab und zu ein kurzer Tipp passend zur Seite.', 'Pip tips: occasional short tip for the current page.', 'Astuces de Pip selon la page.')}</span>
+              </label>
+              <div className="pip-customize-panel" style={{ marginTop: 10 }}>
+                <Mascot who="pip" mood="happy" size={56} />
+                <div className="grow min0">
+                  <div className="row-gap" style={{ flexWrap: 'wrap', marginBottom: 6 }}>
+                    <label className="small muted" htmlFor="set-pip-name">
+                      {l('Begleiter-Name:', 'Companion name:', 'Nom du compagnon :')}
+                    </label>
+                    <input
+                      id="set-pip-name"
+                      className="input sm"
+                      style={{ maxWidth: 160 }}
+                      maxLength={24}
+                      value={pipNameDraft}
+                      placeholder="Pip"
+                      onChange={(e) => setPipNameDraft(e.target.value)}
+                      onBlur={() => setPipCustomization({ pipName: pipNameDraft.trim() || undefined })}
+                    />
+                  </div>
+                  <div className="chips">
+                    {(() => {
+                      const unlocked = unlockedAccessories(aquaStats(fullData));
+                      const activeAcc = fullData.game.pipAccessory ?? 'none';
+                      return PIP_ACCESSORIES.map((acc) => {
+                        const ok = unlocked.includes(acc.id);
+                        return (
+                          <button
+                            key={acc.id}
+                            type="button"
+                            disabled={!ok}
+                            className={`chip sm${activeAcc === acc.id ? ' on' : ''}`}
+                            title={ok ? acc.how : l(`Gesperrt: ${acc.how}`, `Locked: ${acc.how}`, `Verrouillé : ${acc.how}`)}
+                            onClick={() => setPipCustomization({ pipAccessory: acc.id })}
+                          >
+                            {acc.label}
+                            {!ok && ' 🔒'}
+                          </button>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Sprache, Fokus-Profil & Startseite */}
       <section className="panel">
         <h2>{t('set.lang')} &amp; {t('set.profile')}</h2>
         <div style={{ marginBottom: 14 }}>
           <span className="field-label">{t('set.lang')}</span>
           <div className="seg" role="radiogroup" aria-label={t('set.lang')}>
-            {UI_LANGS.map((l) => (
+            {UI_LANGS.map((ul) => (
               <button
-                key={l.id}
+                key={ul.id}
                 type="button"
                 role="radio"
-                aria-checked={lang === l.id}
-                className={`seg-btn ${lang === l.id ? 'on' : ''}`}
-                onClick={() => setSettings({ uiLang: l.id as UiLang })}
+                aria-checked={lang === ul.id}
+                className={`seg-btn ${lang === ul.id ? 'on' : ''}`}
+                onClick={() => setSettings({ uiLang: ul.id as UiLang })}
               >
-                {l.native}
+                {ul.native}
               </button>
             ))}
           </div>
@@ -445,23 +713,26 @@ export default function Settings() {
         <div>
           <span className="field-label">{t('set.profile')}</span>
           <div className="fp-grid" role="radiogroup" aria-label={t('set.profile')}>
-            {FOCUS_PROFILES.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="radio"
-                aria-checked={focusProfile === p.id}
-                className={`fp-card${focusProfile === p.id ? ' on' : ''}`}
-                onClick={() => setSettings({ focusProfile: p.id })}
-              >
-                <b>{p.label}</b>
-                <small className="muted">{p.desc}</small>
-              </button>
-            ))}
+            {FOCUS_PROFILES.map((p) => {
+              const copy = focusProfileCopy(p.id, lang);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={focusProfile === p.id}
+                  className={`fp-card${focusProfile === p.id ? ' on' : ''}`}
+                  onClick={() => setSettings({ focusProfile: p.id })}
+                >
+                  <b>{copy.label}</b>
+                  <small className="muted">{copy.desc}</small>
+                </button>
+              );
+            })}
           </div>
           <details style={{ marginTop: 10 }}>
             <summary className="small muted" style={{ cursor: 'pointer' }}>
-              Einzelne Werkzeuge ein-/ausblenden ({TOOL_CATALOG.length - hiddenTools.length} / {TOOL_CATALOG.length})
+              {l('Einzelne Werkzeuge ein-/ausblenden', 'Show / hide individual tools', 'Afficher / masquer des outils')} ({TOOL_CATALOG.length - hiddenTools.length} / {TOOL_CATALOG.length})
             </summary>
             <div className="fp-tool-list">
               {TOOL_CATALOG.map((tool) => {
@@ -481,147 +752,76 @@ export default function Settings() {
                     />
                     <span>
                       {tool.label}
-                      {!visible && !manuallyHidden ? ' (durch Profil ausgeblendet)' : ''}
+                      {!visible && !manuallyHidden ? l(' (durch Profil ausgeblendet)', ' (hidden by profile)', ' (masqué par profil)') : ''}
                     </span>
                   </label>
                 );
               })}
             </div>
           </details>
-          <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
-            <span className="field-label">Startseite &amp; Bereiche</span>
-            {(() => {
-              const { hidden } = resolveHomeLayout(settings);
-              const customized =
-                !!settings.cockpitHidden ||
-                (settings.homeHidden?.length ?? 0) > 0 ||
-                (settings.homeOrder?.length ?? 0) > 0;
-              return (
-                <>
-                  {HOME_WIDGETS.map((w) => (
-                    <label key={w.id} className="check-row small">
-                      <input
-                        type="checkbox"
-                        checked={!hidden.has(w.id)}
-                        onChange={(e) => setSettings(buildHomeWidgetPatch(settings, w.id, e.target.checked))}
-                      />
-                      <span>{w.label} auf der Startseite anzeigen</span>
-                    </label>
-                  ))}
-                  {customized && (
-                    <div>
-                      <button
-                        type="button"
-                        className="btn outline sm"
-                        onClick={() => setSettings({ homeHidden: undefined, homeOrder: undefined, cockpitHidden: false })}
-                      >
-                        Startseiten-Layout zurücksetzen
-                      </button>
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-            {settings.cockpitItems !== undefined && (
-              <div>
-                <button
-                  type="button"
-                  className="btn outline sm"
-                  onClick={() => setSettings({ cockpitItems: undefined })}
-                >
-                  Schnellstart-Kacheln zurücksetzen
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div>
+              <b>{l('Startseite & Schnellstart', 'Home & Quick Launch', 'Accueil & Accès rapide')}</b>
+              <p className="muted small" style={{ margin: '2px 0 0' }}>
+                {l('Bereiche ein-/ausblenden, per Drag & Drop ordnen oder Vorlage wählen.', 'Toggle sections, drag to reorder or pick a preset.', 'Afficher/masquer et réorganiser les sections.')}
+              </p>
+            </div>
+            <div className="row-gap">
+              <button type="button" className="btn outline sm" onClick={() => setHomeCustOpen(true)}>
+                {l('Startseite anpassen …', 'Customize Home …', 'Personnaliser l’accueil …')}
+              </button>
+              {settings.cockpitItems !== undefined && (
+                <button type="button" className="btn ghost sm" onClick={() => setSettings({ cockpitItems: undefined })}>
+                  {l('Kacheln zurücksetzen', 'Reset tiles', 'Réinitialiser')}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </section>
-      <section className="panel">
-        <h2>Farbschema und Animationen</h2>
-        <div className="seg" role="radiogroup" aria-label="Farbschema">
-          {(
-            [
-              ['system', 'Wie das System'],
-              ['light', 'Hell'],
-              ['dark', 'Dunkel'],
-            ] as const
-          ).map(([v, label]) => (
-            <button
-              key={v}
-              type="button"
-              role="radio"
-              aria-checked={(settings.theme ?? 'system') === v}
-              className={`seg-btn ${(settings.theme ?? 'system') === v ? 'on' : ''}`}
-              onClick={() => setSettings({ theme: v })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <label className="check-row">
-          <input type="checkbox" checked={settings.animations} onChange={(e) => setSettings({ animations: e.target.checked })} />
-          <span>Verspielte Effekte: Pip, Flo, Konfetti, Sterne, hüpfende Knöpfe, Karten-Drehungen und weiche Übergänge.</span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={settings.glass !== false} onChange={(e) => setSettings({ glass: e.target.checked })} />
-          <span>Glas-Optik: Seitenleiste, Leisten und Fenster leicht durchscheinend.</span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={settings.pipTips !== false} onChange={(e) => setSettings({ pipTips: e.target.checked })} />
-          <span>Pip-Tipps: ab und zu ein kurzer Tipp passend zur Seite.</span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={settings.uiSounds !== false} onChange={(e) => setSettings({ uiSounds: e.target.checked })} />
-          <span>Dezente Töne beim Abhaken, bei richtigen und falschen Antworten und beim Stufen-Aufstieg.</span>
-        </label>
-        {settings.uiSounds !== false && (
-          <label className="sound-volume-row">
-            <span className="muted small">Lautstärke der Töne</span>
-            <input type="range" min={0.1} max={1} step={0.05} value={settings.soundVolume ?? 0.5} onChange={(e) => setSettings({ soundVolume: Number(e.target.value) })} />
-            <button type="button" className="btn ghost sm" onClick={() => playUi('right')}>
-              Probehören
-            </button>
-          </label>
-        )}
-      </section>
+      {homeCustOpen && <HomeCustomizeModal onClose={() => setHomeCustOpen(false)} />}
       </div>
 
       <div id="daten" className="settings-area">
-      <h2 className="settings-area-title">Daten & Sync</h2>
+      <h2 className="settings-area-title">{t('set.area.daten')}</h2>
       <SyncPanel />
 
       <section className="panel">
-        <h2>Deine Daten</h2>
+        <h2>{l('Deine Daten', 'Your Data', 'Vos données')}</h2>
         <PrivacyText />
         <p className="muted small">
-          Dein Lernstand wird automatisch gespeichert – kurz nach jeder Änderung und spätestens alle 30 Sekunden.
-          {isDesktop && ' Zusätzlich legt die App eine Speicherdatei und jeden Tag eine Sicherungskopie (die letzten 14 Tage) an.'}
+          {l(
+            'Dein Lernstand wird automatisch gespeichert – kurz nach jeder Änderung und spätestens alle 30 Sekunden.',
+            'Your progress is saved automatically right after changes and at least every 30 seconds.',
+            'Vos progrès sont enregistrés automatiquement après chaque modification.',
+          )}
+          {isDesktop && l(' Zusätzlich legt die App eine Speicherdatei und jeden Tag eine Sicherungskopie (die letzten 14 Tage) an.', ' Additionally, daily backups for the last 14 days are stored locally.', ' Des sauvegardes quotidiennes des 14 derniers jours sont aussi conservées.')}
         </p>
         {isDesktop && !isAndroid && (
           <button type="button" className="btn ghost sm" onClick={() => desktop?.openDataFolder()}>
-            Speicherordner öffnen
+            {l('Speicherordner öffnen', 'Open data folder', 'Ouvrir le dossier')}
           </button>
         )}
         <div className="row-gap">
           <button type="button" className="btn outline" onClick={() => setManage(true)}>
-            Datenschutz-Auswahl ändern
+            {l('Datenschutz-Auswahl ändern', 'Privacy preferences', 'Préférences de confidentialité')}
           </button>
           <button
             type="button"
             className="btn outline"
             onClick={() => {
               download(`merkora-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(getState().data, null, 2));
-              notify('Sicherung heruntergeladen.');
+              notify(l('Sicherung heruntergeladen.', 'Backup downloaded.', 'Sauvegarde téléchargée.'));
             }}
           >
-            <IconDownload size={16} /> Sicherung herunterladen
+            <IconDownload size={16} /> {l('Sicherung herunterladen', 'Download backup', 'Télécharger sauvegarde')}
           </button>
           <button type="button" className="btn outline" onClick={() => fileRef.current?.click()}>
-            <IconUpload size={16} /> Sicherung laden
+            <IconUpload size={16} /> {l('Sicherung laden', 'Load backup', 'Importer sauvegarde')}
           </button>
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => importFile(e.target.files?.[0])} />
           <button type="button" className="btn danger" onClick={() => setConfirmReset(true)}>
-            Alles zurücksetzen
+            {l('Alles zurücksetzen', 'Reset everything', 'Tout réinitialiser')}
           </button>
         </div>
       </section>
@@ -636,55 +836,55 @@ export default function Settings() {
       </div>
 
       <div id="app" className="settings-area">
-      <h2 className="settings-area-title">Über die App</h2>
+      <h2 className="settings-area-title">{t('set.area.app')}</h2>
       {isAndroid ? (
         <ApkUpdatePanel />
       ) : (
         isDesktop && <UpdatePanel />
       )}
       <section className="panel">
-        <h2>Einführung</h2>
-        <p className="muted">Pip zeigt dir in vier kurzen Schritten, wie Merkora funktioniert.</p>
+        <h2>{l('Einführung', 'Onboarding Tour', 'Visite guidée')}</h2>
+        <p className="muted">{l('Pip zeigt dir in vier kurzen Schritten, wie Merkora funktioniert.', 'Pip walks you through Merkora in four quick steps.', 'Pip vous présente Merkora en quatre étapes.')}</p>
         <button type="button" className="btn outline" onClick={() => setSettings({ tourDone: false })}>
-          Einführung nochmal ansehen
+          {l('Einführung nochmal ansehen', 'Replay tour', 'Revoir la visite')}
         </button>
       </section>
       <section className="panel" id="shortcuts">
-        <h2>Tastenkürzel</h2>
+        <h2>{l('Tastenkürzel', 'Keyboard Shortcuts', 'Raccourcis clavier')}</h2>
         <p className="muted">
-          Überall in Merkora mit <kbd>?</kbd> direkt erreichbar – im Lernmodus öffnet <kbd>?</kbd> die Schnellhilfe zur Runde.
+          {l('Überall in Merkora mit', 'Available anywhere in Merkora with', 'Accessible partout avec')} <kbd>?</kbd> {l('direkt erreichbar – im Lernmodus öffnet', '– in study sessions', '– en session')} <kbd>?</kbd> {l('die Schnellhilfe zur Runde.', 'opens the quick cheat sheet.', 'ouvre l’aide rapide.')}
         </p>
         <div className="sc-groups">
           <div className="sc-group">
             <h3>Global</h3>
             <div className="shortcuts-list">
-              <kbd>Strg + K</kbd> <span>Suchen &amp; Befehle</span>
-              <kbd>/</kbd> <span>Schnellsuche öffnen</span>
-              <kbd>Strg + Shift + N</kbd> <span>Schnell erfassen</span>
+              <kbd>Strg + K</kbd> <span>{l('Suchen & Befehle', 'Search & Commands', 'Recherche & Commandes')}</span>
+              <kbd>/</kbd> <span>{l('Schnellsuche öffnen', 'Open quick search', 'Recherche rapide')}</span>
+              <kbd>Strg + Shift + N</kbd> <span>{l('Schnell erfassen', 'Quick capture', 'Capture rapide')}</span>
               <kbd>Alt + Shift + M</kbd> <span>Global Quick-Capture</span>
-              <kbd>Strg + B</kbd> <span>Seitenleiste ein-/ausklappen</span>
-              <kbd>?</kbd> <span>Tastenkürzel öffnen</span>
-              <kbd>Esc</kbd> <span>Dialog schließen</span>
+              <kbd>Strg + B</kbd> <span>{l('Seitenleiste ein-/ausklappen', 'Toggle sidebar', 'Basculer barre latérale')}</span>
+              <kbd>?</kbd> <span>{l('Tastenkürzel öffnen', 'Open shortcuts', 'Ouvrir raccourcis')}</span>
+              <kbd>Esc</kbd> <span>{l('Dialog schließen', 'Close modal', 'Fermer la fenêtre')}</span>
             </div>
           </div>
           <div className="sc-group">
-            <h3>Lernrunde</h3>
+            <h3>{l('Lernrunde', 'Study Session', 'Session d’étude')}</h3>
             <div className="shortcuts-list">
-              <kbd>Leertaste</kbd> <span>Karte umdrehen</span>
-              <kbd>1</kbd> <span>Nochmal</span>
-              <kbd>2</kbd> <span>Schwer</span>
-              <kbd>3</kbd> <span>Gut</span>
-              <kbd>4</kbd> <span>Einfach</span>
-              <kbd>Z</kbd> <span>Bewertung rückgängig</span>
-              <kbd>H</kbd> <span>Hinweis ein-/ausblenden</span>
-              <kbd>E</kbd> <span>Karte bearbeiten</span>
+              <kbd>{l('Leertaste', 'Space', 'Espace')}</kbd> <span>{l('Karte umdrehen', 'Flip card', 'Retourner carte')}</span>
+              <kbd>1</kbd> <span>{t('srs.again')}</span>
+              <kbd>2</kbd> <span>{t('srs.hard')}</span>
+              <kbd>3</kbd> <span>{t('srs.good')}</span>
+              <kbd>4</kbd> <span>{t('srs.easy')}</span>
+              <kbd>Z</kbd> <span>{l('Bewertung rückgängig', 'Undo rating', 'Annuler la note')}</span>
+              <kbd>H</kbd> <span>{l('Hinweis ein-/ausblenden', 'Toggle hint', 'Afficher/masquer l’indice')}</span>
+              <kbd>E</kbd> <span>{l('Karte bearbeiten', 'Edit card', 'Modifier la carte')}</span>
             </div>
           </div>
           <div className="sc-group">
-            <h3>Code-Labor</h3>
+            <h3>{l('Code-Labor', 'Code Lab', 'Labo Code')}</h3>
             <div className="shortcuts-list">
-              <kbd>Strg + Enter</kbd> <span>Code ausführen</span>
-              <kbd>Strg + Leertaste</kbd> <span>Vorschläge anzeigen</span>
+              <kbd>Strg + Enter</kbd> <span>{l('Code ausführen', 'Run code', 'Exécuter le code')}</span>
+              <kbd>Strg + Leertaste</kbd> <span>{l('Vorschläge anzeigen', 'Show suggestions', 'Suggestions')}</span>
             </div>
           </div>
         </div>
@@ -907,28 +1107,32 @@ function ChatModelPanel() {
 }
 /** Version and updates of the desktop app. */
 function UpdatePanel() {
+  const { l } = useT();
   const u = useUpdate();
   const busy = u.status === 'checking' || u.status === 'downloading' || u.status === 'installing';
   return (
     <section className="panel">
       <h2>Updates</h2>
       <p className="muted">
-        Merkora sucht beim Start und alle paar Stunden nach einer neuen Version und zeigt dann oben einen Hinweis. Installiert wird erst,
-        wenn du es bestätigst.
+        {l(
+          'Merkora sucht beim Start und alle paar Stunden nach einer neuen Version und zeigt dann oben einen Hinweis. Installiert wird erst, wenn du es bestätigst.',
+          'Merkora checks for updates automatically and only installs once you confirm.',
+          'Merkora vérifie les mises à jour automatiquement et installe après confirmation.',
+        )}
       </p>
       <div className="row-gap">
         <button type="button" className="btn outline" onClick={() => void checkForUpdate(true)} disabled={busy}>
-          {u.status === 'checking' ? 'Wird gesucht …' : 'Nach Updates suchen'}
+          {u.status === 'checking' ? l('Wird gesucht …', 'Checking …', 'Recherche …') : l('Nach Updates suchen', 'Check for updates', 'Vérifier les mises à jour')}
         </button>
         {u.status === 'available' && (
           <button type="button" className="btn primary" onClick={() => void installUpdate()}>
-            Version {u.version} installieren
+            {l(`Version ${u.version} installieren`, `Install version ${u.version}`, `Installer v${u.version}`)}
           </button>
         )}
       </div>
-      {u.status === 'none' && <div className="form-ok">Du hast die neueste Version ({APP_VERSION}).</div>}
-      {u.status === 'available' && <div className="form-ok">Version {u.version} ist verfügbar.</div>}
-      {(u.status === 'downloading' || u.status === 'installing') && <div className="form-ok">Update läuft – Merkora startet gleich neu.</div>}
+      {u.status === 'none' && <div className="form-ok">{l(`Du hast die neueste Version (${APP_VERSION}).`, `You are on the latest version (${APP_VERSION}).`, `Vous utilisez la dernière version (${APP_VERSION}).`)}</div>}
+      {u.status === 'available' && <div className="form-ok">{l(`Version ${u.version} ist verfügbar.`, `Version ${u.version} is available.`, `La version ${u.version} est disponible.`)}</div>}
+      {(u.status === 'downloading' || u.status === 'installing') && <div className="form-ok">{l('Update läuft – Merkora startet gleich neu.', 'Updating – Merkora will restart shortly.', 'Mise à jour en cours…')}</div>}
       {u.status === 'error' && <div className="form-error">{u.error}</div>}
     </section>
   );

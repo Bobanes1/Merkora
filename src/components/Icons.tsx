@@ -339,3 +339,11 @@ export const IconMic = mk(
     <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
   </>,
 );
+export const IconPalette = mk(
+  <>
+    <path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-2 0-3 3 0 4-1 3-2 3-5A9 9 0 0 0 12 3z" />
+    <circle cx="7.5" cy="11.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="8" r="1" fill="currentColor" stroke="none" />
+  </>,
+);

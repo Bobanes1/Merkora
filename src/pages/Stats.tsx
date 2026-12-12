@@ -18,6 +18,7 @@ import {
 import { DAY, dayKey, download, startOfDay } from '../lib/util';
 import { WeekReview } from '../components/WeekReview';
 import { analyzeChronotype } from '../lib/chronotype';
+import { useT } from '../lib/i18n';
 
 /** Small hover tooltip shared by the charts. */
 function useTip() {
@@ -44,6 +45,7 @@ const fmtDay = (t: number) => new Date(t).toLocaleDateString('de-DE', { weekday:
 
 export default function Stats() {
   const data = useData();
+  const { locale, t, l } = useT();
   const [showArchived, setShowArchived] = useState(false);
   const [hmFilter, setHmFilter] = useState<'all' | 'cards' | 'skills'>('all');
   // /stats#aquarium (from the start page or a „new inhabitant“ message) jumps to the aquarium
@@ -51,8 +53,8 @@ export default function Stats() {
     if (window.location.hash === '#aquarium') window.setTimeout(() => document.getElementById('aquarium')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
   }, []);
   useEffect(() => {
-    document.title = 'Statistik – Merkora';
-  }, []);
+    document.title = `${t('nav.stats')} – Merkora`;
+  }, [t]);
   const now = Date.now();
   const today = startOfDay(now);
   const tip = useTip();
@@ -202,57 +204,63 @@ export default function Stats() {
     <div className="page">
       <header className="page-head">
         <div className="page-title">
-          <h1>Statistik</h1>
-          <p className="page-intro">So läuft dein Lernen: gelernte Karten, Serie, Lernzeit und wie gut du deine Decks schon kannst.</p>
+          <h1>{t('nav.stats')}</h1>
+          <p className="page-intro">
+            {l(
+              'So läuft dein Lernen: gelernte Karten, Serie, Lernzeit und wie gut du deine Decks schon kannst.',
+              'How your learning is going: reviewed cards, streak, study time and deck mastery.',
+              'Vos progrès en un coup d’œil : cartes révisées, série, temps d’étude et maîtrise.',
+            )}
+          </p>
         </div>
       </header>
 
       <div className="stat-tiles">
         <div className="stat-tile">
-          <small>Lernserie</small>
+          <small>{l('Lernserie', 'Study Streak', 'Série')}</small>
           <b>{curStreak}</b>
           <span>
-            Tage in Folge{longestStreak > curStreak ? ` · Rekord: ${longestStreak}` : longestStreak > 0 ? ' · Rekord!' : ''}
+            {l('Tage in Folge', 'days in a row', 'jours de suite')}{longestStreak > curStreak ? ` · ${l('Rekord:', 'Best:', 'Record :')} ${longestStreak}` : longestStreak > 0 ? ` · ${l('Rekord!', 'Record!', 'Record !')}` : ''}
           </span>
           <div className="stat-tile-meta">
-            <span className="streak-shield-pill">🛡️ Schutz: {data.game?.streakFreezes ?? 1}/2</span>
+            <span className="streak-shield-pill">🛡️ {l('Schutz:', 'Freeze:', 'Gel :')} {data.game?.streakFreezes ?? 1}/2</span>
           </div>
         </div>
         <div className="stat-tile">
-          <small>{skillsSummary.totalSkills > 0 ? 'Lerneinheiten' : 'Wiederholungen'}</small>
+          <small>{skillsSummary.totalSkills > 0 ? l('Lerneinheiten', 'Study Units', 'Unités') : l('Wiederholungen', 'Reviews', 'Révisions')}</small>
           <b>{units30}</b>
           <span>
             {last30.length > 0 && skillTasks30 > 0
-              ? `${last30.length} Karten · ${skillTasks30} Skill-Aufgaben (30 T.)`
+              ? `${last30.length} ${l('Karten', 'cards', 'cartes')} · ${skillTasks30} ${l('Skill-Aufgaben (30 T.)', 'skill tasks (30d)', 'exercices (30 j)')}`
               : skillTasks30 > 0
-                ? 'Skill-Aufgaben (30 Tage)'
-                : 'in den letzten 30 Tagen'}
+                ? l('Skill-Aufgaben (30 Tage)', 'skill tasks (30 days)', 'exercices (30 jours)')
+                : l('in den letzten 30 Tagen', 'in the last 30 days', 'ces 30 derniers jours')}
           </span>
         </div>
         <div className="stat-tile">
-          <small>Gewusst</small>
+          <small>{l('Gewusst', 'Recall Rate', 'Réussite')}</small>
           <b>{correct30 === null ? '–' : `${correct30}%`}</b>
           <span>
             {last30.length > 0 && skillAcc.settled > 0
-              ? 'Karten & Skill-Aufgaben'
+              ? l('Karten & Skill-Aufgaben', 'Cards & Skill tasks', 'Cartes & Exercices')
               : skillAcc.settled > 0
-                ? 'Skill-Aufgaben (ohne Hilfe)'
-                : '„Gut“ oder „Einfach“ (30 Tage)'}
+                ? l('Skill-Aufgaben (ohne Hilfe)', 'Skill tasks (no hints)', 'Exercices (sans aide)')
+                : l('„Gut“ oder „Einfach“ (30 Tage)', '“Good” or “Easy” (30 days)', '« Bien » ou « Facile » (30 j)')}
           </span>
         </div>
         <div className="stat-tile">
-          <small>Lernzeit</small>
+          <small>{l('Lernzeit', 'Study Time', 'Temps d’étude')}</small>
           <b>{fmtMinutes(week.reduce((a, w) => a + w.min, 0))}</b>
-          <span>in den letzten 7 Tagen</span>
+          <span>{l('in den letzten 7 Tagen', 'in the last 7 days', 'ces 7 derniers jours')}</span>
         </div>
         <div className="stat-tile">
-          <small>Gemeistert</small>
+          <small>{l('Gemeistert', 'Mastered', 'Maîtrisées')}</small>
           <b>{counts.mastered}</b>
-          <span>von {cards.length} aktiven Karten</span>
+          <span>{l(`von ${cards.length} aktiven Karten`, `of ${cards.length} active cards`, `sur ${cards.length} cartes actives`)}</span>
           {skillsSummary.totalLessons > 0 && (
             <div className="stat-tile-meta">
               <small className="muted">
-                {skillsSummary.masteredLessons}/{skillsSummary.totalLessons} Skill-Lektionen
+                {skillsSummary.masteredLessons}/{skillsSummary.totalLessons} {l('Skill-Lektionen', 'Skill lessons', 'leçons')}
               </small>
             </div>
           )}
@@ -262,38 +270,38 @@ export default function Stats() {
       <WeekReview always />
 
       {(bestTod || bottleneckDeck || studioLogs.length > 0) && (
-        <section className="panel stats-diag-card" aria-label="Lern-Diagnose">
+        <section className="panel stats-diag-card" aria-label={l('Lern-Diagnose', 'Learning Diagnosis', 'Diagnostic')}>
           <div className="panel-head">
-            <h2>Lern-Diagnose &amp; nächster Hebel</h2>
-            <small className="muted">Automatisch aus deinen Wiederholungen &amp; Studios</small>
+            <h2>{l('Lern-Diagnose & nächster Hebel', 'Insights & Biggest Lever', 'Diagnostic & Levier')}</h2>
+            <small className="muted">{l('Automatisch aus deinen Wiederholungen & Studios', 'Calculated from your reviews & studios', 'Calculé depuis vos révisions')}</small>
           </div>
           <div className="stats-diag-grid">
             {bestTod && (
               <div className="stats-diag-item">
-                <small className="muted">Stärkste Tageszeit</small>
-                <b>{bestTod.label} ({bestTod.percent} % sicher)</b>
-                <span className="muted small">Basierend auf {bestTod.total} Wiederholungen</span>
+                <small className="muted">{l('Stärkste Tageszeit', 'Best time of day', 'Meilleur créneau')}</small>
+                <b>{bestTod.label} ({bestTod.percent} % {l('sicher', 'recall', 'réussi')})</b>
+                <span className="muted small">{l(`Basierend auf ${bestTod.total} Wiederholungen`, `Based on ${bestTod.total} reviews`, `Basé sur ${bestTod.total} révisions`)}</span>
               </div>
             )}
             {bottleneckDeck && bottleneckRow && (
               <div className="stats-diag-item">
-                <small className="muted">Größter Lernhebel</small>
+                <small className="muted">{l('Größter Lernhebel', 'Biggest opportunity', 'Priorité')}</small>
                 <b>{bottleneckDeck.name}</b>
                 <div className="row-gap" style={{ marginTop: 4 }}>
                   <span className="muted small">
-                    {bottleneckRow.mastery}% beherrscht · {bottleneckRow.due} fällig
+                    {bottleneckRow.mastery}% {l('beherrscht', 'mastered', 'maîtrisé')} · {bottleneckRow.due} {l('fällig', 'due', 'à revoir')}
                   </span>
                   <Link to={deckUrl(data, bottleneckDeck, 'learn')} className="btn primary sm">
-                    Jetzt üben
+                    {l('Jetzt üben', 'Practice now', 'Réviser')}
                   </Link>
                 </div>
               </div>
             )}
             {studioLogs.length > 0 && (
               <div className="stats-diag-item">
-                <small className="muted">Kreativ- &amp; Praxis-Studios</small>
+                <small className="muted">{l('Kreativ- & Praxis-Studios', 'Creative & Practice Studios', 'Studios pratiques')}</small>
                 <b>{studioLogs.map((s) => `${s.label.replace(' Studio', '')}: ${s.metricText}`).join(' · ')}</b>
-                <span className="muted small">Lokal aus deinen Studio-Apps erfasst</span>
+                <span className="muted small">{l('Lokal aus deinen Studio-Apps erfasst', 'Tracked locally from your Studio apps', 'Suivi local depuis vos Studios')}</span>
               </div>
             )}
           </div>
@@ -301,14 +309,14 @@ export default function Stats() {
       )}
 
       {(skillsSummary.totalSkills > 0 || studioLogs.length > 0) && (
-        <section className="panel" aria-label="Skills und Studios">
+        <section className="panel" aria-label={l('Skills und Studios', 'Skills & Studios', 'Compétences & Studios')}>
           <div className="panel-head">
             <h2>
-              <IconPractice size={18} /> Skills &amp; Praxis-Studios
+              <IconPractice size={18} /> {l('Skills & Praxis-Studios', 'Skills & Practice Studios', 'Compétences & Studios')}
             </h2>
             <small className="muted">
-              {skillsSummary.masteredLessons}/{skillsSummary.totalLessons} Lektionen · {skillsSummary.solvedTasks} Aufgaben gelöst
-              {skillsSummary.bestStreak > 0 ? ` · Top-Serie ${skillsSummary.bestStreak}T` : ''}
+              {skillsSummary.masteredLessons}/{skillsSummary.totalLessons} {l('Lektionen', 'lessons', 'leçons')} · {skillsSummary.solvedTasks} {l('Aufgaben gelöst', 'tasks solved', 'exercices résolus')}
+              {skillsSummary.bestStreak > 0 ? ` · ${l('Top-Serie', 'Best streak', 'Meilleure série')} ${skillsSummary.bestStreak}${l('T', 'd', 'j')}` : ''}
             </small>
           </div>
           {skillsSummary.items.length > 0 && (
@@ -318,15 +326,15 @@ export default function Stats() {
                   <div className="row-between">
                     <b>{sk.title}</b>
                     <small className="muted">
-                      {sk.done}/{sk.total} Lektionen
+                      {sk.done}/{sk.total} {l('Lektionen', 'lessons', 'leçons')}
                     </small>
                   </div>
                   <div className="lesson-progress-track">
                     <div className="lesson-progress-fill" style={{ width: `${Math.round(sk.share * 100)}%` }} />
                   </div>
                   <small className="muted">
-                    {sk.streak > 0 ? `🔥 ${sk.streak} Tage Serie` : 'Bereit zum Üben'}
-                    {sk.weakCount > 0 ? ` · ${sk.weakCount} schwach` : ''}
+                    {sk.streak > 0 ? `🔥 ${sk.streak} ${l('Tage Serie', 'day streak', 'j. de série')}` : l('Bereit zum Üben', 'Ready to practice', 'Prêt')}
+                    {sk.weakCount > 0 ? ` · ${sk.weakCount} ${l('schwach', 'weak', 'fragile')}` : ''}
                   </small>
                 </Link>
               ))}
@@ -338,7 +346,7 @@ export default function Stats() {
                 <Link key={st.id} to={st.to} className="stats-studio-chip">
                   <b>{st.label}</b>
                   <span>{st.metricText}</span>
-                  {st.streakDays > 0 && <small>{st.streakDays}T Serie</small>}
+                  {st.streakDays > 0 && <small>{st.streakDays}{l('T Serie', 'd streak', 'j série')}</small>}
                 </Link>
               ))}
             </div>
@@ -348,8 +356,8 @@ export default function Stats() {
 
       <section className="panel aquarium-panel" id="aquarium">
         <div className="panel-head">
-          <h2>Dein Aquarium</h2>
-          <small className="muted">für jeden Lernerfolg zieht jemand Neues ein</small>
+          <h2>{l('Dein Aquarium', 'Your Aquarium', 'Votre Aquarium')}</h2>
+          <small className="muted">{l('für jeden Lernerfolg zieht jemand Neues ein', 'new sea creatures unlock as you study', 'de nouveaux habitants à chaque progrès')}</small>
         </div>
         <Aquarium />
       </section>
@@ -357,16 +365,16 @@ export default function Stats() {
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Lernaktivität im letzten Jahr</h2>
+            <h2>{l('Lernaktivität im letzten Jahr', 'Past Year Activity', 'Activité sur un an')}</h2>
             <small className="muted">
-              {activeDays} Lerntage · {hmFilter === 'all' ? 'Karten & Skills' : hmFilter === 'cards' ? 'nur Karten' : 'nur Skills'}
+              {activeDays} {l('Lerntage', 'active days', 'jours actifs')} · {hmFilter === 'all' ? l('Karten & Skills', 'Cards & Skills', 'Cartes & Compétences') : hmFilter === 'cards' ? l('nur Karten', 'Cards only', 'Cartes seules') : l('nur Skills', 'Skills only', 'Compétences seules')}
             </small>
           </div>
-          <div className="hm-filters seg compact" role="radiogroup" aria-label="Aktivitätsfilter">
+          <div className="hm-filters seg compact" role="radiogroup" aria-label={l('Aktivitätsfilter', 'Activity filter', 'Filtre d’activité')}>
             {(
               [
-                ['all', 'Alle'],
-                ['cards', 'Karten'],
+                ['all', l('Alle', 'All', 'Tout')],
+                ['cards', l('Karten', 'Cards', 'Cartes')],
                 ['skills', 'Skills'],
               ] as const
             ).map(([k, label]) => (
@@ -377,7 +385,7 @@ export default function Stats() {
           </div>
         </div>
         <div className="heatmap-scroll">
-          <div className="heatmap" role="img" aria-label={`Aktivität pro Tag, ${activeDays} Lerntage im letzten Jahr`}>
+          <div className="heatmap" role="img" aria-label={`${activeDays} ${l('Lerntage', 'active days', 'jours actifs')}`}>
             {days.map((d) => {
               const k = dayKey(d);
               const entry = holisticMap.get(k);
@@ -391,7 +399,7 @@ export default function Stats() {
                     tip.show(
                       e,
                       <>
-                        <b>{n} Einheiten</b> ({entry?.cards ?? 0} Karten · {entry?.skillTasks ?? 0} Skill-Aufgaben)
+                        <b>{n} {l('Einheiten', 'units', 'unités')}</b> ({entry?.cards ?? 0} {l('Karten', 'cards', 'cartes')} · {entry?.skillTasks ?? 0} {l('Skill-Aufgaben', 'skill tasks', 'exercices')})
                         {entry?.xp ? ` · ${entry.xp} XP` : ''}
                         <br />
                         {fmtDay(d)}
@@ -405,25 +413,25 @@ export default function Stats() {
           </div>
         </div>
         <div className="hm-legend" aria-hidden="true">
-          <small>weniger</small>
+          <small>{l('weniger', 'less', 'moins')}</small>
           {[0, 1, 2, 3, 4].map((l) => (
             <span key={l} className={`hm l${l}`} />
           ))}
-          <small>mehr</small>
+          <small>{l('mehr', 'more', 'plus')}</small>
         </div>
       </section>
 
       {data.reviews.length > 0 && (
         <section className="panel">
           <div className="panel-head">
-            <h2>Wann lernst du am besten?</h2>
+            <h2>{l('Wann lernst du am besten?', 'When do you learn best?', 'Vos meilleurs moments')}</h2>
             <small className="muted">
-              {bestTod ? `Beste Zeit: ${bestTod.label} (${bestTod.percent}% gewusst)` : 'Trefferquote nach Tageszeit & Wochentag'}
+              {bestTod ? `${l('Beste Zeit:', 'Best time:', 'Meilleur créneau :')} ${bestTod.label} (${bestTod.percent}% ${l('gewusst', 'recall', 'réussi')})` : l('Trefferquote nach Tageszeit & Wochentag', 'Accuracy by time of day & weekday', 'Réussite par heure & jour')}
             </small>
           </div>
           <div className="stats-insights-grid">
             <div className="insight-card">
-              <h3>Nach Tageszeit</h3>
+              <h3>{l('Nach Tageszeit', 'By time of day', 'Par moment')}</h3>
               <div className="insight-bars">
                 {todStats.map((b) => (
                   <div key={b.id} className="insight-row">
@@ -437,13 +445,13 @@ export default function Stats() {
               </div>
             </div>
             <div className="insight-card">
-              <h3>Nach Wochentag</h3>
+              <h3>{l('Nach Wochentag', 'By weekday', 'Par jour')}</h3>
               <div className="forecast week" style={{ height: 90 }}>
                 {wdStats.map((w) => (
                   <div
                     key={w.id}
                     className="fc-col"
-                    onMouseEnter={(e) => tip.show(e, <><b>{w.percent === null ? 'Keine Daten' : `${w.percent}% gewusst`}</b><br />{w.label} · {w.total} Antworten</>)}
+                    onMouseEnter={(e) => tip.show(e, <><b>{w.percent === null ? l('Keine Daten', 'No data', 'Aucune donnée') : `${w.percent}% ${l('gewusst', 'recall', 'réussi')}`}</b><br />{w.label} · {w.total} {l('Antworten', 'reviews', 'réponses')}</>)}
                     onMouseLeave={tip.hide}
                   >
                     <i style={{ height: `${w.percent ?? 0}%` }} className={w.total ? '' : 'zero'} />
@@ -460,15 +468,15 @@ export default function Stats() {
           {ratings30.total > 0 && (
             <div className="rating-dist">
               <div className="rating-dist-head">
-                <small className="muted">Bewertungen (letzte 30 Tage · {ratings30.total} Antworten)</small>
+                <small className="muted">{l(`Bewertungen (letzte 30 Tage · ${ratings30.total} Antworten)`, `Ratings (last 30 days · ${ratings30.total} reviews)`, `Évaluations (30 j · ${ratings30.total})`)}</small>
                 <div className="rating-legend">
-                  <span><i className="rd-dot r1" /> Nochmal {Math.round((ratings30[1] / ratings30.total) * 100)}%</span>
-                  <span><i className="rd-dot r2" /> Schwer {Math.round((ratings30[2] / ratings30.total) * 100)}%</span>
-                  <span><i className="rd-dot r3" /> Gut {Math.round((ratings30[3] / ratings30.total) * 100)}%</span>
-                  <span><i className="rd-dot r4" /> Einfach {Math.round((ratings30[4] / ratings30.total) * 100)}%</span>
+                  <span><i className="rd-dot r1" /> {t('srs.again')} {Math.round((ratings30[1] / ratings30.total) * 100)}%</span>
+                  <span><i className="rd-dot r2" /> {t('srs.hard')} {Math.round((ratings30[2] / ratings30.total) * 100)}%</span>
+                  <span><i className="rd-dot r3" /> {t('srs.good')} {Math.round((ratings30[3] / ratings30.total) * 100)}%</span>
+                  <span><i className="rd-dot r4" /> {t('srs.easy')} {Math.round((ratings30[4] / ratings30.total) * 100)}%</span>
                 </div>
               </div>
-              <div className="rating-bar" aria-label="Verteilung der Bewertungen">
+              <div className="rating-bar" aria-label={l('Verteilung der Bewertungen', 'Rating distribution', 'Répartition des notes')}>
                 {([1, 2, 3, 4] as const).map((r) =>
                   ratings30[r] > 0 ? <i key={r} className={`r${r}`} style={{ width: `${(ratings30[r] / ratings30.total) * 100}%` }} /> : null,
                 )}
@@ -482,10 +490,10 @@ export default function Stats() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Lernzeit pro Tag</h2>
-          <small className="muted">automatisch beim Lernen &amp; mit Pomodoro gemessen</small>
+          <h2>{l('Lernzeit pro Tag', 'Daily Study Time', 'Temps d’étude quotidien')}</h2>
+          <small className="muted">{l('automatisch beim Lernen & mit Pomodoro gemessen', 'tracked automatically during study & Pomodoro', 'mesuré automatiquement')}</small>
         </div>
-        <div className="forecast week" role="img" aria-label="Lernminuten der letzten 7 Tage">
+        <div className="forecast week" role="img" aria-label={l('Lernminuten der letzten 7 Tage', 'Study minutes last 7 days', 'Minutes d’étude (7 j)')}>
           {week.map((w) => (
             <div
               key={w.day}
@@ -499,22 +507,22 @@ export default function Stats() {
         </div>
         <div className="fc-axis">
           {week.map((w) => (
-            <small key={w.day}>{new Date(w.day).toLocaleDateString('de-DE', { weekday: 'short' })}</small>
+            <small key={w.day}>{new Date(w.day).toLocaleDateString(locale, { weekday: 'short' })}</small>
           ))}
         </div>
       </section>
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Fällige Karten in den nächsten 30 Tagen</h2>
-          <small className="muted">{total30} insgesamt (ohne pausierte & archivierte)</small>
+          <h2>{l('Fällige Karten in den nächsten 30 Tagen', 'Due Cards Next 30 Days', 'Cartes dues sur 30 jours')}</h2>
+          <small className="muted">{total30} {l('insgesamt (ohne pausierte & archivierte)', 'total (excl. suspended & archived)', 'au total')}</small>
         </div>
-        <div className="forecast" role="img" aria-label="Fällige Karten pro Tag, nächste 30 Tage">
+        <div className="forecast" role="img" aria-label={l('Fällige Karten pro Tag, nächste 30 Tage', 'Due cards per day, next 30 days', 'Cartes dues par jour (30 j)')}>
           {forecast.map((f, i) => (
             <div
               key={f.day}
               className="fc-col"
-              onMouseEnter={(e) => tip.show(e, <><b>{f.n} Karten</b><br />{i === 0 ? 'heute (inkl. überfällige)' : fmtDay(f.day)}</>)}
+              onMouseEnter={(e) => tip.show(e, <><b>{f.n} {l('Karten', 'cards', 'cartes')}</b><br />{i === 0 ? l('heute (inkl. überfällige)', 'today (incl. overdue)', 'aujourd’hui (incl. retard)') : fmtDay(f.day)}</>)}
               onMouseLeave={tip.hide}
             >
               <i style={{ height: `${(f.n / maxF) * 100}%` }} className={f.n ? '' : 'zero'} />
@@ -522,12 +530,12 @@ export default function Stats() {
           ))}
         </div>
         <div className="fc-axis">
-          <small>heute</small>
-          <small>in 2 Wochen</small>
-          <small>in 30 Tagen</small>
+          <small>{l('heute', 'today', 'auj.')}</small>
+          <small>{l('in 2 Wochen', 'in 2 weeks', 'dans 2 sem.')}</small>
+          <small>{l('in 30 Tagen', 'in 30 days', 'dans 30 j.')}</small>
         </div>
         <details className="table-view">
-          <summary>Als Tabelle</summary>
+          <summary>{l('Als Tabelle', 'As table', 'En tableau')}</summary>
           <table>
             <tbody>
               {forecast
@@ -549,7 +557,7 @@ export default function Stats() {
           <section className="panel chrono-panel">
             <div className="panel-head">
               <div>
-                <h2>Lern-Chronotyp &amp; Bestzeiten</h2>
+                <h2>{l('Lern-Chronotyp & Bestzeiten', 'Study Chronotype & Peak Hours', 'Chronotype & meilleures heures')}</h2>
                 <p className="muted small">{chrono.summary}</p>
               </div>
               <span className="badge ok">{chrono.profile}</span>
@@ -578,30 +586,30 @@ export default function Stats() {
         <div className="fold-head">
           <button type="button" className="fold-toggle" aria-expanded={sectionOpen} onClick={() => setOpen([...openIds], !sectionOpen)}>
             <IconChevronDown size={16} className="fold-chev" />
-            <h2>Decks</h2>
+            <h2>{l('Decks', 'Decks', 'Paquets')}</h2>
             <small className="muted fold-sum">
-              {rows.length} {rows.length === 1 ? 'Deck' : 'Decks'} · {allTotals.cards} Karten
+              {rows.length} {rows.length === 1 ? 'Deck' : 'Decks'} · {allTotals.cards} {l('Karten', 'cards', 'cartes')}
             </small>
           </button>
           {sectionOpen && (
             <span className="row-gap" style={{ flexWrap: 'wrap' }}>
               {archivedCount > 0 && (
                 <button type="button" className="link-btn" onClick={() => setShowArchived((v) => !v)}>
-                  {showArchived ? 'Archiv ausblenden' : `Archiv anzeigen (${archivedCount})`}
+                  {showArchived ? l('Archiv ausblenden', 'Hide archive', 'Masquer l’archive') : `${l('Archiv anzeigen', 'Show archive', 'Afficher l’archive')} (${archivedCount})`}
                 </button>
               )}
               {groupIds.length > 0 && (
                 <>
                   <button type="button" className="link-btn" onClick={() => setOpen(groupIds)}>
-                    Alle aufklappen
+                    {l('Alle aufklappen', 'Expand all', 'Tout déplier')}
                   </button>
                   <button type="button" className="link-btn" onClick={() => setOpen([])}>
-                    Alle zuklappen
+                    {l('Alle zuklappen', 'Collapse all', 'Tout replier')}
                   </button>
                 </>
               )}
               {rows.length > 0 && (
-                <button type="button" className="btn ghost sm" onClick={exportCsv} title="Deck-Statistiken als CSV-Tabelle herunterladen">
+                <button type="button" className="btn ghost sm" onClick={exportCsv} title={l('Deck-Statistiken als CSV-Tabelle herunterladen', 'Download deck statistics as CSV', 'Télécharger en CSV')}>
                   <IconDownload size={14} /> CSV
                 </button>
               )}
@@ -613,12 +621,12 @@ export default function Stats() {
             <table className="deck-stats">
               <thead>
                 <tr>
-                  <th>Kurs / Ordner / Deck</th>
-                  <th>Karten</th>
-                  <th>Fortschritt</th>
-                  <th>Fällig</th>
-                  <th>Wiederholt (30 T.)</th>
-                  <th>Gewusst</th>
+                  <th>{l('Kurs / Ordner / Deck', 'Course / Folder / Deck', 'Cours / Dossier / Paquet')}</th>
+                  <th>{l('Karten', 'Cards', 'Cartes')}</th>
+                  <th>{l('Fortschritt', 'Progress', 'Progrès')}</th>
+                  <th>{l('Fällig', 'Due', 'Dû')}</th>
+                  <th>{l('Wiederholt (30 T.)', 'Reviewed (30d)', 'Révisées (30 j)')}</th>
+                  <th>{l('Gewusst', 'Recall', 'Réussite')}</th>
                 </tr>
               </thead>
               {tree.map((w) => (
@@ -650,6 +658,7 @@ export default function Stats() {
 
 /** Skills: solved tasks of the last 7 days and the best current skill streak. */
 function SkillWeek() {
+  const { locale, l } = useT();
   const skills = useData().skills ?? [];
   if (!skills.length) return null;
   const days = skillDays(skills, 7);
@@ -663,24 +672,24 @@ function SkillWeek() {
         <small className={best ? 'sg-streak on' : 'muted'}>
           {best ? (
             <>
-              <IconFlame size={13} /> beste Serie: {best} {best === 1 ? 'Tag' : 'Tage'}
+              <IconFlame size={13} /> {l('beste Serie:', 'best streak:', 'meilleure série :')} {best} {best === 1 ? l('Tag', 'day', 'jour') : l('Tage', 'days', 'jours')}
             </>
           ) : (
-            'Erreiche das Tagesziel eines Skills, um eine Serie zu starten'
+            l('Erreiche das Tagesziel eines Skills, um eine Serie zu starten', 'Hit a skill daily goal to start a streak', 'Atteignez un objectif quotidien')
           )}
         </small>
       </div>
-      <p className="muted small">{total} gelöste Aufgaben in den letzten 7 Tagen</p>
-      <div className="forecast week" role="img" aria-label="Gelöste Skill-Aufgaben der letzten 7 Tage">
+      <p className="muted small">{total} {l('gelöste Aufgaben in den letzten 7 Tagen', 'tasks solved in the last 7 days', 'exercices résolus (7 j)')}</p>
+      <div className="forecast week" role="img" aria-label={l('Gelöste Skill-Aufgaben der letzten 7 Tage', 'Solved skill tasks over last 7 days', 'Exercices sur 7 jours')}>
         {days.map((d) => (
-          <div key={d.t} className="fc-col" title={`${d.tasks} Aufgaben`}>
+          <div key={d.t} className="fc-col" title={`${d.tasks} ${l('Aufgaben', 'tasks', 'exercices')}`}>
             <i style={{ height: `${(d.tasks / max) * 100}%` }} className={d.tasks ? '' : 'zero'} />
           </div>
         ))}
       </div>
       <div className="fc-axis">
         {days.map((d) => (
-          <small key={d.t}>{new Date(d.t).toLocaleDateString('de-DE', { weekday: 'short' })}</small>
+          <small key={d.t}>{new Date(d.t).toLocaleDateString(locale, { weekday: 'short' })}</small>
         ))}
       </div>
     </section>

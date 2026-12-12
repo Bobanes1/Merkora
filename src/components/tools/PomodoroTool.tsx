@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { fmtClock, pomodoro, usePomodoro, usePomodoroMeta } from '../../lib/pomodoro';
+import { useT } from '../../lib/i18n';
 import { MIN, remaining } from '../../lib/pomodoroRule';
 import { toggleTodo, useStore } from '../../lib/store';
 import { IconCheck, IconHeadphones, IconMore, IconPause, IconPlay, IconRefresh, IconSkip, IconSpeaker, IconSpeakerOff } from '../Icons';
@@ -26,6 +27,7 @@ const BREAK_TIPS = [
  * Pomodoro Timer: 2-column Focus Cockpit in Merkora Tools and lean compact view in the floating popup window.
  */
 export function PomodoroTool({ compact = false, skip = true }: { compact?: boolean; skip?: boolean }) {
+  const { l, t } = useT();
   const p = usePomodoro();
   const meta = usePomodoroMeta();
   // select the array itself – a fresh `[]` from the selector would re-render endlessly (React error 185)
@@ -85,7 +87,7 @@ export function PomodoroTool({ compact = false, skip = true }: { compact?: boole
       <div className="pomo-ring-center">
         <b className="pomo-big-clock">{fmtClock(left)}</b>
         <small className="muted">
-          {p.phase === 'work' ? 'Fokus' : p.longBreak ? 'Lange Pause' : 'Kurze Pause'}
+          {p.phase === 'work' ? t('dash.focus') : p.longBreak ? l('Lange Pause', 'Long break', 'Longue pause') : l('Kurze Pause', 'Short break', 'Courte pause')}
           {p.rounds > 0 ? ` · ${p.rounds}×` : ''}
         </small>
       </div>
@@ -95,40 +97,40 @@ export function PomodoroTool({ compact = false, skip = true }: { compact?: boole
   const controlsBlock = (
     <div className="pomo-controls">
       {p.running ? (
-        <button type="button" className="btn primary" onClick={pomodoro.pause} aria-label="Pausieren" title="Pausieren">
+        <button type="button" className="btn primary" onClick={pomodoro.pause} aria-label={l('Pausieren', 'Pause', 'Pause')} title={l('Pausieren', 'Pause', 'Pause')}>
           <IconPause size={15} />
-          {compact ? '' : ' Pausieren'}
+          {compact ? '' : ` ${l('Pausieren', 'Pause', 'Pause')}`}
         </button>
       ) : (
-        <button type="button" className="btn primary" onClick={pomodoro.start} aria-label="Starten" title="Starten">
+        <button type="button" className="btn primary" onClick={pomodoro.start} aria-label={t('act.start')} title={t('act.start')}>
           <IconPlay size={14} />
-          {compact ? '' : ' Starten'}
+          {compact ? '' : ` ${t('act.start')}`}
         </button>
       )}
       {compact && skip && (
         <button
           type="button"
           className="btn ghost"
-          aria-label={p.phase === 'work' ? 'Zur Pause wechseln' : 'Zur Lernzeit wechseln'}
-          title={p.phase === 'work' ? 'Pause' : 'Lernzeit'}
+          aria-label={p.phase === 'work' ? l('Zur Pause wechseln', 'Switch to break', 'Passer en pause') : l('Zur Lernzeit wechseln', 'Switch to focus', 'Passer en focus')}
+          title={p.phase === 'work' ? l('Pause', 'Break', 'Pause') : l('Lernzeit', 'Focus', 'Focus')}
           onClick={() => pomodoro.setPhase(p.phase === 'work' ? 'break' : 'work')}
         >
           <IconSkip size={15} />
         </button>
       )}
-      <button type="button" className="btn ghost" aria-label="Zurücksetzen" title="Zurücksetzen" onClick={pomodoro.reset}>
+      <button type="button" className="btn ghost" aria-label={l('Zurücksetzen', 'Reset', 'Réinitialiser')} title={l('Zurücksetzen', 'Reset', 'Réinitialiser')} onClick={pomodoro.reset}>
         <IconRefresh size={15} />
       </button>
       <button
         type="button"
         className={`btn ghost pomo-sound ${meta.soundOn ? 'on' : 'off'}`}
         aria-pressed={meta.soundOn}
-        aria-label={meta.soundOn ? 'Ton am Ende ist an – ausschalten' : 'Ton am Ende ist aus – einschalten'}
-        title={meta.soundOn ? 'Ton am Ende: an (klicken zum Ausschalten)' : 'Ton am Ende: aus (klicken zum Einschalten)'}
+        aria-label={meta.soundOn ? l('Ton am Ende ist an – ausschalten', 'Sound on – turn off', 'Son activé') : l('Ton am Ende ist aus – einschalten', 'Sound off – turn on', 'Son désactivé')}
+        title={meta.soundOn ? l('Ton am Ende: an', 'Sound on', 'Son activé') : l('Ton am Ende: aus', 'Sound off', 'Son désactivé')}
         onClick={() => pomodoro.setSound(!meta.soundOn)}
       >
         {meta.soundOn ? <IconSpeaker size={15} /> : <IconSpeakerOff size={15} />}
-        {!compact && (meta.soundOn ? ' Ton an' : ' Ton aus')}
+        {!compact && (meta.soundOn ? ` ${l('Ton an', 'Sound on', 'Son on')}` : ` ${l('Ton aus', 'Sound off', 'Son off')}`)}
       </button>
       {compact && (
         <button
@@ -180,7 +182,7 @@ export function PomodoroTool({ compact = false, skip = true }: { compact?: boole
               if (t) pomodoro.startForTodo(t.id, t.minutes);
             }}
           >
-            <option value="">Aufgabe für diese Runde wählen …</option>
+            <option value="">{l('Aufgabe für diese Runde wählen …', 'Pick a to-do for this round …', 'Choisir une tâche …')}</option>
             {openTodos.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.text}

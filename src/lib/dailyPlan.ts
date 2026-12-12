@@ -11,6 +11,7 @@ import { nextLesson, skillProgress, weakLessons, type Skill } from './skills';
 import type { Data } from './store';
 import type { SessionItem } from '../components/StudySession';
 import { DAY, dayKey } from '../lib/util';
+import { pickLang, type UiLang } from './i18n';
 
 export type DailyPlanBudget = 15 | 30 | 45;
 
@@ -106,7 +107,7 @@ export function dueSkillChecks(skills: Skill[], now = Date.now()): SkillCheckHin
 }
 
 /** Builds a balanced daily study plan within `budget` minutes (cards + skills + due homework). */
-export function buildDailyPlan(data: Data, hwDocs: HomeworkDoc[] = [], budget: DailyPlanBudget = 30, now = Date.now()): DailyPlan {
+export function buildDailyPlan(data: Data, hwDocs: HomeworkDoc[] = [], budget: DailyPlanBudget = 30, now = Date.now(), lang: UiLang = 'de'): DailyPlan {
   const steps: DailyPlanStep[] = [];
   let usedMin = 0;
 
@@ -165,8 +166,8 @@ export function buildDailyPlan(data: Data, hwDocs: HomeworkDoc[] = [], budget: D
     steps.push({
       id: 'plan-cards',
       kind: 'cards',
-      title: `${cards.length} fällige Karten wiederholen`,
-      subtitle: 'Nach Prüfungstermin & Vergessensrisiko priorisiert',
+      title: pickLang(lang, `${cards.length} fällige Karten wiederholen`, `Review ${cards.length} due cards`, `Réviser ${cards.length} cartes dues`),
+      subtitle: pickLang(lang, 'Nach Prüfungstermin & Vergessensrisiko priorisiert', 'Prioritized by exam date & memory risk', 'Priorisé selon l’examen et l’oubli'),
       estMinutes: est,
       cards,
     });
@@ -178,8 +179,15 @@ export function buildDailyPlan(data: Data, hwDocs: HomeworkDoc[] = [], budget: D
     steps.push({
       id: `plan-skill-${sc.skillId}`,
       kind: 'skill',
-      title: sc.kind === 'weak' ? `Schwäche festigen: ${sc.title}` : sc.kind === 'review' ? `Wiederholung: ${sc.title}` : `Weiterüben: ${sc.title}`,
-      subtitle: sc.examNote ? `${sc.examNote} · ${sc.lessonTitle ?? 'Skill-Lektion'}` : (sc.lessonTitle ?? 'Skill-Check'),
+      title:
+        sc.kind === 'weak'
+          ? pickLang(lang, `Schwäche festigen: ${sc.title}`, `Strengthen weak spot: ${sc.title}`, `Renforcer : ${sc.title}`)
+          : sc.kind === 'review'
+            ? pickLang(lang, `Wiederholung: ${sc.title}`, `Review: ${sc.title}`, `Révision : ${sc.title}`)
+            : pickLang(lang, `Weiterüben: ${sc.title}`, `Continue: ${sc.title}`, `Continuer : ${sc.title}`),
+      subtitle: sc.examNote
+        ? `${sc.examNote} · ${sc.lessonTitle ?? pickLang(lang, 'Skill-Lektion', 'Skill lesson', 'Leçon')}`
+        : (sc.lessonTitle ?? pickLang(lang, 'Skill-Check', 'Skill check', 'Exercice')),
       estMinutes: sc.estMinutes,
       skillId: sc.skillId,
       to: `/skills/${sc.skillId}`,
@@ -196,7 +204,10 @@ export function buildDailyPlan(data: Data, hwDocs: HomeworkDoc[] = [], budget: D
       id: `plan-hw-${hw.id}`,
       kind: 'homework',
       title: hw.title,
-      subtitle: b === 'overdue' ? 'Überfällige Aufgabe' : 'Heute fällig',
+      subtitle:
+        b === 'overdue'
+          ? pickLang(lang, 'Überfällige Aufgabe', 'Overdue assignment', 'Devoir en retard')
+          : pickLang(lang, 'Heute fällig', 'Due today', 'Pour aujourd’hui'),
       estMinutes: est,
       hwId: hw.id,
       to: `/homework?doc=${encodeURIComponent(hw.id)}`,

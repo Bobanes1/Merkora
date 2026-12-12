@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSwipe } from './useSwipe';
 import { ASK_SIDES, asksBack, sidesFor, type AskSide } from '../lib/askSide';
-import { stopSpeaking, useCanSpeak } from '../lib/speech';
+import { stopSpeaking, speak, useCanSpeak } from '../lib/speech';
 import { htmlSpeech } from '../lib/speechText';
+import { useT } from '../lib/i18n';
 import { SpeakButton } from './SpeakButton';
 import { usePhone } from '../lib/phone';
 import { PhoneFullscreen } from '../pages/tabs/LearnTab';
@@ -26,7 +27,7 @@ import { addXp, deckUrl, dueCards, getState, logReview, reviewCard, setSettings,
 import { undoable } from '../lib/undo';
 import { pipGreeting, pipReaction } from '../lib/pipLines';
 import { CardContent, lookOf } from './CardContent';
-import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPractice, IconSparkle } from './Icons';
+import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPractice, IconSparkle, IconSpeaker, IconSpeakerOff } from './Icons';
 import { buildOfflineChoices, computeCardSessionStats } from '../lib/cardQuiz';
 import { FocusButton } from './Pomodoro';
 import { PdfSourceDrawer } from './PdfStudio';
@@ -100,6 +101,10 @@ export function StudySession({
   onFinish?: (doneCount: number) => void;
 }) {
   const data = useStore((s) => s.data);
+  const { t, l } = useT();
+  const canSpeak = useCanSpeak();
+  const autoRead = !!data.settings.speechAuto;
+  const calmMode = data.settings.experienceMode === 'calm';
   const [queue, setQueue] = useState(items);
   const [flipped, setFlipped] = useState(false);
   const [cardKey, setCardKey] = useState(0);
@@ -289,8 +294,8 @@ export function StudySession({
   }, [card, deck]);
 
   const undoBtn = undo && (
-    <button type="button" className="btn ghost sm undo-btn" onClick={takeBack} title="Letzte Bewertung zurücknehmen (Taste Z)">
-      ↶ Rückgängig
+    <button type="button" className="btn ghost sm undo-btn" onClick={takeBack} title={l('Letzte Bewertung zurücknehmen (Taste Z)', 'Undo last rating (Key Z)', 'Annuler (Z)')}>
+      ↶ {l('Rückgängig', 'Undo', 'Annuler')}
     </button>
   );
 
@@ -349,12 +354,12 @@ export function StudySession({
           type="button"
           className={`btn ghost sm${zen ? ' on' : ''}`}
           aria-pressed={zen}
-          title="Ablenkungsfreier Zen-Modus (Taste F)"
+          title={l('Ablenkungsfreier Zen-Modus (Taste F)', 'Distraction-free Zen mode (Key F)', 'Mode Zen sans distraction (F)')}
           onClick={() => setZen((v) => !v)}
         >
-          {zen ? 'Zen AN' : 'Zen'}
+          {zen ? l('Zen AN', 'Zen ON', 'Zen ON') : 'Zen'}
         </button>
-        <button type="button" className="icon-btn" aria-label="Runde beenden" onClick={onExit}>
+        <button type="button" className="icon-btn" aria-label={l('Runde beenden', 'Exit session', 'Quitter')} onClick={onExit}>
           <IconClose size={18} />
         </button>
       </div>
@@ -386,37 +391,41 @@ export function StudySession({
       <div className="panel session">
         {head}
         <div className="empty">
-          {done > 0 && <Confetti count={40} />}
+          {done > 0 && !calmMode && <Confetti count={40} />}
           <Mascot who="pip" mood={done ? 'cheer' : 'wave'} size={76} />
-          <b>{done ? `Geschafft! ${done} ${done === 1 ? 'Karte' : 'Karten'} wiederholt.` : 'Keine Karten in dieser Runde.'}</b>
+          <b>
+            {done
+              ? l(`Geschafft! ${done} ${done === 1 ? 'Karte' : 'Karten'} wiederholt.`, `Done! Reviewed ${done} ${done === 1 ? 'card' : 'cards'}.`, `Terminé ! ${done} carte(s) révisée(s).`)
+              : l('Keine Karten in dieser Runde.', 'No cards in this session.', 'Aucune carte dans cette session.')}
+          </b>
           {done > 0 && (
             <div className="lesson-end-stats learn-end-stats">
               <div className="lesson-stat-tile">
-                <small>Auf Anhieb</small>
+                <small>{l('Auf Anhieb', 'First try', 'Du 1er coup')}</small>
                 <b>
                   {endStats.firstTry}/{endStats.done}
                 </b>
                 <span>{endStats.accuracyPct} %</span>
               </div>
               <div className="lesson-stat-tile xp">
-                <small>Verdiente XP</small>
+                <small>{l('Verdiente XP', 'XP earned', 'XP gagnés')}</small>
                 <b>+{endStats.xpEarned} XP</b>
-                <span>FSRS gesichert</span>
+                <span>{l('FSRS gesichert', 'Saved via FSRS', 'Enregistré FSRS')}</span>
               </div>
               <div className={`lesson-stat-tile${endStats.bestStreak >= 2 ? ' streak' : ''}`}>
-                <small>Beste Serie</small>
+                <small>{l('Beste Serie', 'Best streak', 'Meilleure série')}</small>
                 <b>
                   {endStats.bestStreak >= 2 ? '🔥 ' : ''}
                   {endStats.bestStreak}×
                 </b>
-                <span>in Folge</span>
+                <span>{l('in Folge', 'in a row', 'de suite')}</span>
               </div>
             </div>
           )}
           {missedCards.length > 0 && (
             <WeaknessRecap
               items={missedCards.map((x) => ({ deck: x.deck, card: x.card }))}
-              retryLabel={`Diese ${missedCards.length} nochmal üben`}
+              retryLabel={l(`Diese ${missedCards.length} nochmal üben`, `Retry these ${missedCards.length}`, `Revoir ces ${missedCards.length} cartes`)}
               onRetryAll={() => {
                 setQueue(missedCards.map((x) => x.item));
                 setDone(0);
@@ -434,25 +443,25 @@ export function StudySession({
             {nextStep ? (
               <>
                 <Link to={nextStep.to} className="btn primary" onClick={onExit}>
-                  <IconPlay size={14} /> Weiter im Tagesplan: {nextStep.label}
+                  <IconPlay size={14} /> {l('Weiter im Tagesplan:', 'Next in daily plan:', 'Suite du programme :')} {nextStep.label}
                 </Link>
                 <button type="button" className="btn outline" onClick={onExit}>
-                  Zurück zu Start
+                  {l('Zurück zu Start', 'Back to Home', 'Retour à l’accueil')}
                 </button>
               </>
             ) : (
               <button type="button" className="btn primary" onClick={onExit}>
-                Fertig
+                {t('act.done')}
               </button>
             )}
             {nextDueDeck && (
               <Link to={deckUrl(data, nextDueDeck, 'learn')} className="btn outline" onClick={onExit}>
-                <IconPlay size={14} /> Nächstes Deck: {nextDueDeck.name} ({nextDueCount})
+                <IconPlay size={14} /> {l('Nächstes Deck:', 'Next deck:', 'Paquet suivant :')} {nextDueDeck.name} ({nextDueCount})
               </Link>
             )}
             {!nextStep && activeSkill && (
               <Link to={`/skills/${activeSkill.id}`} className="btn ghost" onClick={onExit}>
-                <IconPractice size={14} /> Weiter bei „{activeSkill.title}“
+                <IconPractice size={14} /> {l(`Weiter bei „${activeSkill.title}“`, `Continue “${activeSkill.title}”`, `Continuer « ${activeSkill.title} »`)}
               </Link>
             )}
           </div>
@@ -473,8 +482,20 @@ export function StudySession({
       : qa.answer;
   const say = (t: string) => (card.html ? htmlSpeech(t) : t);
   const plain = (t: string) => (card.html ? htmlToText(t) : t);
+  const currentCardId = card.id;
+  const frontSpeech = say(displayQ);
+  const backSpeech = say(displayA);
+  useEffect(() => {
+    if (!autoRead || !canSpeak || !currentCardId) return;
+    stopSpeaking();
+    const txt = flipped ? backSpeech : frontSpeech;
+    if (txt) speak(txt);
+    return () => {
+      stopSpeaking();
+    };
+  }, [autoRead, canSpeak, currentCardId, flipped, frontSpeech, backSpeech]);
   const preview = (r: Rating) => {
-    if (card.srs.due > Date.now()) return `Taste ${r}`;
+    if (card.srs.due > Date.now()) return `${l('Taste', 'Key', 'Touche')} ${r}`;
     const now = Date.now();
     return formatDelay(capForExam(schedule(card.srs, r, now), nextExamAt(data, deck.id, now), now).due - now);
   };
@@ -546,17 +567,33 @@ export function StudySession({
           </div>
         </div>
         <div className="session-toolbar-tools">
-          <button type="button" className="icon-btn sm" title="Schmierblatt / Notiz" aria-label="Schmierblatt öffnen" onClick={() => setScratch(true)}>
+          {canSpeak && (
+            <button
+              type="button"
+              className={`btn ghost sm${autoRead ? ' on' : ''}`}
+              aria-pressed={autoRead}
+              title={l('Karten beim Lernen automatisch vorlesen', 'Auto-read flashcards aloud', 'Lecture auto des cartes')}
+              onClick={() => {
+                const next = !autoRead;
+                if (!next) stopSpeaking();
+                setSettings({ speechAuto: next });
+              }}
+            >
+              {autoRead ? <IconSpeaker size={14} /> : <IconSpeakerOff size={14} />}
+              <span>{l('Auto-Ton', 'Auto-speak', 'Audio auto')}</span>
+            </button>
+          )}
+          <button type="button" className="icon-btn sm" title={l('Schmierblatt / Notiz', 'Scratchpad / Note', 'Brouillon')} aria-label={l('Schmierblatt öffnen', 'Open scratchpad', 'Ouvrir brouillon')} onClick={() => setScratch(true)}>
             <IconNote size={15} />
           </button>
-          <button type="button" className="icon-btn sm" title="Karte pausieren" aria-label="Karte pausieren" onClick={suspendCurrent}>
+          <button type="button" className="icon-btn sm" title={l('Karte pausieren', 'Suspend card', 'Suspendre la carte')} aria-label={l('Karte pausieren', 'Suspend card', 'Suspendre la carte')} onClick={suspendCurrent}>
             <IconPause size={15} />
           </button>
-          <button type="button" className="icon-btn sm" title="Tastenkürzel (?)" aria-label="Tastenkürzel" onClick={() => setShowHelp(true)}>
+          <button type="button" className="icon-btn sm" title={l('Tastenkürzel (?)', 'Keyboard shortcuts (?)', 'Raccourcis (?)')} aria-label={l('Tastenkürzel', 'Shortcuts', 'Raccourcis')} onClick={() => setShowHelp(true)}>
             <IconHelp size={15} />
           </button>
-          <button type="button" className="btn ghost sm" onClick={() => setEditing(true)} title="Karte direkt bearbeiten (Taste E)">
-            <IconEdit size={13} /> Bearbeiten
+          <button type="button" className="btn ghost sm" onClick={() => setEditing(true)} title={l('Karte direkt bearbeiten (Taste E)', 'Edit card (Key E)', 'Modifier (E)')}>
+            <IconEdit size={13} /> {t('act.edit')}
           </button>
         </div>
       </div>
@@ -574,7 +611,7 @@ export function StudySession({
       >
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
-          Frage <SpeakButton text={say(displayQ)} label="Frage vorlesen" className="icon-btn fc-speak" />
+          {l('Frage', 'Question', 'Question')} <SpeakButton text={say(displayQ)} label={l('Frage vorlesen', 'Read question', 'Lire la question')} className="icon-btn fc-speak" />
           <RateChip />
         </small>
         <CardContent text={displayQ} html={card.html || qHasCloze} look={look} className="fc-front" />
@@ -604,7 +641,7 @@ export function StudySession({
           <>
             <hr />
             <small className="fc-label">
-              Antwort <SpeakButton text={say(displayA)} label="Antwort vorlesen" className="icon-btn fc-speak" />
+              {l('Antwort', 'Answer', 'Réponse')} <SpeakButton text={say(displayA)} label={l('Antwort vorlesen', 'Read answer', 'Lire la réponse')} className="icon-btn fc-speak" />
               <RateChip />
             </small>
             <CardContent text={displayA} html={card.html || qHasCloze || aHasCloze} look={look} className="fc-back" />
@@ -624,7 +661,9 @@ export function StudySession({
         )}
         {!flipped && (
           <span className="fc-hint">
-            {phone ? 'Tippen zum Umdrehen – danach wischen: ← Nochmal, Gut →' : 'Klicken oder Leertaste zum Umdrehen'}
+            {phone
+              ? l('Tippen zum Umdrehen – danach wischen: ← Nochmal, Gut →', 'Tap to flip – then swipe: ← Again, Good →', 'Toucher pour retourner · glisser ← / →')
+              : l('Klicken oder Leertaste zum Umdrehen', 'Click or press Space to flip', 'Cliquer ou Espace pour retourner')}
           </span>
         )}
       </div>
@@ -722,10 +761,14 @@ export function StudySession({
           <div className="rate-row">
             {RATINGS.map((r) => {
               const isRec = (grade && grade.score === r.value) || actionRec === r.value;
+              const rLabel = r.value === 1 ? t('srs.again') : r.value === 2 ? t('srs.hard') : r.value === 3 ? t('srs.good') : t('srs.easy');
               return (
-                <button type="button" key={r.value} className={`rate ${r.cls} ${isRec ? 'suggested' : ''}`} onClick={() => rate(r.value)}>
-                  <b>{r.label}</b>
-                  <small>{actionRec === r.value ? 'Praxis ✓' : preview(r.value)}</small>
+                <button type="button" key={r.value} className={`rate rate-btn ${r.cls} ${isRec ? 'suggested' : ''}`} onClick={() => rate(r.value)}>
+                  <b>
+                    {rLabel}
+                    <span className="kbd-hint" aria-hidden="true">{r.value}</span>
+                  </b>
+                  <small>{actionRec === r.value ? l('Praxis ✓', 'Practice ✓', 'Pratique ✓') : preview(r.value)}</small>
                 </button>
               );
             })}
@@ -734,12 +777,12 @@ export function StudySession({
             <div className="row-gap center">
               {!analogy && (
                 <button type="button" className="btn ghost sm" onClick={() => void doAnalogy()} disabled={busy === 'analogy'}>
-                  <IconBulb size={14} /> {busy === 'analogy' ? 'Analogie …' : 'Alltagsanalogie'}
+                  <IconBulb size={14} /> {busy === 'analogy' ? l('Analogie …', 'Analogy …', 'Analogie …') : l('Alltagsanalogie', 'Analogy', 'Analogie')}
                 </button>
               )}
               {!explain && (
                 <button type="button" className="btn ghost sm" onClick={() => void doExplain()} disabled={busy === 'explain'}>
-                  <IconSparkle size={14} /> {busy === 'explain' ? 'Erklärung …' : 'Einfacher erklären'}
+                  <IconSparkle size={14} /> {busy === 'explain' ? l('Erklärung …', 'Explaining …', 'Explication …') : l('Einfacher erklären', 'Explain simpler', 'Expliquer plus simplement')}
                 </button>
               )}
             </div>
@@ -749,12 +792,13 @@ export function StudySession({
         <div className="learn-action-bar">
           {!typeMode && (!mcMode || !mcChoices) && (
             <button type="button" className="btn primary" onClick={() => setFlipped(true)}>
-              Antwort zeigen
+              {l('Antwort zeigen', 'Show answer', 'Voir la réponse')}
+              <span className="kbd-hint" aria-hidden="true">{l('Leertaste', 'Space', 'Espace')}</span>
             </button>
           )}
-          <div className="seg compact learn-mode-bar" role="radiogroup" aria-label="Antwortmodus">
+          <div className="seg compact learn-mode-bar" role="radiogroup" aria-label={l('Antwortmodus', 'Answer mode', 'Mode de réponse')}>
             <button type="button" role="radio" aria-checked={answerMode === 'flip'} className={answerMode === 'flip' ? 'on' : ''} onClick={() => setAnswerMode('flip')}>
-              Umdrehen
+              {l('Umdrehen', 'Flip', 'Retourner')}
             </button>
             <button
               type="button"
@@ -762,13 +806,13 @@ export function StudySession({
               aria-checked={answerMode === 'mc'}
               className={answerMode === 'mc' ? 'on' : ''}
               disabled={mcPool.filter((c) => !c.suspended).length < 4}
-              title={mcPool.filter((c) => !c.suspended).length >= 4 ? '4 Antwort-Optionen offline aus diesem Deck (Tasten 1–4)' : 'Mindestens 4 Karten nötig'}
+              title={mcPool.filter((c) => !c.suspended).length >= 4 ? l('4 Antwort-Optionen offline aus diesem Deck (Tasten 1–4)', '4 offline choices from this deck (Keys 1–4)', '4 choix hors ligne') : l('Mindestens 4 Karten nötig', 'Needs at least 4 cards', 'Au moins 4 cartes')}
               onClick={() => setAnswerMode('mc')}
             >
               Multiple Choice
             </button>
             <button type="button" role="radio" aria-checked={answerMode === 'type'} className={answerMode === 'type' ? 'on' : ''} onClick={() => setAnswerMode('type')}>
-              Eintippen
+              {l('Eintippen', 'Type answer', 'Saisir')}
             </button>
           </div>
         </div>

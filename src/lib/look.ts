@@ -48,3 +48,10 @@ export function coverOf(deck: { id: string; cover?: Partial<DeckCover> }): DeckC
     icon: c.icon && (COVER_ICONS as readonly string[]).includes(c.icon) ? c.icon : auto.icon,
   };
 }
+
+/** Resolves a course's custom accent color (1–6) and icon, falling back deterministically from its id. */
+export function courseStyleOf(course: { id: string; color?: number; icon?: CoverIcon }): { color: number; icon: CoverIcon } {
+  const color = course.color && course.color >= 1 && course.color <= 6 ? course.color : accentFor(course.id);
+  const icon = course.icon && (COVER_ICONS as readonly string[]).includes(course.icon) ? course.icon : 'book';
+  return { color, icon };
+}

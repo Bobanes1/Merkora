@@ -8,9 +8,11 @@ import { countdownText, nextExamForDeck } from '../lib/exams';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
 import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconChevronDown, IconDoc, IconFlame, IconHeadphones, IconMatch, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget } from '../components/Icons';
 import { hasKey } from '../lib/ai';
-import { dueCards, findPath, setSettings, useData } from '../lib/store';
+import { deckUrl, dueCards, findPath, setSettings, useData } from '../lib/store';
 import { shortName } from '../lib/deckNames';
 import { masteryPercent } from '../lib/stats';
+import { useT } from '../lib/i18n';
+import { recordRecentItem } from '../lib/recentActivity';
 import { usePhone } from '../lib/phone';
 import { Sheet } from '../components/Sheet';
 import { Mascot } from '../components/Mascot';
@@ -62,6 +64,7 @@ const VALID: string[] = [...TABS.map((t) => t.id), 'mastery', 'overview'];
 export default function DeckPage() {
   const { ws, course, deck: deckSlug } = useParams();
   const data = useData();
+  const { l } = useT();
   const [params, setParams] = useSearchParams();
   const [chat, setChat] = useState(
     () => hasKey('chat') && typeof window !== 'undefined' && window.innerWidth >= 1280 && !document.documentElement.classList.contains('phone'),
@@ -90,16 +93,48 @@ export default function DeckPage() {
   const checkTabs = useCallback(() => undefined, []);
 
   useEffect(() => {
-    if (deck) document.title = `${deck.name} – Merkora`;
-  }, [deck]);
+    if (deck) {
+      document.title = `${deck.name} – Merkora`;
+      if (workspace && crs) {
+        recordRecentItem({
+          kind: 'deck',
+          id: deck.id,
+          title: deck.name,
+          sub: `${crs.name} · ${deck.cards.length} ${l('Karten', 'cards', 'cartes')}`,
+          to: deckUrl(data, deck),
+        });
+      }
+    }
+  }, [deck, workspace, crs]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const tabLabel = (id: string, fallback: string) => {
+    const map: Record<string, [string, string, string]> = {
+      cards: ['Karten', 'Cards', 'Cartes'],
+      learn: ['Lernen', 'Study', 'Réviser'],
+      path: ['Lernpfad', 'Path', 'Parcours'],
+      match: ['Zuordnen', 'Match', 'Associer'],
+      quiz: ['Quiz', 'Quiz', 'Quiz'],
+      practice: ['Aufgaben', 'Practice', 'Exercices'],
+      feynman: ['Erklären', 'Explain', 'Expliquer'],
+      exam: ['Prüfung üben', 'Mock Exam', 'Examen blanc'],
+      summary: ['Zusammenfassung', 'Summary', 'Résumé'],
+      podcast: ['Podcast', 'Podcast', 'Podcast'],
+      mindmap: ['Mindmap', 'Mind Map', 'Carte mentale'],
+      source: ['Material', 'Materials', 'Documents'],
+      mastery: ['Fortschritt', 'Progress', 'Progrès'],
+      overview: ['Übersicht', 'Overview', 'Aperçu'],
+    };
+    const row = map[id];
+    return row ? l(row[0], row[1], row[2]) : fallback;
+  };
 
   if (!deck || !workspace || !crs)
     return (
       <div className="page">
-        <h1>Deck nicht gefunden</h1>
-        <p className="muted">Dieses Deck gibt es auf diesem Gerät nicht (mehr).</p>
+        <h1>{l('Deck nicht gefunden', 'Deck not found', 'Paquet introuvable')}</h1>
+        <p className="muted">{l('Dieses Deck gibt es auf diesem Gerät nicht (mehr).', 'This deck does not exist on this device.', 'Ce paquet n’existe plus sur cet appareil.')}</p>
         <Link className="btn primary" to="/library">
-          Zur Bibliothek
+          {l('Zur Bibliothek', 'Back to Library', 'Retour à la bibliothèque')}
         </Link>
       </div>
     );
@@ -173,7 +208,7 @@ export default function DeckPage() {
                     onClick={() => setTab('mastery')}
                   >
                     <IconChart size={15} />
-                    <span className="grow">Deck-Statistik</span>
+                    <span className="grow">{l('Deck-Statistik', 'Deck stats', 'Statistiques')}</span>
                     <span className="tab-badge">{masteryPercent(deck.cards)} %</span>
                   </button>
                   <div className="tab-menu-sep" />
@@ -182,7 +217,7 @@ export default function DeckPage() {
                     role="menuitem"
                     onClick={() => (setDeckMenu(false), setDeckSettings(true))}
                   >
-                    <IconSettings size={15} /> Deck-Einstellungen
+                    <IconSettings size={15} /> {l('Deck-Einstellungen', 'Deck settings', 'Paramètres')}
                   </button>
                   {!exam && (
                     <button
@@ -190,7 +225,7 @@ export default function DeckPage() {
                       role="menuitem"
                       onClick={() => (setDeckMenu(false), setExamDialog(true))}
                     >
-                      <IconCalendar size={15} /> Prüfung verknüpfen
+                      <IconCalendar size={15} /> {l('Prüfung verknüpfen', 'Link exam', 'Lier un examen')}
                     </button>
                   )}
                   <button
@@ -198,7 +233,7 @@ export default function DeckPage() {
                     role="menuitem"
                     onClick={() => (setDeckMenu(false), setCoverDialog(true))}
                   >
-                    <DeckCoverTile cover={coverOf(deck)} size={16} /> Cover ändern
+                    <DeckCoverTile cover={coverOf(deck)} size={16} /> {l('Cover ändern', 'Change cover', 'Modifier couverture')}
                   </button>
                 </PortalMenu>
               )}
@@ -209,18 +244,18 @@ export default function DeckPage() {
         {phone ? (
           <div className="tabs phone-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'overview'} className={`tab ${tab === 'overview' ? 'on' : ''}`} onClick={() => setTab('overview')}>
-              <span>Übersicht</span>
+              <span>{tabLabel('overview', 'Übersicht')}</span>
             </button>
             {TABS.filter((t) => (PHONE_TABS as readonly string[]).includes(t.id)).map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={barTab === t.id} className={`tab mode-${t.id} ${barTab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)}>
-                <span>{t.label}</span>
+                <span>{tabLabel(t.id, t.label)}</span>
               </button>
             ))}
             {(() => {
               const other = [...TABS.filter((t) => !(PHONE_TABS as readonly string[]).includes(t.id)), ...LEARN_VIEWS.filter((v) => v.id !== 'learn')].find((t) => t.id === tab);
               return (
                 <button type="button" className={`tab ${other ? 'on' : ''}`} aria-expanded={moreTabs} onClick={() => setMoreTabs(true)}>
-                  <span>{other ? other.label : 'Mehr'} ▾</span>
+                  <span>{other ? tabLabel(other.id, other.label) : l('Mehr', 'More', 'Plus')} ▾</span>
                 </button>
               );
             })()}
@@ -232,11 +267,11 @@ export default function DeckPage() {
             role="tab"
             aria-selected={barTab === 'learn'}
             className={`tab mode-learn ${barTab === 'learn' ? 'on' : ''}`}
-            title={est ? `Geschätzte Lernzeit: ${est}` : undefined}
+            title={est ? `${l('Geschätzte Lernzeit:', 'Estimated study time:', 'Temps estimé :')} ${est}` : undefined}
             onClick={() => (setCustomRound(null), setTab('learn'))}
           >
             <IconPlay size={14} />
-            <span>Lernen</span>
+            <span>{tabLabel('learn', 'Lernen')}</span>
             {due > 0 && <span className="tab-badge">{due}</span>}
           </button>
           <button
@@ -247,13 +282,13 @@ export default function DeckPage() {
             onClick={() => setTab('cards')}
           >
             <IconCards size={14} />
-            <span>Karten</span>
+            <span>{tabLabel('cards', 'Karten')}</span>
             <span className="tab-badge">{deck.cards.length}</span>
           </button>
           {(
             [
-              { key: 'practice' as const, label: 'Üben', icon: IconPractice, ids: PRACTICE_TABS as readonly string[] },
-              { key: 'understand' as const, label: 'Verstehen', icon: IconDoc, ids: UNDERSTAND_TABS as readonly string[] },
+              { key: 'practice' as const, label: l('Üben', 'Practice', 'Pratiquer'), icon: IconPractice, ids: PRACTICE_TABS as readonly string[] },
+              { key: 'understand' as const, label: l('Verstehen', 'Understand', 'Comprendre'), icon: IconDoc, ids: UNDERSTAND_TABS as readonly string[] },
             ] as const
           ).map((grp) => {
             const items = TABS.filter((t) => grp.ids.includes(t.id));
@@ -281,8 +316,8 @@ export default function DeckPage() {
                   onClick={() => (setDeckMenu(false), setOpenGroup(isOpen ? null : grp.key))}
                 >
                   {activeSub ? <activeSub.icon size={14} /> : <grp.icon size={14} className="tab-ico" />}
-                  <span>{activeSub ? activeSub.label : grp.label}</span>
-                  {groupReadyCount > 0 && !activeSub && <i className="tab-presence-dot" title={`${groupReadyCount} vorbereitet`} />}
+                  <span>{activeSub ? tabLabel(activeSub.id, activeSub.label) : grp.label}</span>
+                  {groupReadyCount > 0 && !activeSub && <i className="tab-presence-dot" title={`${groupReadyCount} ${l('vorbereitet', 'ready', 'prêts')}`} />}
                   <IconChevronDown size={13} className="tab-chev" />
                 </button>
                 {isOpen && (
@@ -299,7 +334,7 @@ export default function DeckPage() {
                           <t.icon size={15} />
                         </span>
                         <span className="tab-menu-copy">
-                          <b>{t.label}</b>
+                          <b>{tabLabel(t.id, t.label)}</b>
                           {t.sub && <small>{t.sub}</small>}
                         </span>
                         {hasContent(t.id) && <i className="tab-presence-dot" title="Inhalt vorhanden" />}

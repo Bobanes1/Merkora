@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useT } from '../lib/i18n';
 import { dayKey } from '../lib/util';
 import { Confetti } from './Mascot';
 
@@ -7,6 +8,7 @@ import { Confetti } from './Mascot';
  * glows when the goal is reached, and celebrates once a day.
  */
 export function GoalRing({ cards, cardGoal, minutes, minuteGoal, compact = false, hero = false }: { cards: number; cardGoal: number; minutes: number; minuteGoal: number; compact?: boolean; hero?: boolean }) {
+  const { l } = useT();
   const pc = Math.min(1, cards / Math.max(1, cardGoal));
   const pm = Math.min(1, minutes / Math.max(1, minuteGoal));
   const done = pc >= 1 && pm >= 1;
@@ -53,15 +55,15 @@ export function GoalRing({ cards, cardGoal, minutes, minuteGoal, compact = false
           {Math.round(((pc + pm) / 2) * 100)}%
         </text>
         <text x="90" y="106" textAnchor="middle" className="gr-small">
-          {done ? 'geschafft!' : 'Tagesziel'}
+          {done ? l('geschafft!', 'done!', 'fait !') : l('Tagesziel', 'Daily goal', 'Objectif')}
         </text>
       </svg>
       <div className="gr-legend">
         <span>
-          <i className="gr-dot cards" /> <b>{cards}</b>/{cardGoal} Karten
+          <i className="gr-dot cards" /> <b>{cards}</b>/{cardGoal} {l('Karten', 'cards', 'cartes')}
         </span>
         <span>
-          <i className="gr-dot min" /> <b>{minutes}</b>/{minuteGoal} Min.
+          <i className="gr-dot min" /> <b>{minutes}</b>/{minuteGoal} {l('Min.', 'min', 'min')}
         </span>
       </div>
     </div>

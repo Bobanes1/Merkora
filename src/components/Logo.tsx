@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { APP_NAME } from '../lib/brand';
+import { useT } from '../lib/i18n';
 
 /** Own logo: two index cards with a small sprout growing out of the front one. */
 export function LogoMark({ size = 32 }: { size?: number }) {
@@ -17,8 +18,9 @@ export function LogoMark({ size = 32 }: { size?: number }) {
 }
 
 export function Logo({ to = '/dashboard', className = '' }: { to?: string; className?: string }) {
+  const { l } = useT();
   return (
-    <Link to={to} className={`logo ${className}`} aria-label={`${APP_NAME} – zur Übersicht`}>
+    <Link to={to} className={`logo ${className}`} aria-label={`${APP_NAME} – ${l('zur Übersicht', 'to Home', 'à l’accueil')}`}>
       <LogoMark size={34} />
       <span className="logo-word">{APP_NAME}</span>
     </Link>

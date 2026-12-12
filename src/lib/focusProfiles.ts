@@ -115,6 +115,30 @@ export function getFocusProfileMeta(profile?: FocusProfileId) {
   return FOCUS_PROFILES.find((p) => p.id === (profile ?? 'all')) ?? FOCUS_PROFILES[0];
 }
 
+const FOCUS_EN: Record<FocusProfileId, { label: string; desc: string }> = {
+  all: { label: 'All Tools', desc: 'Show every Merkora tool across school, university, languages & STEM.' },
+  school: { label: 'High School', desc: 'Focus on homework, exams, grades, timetable, languages & sciences.' },
+  uni_stem: { label: 'University STEM', desc: 'Coding, algorithms, logic, networking, labs, diagrams, PDFs & planning.' },
+  languages: { label: 'Languages & Humanities', desc: 'Language studio, timelines, diagrams, notes, PDFs, focus & piano.' },
+  minimal: { label: 'Minimal', desc: 'Core essentials only: to-dos, exams, timetable, Pomodoro, notes & PDFs.' },
+};
+
+const FOCUS_FR: Record<FocusProfileId, { label: string; desc: string }> = {
+  all: { label: 'Tous les outils', desc: 'Tous les outils Merkora pour études, langues et sciences.' },
+  school: { label: 'Lycée / École', desc: 'Devoirs, examens, notes, emploi du temps, langues et sciences.' },
+  uni_stem: { label: 'Sciences & Tech', desc: 'Code, algorithmes, logique, réseau, labos, diagrammes et PDF.' },
+  languages: { label: 'Langues & Lettres', desc: 'Studio langues, chronologies, diagrammes, notes, PDF et focus.' },
+  minimal: { label: 'Minimal', desc: 'Essentiels uniquement : tâches, examens, emploi du temps, Pomodoro et PDF.' },
+};
+
+/** Localized label & description for each focus profile preset. */
+export function focusProfileCopy(id: FocusProfileId, lang: 'de' | 'en' | 'fr' = 'de'): { label: string; desc: string } {
+  if (lang === 'en') return FOCUS_EN[id];
+  if (lang === 'fr') return FOCUS_FR[id];
+  const base = getFocusProfileMeta(id);
+  return { label: base.label, desc: base.desc };
+}
+
 /** Returns whether a tool should be displayed in the ToolsHub directory for `profile` + `hiddenTools`. */
 export function isToolVisible(
   id: ToolId,

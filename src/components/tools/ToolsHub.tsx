@@ -11,7 +11,7 @@ import {
   downloadSketchcraftAssets,
 } from '../../lib/addons';
 import { mixLabel, pauseAll, resumeAll, useAmbient } from '../../lib/ambient';
-import { FOCUS_PROFILES, getFocusProfileMeta, isToolVisible } from '../../lib/focusProfiles';
+import { FOCUS_PROFILES, focusProfileCopy, isToolVisible } from '../../lib/focusProfiles';
 import { useT, type I18nKey } from '../../lib/i18n';
 import { useInstalledPacks } from '../../lib/packHooks';
 import { fmtClock, pomodoro, usePomodoro } from '../../lib/pomodoro';
@@ -21,6 +21,7 @@ import {
   TOOL_CATALOG,
   TOOL_GROUPS,
   filterTools,
+  toolCopy,
   type ToolGroupId,
   type ToolId,
 } from '../../lib/toolsCatalog';
@@ -84,7 +85,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
   const [chessBusyPct, setChessBusyPct] = useState<number | null>(null);
 
   const data = useStore((s) => s.data);
-  const { t } = useT();
+  const { lang, t, l } = useT();
   const focusProfile = data.settings.focusProfile ?? 'all';
   const hiddenTools = data.settings.hiddenTools ?? [];
   const pomo = usePomodoro();
@@ -126,7 +127,11 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
         <div className="tools-hub-title">
           <h1>{t('tools.title')}</h1>
           <p className="muted small">
-            {visibleTotal} von {TOOL_CATALOG.length} Werkzeugen sichtbar ({getFocusProfileMeta(focusProfile).label}).
+            {l(
+              `${visibleTotal} von ${TOOL_CATALOG.length} Werkzeugen sichtbar (${focusProfileCopy(focusProfile, lang).label}).`,
+              `${visibleTotal} of ${TOOL_CATALOG.length} tools shown (${focusProfileCopy(focusProfile, lang).label}).`,
+              `${visibleTotal} sur ${TOOL_CATALOG.length} outils affichés (${focusProfileCopy(focusProfile, lang).label}).`,
+            )}
           </p>
         </div>
 
@@ -157,20 +162,23 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
         </div>
       </header>
 
-      <div className="fp-bar" role="radiogroup" aria-label="Fokus-Profil">
-        {FOCUS_PROFILES.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            role="radio"
-            aria-checked={focusProfile === p.id}
-            className={`chip sm${focusProfile === p.id ? ' on' : ''}`}
-            title={p.desc}
-            onClick={() => setSettings({ focusProfile: p.id })}
-          >
-            {p.label}
-          </button>
-        ))}
+      <div className="fp-bar" role="radiogroup" aria-label={l('Fokus-Profil', 'Focus profile', 'Profil focus')}>
+        {FOCUS_PROFILES.map((p) => {
+          const copy = focusProfileCopy(p.id, lang);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              role="radio"
+              aria-checked={focusProfile === p.id}
+              className={`chip sm${focusProfile === p.id ? ' on' : ''}`}
+              title={copy.desc}
+              onClick={() => setSettings({ focusProfile: p.id })}
+            >
+              {copy.label}
+            </button>
+          );
+        })}
       </div>
 
       {!q && groupFilter === 'all' && hasLiveStatus && (
@@ -247,7 +255,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
             className={`chip nav-c2${groupFilter === 'all' ? ' on' : ''}`}
             onClick={() => setGroupFilter('all')}
           >
-            <IconGrid size={13} /> Alle ({visibleTotal})
+            <IconGrid size={13} /> {l('Alle', 'All', 'Tous')} ({visibleTotal})
           </button>
           {TOOL_GROUPS.map((g) => {
             const meta = GROUP_STYLE[g.id];
@@ -270,26 +278,27 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
       </div>
 
       {!q && groupFilter === 'all' && pinnedTools.length > 0 && (
-        <section className="tools-hub-pinned" aria-label="Angeheftete Werkzeuge">
-          <span className="tools-section-kicker">Angeheftet</span>
+        <section className="tools-hub-pinned" aria-label={l('Angeheftete Werkzeuge', 'Pinned tools', 'Outils épinglés')}>
+          <span className="tools-section-kicker">{l('Angeheftet', 'Pinned', 'Épinglés')}</span>
           <div className="tools-pinned-strip">
-            {pinnedTools.map((t) => {
-              const Icon = TOOL_ICONS[t.id];
+            {pinnedTools.map((tool) => {
+              const Icon = TOOL_ICONS[tool.id];
+              const tc = toolCopy(tool, lang);
               return (
-                <div key={t.id} className={`tools-pinned-pill mode-${t.id}`}>
-                  <button type="button" className="tools-pinned-btn" onClick={() => onSelect(t.id)}>
+                <div key={tool.id} className={`tools-pinned-pill mode-${tool.id}`}>
+                  <button type="button" className="tools-pinned-btn" onClick={() => onSelect(tool.id)}>
                     <span className="tools-pinned-ico" aria-hidden="true">
                       <Icon size={14} />
                     </span>
-                    <span>{t.label}</span>
-                    {badges[t.id] && <span className="tab-badge">{badges[t.id]}</span>}
+                    <span>{tc.label}</span>
+                    {badges[tool.id] && <span className="tab-badge">{badges[tool.id]}</span>}
                   </button>
                   <button
                     type="button"
                     className="tools-pinned-unpin"
-                    title="Aus Favoriten lösen"
-                    aria-label={`${t.label} aus Favoriten lösen`}
-                    onClick={() => onTogglePin(t.id)}
+                    title={l('Aus Favoriten lösen', 'Unpin', 'Désépingler')}
+                    aria-label={l(`${tc.label} aus Favoriten lösen`, `Unpin ${tc.label}`, `Désépingler ${tc.label}`)}
+                    onClick={() => onTogglePin(tool.id)}
                   >
                     <IconStar size={12} />
                   </button>
@@ -302,46 +311,48 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
 
       <div className="tools-hub-groups">
         {visibleGroups.map((g) => {
-          const items = filtered.filter((t) => t.group === g.id);
+          const items = filtered.filter((tool) => tool.group === g.id);
           if (!items.length) return null;
+          const grpTitle = t(`tools.group.${g.id}` as I18nKey);
           return (
-            <section key={g.id} className="tools-hub-section" aria-label={g.label}>
+            <section key={g.id} className="tools-hub-section" aria-label={grpTitle}>
               <div className="tools-hub-section-head">
-                <h2>{g.label}</h2>
+                <h2>{grpTitle}</h2>
                 <span className="muted small">{items.length}</span>
               </div>
               <div className="tools-hub-grid">
-                {items.map((t) => {
-                  const Icon = TOOL_ICONS[t.id];
-                  const pinned = pinnedSet.has(t.id);
-                  const badge = badges[t.id];
+                {items.map((tool) => {
+                  const Icon = TOOL_ICONS[tool.id];
+                  const pinned = pinnedSet.has(tool.id);
+                  const badge = badges[tool.id];
+                  const tc = toolCopy(tool, lang);
                   return (
-                    <div key={t.id} className={`tools-card mode-${t.id}`}>
-                      <button type="button" className="tools-card-main" onClick={() => onSelect(t.id)}>
+                    <div key={tool.id} className={`tools-card mode-${tool.id}`}>
+                      <button type="button" className="tools-card-main" onClick={() => onSelect(tool.id)}>
                         <div className="tools-card-top">
                           <span className="tools-card-ico" aria-hidden="true">
                             <Icon size={19} />
                           </span>
                           {badge && (
-                            <span className={`tab-badge${t.id === 'sounds' && !amb.paused ? ' live' : ''}`}>
+                            <span className={`tab-badge${tool.id === 'sounds' && !amb.paused ? ' live' : ''}`}>
                               {badge}
                             </span>
                           )}
                         </div>
                         <div className="tools-card-body">
-                          <b>{t.label}</b>
-                          <p>{t.desc}</p>
+                          <b>{tc.label}</b>
+                          <p>{tc.desc}</p>
                         </div>
                       </button>
 
                       <div className="tools-card-acts">
-                        {t.popupId && (
+                        {tool.popupId && (
                           <button
                             type="button"
                             className="tools-card-act"
-                            title={`${t.label} als schwebendes Popup öffnen`}
-                            aria-label={`${t.label} als Popup öffnen`}
-                            onClick={() => toolWindows.toggle(t.popupId!)}
+                            title={l(`${tc.label} als schwebendes Popup öffnen`, `Open ${tc.label} as popup`, `Ouvrir ${tc.label} en fenêtre`)}
+                            aria-label={l(`${tc.label} als Popup öffnen`, `Open ${tc.label} popup`, `Ouvrir ${tc.label}`)}
+                            onClick={() => toolWindows.toggle(tool.popupId!)}
                           >
                             <IconPopout size={13} />
                           </button>
@@ -349,9 +360,9 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                         <button
                           type="button"
                           className={`tools-card-act${pinned ? ' pinned' : ''}`}
-                          title={pinned ? 'Aus Favoriten lösen' : 'Als Favorit anheften'}
-                          aria-label={pinned ? `${t.label} lösen` : `${t.label} anheften`}
-                          onClick={() => onTogglePin(t.id)}
+                          title={pinned ? l('Aus Favoriten lösen', 'Unpin', 'Désépingler') : l('Als Favorit anheften', 'Pin tool', 'Épingler')}
+                          aria-label={pinned ? l(`${tc.label} lösen`, `Unpin ${tc.label}`, `Désépingler ${tc.label}`) : l(`${tc.label} anheften`, `Pin ${tc.label}`, `Épingler ${tc.label}`)}
+                          onClick={() => onTogglePin(tool.id)}
                         >
                           {pinned ? <IconStar size={13} /> : <IconStarLine size={13} />}
                         </button>

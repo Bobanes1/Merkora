@@ -31,6 +31,7 @@ import {
 import { undoableAction } from '../lib/undo';
 import { toolWindows } from '../lib/toolWindows';
 import { DAY, dayKey, uid } from '../lib/util';
+import { useT } from '../lib/i18n';
 
 type View = 'today' | 'planned' | 'all' | 'done';
 const VIEWS: [View, string][] = [
@@ -114,6 +115,7 @@ function PlanNext({ todos, today, handedOver, onStart }: { todos: Todo[]; today:
 /** The to-do list, in a calm list style: views, quick entry in the list, details in a side panel, keyboard, undo. */
 export default function Todos({ embedded = false }: { embedded?: boolean }) {
   const data = useData();
+  const { locale, l } = useT();
   const [params] = useSearchParams();
   const all = data.todos ?? [];
   const now = Date.now();
@@ -202,7 +204,9 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
     }
   }, [view, otherOpen.length]);
   const openTodo = open ? all.find((t) => t.id === open) : undefined;
-  const title = view === 'today' ? 'Heute' : VIEWS.find(([id]) => id === view)![1];
+  const viewLabel = (id: View, fallback: string) =>
+    id === 'today' ? l('Heute', 'Today', 'Aujourd’hui') : id === 'planned' ? l('Geplant', 'Planned', 'Planifiées') : id === 'all' ? l('Alle', 'All', 'Toutes') : id === 'done' ? l('Erledigt', 'Done', 'Terminées') : fallback;
+  const title = viewLabel(view, VIEWS.find(([id]) => id === view)![1]);
 
   // ---------- actions ----------
   const check = (t: Todo) => {
@@ -304,31 +308,31 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
         <div className="td-title">
           <h1>{title}</h1>
           <span className="muted">
-            {view === 'today' ? new Date(now).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' : ''}
-            {view === 'done' ? `${counts.done} erledigt` : `${flat.length} ${flat.length === 1 ? 'To-do' : 'To-dos'}`}
+            {view === 'today' ? new Date(now).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' : ''}
+            {view === 'done' ? `${counts.done} ${l('erledigt', 'done', 'terminées')}` : `${flat.length} ${flat.length === 1 ? 'To-do' : 'To-dos'}`}
           </span>
         </div>
         <div className="td-tools">
-          <button type="button" className={'icon-btn' + (filters || filterOn ? ' on' : '')} aria-label="Suchen und filtern" title="Suchen und filtern" aria-expanded={filters} onClick={() => setFilters(!filters)}>
+          <button type="button" className={'icon-btn' + (filters || filterOn ? ' on' : '')} aria-label={l('Suchen und filtern', 'Search & filter', 'Rechercher & filtrer')} title={l('Suchen und filtern', 'Search & filter', 'Rechercher & filtrer')} aria-expanded={filters} onClick={() => setFilters(!filters)}>
             <IconSearch size={16} />
           </button>
           {!embedded && (
-            <button type="button" className="btn ghost sm" title="To-dos als schwebendes Popup öffnen" onClick={() => toolWindows.open('todos')}>
+            <button type="button" className="btn ghost sm" title={l('To-dos als schwebendes Popup öffnen', 'Open To-dos in floating window', 'Ouvrir en fenêtre flottante')} onClick={() => toolWindows.open('todos')}>
               <IconPopout size={14} /> Popup
             </button>
           )}
           {counts.all > 0 && (
-            <Link to="/tools?tab=plan&from=today" className="btn ghost sm" title="Die To-dos von heute in der Arbeitsplanung zu einem Ablauf mit Pausen ordnen">
-              <IconSparkle size={14} /> Tag planen
+            <Link to="/tools?tab=plan&from=today" className="btn ghost sm" title={l('Die To-dos von heute in der Arbeitsplanung zu einem Ablauf mit Pausen ordnen', 'Schedule today’s to-dos in Work Planner', 'Planifier la journée')}>
+              <IconSparkle size={14} /> {l('Tag planen', 'Plan day', 'Planifier')}
             </Link>
           )}
         </div>
       </header>
 
-      <nav className="td-views" role="tablist" aria-label="Ansicht">
+      <nav className="td-views" role="tablist" aria-label={l('Ansicht', 'View', 'Vue')}>
         {VIEWS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => (setView(id), setFocus(-1), setPickOpen(false), setPickQuery(''))}>
-            {label}
+            {viewLabel(id, label)}
             {counts[id] > 0 && <span className="td-count">{counts[id]}</span>}
           </button>
         ))}
@@ -363,11 +367,11 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
             type="text"
             value={quickDraft}
             onChange={(e) => setQuickDraft(e.target.value)}
-            placeholder="Neues To-do hinzufügen (z. B. Skript lesen morgen 14:00 !hoch 30min) …"
-            aria-label="Neues To-do schnell hinzufügen"
+            placeholder={l('Neues To-do hinzufügen (z. B. Skript lesen morgen 14:00 !hoch 30min) …', 'Add a new to-do (e.g. Read chapter tomorrow 14:00 !high 30min) …', 'Ajouter une tâche …')}
+            aria-label={l('Neues To-do schnell hinzufügen', 'Quick add to-do', 'Ajouter une tâche')}
           />
           <button type="submit" className="btn primary sm" disabled={!quickDraft.trim()}>
-            Hinzufügen
+            {l('Hinzufügen', 'Add', 'Ajouter')}
           </button>
         </form>
       )}
@@ -401,7 +405,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
         </div>
       )}
 
-      {party > 0 && <Confetti key={party} count={60} />}
+      {party > 0 && data.settings.experienceMode !== 'calm' && <Confetti key={party} count={60} />}
       <PlanNext todos={all} today={today} handedOver={Number(params.get('plan')) || 0} onStart={startTimer} />
 
       {selected.size > 0 && (
@@ -428,14 +432,14 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
       {sections.length === 0 && view !== 'done' && (
         <div className="td-empty">
           <Mascot mood={view === 'today' ? 'cheer' : 'idle'} size={84} />
-          <b>{view === 'today' ? 'Für heute ist alles erledigt.' : 'Noch keine offenen To-dos.'}</b>
+          <b>{view === 'today' ? l('Für heute ist alles erledigt.', 'Everything done for today.', 'Tout est fait pour aujourd’hui.') : l('Noch keine offenen To-dos.', 'No open to-dos yet.', 'Aucune tâche ouverte.')}</b>
           <div className="row-gap" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
             <button type="button" className="btn primary sm" onClick={() => quickInputRef.current?.focus()}>
-              <IconPlus size={13} /> To-do erstellen
+              <IconPlus size={13} /> {l('To-do erstellen', 'Create to-do', 'Créer une tâche')}
             </button>
             {view === 'today' && otherOpen.length > 0 && !pickOpen && (
               <button type="button" className="btn outline sm" onClick={() => setPickOpen(true)}>
-                <IconPlus size={13} /> Aus „Alle“ hinzufügen ({otherOpen.length})
+                <IconPlus size={13} /> {l(`Aus „Alle“ hinzufügen (${otherOpen.length})`, `Add from All (${otherOpen.length})`, `Ajouter depuis Toutes (${otherOpen.length})`)}
               </button>
             )}
           </div>
@@ -567,8 +571,8 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
       )}
 
       <p className="td-keys muted small">
-        <kbd>Q</kbd> neues To-do · <kbd>↑</kbd>
-        <kbd>↓</kbd> wählen · <kbd>Leertaste</kbd> erledigt · <kbd>Enter</kbd> öffnen · per Drag &amp; Drop sortierbar
+        <kbd>Q</kbd> {l('neues To-do', 'new to-do', 'nouvelle tâche')} · <kbd>↑</kbd>
+        <kbd>↓</kbd> {l('wählen', 'select', 'choisir')} · <kbd>{l('Leertaste', 'Space', 'Espace')}</kbd> {l('erledigt', 'done', 'fait')} · <kbd>Enter</kbd> {l('öffnen', 'open', 'ouvrir')} · {l('per Drag & Drop sortierbar', 'drag & drop to reorder', 'glisser-déposer pour trier')}
       </p>
 
       {openTodo &&

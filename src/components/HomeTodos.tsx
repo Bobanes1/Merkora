@@ -9,6 +9,7 @@ import {
   todoGroups,
   type Todo,
 } from '../lib/todos';
+import { useT } from '../lib/i18n';
 import { undoable } from '../lib/undo';
 import { dayKey } from '../lib/util';
 import {
@@ -27,6 +28,7 @@ const SHOWN = 6;
 /** Compact dashboard To-do widget styled with Merkora's sidebar icon/pill system. */
 export function HomeTodos() {
   const { todos = [], decks } = useData();
+  const { l } = useT();
   const { activeTodoId } = usePomodoroMeta();
   const pomo = usePomodoro();
   const [text, setText] = useState('');
@@ -91,7 +93,7 @@ export function HomeTodos() {
   return (
     <div className="home-todos">
       <div className="ht-top">
-        <div className="ht-tabs" role="tablist" aria-label="To-do-Ansicht">
+        <div className="ht-tabs" role="tablist" aria-label={l('To-do-Ansicht', 'To-do view', 'Vue des tâches')}>
           <button
             type="button"
             role="tab"
@@ -99,7 +101,7 @@ export function HomeTodos() {
             className={scope === 'today' ? 'ht-tab active' : 'ht-tab'}
             onClick={() => setScope('today')}
           >
-            Heute
+            {l('Heute', 'Today', 'Aujourd’hui')}
             {todayItems.length > 0 && <span className="ht-tab-count">{todayItems.length}</span>}
           </button>
           <button
@@ -109,13 +111,13 @@ export function HomeTodos() {
             className={scope === 'all' ? 'ht-tab active' : 'ht-tab'}
             onClick={() => setScope('all')}
           >
-            Alle
+            {l('Alle', 'All', 'Toutes')}
             {allOpen.length > 0 && <span className="ht-tab-count">{allOpen.length}</span>}
           </button>
         </div>
 
         {totalToday > 0 && (
-          <div className="ht-prog" title={`${doneTodayCount} von ${totalToday} Aufgaben heute erledigt`}>
+          <div className="ht-prog" title={l(`${doneTodayCount} von ${totalToday} Aufgaben heute erledigt`, `${doneTodayCount} of ${totalToday} tasks done today`, `${doneTodayCount} sur ${totalToday} terminées`)}>
             <span className="ht-prog-label">
               {doneTodayCount}/{totalToday}
             </span>
@@ -131,14 +133,14 @@ export function HomeTodos() {
           className="input"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="To-do hinzufügen (z. B. morgen !hoch 20min #Fach) …"
-          aria-label="To-do schnell hinzufügen"
+          placeholder={l('To-do hinzufügen (z. B. morgen !hoch 20min #Fach) …', 'Add to-do (e.g. tomorrow !high 20min #Course) …', 'Ajouter une tâche (ex. demain !haut 20min) …')}
+          aria-label={l('To-do schnell hinzufügen', 'Quick add to-do', 'Ajouter rapidement')}
         />
         <button
           className="btn primary small"
           type="submit"
           disabled={!text.trim()}
-          aria-label="To-do hinzufügen"
+          aria-label={l('To-do hinzufügen', 'Add to-do', 'Ajouter')}
         >
           <IconPlus size={14} />
         </button>
@@ -175,13 +177,13 @@ export function HomeTodos() {
           <div className="ht-empty-text">
             {scope === 'today'
               ? allOpen.length > 0
-                ? 'Für heute steht nichts mehr an.'
-                : 'Alles erledigt — nichts offen.'
-              : 'Noch keine offenen To-dos.'}
+                ? l('Für heute steht nichts mehr an.', 'Nothing left for today.', 'Plus rien pour aujourd’hui.')
+                : l('Alles erledigt — nichts offen.', 'All done — nothing open.', 'Tout est terminé.')
+              : l('Noch keine offenen To-dos.', 'No open to-dos yet.', 'Aucune tâche ouverte.')}
           </div>
           {scope === 'today' && allOpen.length > 0 && (
             <button type="button" className="btn ghost small" onClick={() => setScope('all')}>
-              Alle {allOpen.length} offenen ansehen
+              {l(`Alle ${allOpen.length} offenen ansehen`, `View all ${allOpen.length} open`, `Voir les ${allOpen.length} ouvertes`)}
             </button>
           )}
         </div>
@@ -248,7 +250,7 @@ export function HomeTodos() {
 
       {remaining > 0 && (
         <Link to={`/tools?tab=todos&view=${scope === 'all' ? 'all' : 'today'}`} className="small-link ht-more">
-          + {remaining} weitere To-dos anzeigen <IconChevron size={12} />
+          {l(`+ ${remaining} weitere To-dos anzeigen`, `+ ${remaining} more to-dos`, `+ ${remaining} autres tâches`)} <IconChevron size={12} />
         </Link>
       )}
     </div>

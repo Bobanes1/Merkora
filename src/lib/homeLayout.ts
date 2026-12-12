@@ -18,6 +18,32 @@ export const HOME_WIDGETS: { id: HomeWidgetId; label: string; desc: string }[] =
   { id: 'weekReview', label: 'Wochenrückblick', desc: 'Wöchentliche Lernbilanz am Sonntag & Montag' },
 ];
 
+const HOME_WIDGET_EN: Record<HomeWidgetId, { label: string; desc: string }> = {
+  cockpit: { label: 'Quick Launch', desc: 'Pinned courses, skills, tools & extra apps' },
+  dailyPlan: { label: "Today's Study Plan", desc: 'Guided daily round with time budget & progress' },
+  tiles: { label: 'Path, Skill & Exam', desc: 'Quick-access tiles to keep going' },
+  pomodoro: { label: 'Focus Timer (Pomodoro)', desc: 'Compact timer directly on your home page' },
+  todos: { label: 'To-dos', desc: 'Check off and add tasks right on Home' },
+  weekReview: { label: 'Weekly Review', desc: 'Weekly study summary on Sunday & Monday' },
+};
+
+const HOME_WIDGET_FR: Record<HomeWidgetId, { label: string; desc: string }> = {
+  cockpit: { label: 'Accès rapide', desc: 'Cours, compétences, outils et apps épinglés' },
+  dailyPlan: { label: 'Programme du jour', desc: 'Session guidée avec budget temps et progrès' },
+  tiles: { label: 'Parcours, Skill & Examen', desc: 'Tuiles d’accès rapide pour continuer' },
+  pomodoro: { label: 'Minuteur Focus (Pomodoro)', desc: 'Minuteur compact sur l’accueil' },
+  todos: { label: 'Tâches', desc: 'Cocher et ajouter des tâches sur l’accueil' },
+  weekReview: { label: 'Bilan hebdomadaire', desc: 'Résumé hebdomadaire dimanche & lundi' },
+};
+
+/** Localized label & description for each dashboard widget. */
+export function homeWidgetCopy(id: HomeWidgetId, lang: 'de' | 'en' | 'fr' = 'de'): { label: string; desc: string } {
+  if (lang === 'en') return HOME_WIDGET_EN[id];
+  if (lang === 'fr') return HOME_WIDGET_FR[id];
+  const base = HOME_WIDGETS.find((w) => w.id === id);
+  return { label: base?.label ?? id, desc: base?.desc ?? '' };
+}
+
 export type HomePreset = {
   id: 'default' | 'focus' | 'minimal';
   label: string;

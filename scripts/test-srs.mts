@@ -1983,7 +1983,7 @@ console.log('Farbwelten');
   const { normalize } = await import('../src/lib/store');
   const old = normalize({ decks: [], settings: { theme: 'dark' } } as any);
   const kept = normalize({ decks: [], settings: { palette: 'beere' } } as any);
-  ok(old.settings.palette === 'bunt' && old.settings.theme === 'dark' && kept.settings.palette === 'beere', 'alte Daten bekommen „Bunt“, gewählte Farbwelt bleibt');
+  ok(old.settings.palette === 'ozean' && old.settings.theme === 'dark' && kept.settings.palette === 'beere', 'alte Daten bekommen „Ozean“, gewählte Farbwelt bleibt');
 }
 
 console.log('Rückgängig und KI-Fortschritt');
@@ -7873,6 +7873,126 @@ console.log('Ganzheitliche Statistik, Skills-Lernzeit & Wochenrückblick');
       wk.streak === 4 &&
       wk.skillLessonsDone === 1,
     'weekly: weekReview erkennt reine Skill-Woche mit Aufgaben, Lernzeit, Tagen, Trefferquote & Serie',
+  );
+}
+
+console.log('Farbwelten, Personalisierung, Verlauf & Mehrsprachigkeit');
+{
+  const TH = await import('../src/lib/theme');
+  const LP = await import('../src/lib/learnerProfile');
+  const LK = await import('../src/lib/look');
+  const RA = await import('../src/lib/recentActivity');
+  const HL = await import('../src/lib/homeLayout');
+  const FP = await import('../src/lib/focusProfiles');
+  const I18N = await import('../src/lib/i18n');
+
+  ok(
+    TH.PALETTES.length === 6 &&
+      TH.normalizePalette('bunt') === 'ozean' &&
+      TH.normalizePalette('klassisch') === 'graphit' &&
+      TH.normalizePalette('indigo') === 'indigo' &&
+      TH.normalizePalette(undefined) === 'ozean',
+    'theme: 6 Farbwelten + Migration alter Paletten (bunt → ozean, klassisch → graphit)',
+  );
+
+  const emptyProfile = LP.buildLearnerProfilePrompt({});
+  const defaultProfile = LP.buildLearnerProfilePrompt({ aiStyle: 'balanced', profile: 'uni' });
+  const customProfile = LP.buildLearnerProfilePrompt({
+    displayName: 'Jan',
+    profile: 'work',
+    aiStyle: 'visual',
+    aiInterests: 'Medizin, Musik',
+    aiCustomPrompt: 'Immer mit kurzem Fazit.',
+    uiLang: 'en',
+  });
+  ok(
+    emptyProfile === '' &&
+      defaultProfile === '' &&
+      customProfile.includes('Jan') &&
+      customProfile.includes('Medizin, Musik') &&
+      customProfile.includes('Fazit') &&
+      customProfile.length <= 500,
+    'learnerProfile: Standard bleibt leer, gesetztes Profil wird kompakt in Prompt eingebaut',
+  );
+
+  ok(
+    LP.personalGreeting('morning', 'de') === 'Guten Morgen!' &&
+      LP.personalGreeting('morning', 'en', 'Mia') === 'Good morning, Mia!' &&
+      LP.personalGreeting('night', 'de', 'Mia') === 'Noch wach, Mia?' &&
+      LP.personalGreeting('night', 'en') === 'Still up?' &&
+      LP.personalGreeting('evening', 'fr', 'Léo') === 'Bonsoir, Léo!',
+    'learnerProfile: Begrüßung personalisiert & mehrsprachig (DE/EN/FR inkl. Nacht-Modus)',
+  );
+
+  const customCourse = LK.courseStyleOf({ id: 'c1', color: 4, icon: 'code' });
+  const fallbackCourse = LK.courseStyleOf({ id: 'analysis-101' });
+  ok(
+    customCourse.color === 4 &&
+      customCourse.icon === 'code' &&
+      fallbackCourse.color >= 1 &&
+      fallbackCourse.color <= 6 &&
+      typeof fallbackCourse.icon === 'string' &&
+      fallbackCourse.icon.length > 0,
+    'look: courseStyleOf nutzt gewählte Farbe/Icon bzw. stabilen Fallback (1..6)',
+  );
+
+  const mem = new Map<string, string>();
+  const store = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    },
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+  };
+  for (let i = 1; i <= 7; i++) {
+    RA.recordRecentItem({ kind: 'deck', id: `d${i}`, title: `Deck ${i}`, to: `/decks/d${i}` }, store, i);
+  }
+  RA.recordRecentItem({ kind: 'deck', id: 'd3', title: 'Deck 3', to: '/decks/d3' }, store, 99);
+  const rec = RA.getRecentItems(store);
+  const pruned = RA.pruneRecentItems(rec, { decks: new Set(['d3', 'd7']) });
+  RA.clearRecentItems(store);
+  ok(
+    rec.length === 6 &&
+      rec[0].id === 'd3' &&
+      rec.filter((x) => x.id === 'd3').length === 1 &&
+      pruned.map((x) => x.id).join(',') === 'd3,d7' &&
+      RA.getRecentItems(store).length === 0,
+    'recentActivity: Dedup nach vorn, Limit 6, Bereinigung & Löschen',
+  );
+
+  const wEn = HL.homeWidgetCopy('dailyPlan', 'en');
+  const fFr = FP.focusProfileCopy('school', 'fr');
+  ok(
+    wEn.label.length > 0 &&
+      wEn.label !== HL.homeWidgetCopy('dailyPlan', 'de').label &&
+      fFr.label.length > 0 &&
+      I18N.localeFor('en') === 'en-US' &&
+      I18N.localeFor('fr') === 'fr-FR' &&
+      I18N.pickLang('en', 'Hallo', 'Hello', 'Salut') === 'Hello' &&
+      I18N.t('srs.good', 'en') === 'Good' &&
+      I18N.t('nav.settings', 'fr') === 'Paramètres' &&
+      I18N.langRuleFor('en').includes('Englisch'),
+    'i18n: homeWidgetCopy, focusProfileCopy, localeFor, pickLang, t & langRuleFor (DE/EN/FR)',
+  );
+
+  const ST = await import('../src/lib/store');
+  const migrated = ST.normalize({
+    decks: [],
+    settings: { experienceMode: 'balanced', animations: false },
+  } as any);
+  ok(
+    LP.EXPERIENCE_MODES.length === 2 &&
+      LP.EXPERIENCE_MODES.map((m) => m.id).join(',') === 'playful,calm' &&
+      LP.normalizeExperienceMode('balanced') === 'playful' &&
+      LP.normalizeExperienceMode('calm') === 'calm' &&
+      LP.experienceSettingsPatch('playful').animations === true &&
+      LP.experienceSettingsPatch('calm').animations === false &&
+      migrated?.settings.experienceMode === 'playful' &&
+      migrated?.settings.animations === true &&
+      migrated?.settings.pipTips === true,
+    'experienceMode: 2 Modi (Verspielt & Schlicht), Migration balanced → playful + Animationen aktiv',
   );
 }
 

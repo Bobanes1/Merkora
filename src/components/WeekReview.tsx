@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { useT } from '../lib/i18n';
 import { deckUrl, recordMasterySnapshot, useData } from '../lib/store';
 import { reviewWeekKey, weekReview } from '../lib/weekly';
 import { Mascot } from './Mascot';
@@ -27,6 +28,7 @@ export function MasterySnapshots() {
  */
 export function WeekReview({ always = false }: { always?: boolean }) {
   const data = useData();
+  const { locale, l } = useT();
   const week = reviewWeekKey();
   if (!always && !week) return null;
   const w = weekReview(data);
@@ -35,17 +37,17 @@ export function WeekReview({ always = false }: { always?: boolean }) {
   const diff = w.totalUnits - w.prevTotalUnits;
   const say =
     !hasActivity
-      ? 'Diese Woche war ruhig – nächste Woche packen wir’s!'
+      ? l('Diese Woche war ruhig – nächste Woche packen wir’s!', 'Quiet week – next week we’ve got this!', 'Semaine calme – on se rattrape bientôt !')
       : diff > 0 && w.prevTotalUnits > 0
-        ? `${diff} Lerneinheiten mehr als letzte Woche!`
+        ? l(`${diff} Lerneinheiten mehr als letzte Woche!`, `${diff} more study units than last week!`, `${diff} unités de plus que la semaine passée !`)
         : w.activeDays >= 6
-          ? 'Fast jeden Tag gelernt – vorbildlich!'
-          : 'Schön, dass du drangeblieben bist.';
+          ? l('Fast jeden Tag gelernt – vorbildlich!', 'Studied almost every day – awesome!', 'Presque tous les jours – bravo !')
+          : l('Schön, dass du drangeblieben bist.', 'Great job staying consistent.', 'Bien joué pour la régularité.');
 
   return (
-    <section className={'panel week-review' + (always ? '' : ' compact')} aria-label="Wochenrückblick">
+    <section className={'panel week-review' + (always ? '' : ' compact')} aria-label={l('Wochenrückblick', 'Weekly review', 'Bilan de la semaine')}>
       <div className="panel-head">
-        <h2>Deine Woche</h2>
+        <h2>{l('Deine Woche', 'Your Week', 'Votre semaine')}</h2>
         {/* on the start page Pip is already in the banner: only his line, no second Pip */}
         {!always && <span className="week-say">{say}</span>}
       </div>
@@ -57,40 +59,40 @@ export function WeekReview({ always = false }: { always?: boolean }) {
       <div className="week-tiles">
         <div>
           <b>{w.reviews}</b>
-          <small>Karten wiederholt</small>
-          {w.prevReviews > 0 && <em className={w.reviews >= w.prevReviews ? 'up' : 'down'}>{w.reviews >= w.prevReviews ? `+${w.reviews - w.prevReviews}` : w.reviews - w.prevReviews} zur Vorwoche</em>}
+          <small>{l('Karten wiederholt', 'Cards reviewed', 'Cartes révisées')}</small>
+          {w.prevReviews > 0 && <em className={w.reviews >= w.prevReviews ? 'up' : 'down'}>{w.reviews >= w.prevReviews ? `+${w.reviews - w.prevReviews}` : w.reviews - w.prevReviews} {l('zur Vorwoche', 'vs last week', 'vs sem. préc.')}</em>}
         </div>
         {(w.skillTasks > 0 || (data.skills?.length ?? 0) > 0) && (
           <div>
             <b>{w.skillTasks}</b>
-            <small>Skill-Aufgaben</small>
+            <small>{l('Skill-Aufgaben', 'Skill tasks', 'Exercices')}</small>
             {w.skillLessonsDone > 0 && (
               <em className="up">
-                {w.skillLessonsDone} {w.skillLessonsDone === 1 ? 'Lektion' : 'Lektionen'}
+                {w.skillLessonsDone} {w.skillLessonsDone === 1 ? l('Lektion', 'lesson', 'leçon') : l('Lektionen', 'lessons', 'leçons')}
               </em>
             )}
           </div>
         )}
         <div>
           <b>{fmtMin(w.minutes)}</b>
-          <small>Lernzeit</small>
+          <small>{l('Lernzeit', 'Study time', 'Temps d’étude')}</small>
         </div>
         <div>
           <b>{w.activeDays} / 7</b>
-          <small>Tage gelernt</small>
+          <small>{l('Tage gelernt', 'Days active', 'Jours actifs')}</small>
         </div>
         <div>
           <b>{w.correct === null ? '–' : `${w.correct} %`}</b>
-          <small>gewusst</small>
+          <small>{l('gewusst', 'recall rate', 'réussite')}</small>
         </div>
         <div>
           <b>{w.newLearned}</b>
-          <small>neue Karten</small>
+          <small>{l('neue Karten', 'new cards', 'nouvelles cartes')}</small>
         </div>
       </div>
       {w.decks.length > 0 && (
         <>
-          <h3>Größter Fortschritt</h3>
+          <h3>{l('Größter Fortschritt', 'Biggest progress', 'Meilleurs progrès')}</h3>
           <ul className="week-decks">
             {w.decks.map((x) => {
               const deck = data.decks.find((d) => d.id === x.id)!;
@@ -111,8 +113,8 @@ export function WeekReview({ always = false }: { always?: boolean }) {
       )}
       {w.busiestDay && w.busiestDay.n >= 10 && (
         <p className="muted small">
-          Fleißigster Tag: {new Date(w.busiestDay.day).toLocaleDateString('de-DE', { weekday: 'long' })} mit {w.busiestDay.n} Karten
-          {w.streak > 1 ? ` · Lernserie: ${w.streak} Tage` : ''}
+          {l('Fleißigster Tag:', 'Busiest day:', 'Jour le plus actif :')} {new Date(w.busiestDay.day).toLocaleDateString(locale, { weekday: 'long' })} · {w.busiestDay.n} {l('Karten', 'cards', 'cartes')}
+          {w.streak > 1 ? ` · ${l('Lernserie:', 'Streak:', 'Série :')} ${w.streak} ${l('Tage', 'days', 'jours')}` : ''}
         </p>
       )}
     </section>

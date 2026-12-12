@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { hasKey, streamSystemChat } from '../../lib/ai';
 import { estimate } from '../../lib/costs';
 import { buildLessonTutorSystem, lessonTutorSuggestions, type LessonTutorFocus } from '../../lib/lessonTutor';
+import { useT } from '../../lib/i18n';
 import type { PracticeSet } from '../../lib/practice';
 import { detectSpeechLang } from '../../lib/speechLang';
 import { markdownSpeech } from '../../lib/speechText';
@@ -47,7 +48,9 @@ export function LessonTutorDrawer({
   onLessonNote,
   focus,
 }: LessonTutorDrawerProps) {
+  const { lang, l } = useT();
   const pipName = useStore((s) => s.data.game.pipName?.trim() || 'Pip');
+  const displayName = useStore((s) => s.data.settings.displayName);
   const [localChat, setLocalChat] = useState<ChatMsg[]>(() => set.chat ?? []);
   const msgs = host.updateSet ? (set.chat ?? []) : localChat;
   const msgsRef = useRef(msgs);
@@ -118,11 +121,13 @@ export function LessonTutorDrawer({
         level: host.level,
         depth: host.depth,
         focus,
+        uiLang: lang,
+        displayName,
       }),
-    [set, lessonTitle, host.skillTitle, host.level, host.depth, focus],
+    [set, lessonTitle, host.skillTitle, host.level, host.depth, focus, lang, displayName],
   );
 
-  const suggestions = useMemo(() => lessonTutorSuggestions(focus), [focus]);
+  const suggestions = useMemo(() => lessonTutorSuggestions(focus, lang), [focus, lang]);
   const ready = hasKey('chat');
   const noSpoiler = focus?.kind === 'task' && !focus.settled;
 
@@ -216,25 +221,25 @@ export function LessonTutorDrawer({
       <aside className="chat-panel lt-drawer" role="dialog" aria-label={`KI-Tutor ${pipName} zur Lektion`}>
         <div className="chat-head">
           <PipFace size={26} />
-          <b>Tutor {pipName}</b>
+          <b>{l(`Tutor ${pipName}`, `Tutor ${pipName}`, `Tuteur ${pipName}`)}</b>
           <span className="grow" />
           {msgs.length > 0 && (
             <button type="button" className="btn ghost sm" onClick={resetChat}>
-              <IconRefresh size={14} /> Neuer Chat
+              <IconRefresh size={14} /> {l('Neuer Chat', 'New chat', 'Nouveau chat')}
             </button>
           )}
-          <button type="button" className="icon-btn" aria-label="Tutor schließen" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label={l('Tutor schließen', 'Close tutor', 'Fermer le tuteur')} onClick={onClose}>
             <IconClose />
           </button>
         </div>
 
         <div className="lt-context-bar">
           <span className="lt-context-label" title={focus?.label || lessonTitle || set.topic}>
-            Aktuell: {focus?.label || lessonTitle || set.topic}
+            {l('Aktuell:', 'Current:', 'Actuel :')} {focus?.label || lessonTitle || set.topic}
           </span>
           {noSpoiler && (
-            <span className="lt-nospoil" title="Pip gibt Denkanstöße statt direkt die Lösung zu verraten">
-              Ohne Spoiler
+            <span className="lt-nospoil" title={l('Pip gibt Denkanstöße statt direkt die Lösung zu verraten', 'Hints without spoiling the final answer', 'Indices sans spoiler')}>
+              {l('Ohne Spoiler', 'No spoilers', 'Sans spoiler')}
             </span>
           )}
         </div>
@@ -245,7 +250,7 @@ export function LessonTutorDrawer({
           ) : msgs.length === 0 ? (
             <div className="chat-empty">
               <Mascot who="pip" mood="wave" size={88} />
-              <p>Frag mich alles zu „{lessonTitle || set.topic}“!</p>
+              <p>{l(`Frag mich alles zu „${lessonTitle || set.topic}“!`, `Ask me anything about “${lessonTitle || set.topic}”!`, `Posez vos questions sur « ${lessonTitle || set.topic} » !`)}</p>
               {suggestions.map((s) => (
                 <button type="button" key={s} className="chip" onClick={() => void send(s)}>
                   {s}
@@ -322,11 +327,14 @@ export function LessonTutorDrawer({
 
         {ready && msgs.length > 0 && !busy && (
           <div className="chat-quickbar">
-            {QUICK_FOLLOWUPS.map((q) => (
+            {QUICK_FOLLOWUPS.map((q) => {
+              const label = q.label === 'Einfacher' ? l('Einfacher', 'Simpler', 'Plus simple') : q.label === 'Anderes Beispiel' ? l('Anderes Beispiel', 'Another example', 'Autre exemple') : l('Prüf mich kurz', 'Quiz me', 'Teste-moi');
+              return (
               <button key={q.label} type="button" className="chip" onClick={() => void send(q.prompt)}>
-                {q.label}
+                {label}
               </button>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -355,7 +363,7 @@ export function LessonTutorDrawer({
             rows={2}
             value={input}
             disabled={!ready}
-            placeholder={voice.listening ? voice.interim || 'Ich höre zu …' : 'Stell eine Frage zu diesem Schritt …'}
+            placeholder={voice.listening ? voice.interim || l('Ich höre zu …', 'Listening …', 'Écoute …') : l('Stell eine Frage zu diesem Schritt …', 'Ask a question about this step …', 'Posez une question sur cette étape …')}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {

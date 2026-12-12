@@ -14,6 +14,7 @@ import { TOOL_ICONS } from '../components/tools/toolIcons';
 import { WorkPlanner } from '../components/tools/WorkPlanner';
 import { useAmbient } from '../lib/ambient';
 import { usePhone } from '../lib/phone';
+import { recordRecentItem } from '../lib/recentActivity';
 import { fmtClock, usePomodoro } from '../lib/pomodoro';
 import { remaining } from '../lib/pomodoroRule';
 import { setSettings, useStore } from '../lib/store';
@@ -171,6 +172,16 @@ export default function Tools() {
 
   useEffect(() => {
     if (tab === 'hub') return;
+    const meta = getToolMeta(tab);
+    if (meta) {
+      recordRecentItem({
+        kind: 'tool',
+        id: meta.id,
+        title: meta.label,
+        sub: 'Tool',
+        to: `/tools?tab=${meta.id}`,
+      });
+    }
     setRecentIds((prev) => {
       const next = pushRecentTool(prev, tab, 4);
       try {

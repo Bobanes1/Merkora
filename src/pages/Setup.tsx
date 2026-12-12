@@ -6,6 +6,7 @@ import { Mascot } from '../components/Mascot';
 import { detectOllama, PROVIDERS, testConnection } from '../lib/ai';
 import { UI_LANGS, detectSystemLang, useT, type UiLang } from '../lib/i18n';
 import { LEARNER_DOMAINS, type LearnerDomain } from '../lib/learnerBlueprints';
+import { normalizePalette, PALETTES } from '../lib/theme';
 import { installStarterSkill } from '../lib/starterSkills';
 import { addCards, addCourse, addDeck, addSkill, getState, setApiKey, setPrivacy, setSettings, useStore, type Provider, type UserProfile } from '../lib/store';
 
@@ -63,12 +64,14 @@ function seedStarterPack() {
 export default function Setup() {
   const navigate = useNavigate();
   const settings = useStore((s) => s.data.settings);
-  const { lang, t } = useT();
+  const { lang, t, l } = useT();
   const storedKey = useStore((s) => s.apiKey);
   const privacy = useStore((s) => s.privacy);
   const [step, setStep] = useState<1 | 2>(() => (new URLSearchParams(location.search).get('stay') !== null ? 2 : 1));
   const [profile, setProfile] = useState<UserProfile>(settings.profile ?? 'uni');
   const [domains, setDomains] = useState<LearnerDomain[]>(settings.learnerDomains ?? []);
+  const [nameDraft, setNameDraft] = useState(settings.displayName ?? '');
+  const [palette, setPalette] = useState(() => normalizePalette(settings.palette));
   const [withStarter, setWithStarter] = useState(() => getState().data.decks.length === 0);
   const [provider, setProvider] = useState<Provider>(settings.provider);
   const [model, setModel] = useState(settings.model);
@@ -101,7 +104,14 @@ export default function Setup() {
   };
 
   const finishOffline = () => {
-    setSettings({ setupDone: true, profile, focusProfile: mappedFocus, ...(domains.length ? { learnerDomains: domains } : {}) });
+    setSettings({
+      setupDone: true,
+      profile,
+      palette,
+      displayName: nameDraft.trim() || undefined,
+      focusProfile: mappedFocus,
+      ...(domains.length ? { learnerDomains: domains } : {}),
+    });
     if (withStarter) seedStarterPack();
     navigate('/dashboard');
   };
@@ -110,6 +120,8 @@ export default function Setup() {
     setSettings({
       provider,
       profile,
+      palette,
+      displayName: nameDraft.trim() || undefined,
       focusProfile: mappedFocus,
       ...(domains.length ? { learnerDomains: domains } : {}),
       setupDone: true,
@@ -194,22 +206,69 @@ export default function Setup() {
           <div className="setup-welcome-head">
             <Mascot who="pip" mood="wave" size={68} />
             <div>
-              <h2 className="auth-title" style={{ marginBottom: 4 }}>Hallo, ich bin Pip – willkommen bei Merkora!</h2>
+              <h2 className="auth-title" style={{ marginBottom: 4 }}>
+                {l('Hallo, ich bin Pip – willkommen bei Merkora!', 'Hi, I’m Pip – welcome to Merkora!', 'Salut, je suis Pip – bienvenue sur Merkora !')}
+              </h2>
               <p className="muted small" style={{ margin: 0 }}>
-                Dein ruhiger All-in-One-Lernplatz mit FSRS-Karten, 12 Offline-Skills &amp; interaktiven 3D-Laboren – 100 % lokal ohne Account.
+                {l(
+                  'Dein ruhiger All-in-One-Lernplatz mit FSRS-Karten, 12 Offline-Skills & interaktiven 3D-Laboren – 100 % lokal ohne Account.',
+                  'Your calm all-in-one study space with FSRS flashcards, 12 offline skills & interactive labs – 100% local, zero account needed.',
+                  'Votre espace d’étude local avec cartes FSRS, compétences hors ligne et labos interactifs – sans compte.',
+                )}
               </p>
             </div>
           </div>
 
           <div className="setup-highlights" aria-label="Highlights">
-            <span className="badge">FSRS-5 Karten &amp; Prüfungen</span>
-            <span className="badge">12 Offline-Starter-Skills</span>
-            <span className="badge">27 Tools &amp; 3D-Labore</span>
+            <span className="badge">{l('FSRS-5 Karten & Prüfungen', 'FSRS-5 Cards & Exams', 'Cartes FSRS-5 & Examens')}</span>
+            <span className="badge">{l('12 Offline-Starter-Skills', '12 Offline Starter Skills', '12 compétences hors ligne')}</span>
+            <span className="badge">{l('27 Tools & 3D-Labore', '27 Tools & 3D Labs', '27 outils & labos 3D')}</span>
           </div>
 
-          <span className="field-label" style={{ marginTop: 14 }}>Wofür nutzt du Merkora hauptsächlich?</span>
-          <div className="setup-profile-grid" role="radiogroup" aria-label="Lernziel">
-            {PROFILES.map((p) => (
+          <div className="form-grid" style={{ marginTop: 12 }}>
+            <div>
+              <label className="field-label" htmlFor="setup-name">{l('Wie sollen wir dich nennen? (optional)', 'First name (optional)', 'Prénom (optionnel)')}</label>
+              <input
+                id="setup-name"
+                className="input sm"
+                maxLength={32}
+                placeholder={l('z. B. Jan', 'e.g. Alex', 'ex. Camille')}
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+              />
+            </div>
+            <div>
+              <span className="field-label">{l('Farbwelt', 'Color world', 'Palette')}</span>
+              <div className="setup-palettes" role="radiogroup" aria-label={l('Farbwelt', 'Color world', 'Palette')}>
+                {PALETTES.map((p) => {
+                  const on = palette === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      className={`setup-pal-dot${on ? ' on' : ''}`}
+                      onClick={() => {
+                        setPalette(p.id);
+                        setSettings({ palette: p.id });
+                      }}
+                    >
+                      <i style={{ background: p.swatches.light[0] }} />
+                      <span>{p.label[lang]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <span className="field-label" style={{ marginTop: 12 }}>{l('Wofür nutzt du Merkora hauptsächlich?', 'What are you primarily studying for?', 'Votre objectif principal ?')}</span>
+          <div className="setup-profile-grid" role="radiogroup" aria-label={l('Lernziel', 'Study goal', 'Objectif')}>
+            {PROFILES.map((p) => {
+              const title = p.id === 'uni' ? l('Studium', 'University', 'Université') : p.id === 'school' ? l('Gymnasium / Schule', 'High School', 'Lycée / École') : p.id === 'work' ? l('Beruf & Weiterbildung', 'Work & Upskilling', 'Pro & Formation') : l('Selbstlernen', 'Self-Learning', 'Autodidacte');
+              const sub = p.id === 'uni' ? l('Skripte, Fächer, Probeprüfungen & Noten', 'Slides, courses, mock exams & grades', 'Cours, examens blancs & notes') : p.id === 'school' ? l('Vokabeln, Hausaufgaben & Fächer', 'Vocab, homework & classes', 'Vocabulaire, devoirs & cours') : p.id === 'work' ? l('Zertifikate, Fachwissen & Skills', 'Certifications & career skills', 'Certifications & compétences') : l('Sprachen, Coding, Logik & Projekte', 'Languages, coding, logic & projects', 'Langues, code, logique & projets');
+              return (
               <button
                 key={p.id}
                 type="button"
@@ -219,15 +278,16 @@ export default function Setup() {
                 onClick={() => setProfile(p.id)}
               >
                 <span className="setup-profile-top">
-                  <b>{p.label}</b>
+                  <b>{title}</b>
                   {profile === p.id && <IconCheck size={14} />}
                 </span>
-                <small>{p.sub}</small>
+                <small>{sub}</small>
               </button>
-            ))}
+              );
+            })}
           </div>
 
-          <span className="field-label" style={{ marginTop: 12 }}>Deine Schwerpunkte (optional · bis zu 3 wählen)</span>
+          <span className="field-label" style={{ marginTop: 12 }}>{l('Deine Schwerpunkte (optional · bis zu 3 wählen)', 'Your focus areas (optional · up to 3)', 'Vos domaines (optionnel · max 3)')}</span>
           <div className="setup-domain-grid" role="group" aria-label="Lernbereiche">
             {LEARNER_DOMAINS.map((dom) => {
               const on = domains.includes(dom.id);
@@ -249,16 +309,16 @@ export default function Setup() {
 
           <label className="check-row" style={{ marginTop: 12 }}>
             <input type="checkbox" checked={withStarter} onChange={(e) => setWithStarter(e.target.checked)} />
-            <span>Mit einem kleinen Starter-Paket loslegen (5 Demo-Karten &amp; Lernstrategie-Skill)</span>
+            <span>{l('Mit einem kleinen Starter-Paket loslegen (5 Demo-Karten & Lernstrategie-Skill)', 'Include a small starter pack (5 demo cards & study strategy skill)', 'Démarrer avec le pack découverte (5 cartes & 1 compétence)')}</span>
           </label>
 
           <div className="setup-actions">
             <button type="button" className="btn primary block" onClick={finishOffline}>
-              Direkt offline loslegen
+              {l('Direkt offline loslegen', 'Start offline right away', 'Commencer hors ligne')}
             </button>
             <button type="button" className="social-btn free" onClick={() => setStep(2)}>
               <IconSparkle size={18} />
-              <span>KI-Tutor einrichten (optional · eigener Key oder Ollama)</span>
+              <span>{l('KI-Tutor einrichten (optional · eigener Key oder Ollama)', 'Set up AI Tutor (optional · own key or Ollama)', 'Configurer le tuteur IA (optionnel)')}</span>
             </button>
           </div>
         </section>
@@ -270,23 +330,23 @@ export default function Setup() {
     <AuthLayout variant="setup">
       <section className="auth-card">
         <div className="row-gap between" style={{ marginBottom: 8 }}>
-          <h2 className="auth-title" style={{ margin: 0 }}>KI-Tutor einrichten</h2>
+          <h2 className="auth-title" style={{ margin: 0 }}>{l('KI-Tutor einrichten', 'Set up AI Tutor', 'Configurer le tuteur IA')}</h2>
           <button type="button" className="btn ghost sm" onClick={() => setStep(1)}>
-            ‹ Zurück
+            ‹ {t('act.back')}
           </button>
         </div>
         <button type="button" className="social-btn free" onClick={() => void scanOllama()}>
           <IconSparkle size={18} />
-          <span>Kostenlos lokal mit Ollama erkennen</span>
+          <span>{l('Kostenlos lokal mit Ollama erkennen', 'Detect free local Ollama server', 'Détecter Ollama local')}</span>
         </button>
         {ollamaNote && <p className="small muted" style={{ margin: '8px 0 0' }}>{ollamaNote}</p>}
         <div className="divider" role="separator">
-          <span className="lg-only">Oder Cloud-Anbieter / Key eintragen</span>
-          <span className="sm-only">oder</span>
+          <span className="lg-only">{l('Oder Cloud-Anbieter / Key eintragen', 'Or enter Cloud provider / API key', 'Ou fournisseur cloud / clé API')}</span>
+          <span className="sm-only">{l('oder', 'or', 'ou')}</span>
         </div>
         <form className="auth-form" onSubmit={submit}>
           <label className="field-label" htmlFor="provider">
-            Anbieter
+            {l('Anbieter', 'Provider', 'Fournisseur')}
           </label>
           <select id="provider" className="input" value={provider} onChange={(e) => pick(e.target.value as Provider)}>
             {(Object.keys(PROVIDERS) as Provider[]).map((p) => (
@@ -347,10 +407,10 @@ export default function Setup() {
           )}
           <div className="row-gap">
             <button type="button" className="btn ghost" onClick={finishOffline}>
-              Später einrichten
+              {l('Später einrichten', 'Set up later', 'Plus tard')}
             </button>
             <button type="submit" className="btn primary grow" disabled={busy}>
-              {busy ? 'Verbindung wird geprüft …' : 'Verbinden & Loslegen'}
+              {busy ? l('Verbindung wird geprüft …', 'Testing connection …', 'Vérification …') : l('Verbinden & Loslegen', 'Connect & Start', 'Connecter & Démarrer')}
             </button>
           </div>
         </form>

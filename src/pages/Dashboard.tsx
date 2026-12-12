@@ -3,7 +3,8 @@ import { GoalRing } from '../components/GoalRing';
 import { HeroScene } from '../components/HeroScene';
 import { DeckCoverOf } from '../components/DeckCover';
 import { Plant } from '../components/Plant';
-import { GREETING, timeOfDay } from '../lib/look';
+import { timeOfDay } from '../lib/look';
+import { personalGreeting } from '../lib/learnerProfile';
 import { Link, useNavigate } from 'react-router-dom';
 import { ExamDialog } from '../components/ExamDialog';
 import {
@@ -51,6 +52,7 @@ import { useCountUp } from '../lib/useCountUp';
 /** Streak, today's XP and level as one quiet line under the greeting (goals are set in the settings). */
 function HeroStats({ serie }: { serie: number }) {
   const data = useStore((s) => s.data);
+  const { l } = useT();
   const today = xpToday(data);
   const goal = data.game.dailyGoal;
   const lvl = playerLevel(totalXp(data));
@@ -59,20 +61,20 @@ function HeroStats({ serie }: { serie: number }) {
   const shownToday = useCountUp(Math.min(today, goal), 440);
   return (
     <p className="hero-stats">
-      <span className={today > 0 ? 'lit' : ''} title="Tage in Folge gelernt">
-        <IconFlame size={14} /> {shownSerie} {serie === 1 ? 'Tag' : 'Tage'} Serie
+      <span className={today > 0 ? 'lit' : ''} title={l('Tage in Folge gelernt', 'Days studied in a row', 'Jours consécutifs')}>
+        <IconFlame size={14} /> {shownSerie} {serie === 1 ? l('Tag', 'day', 'jour') : l('Tage', 'days', 'jours')} {l('Serie', 'streak', 'série')}
       </span>
-      <span className="streak-shield-pill" title={`${freezes} Streak-Schutz verfügbar (schützt automatisch bei 1 Pausentag)`}>
-        🛡 {freezes} Schutz
+      <span className="streak-shield-pill" title={l(`${freezes} Streak-Schutz verfügbar (schützt automatisch bei 1 Pausentag)`, `${freezes} streak freeze(s) available`, `${freezes} bouclier(s) de série`)}>
+        🛡 {freezes} {l('Schutz', 'Shield', 'Bouclier')}
       </span>
-      <span title="XP heute – Ziel ändern unter Einstellungen › Lernen">
-        <IconTarget size={14} /> {shownToday} / {goal} XP heute
+      <span title={l('XP heute – Ziel ändern unter Einstellungen › Lernen', 'XP today – change goal in Settings › Learning', 'XP aujourd’hui')}>
+        <IconTarget size={14} /> {shownToday} / {goal} {l('XP heute', 'XP today', 'XP auj.')}
         <i className="hero-stats-bar">
           <i style={{ width: `${Math.min(100, (today / Math.max(1, goal)) * 100)}%` }} />
         </i>
       </span>
-      <span title={`${lvl.into} von ${lvl.need} XP bis Stufe ${lvl.level + 1}`}>
-        <IconStar size={14} /> Stufe {lvl.level}
+      <span title={l(`${lvl.into} von ${lvl.need} XP bis Stufe ${lvl.level + 1}`, `${lvl.into} of ${lvl.need} XP to Level ${lvl.level + 1}`, `${lvl.into} / ${lvl.need} XP niv. ${lvl.level + 1}`)}>
+        <IconStar size={14} /> {l('Stufe', 'Level', 'Niv.')} {lvl.level}
       </span>
     </p>
   );
@@ -80,6 +82,7 @@ function HeroStats({ serie }: { serie: number }) {
 
 function DeckRow({ deck }: { deck: Deck }) {
   const data = useStore((s) => s.data);
+  const { l } = useT();
   const c = data.courses.find((x) => x.id === deck.courseId);
   const name = shortName(deck, data.decks.filter((x) => x.courseId === deck.courseId));
   const pct = masteryPercent(deck.cards);
@@ -90,7 +93,7 @@ function DeckRow({ deck }: { deck: Deck }) {
       <span className="deck-info">
         <b title={deck.name}>{name}</b>
         <small>
-          {c?.name} · {deck.cards.length} Karten
+          {c?.name} · {deck.cards.length} {l('Karten', 'cards', 'cartes')}
         </small>
       </span>
       <span className="deck-progress">
@@ -100,14 +103,14 @@ function DeckRow({ deck }: { deck: Deck }) {
         <small>{pct}%</small>
       </span>
       <Plant pct={pct} size={30} />
-      {n > 0 ? <span className="pill-count">{n} fällig</span> : <span className="pill-ok">erledigt</span>}
+      {n > 0 ? <span className="pill-count">{n} {l('fällig', 'due', 'à revoir')}</span> : <span className="pill-ok">{l('erledigt', 'done', 'fait')}</span>}
     </Link>
   );
 }
 
 export default function Dashboard() {
   const data = useStore((s) => s.data);
-  const { t } = useT();
+  const { lang, t, l } = useT();
   const apiKey = useStore((s) => s.apiKey);
   const navigate = useNavigate();
   // phone: only the essentials (due decks, to-dos, next exam)
@@ -161,7 +164,7 @@ export default function Dashboard() {
   const minutesToday = Math.round(data.game.minutesByDay?.[today] ?? 0);
   const hour = new Date().getHours();
   const tod = timeOfDay(hour);
-  const hello = GREETING[tod];
+  const hello = personalGreeting(tod, lang, data.settings.displayName);
   const goalReached = xpToday(data) >= data.game.dailyGoal;
   const pipName = data.game.pipName?.trim() || 'Pip';
   const serie = holisticStreak(data, now);
@@ -186,7 +189,7 @@ export default function Dashboard() {
     .sort((a, b) => Math.max(0, ...Object.values(b.deck.path ?? {}).map((r) => r.at)) - Math.max(0, ...Object.values(a.deck.path ?? {}).map((r) => r.at)))
     .find((x) => x.p.done < x.p.total);
 
-  const dailyPlaylist = useMemo(() => buildDailyPlan(data, hwDocs, planBudget, now), [data, hwDocs, planBudget, today]);
+  const dailyPlaylist = useMemo(() => buildDailyPlan(data, hwDocs, planBudget, now, lang), [data, hwDocs, planBudget, today, lang]);
   const plannedSkillIds = useMemo(
     () => new Set(dailyPlaylist.steps.filter((s) => s.kind === 'skill').map((s) => s.skillId)),
     [dailyPlaylist],
@@ -217,7 +220,7 @@ export default function Dashboard() {
   const nextFollowStep = dailyPlaylist.steps.find((s) => s.kind !== 'cards' && !doneSteps[s.id]);
   const nextFollowArg =
     nextFollowStep && nextFollowStep.kind !== 'cards'
-      ? { label: `Weiter: ${nextFollowStep.title}`, to: nextFollowStep.to }
+      ? { label: `${l('Weiter', 'Next', 'Suivant')}: ${nextFollowStep.title}`, to: nextFollowStep.to }
       : undefined;
   const donePlanCount = dailyPlaylist.steps.filter((s) => doneSteps[s.id]).length;
   const startDailyRound = () => {
@@ -225,7 +228,7 @@ export default function Dashboard() {
     if (!first) return;
     if (first.kind === 'cards') {
       setSession({
-        title: `Tagesrunde (${planBudget} Min.)`,
+        title: `${l('Tagesrunde', 'Daily Round', 'Session du jour')} (${planBudget} ${l('Min.', 'min', 'min')})`,
         items: first.cards,
         stepId: first.id,
         nextStep: nextFollowArg,
@@ -241,7 +244,7 @@ export default function Dashboard() {
       <div className="home-main">
         <section className={`hero-banner tod-${tod}`}>
           <HeroScene tod={tod} />
-          <button type="button" className={`hero-pip ${poke?.active && poke.move === 'flip' ? 'poke-flip' : ''}`} aria-label={pipName} title={`${pipName} anstupsen`} onClick={pokePip}>
+          <button type="button" className={`hero-pip ${poke?.active && poke.move === 'flip' ? 'poke-flip' : ''}`} aria-label={pipName} title={l(`${pipName} anstupsen`, `Nudge ${pipName}`, `Toucher ${pipName}`)} onClick={pokePip}>
             <Mascot
               who="pip"
               mood={poke?.active ? (poke.move === 'flip' ? 'happy' : poke.move) : restMood}
@@ -251,20 +254,21 @@ export default function Dashboard() {
             />
           </button>
           <div>
-            <h1>
-              {hello}
-              {tod === 'night' ? '' : '!'}
-            </h1>
+            <h1>{hello}</h1>
             <p>
               {goalReached
-                ? `Tagesziel geschafft – ${pipName} ist stolz auf dich!`
+                ? l(`Tagesziel geschafft – ${pipName} ist stolz auf dich!`, `Daily goal reached – ${pipName} is proud of you!`, `Objectif du jour atteint – ${pipName} est fier de vous !`)
                 : due > 0
-                  ? `Heute ${due === 1 ? 'ist 1 Karte' : `sind ${due} Karten`} fällig${estDueMin ? ` (${formatEstMinutes(estDueMin)})` : ''}. Bereit, wenn du es bist.`
-                  : 'Alles wiederholt. Bereit, wenn du es bist.'}
+                  ? l(
+                      `Heute ${due === 1 ? 'ist 1 Karte' : `sind ${due} Karten`} fällig${estDueMin ? ` (${formatEstMinutes(estDueMin)})` : ''}. Bereit, wenn du es bist.`,
+                      `${due === 1 ? '1 card is' : `${due} cards are`} due today${estDueMin ? ` (≈ ${estDueMin} min)` : ''}. Ready when you are.`,
+                      `${due === 1 ? '1 carte est due' : `${due} cartes sont dues`} aujourd’hui${estDueMin ? ` (≈ ${estDueMin} min)` : ''}. Prêt quand vous l’êtes.`,
+                    )
+                  : l('Alles wiederholt. Bereit, wenn du es bist.', 'All caught up. Ready when you are.', 'Tout est révisé. Prêt quand vous l’êtes.')}
             </p>
             <HeroStats serie={serie} />
           </div>
-          <button type="button" className="hero-ring" title="Statistik ansehen" aria-label="Statistik ansehen" onClick={() => navigate('/stats')}>
+          <button type="button" className="hero-ring" title={l('Statistik ansehen', 'View statistics', 'Voir les statistiques')} aria-label={l('Statistik ansehen', 'View statistics', 'Voir les statistiques')} onClick={() => navigate('/stats')}>
             <GoalRing cards={cardsToday} cardGoal={cardGoal} minutes={minutesToday} minuteGoal={minuteGoal} hero />
           </button>
         </section>
@@ -287,7 +291,7 @@ export default function Dashboard() {
                         <h2>{t('dash.focus')}</h2>
                       </div>
                       <Link to="/tools?tab=pomodoro" className="small-link">
-                        Großer Timer <IconChevron size={12} />
+                        {l('Großer Timer', 'Full Timer', 'Grand minuteur')} <IconChevron size={12} />
                       </Link>
                     </div>
                     <PomodoroTool compact skip={false} />
@@ -302,7 +306,7 @@ export default function Dashboard() {
                         <h2>{t('dash.todos')}</h2>
                       </div>
                       <Link to="/tools?tab=todos&view=all" className="small-link">
-                        Alle To-dos <IconChevron size={12} />
+                        {l('Alle To-dos', 'All to-dos', 'Toutes les tâches')} <IconChevron size={12} />
                       </Link>
                     </div>
                     <HomeTodos />
@@ -332,19 +336,19 @@ export default function Dashboard() {
                             <b>{t('dash.dailyPlan')}</b>
                             <small className="muted">
                               {' '}
-                              · ca. {dailyPlaylist.totalMinutes} Min. · {donePlanCount}/{dailyPlaylist.steps.length} erledigt
+                              · ~{dailyPlaylist.totalMinutes} {l('Min.', 'min', 'min')} · {donePlanCount}/{dailyPlaylist.steps.length} {l('erledigt', 'done', 'fait')}
                             </small>
                           </div>
                           <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-                            <div className="seg compact" role="radiogroup" aria-label="Zeitbudget">
+                            <div className="seg compact" role="radiogroup" aria-label={l('Zeitbudget', 'Time budget', 'Budget temps')}>
                               {([15, 30, 45] as const).map((m) => (
                                 <button key={m} type="button" role="radio" aria-checked={planBudget === m} className={planBudget === m ? 'on' : ''} onClick={() => setPlanBudget(m)}>
-                                  {m} Min.
+                                  {m} {l('Min.', 'min', 'min')}
                                 </button>
                               ))}
                             </div>
                             <button type="button" className="btn primary sm" onClick={startDailyRound}>
-                              <IconPlay size={12} /> {donePlanCount === dailyPlaylist.steps.length ? 'Nochmal starten' : 'Tagesrunde starten'}
+                              <IconPlay size={12} /> {donePlanCount === dailyPlaylist.steps.length ? l('Nochmal starten', 'Restart', 'Recommencer') : l('Tagesrunde starten', 'Start daily round', 'Démarrer la session')}
                             </button>
                           </div>
                         </div>
@@ -369,7 +373,7 @@ export default function Dashboard() {
                                 </span>
                                 <div className="grow min0">
                                   <b>{step.title}</b>
-                                  <small className="muted">{step.subtitle} · ~{step.estMinutes} Min.</small>
+                                  <small className="muted">{step.subtitle} · ~{step.estMinutes} {l('Min.', 'min', 'min')}</small>
                                 </div>
                                 {step.kind === 'cards' ? (
                                   <button
@@ -377,18 +381,18 @@ export default function Dashboard() {
                                     className="btn outline sm"
                                     onClick={() =>
                                       setSession({
-                                        title: `Lernplan (${planBudget} Min.)`,
+                                        title: `${t('dash.dailyPlan')} (${planBudget} ${l('Min.', 'min', 'min')})`,
                                         items: step.cards,
                                         stepId: step.id,
                                         nextStep: nextFollowArg,
                                       })
                                     }
                                   >
-                                    <IconPlay size={12} /> Starten
+                                    <IconPlay size={12} /> {t('act.start')}
                                   </button>
                                 ) : (
                                   <Link to={step.to} className="btn outline sm" onClick={() => markStepDone(step.id, true)}>
-                                    <IconPlay size={12} /> Öffnen
+                                    <IconPlay size={12} /> {t('act.open')}
                                   </Link>
                                 )}
                               </div>
@@ -411,7 +415,7 @@ export default function Dashboard() {
                           <b>{t('dash.path')}</b>
                           <span className="home-tile-text">{pathDeck.deck.name}</span>
                           <small>
-                            {pathDeck.p.done}/{pathDeck.p.total} Stationen · {pathDeck.p.stars} ★
+                            {pathDeck.p.done}/{pathDeck.p.total} {l('Stationen', 'stations', 'étapes')} · {pathDeck.p.stars} ★
                           </small>
                         </Link>
                       )}
@@ -420,13 +424,13 @@ export default function Dashboard() {
                           <span className="home-tile-icon">
                             <IconChecklist size={18} />
                           </span>
-                          <b>To-dos</b>
-                          <span className="home-tile-text">{todosToday.length ? todosToday.slice(0, 2).map((td) => td.text).join(' · ') : 'Nichts fällig'}</span>
-                          <small>{todosToday.length ? `${todosToday.length} für heute` : 'Nächste Schritte planen'}</small>
+                          <b>{t('dash.todos')}</b>
+                          <span className="home-tile-text">{todosToday.length ? todosToday.slice(0, 2).map((td) => td.text).join(' · ') : l('Nichts fällig', 'Nothing due', 'Rien de dû')}</span>
+                          <small>{todosToday.length ? l(`${todosToday.length} für heute`, `${todosToday.length} due today`, `${todosToday.length} aujourd’hui`) : l('Nächste Schritte planen', 'Plan next steps', 'Planifier')}</small>
                         </Link>
                       )}
                       {skillNext && (
-                        <Link to={`/skills/${skillNext.skill.id}`} className="home-tile t-skill" title={skillNext.lesson ? `Lektion: ${skillNext.lesson}` : 'Stufentest wartet'}>
+                        <Link to={`/skills/${skillNext.skill.id}`} className="home-tile t-skill" title={skillNext.lesson ? `${l('Lektion:', 'Lesson:', 'Leçon :')} ${skillNext.lesson}` : l('Stufentest wartet', 'Ready', 'Prêt')}>
                           <span className="home-tile-icon">
                             <IconPractice size={18} />
                           </span>
@@ -436,8 +440,8 @@ export default function Dashboard() {
                             <i style={{ width: `${Math.round(skillNext.prog.share * 100)}%` }} />
                           </span>
                           <small>
-                            {skillNext.prog.done}/{skillNext.prog.total} Lektionen · heute {skillToday(skillNext.skill).done}/{skillToday(skillNext.skill).goal}
-                            {skillStreak(skillNext.skill) > 0 && ` · Serie ${skillStreak(skillNext.skill)}`}
+                            {skillNext.prog.done}/{skillNext.prog.total} {l('Lektionen', 'lessons', 'leçons')} · {l('heute', 'today', 'auj.')} {skillToday(skillNext.skill).done}/{skillToday(skillNext.skill).goal}
+                            {skillStreak(skillNext.skill) > 0 && ` · ${l('Serie', 'Streak', 'Série')} ${skillStreak(skillNext.skill)}`}
                           </small>
                         </Link>
                       )}
@@ -454,20 +458,20 @@ export default function Dashboard() {
                               <span className="home-tile-icon">
                                 <IconCalendar size={18} />
                               </span>
-                              <b>Prüfung · {countdownText(e)}</b>
+                              <b>{t('dash.exam')} · {countdownText(e)}</b>
                               <span className="home-tile-text">{e.title}</span>
                               <small>
                                 {hasScope && <i className={`tile-dot ${ap.status}`} />}
                                 {hasScope ? (
                                   <>
                                     {ap.statusLabel}
-                                    {p.left > 0 ? ` · ${p.left} Karten` : r.total > 0 ? ' · Karten erledigt' : ''}
-                                    {ap.skillLessonsOpen > 0 ? ` · ${ap.skillLessonsPerDay} Skill/Tag` : ''}
+                                    {p.left > 0 ? ` · ${p.left} ${l('Karten', 'cards', 'cartes')}` : r.total > 0 ? ` · ${l('Karten erledigt', 'Cards done', 'Cartes faites')}` : ''}
+                                    {ap.skillLessonsOpen > 0 ? ` · ${ap.skillLessonsPerDay} ${l('Skill/Tag', 'Skill/day', 'Comp./jour')}` : ''}
                                   </>
                                 ) : (
-                                  'keine Decks oder Skills'
+                                  l('keine Decks oder Skills', 'no decks or skills', 'aucun paquet ni skill')
                                 )}
-                                {exams.length > 1 ? ` · +${exams.length - 1} weitere` : ''}
+                                {exams.length > 1 ? ` · +${exams.length - 1}` : ''}
                               </small>
                             </Link>
                           );
@@ -477,9 +481,9 @@ export default function Dashboard() {
                           <span className="home-tile-icon">
                             <IconPlus size={18} />
                           </span>
-                          <b>Prüfung</b>
-                          <span className="home-tile-text">Prüfung eintragen</span>
-                          <small>Merkora plant bis zum Termin</small>
+                          <b>{t('dash.exam')}</b>
+                          <span className="home-tile-text">{l('Prüfung eintragen', 'Add exam', 'Ajouter un examen')}</span>
+                          <small>{l('Merkora plant bis zum Termin', 'Merkora plans up to exam day', 'Planification jusqu’à l’examen')}</small>
                         </button>
                       )}
                     </div>,
@@ -509,9 +513,9 @@ export default function Dashboard() {
               if (nodes.length === 0) {
                 return (
                   <div className="panel" style={{ textAlign: 'center', padding: 24 }}>
-                    <p className="muted" style={{ marginTop: 0 }}>Alle Startseiten-Bereiche sind ausgeblendet.</p>
+                    <p className="muted" style={{ marginTop: 0 }}>{l('Alle Startseiten-Bereiche sind ausgeblendet.', 'All home sections are hidden.', 'Toutes les sections sont masquées.')}</p>
                     <button type="button" className="btn primary sm" onClick={() => setHomeCustOpen(true)}>
-                      Startseite anpassen
+                      {l('Startseite anpassen', 'Customize Home', 'Personnaliser l’accueil')}
                     </button>
                   </div>
                 );
@@ -521,8 +525,8 @@ export default function Dashboard() {
             {phone && dueDecks.length > 0 && (
               <FoldPanel
                 className="home-due"
-                title="Heute fällig"
-                summary={`${dueDecks.length} ${dueDecks.length === 1 ? 'Deck' : 'Decks'} · ${due} Karten`}
+                title={l('Heute fällig', 'Due today', 'Dû aujourd’hui')}
+                summary={`${dueDecks.length} ${dueDecks.length === 1 ? 'Deck' : 'Decks'} · ${due} ${l('Karten', 'cards', 'cartes')}`}
                 collapsed={!!data.settings.homeDueCollapsed}
                 onToggle={() => setSettings({ homeDueCollapsed: !data.settings.homeDueCollapsed })}
               >
@@ -535,7 +539,7 @@ export default function Dashboard() {
             )}
             <div className="home-customize-bar">
               <button type="button" className="btn ghost sm" onClick={() => setHomeCustOpen(true)}>
-                Startseite anpassen
+                {l('Startseite anpassen', 'Customize Home', 'Personnaliser l’accueil')}
               </button>
             </div>
         </div>

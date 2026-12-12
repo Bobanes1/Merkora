@@ -12,6 +12,8 @@ import { getState, type Card, type ChatMsg, type Provider } from './store';
 import { SECOND_MODEL } from '../config';
 import { autoCardInstruction, CARD_MATERIAL_LIMIT, type CardDensity } from './cardCount';
 import { repairJsonInfo } from './jsonRepair';
+import { buildLearnerProfilePrompt } from './learnerProfile';
+import { langRuleFor } from './i18n';
 
 export const PROVIDERS: Record<
   Provider,
@@ -149,7 +151,23 @@ type Opts = {
   purpose?: Purpose;
   onStatus?: (msg: string) => void;
   timeoutMs?: number;
+  skipProfile?: boolean;
 };
+
+/** Appends learner profile preferences & active UI default language to system prompts once centrally. */
+function enrichSystemPrompt(system: string | undefined, skipProfile = false): string | undefined {
+  if (skipProfile) return system;
+  const st = getState().data.settings;
+  const uiLang = st.uiLang ?? 'de';
+  let base = system;
+  if (base && uiLang !== 'de' && base.includes('(falls unklar: Deutsch)')) {
+    const langWord = uiLang === 'en' ? 'Englisch' : 'Französisch';
+    base = base.replace(/\(falls unklar:\s*Deutsch\)/g, `(falls unklar: ${langWord})`);
+  }
+  const profile = buildLearnerProfilePrompt(st);
+  if (!profile) return base;
+  return base ? `${base}\n\n[LERNPROFIL]\n${profile}` : profile;
+}
 
 function failBody(status: number, statusText: string, raw: string): never {
   let msg = `${status} ${statusText}`;
@@ -182,12 +200,13 @@ export async function completeInfo(messages: ChatMsg[], opts: Opts = {}): Promis
   const purpose = opts.purpose ?? 'gen';
   const cfg = aiConfig(purpose);
   const st = getState().data.settings;
+  const system = enrichSystemPrompt(opts.system, opts.skipProfile);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await completeOnce(messages, { ...opts, ...(room ? { maxTokens: room } : {}) });
+    const r = await completeOnce(messages, { ...opts, system, ...(room ? { maxTokens: room } : {}) });
     if (opts.signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
     const text = cleanReply(r.text);
-    if (text && !looksBroken(text, messages, opts.system)) {
-      const inChars = (opts.system?.length ?? 0) + messages.reduce((a, m) => a + m.content.length, 0);
+    if (text && !looksBroken(text, messages, system)) {
+      const inChars = (system?.length ?? 0) + messages.reduce((a, m) => a + m.content.length, 0);
       recordAiUsage({
         purpose,
         provider: cfg.provider,
@@ -725,6 +744,8 @@ export async function completeJson<T>(
   }
 }
 
+export const currentLangRule = () => langRuleFor(getState().data.settings.uiLang ?? 'de');
+
 export const LANG_RULE =
   'Antworte in der Sprache des Lernmaterials (falls unklar: Deutsch). Sei fachlich korrekt, klar und prägnant.';
 
@@ -1242,6 +1263,7 @@ export async function streamSystemChat(
   maxTokens = 2000,
 ): Promise<string> {
   const cfg = aiConfig('chat');
+  const enrichedSystem = enrichSystemPrompt(system) ?? system;
   const msgs = chatWindow(history);
   const canTryStream =
     typeof fetch !== 'undefined' &&
@@ -1258,7 +1280,7 @@ export async function streamSystemChat(
           signal,
           headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
           body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system }] },
+            systemInstruction: { parts: [{ text: enrichedSystem }] },
             contents: providerMessages('gemini', msgs),
             generationConfig: tokenSettings('gemini', cfg.model, maxTokens),
           }),
@@ -1275,7 +1297,7 @@ export async function streamSystemChat(
             model: cfg.model,
             stream: true,
             messages: [
-              { role: 'system', content: systemFor(cfg.provider === 'openrouter' ? 'openrouter' : 'openai', cfg.model, system) },
+              { role: 'system', content: systemFor(cfg.provider === 'openrouter' ? 'openrouter' : 'openai', cfg.model, enrichedSystem) },
               ...providerMessages('openai', msgs),
             ],
             ...tokenSettings(cfg.provider, cfg.model, maxTokens),
@@ -1321,7 +1343,7 @@ export async function streamSystemChat(
         const cleaned = cleanReply(acc);
         if (cleaned) {
           const st = getState().data.settings;
-          const inChars = system.length + msgs.reduce((a, m) => a + m.content.length, 0);
+          const inChars = enrichedSystem.length + msgs.reduce((a, m) => a + m.content.length, 0);
           recordAiUsage({
             purpose: 'chat',
             provider: cfg.provider,
@@ -1421,7 +1443,7 @@ export async function listModels(purpose: Purpose = 'gen'): Promise<string[]> {
 }
 
 export async function testConnection(purpose: Purpose = 'gen'): Promise<string> {
-  const reply = await complete([{ role: 'user', content: 'Antworte nur mit dem Wort: OK' }], { maxTokens: 300, purpose });
+  const reply = await complete([{ role: 'user', content: 'Antworte nur mit dem Wort: OK' }], { maxTokens: 300, purpose, skipProfile: true });
   return reply.trim() || 'OK';
 }
 
