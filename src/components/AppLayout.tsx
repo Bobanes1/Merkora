@@ -467,15 +467,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <button
               type="button"
               className="icon-btn sm"
-              aria-label={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Mode sombre')}
-              title={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Mode sombre')}
-              onClick={toggleTheme}
-            >
-              {isDarkNow ? <IconSun size={15} /> : <IconMoon size={15} />}
-            </button>
-            <button
-              type="button"
-              className="icon-btn sm"
               aria-label={l('Tastenkürzel anzeigen (?)', 'Keyboard shortcuts (?)', 'Raccourcis clavier (?)')}
               title={l('Tastenkürzel (?)', 'Keyboard shortcuts (?)', 'Raccourcis (?)')}
               onClick={() => setShortcutsOpen(true)}

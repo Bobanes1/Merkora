@@ -730,8 +730,9 @@ export async function initStore() {
   safeSet(localStore(), OLD.key, null);
   safeSet(sessionStore(), OLD.key, null);
   safeSet(localStore(), OLD.privacy, null);
+  lastSavedData = data;
   emit();
-  if (privacy.keepData) void collectMediaGarbage();
+  if (privacy.keepData && !isPopupWindow) void collectMediaGarbage();
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -769,15 +770,17 @@ function setSaved(t: number) {
   listeners.forEach((l) => l());
 }
 export function flush(): Promise<unknown> {
+  if (isPopupWindow) return Promise.resolve();
   if (saveTimer) {
     clearTimeout(saveTimer);
     return persistNow(true) ?? Promise.resolve();
   }
   return Promise.resolve();
 }
-// Safety net: save at least every 30 seconds while the app is open.
-if (typeof window !== 'undefined') setInterval(() => persistNow(), 30000);
-if (typeof window !== 'undefined') {
+// Safety net: save at least every 30 seconds while the app is open (main window only).
+const isPopupWindow = typeof window !== 'undefined' && window.location.pathname.startsWith('/popup/');
+if (typeof window !== 'undefined' && !isPopupWindow) setInterval(() => persistNow(), 30000);
+if (typeof window !== 'undefined' && !isPopupWindow) {
   window.addEventListener('pagehide', () => void flush());
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && void flush());
   // Desktop app: the window waits for the last save before it closes.
@@ -785,6 +788,7 @@ if (typeof window !== 'undefined') {
 }
 
 function persist() {
+  if (isPopupWindow) return;
   if (typeof window !== 'undefined') {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(persistNow, 250);
@@ -814,25 +818,180 @@ export function useStore<T>(sel: (s: Snapshot) => T): T {
 }
 export const useData = () => useStore((s) => s.data);
 
+type PopupPatch = Partial<Pick<Data, 'todos' | 'settings' | 'game' | 'deleted'>>;
+type AddedDeckCards = { deckId: string; cards: Card[] }[];
+type StoreChannelMsg =
+  | {
+      sender?: string;
+      fromMain: true;
+      todos?: Data['todos'];
+      settings?: Data['settings'];
+      game?: Data['game'];
+      decks?: Data['decks'];
+    }
+  | {
+      sender?: string;
+      fromPopup: true;
+      reqId: string;
+      patch: PopupPatch;
+      addedDeckCards?: AddedDeckCards;
+    }
+  | {
+      sender?: string;
+      type: 'ack';
+      reqId: string;
+    };
+
 const STORE_WIN_ID = Math.random().toString(36).slice(2, 10);
 const storeChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('merkora-store-v1') : null;
+const pendingPopupAcks = new Map<string, ReturnType<typeof setTimeout>>();
+
+function mergePopupPatch(base: Data, patch: PopupPatch, addedDeckCards?: AddedDeckCards): Data {
+  let decks = base.decks;
+  if (addedDeckCards?.length) {
+    const byDeck = new Map(addedDeckCards.map((entry) => [entry.deckId, entry.cards]));
+    decks = base.decks.map((dk) => {
+      const extra = byDeck.get(dk.id);
+      if (!extra?.length) return dk;
+      const existingIds = new Set(dk.cards.map((c) => c.id));
+      const fresh = extra.filter((c) => !existingIds.has(c.id));
+      return fresh.length ? { ...dk, cards: [...dk.cards, ...fresh] } : dk;
+    });
+  }
+  return {
+    ...base,
+    ...(patch.todos !== undefined ? { todos: patch.todos } : {}),
+    ...(patch.settings !== undefined ? { settings: { ...base.settings, ...patch.settings } } : {}),
+    ...(patch.game !== undefined ? { game: patch.game } : {}),
+    ...(patch.deleted !== undefined ? { deleted: { ...(base.deleted ?? {}), ...patch.deleted } } : {}),
+    ...(decks !== base.decks ? { decks } : {}),
+  };
+}
+
+async function persistPopupFallback(patch: PopupPatch, addedDeckCards?: AddedDeckCards) {
+  try {
+    let fresh: Data | null = null;
+    if (desktop) {
+      const raw = await desktop.loadData();
+      fresh = raw ? normalize(JSON.parse(raw)) : null;
+    } else {
+      fresh = normalize(await kvGet(DATA_KEY));
+    }
+    const merged = mergePopupPatch(fresh ?? data, patch, addedDeckCards);
+    const stamped: Data = { ...merged, savedAt: Date.now() };
+    if (desktop) await desktop.saveDataNow(JSON.stringify(stamped));
+    else await kvSet(DATA_KEY, stamped);
+  } catch {
+    /* ignore fallback persistence failures */
+  }
+}
+
 if (storeChannel) {
   storeChannel.addEventListener('message', (ev) => {
-    const msg = ev.data as { sender?: string; todos?: Data['todos']; settings?: Data['settings']; game?: Data['game'] } | null;
-    if (!msg || msg.sender === STORE_WIN_ID || !msg.settings || !msg.game) return;
-    data = { ...data, todos: msg.todos, settings: msg.settings, game: msg.game };
-    lastSavedData = data;
-    setSchedulerOptions({ fsrs: !!data.settings.fsrs, retention: data.settings.retention ?? 0.9 });
-    snapshot = { data, apiKey, chatKey, privacy, storageWarning, savedAt };
-    listeners.forEach((l) => l());
+    const msg = ev.data as StoreChannelMsg | null;
+    if (!msg || msg.sender === STORE_WIN_ID) return;
+    if ('type' in msg && msg.type === 'ack') {
+      const t = pendingPopupAcks.get(msg.reqId);
+      if (t) {
+        clearTimeout(t);
+        pendingPopupAcks.delete(msg.reqId);
+      }
+      return;
+    }
+    if ('fromPopup' in msg && msg.fromPopup && !isPopupWindow) {
+      data = mergePopupPatch(data, msg.patch ?? {}, msg.addedDeckCards);
+      emit();
+      try {
+        storeChannel.postMessage({ sender: STORE_WIN_ID, type: 'ack', reqId: msg.reqId });
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    if ('fromMain' in msg && msg.fromMain && isPopupWindow) {
+      if (!msg.settings || !msg.game) return;
+      data = {
+        ...data,
+        todos: msg.todos,
+        settings: msg.settings,
+        game: msg.game,
+        ...(msg.decks ? { decks: msg.decks } : {}),
+      };
+      lastSavedData = data;
+      setSchedulerOptions({ fsrs: !!data.settings.fsrs, retention: data.settings.retention ?? 0.9 });
+      snapshot = { data, apiKey, chatKey, privacy, storageWarning, savedAt };
+      listeners.forEach((l) => l());
+    }
   });
 }
 
 export function update(fn: (d: Data) => Data) {
-  data = fn(data);
+  const prev = data;
+  const next = fn(prev);
+  data = next;
+  if (isPopupWindow) {
+    setSchedulerOptions({ fsrs: !!data.settings.fsrs, retention: data.settings.retention ?? 0.9 });
+    snapshot = { data, apiKey, chatKey, privacy, storageWarning, savedAt };
+    listeners.forEach((l) => l());
+
+    const patch: PopupPatch = {};
+    if (next.todos !== prev.todos) patch.todos = next.todos;
+    if (next.settings !== prev.settings) patch.settings = next.settings;
+    if (next.game !== prev.game) patch.game = next.game;
+    if (next.deleted !== prev.deleted) patch.deleted = next.deleted;
+
+    let addedDeckCards: AddedDeckCards | undefined;
+    if (next.decks !== prev.decks) {
+      const prevByDeck = new Map(prev.decks.map((dk) => [dk.id, new Set(dk.cards.map((c) => c.id))]));
+      const collected: AddedDeckCards = [];
+      for (const dk of next.decks) {
+        const known = prevByDeck.get(dk.id);
+        if (!known) continue;
+        const fresh = dk.cards.filter((c) => !known.has(c.id));
+        if (fresh.length) collected.push({ deckId: dk.id, cards: fresh });
+      }
+      if (collected.length) addedDeckCards = collected;
+    }
+
+    if (Object.keys(patch).length > 0 || addedDeckCards?.length) {
+      const reqId = uid();
+      let sent = false;
+      try {
+        if (storeChannel) {
+          storeChannel.postMessage({
+            sender: STORE_WIN_ID,
+            fromPopup: true,
+            reqId,
+            patch,
+            addedDeckCards,
+          } satisfies StoreChannelMsg);
+          sent = true;
+        }
+      } catch {
+        sent = false;
+      }
+      if (sent) {
+        const timer = setTimeout(() => {
+          pendingPopupAcks.delete(reqId);
+          void persistPopupFallback(patch, addedDeckCards);
+        }, 350);
+        pendingPopupAcks.set(reqId, timer);
+      } else {
+        void persistPopupFallback(patch, addedDeckCards);
+      }
+    }
+    return;
+  }
   emit();
   try {
-    storeChannel?.postMessage({ sender: STORE_WIN_ID, todos: data.todos, settings: data.settings, game: data.game });
+    storeChannel?.postMessage({
+      sender: STORE_WIN_ID,
+      fromMain: true,
+      todos: data.todos,
+      settings: data.settings,
+      game: data.game,
+      decks: data.decks,
+    } satisfies StoreChannelMsg);
   } catch {
     /* ignore */
   }

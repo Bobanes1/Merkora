@@ -11,11 +11,13 @@ function syncDocumentThemeToPopup(targetDoc: Document) {
   const srcRoot = document.documentElement;
   const dstRoot = targetDoc.documentElement;
   dstRoot.className = srcRoot.className;
-  for (const attr of ['data-theme', 'data-accent']) {
+  dstRoot.style.colorScheme = srcRoot.style.colorScheme;
+  for (const attr of ['data-theme', 'data-accent', 'data-palette', 'data-experience']) {
     const val = srcRoot.getAttribute(attr);
     if (val !== null) dstRoot.setAttribute(attr, val);
     else dstRoot.removeAttribute(attr);
   }
+  if (targetDoc.body) targetDoc.body.style.background = '';
 }
 
 function copyStylesToPopup(targetDoc: Document) {
@@ -80,7 +82,10 @@ export function FloatingWindow({ id, win, title, badge, icon, defaultPos, width 
       return;
     }
     const obs = new MutationObserver(() => syncDocumentThemeToPopup(pipWin.document));
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-accent'] });
+    obs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme', 'data-accent', 'data-palette', 'data-experience'],
+    });
     const onHide = () => setPipWin(null);
     pipWin.addEventListener('pagehide', onHide);
     return () => {

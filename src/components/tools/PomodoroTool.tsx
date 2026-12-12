@@ -26,7 +26,7 @@ const BREAK_TIPS = [
 /**
  * Pomodoro Timer: 2-column Focus Cockpit in Merkora Tools and lean compact view in the floating popup window.
  */
-export function PomodoroTool({ compact = false, skip = true }: { compact?: boolean; skip?: boolean }) {
+export function PomodoroTool({ compact = false, home = false, skip = true }: { compact?: boolean; home?: boolean; skip?: boolean }) {
   const { l, t } = useT();
   const p = usePomodoro();
   const meta = usePomodoroMeta();
@@ -50,7 +50,7 @@ export function PomodoroTool({ compact = false, skip = true }: { compact?: boole
   const totalMs = (p.phase === 'work' ? meta.workMin : breakDur) * MIN;
   const pct = totalMs > 0 ? Math.max(0, Math.min(1, 1 - left / totalMs)) : 0;
 
-  const size = compact ? 112 : 216;
+  const size = compact ? 112 : home ? 148 : 216;
   const r = (size - 16) / 2;
   const c = 2 * Math.PI * r;
 
@@ -70,13 +70,13 @@ export function PomodoroTool({ compact = false, skip = true }: { compact?: boole
   const ringBlock = (
     <div className="pomo-ring-wrap">
       <svg className="pomo-ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-        <circle className="pomo-ring-bg" cx={size / 2} cy={size / 2} r={r} strokeWidth={compact ? 6 : 9} fill="none" />
+        <circle className="pomo-ring-bg" cx={size / 2} cy={size / 2} r={r} strokeWidth={compact ? 6 : home ? 8 : 9} fill="none" />
         <circle
           className="pomo-ring-fg"
           cx={size / 2}
           cy={size / 2}
           r={r}
-          strokeWidth={compact ? 6 : 9}
+          strokeWidth={compact ? 6 : home ? 8 : 9}
           fill="none"
           strokeDasharray={c}
           strokeDashoffset={c * (1 - pct)}
@@ -268,6 +268,107 @@ export function PomodoroTool({ compact = false, skip = true }: { compact?: boole
       )}
     </>
   );
+
+  if (home) {
+    return (
+      <div className={`pomo-tool ${p.phase} ${p.running ? 'running' : ''} home`}>
+        {ringBlock}
+
+        <div className="pomo-controls">
+          {p.running ? (
+            <button type="button" className="btn primary" onClick={pomodoro.pause} aria-label={l('Pausieren', 'Pause', 'Pause')} title={l('Pausieren', 'Pause', 'Pause')}>
+              <IconPause size={15} /> {l('Pausieren', 'Pause', 'Pause')}
+            </button>
+          ) : (
+            <button type="button" className="btn primary" onClick={pomodoro.start} aria-label={t('act.start')} title={t('act.start')}>
+              <IconPlay size={14} /> {t('act.start')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn ghost"
+            aria-label={p.phase === 'work' ? l('Zur Pause wechseln', 'Switch to break', 'Passer en pause') : l('Zur Lernzeit wechseln', 'Switch to focus', 'Passer en focus')}
+            title={p.phase === 'work' ? l('Pause', 'Break', 'Pause') : l('Lernzeit', 'Focus', 'Focus')}
+            onClick={() => pomodoro.setPhase(p.phase === 'work' ? 'break' : 'work')}
+          >
+            <IconSkip size={15} />
+          </button>
+          <button type="button" className="btn ghost" aria-label={l('Zurücksetzen', 'Reset', 'Réinitialiser')} title={l('Zurücksetzen', 'Reset', 'Réinitialiser')} onClick={pomodoro.reset}>
+            <IconRefresh size={15} />
+          </button>
+          <button
+            type="button"
+            className={`btn ghost pomo-sound ${meta.soundOn ? 'on' : 'off'}`}
+            aria-pressed={meta.soundOn}
+            aria-label={meta.soundOn ? l('Ton am Ende ist an – ausschalten', 'Sound on – turn off', 'Son activé') : l('Ton am Ende ist aus – einschalten', 'Sound off – turn on', 'Son désactivé')}
+            title={meta.soundOn ? l('Ton am Ende: an', 'Sound on', 'Son activé') : l('Ton am Ende: aus', 'Sound off', 'Son désactivé')}
+            onClick={() => pomodoro.setSound(!meta.soundOn)}
+          >
+            {meta.soundOn ? <IconSpeaker size={15} /> : <IconSpeakerOff size={15} />}
+          </button>
+        </div>
+
+        <div className="pomo-presets" aria-label={l('Dauer-Vorgaben', 'Duration presets', 'Durées')}>
+          {PRESETS.map((pr) => (
+            <button
+              key={pr.label}
+              type="button"
+              className={`chip ${meta.workMin === pr.work && meta.breakMin === pr.brk ? 'active' : ''}`}
+              onClick={() => pomodoro.setDurations(pr.work, pr.brk)}
+            >
+              {pr.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="pomo-home-foot">
+          {activeTodo && !activeTodo.doneAt ? (
+            <div className="pomo-active-task">
+              <button
+                type="button"
+                className="todo-check"
+                aria-label={l('Aufgabe erledigt', 'Mark done', 'Terminer')}
+                title={l('Als erledigt abhaken', 'Mark as done', 'Marquer comme fait')}
+                onClick={() => {
+                  toggleTodo(activeTodo.id);
+                  pomodoro.setActiveTodo(null);
+                }}
+              >
+                <IconCheck size={12} />
+              </button>
+              <div className="pomo-active-task-info">
+                <small className="muted">{l('Aktive Aufgabe', 'Active task', 'Tâche active')}</small>
+                <b>{activeTodo.text}</b>
+              </div>
+              <button type="button" className="icon-btn sm" aria-label={l('Aufgabe lösen', 'Detach task', 'Détacher')} onClick={() => pomodoro.setActiveTodo(null)}>
+                ×
+              </button>
+            </div>
+          ) : (
+            <div className="pomo-home-status">
+              <div className="pomo-home-goal" title={l(`Tagesziel: ${p.rounds} von ${meta.goal} Runden`, `Daily goal: ${p.rounds} of ${meta.goal} rounds`, `Objectif : ${p.rounds} / ${meta.goal}`)}>
+                <span className="pomo-home-goal-txt">
+                  <b>{p.rounds} / {meta.goal}</b> {l('Runden', 'rounds', 'sessions')}
+                </span>
+                <span className="pomo-goal-bar" aria-hidden="true">
+                  <i style={{ width: `${goalPct}%` }} />
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`chip sm${meta.autoSound ? ' on' : ''}`}
+                aria-pressed={meta.autoSound}
+                title={l('Startet Lern-Klänge automatisch in der Fokus-Phase', 'Automatically start study sounds during focus', 'Lancer les sons en phase focus')}
+                onClick={() => pomodoro.setAutoSound(!meta.autoSound)}
+              >
+                <IconHeadphones size={12} /> {l('Klänge', 'Sounds', 'Sons')}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (compact) {
     return (

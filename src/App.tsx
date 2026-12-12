@@ -57,19 +57,24 @@ function TodosRedirect() {
 
 export default function App() {
   useMotionSetting();
-  useEffect(() => (watchLevelUps(), watchAquarium()), []);
   useApplyTheme();
   const location = useLocation();
+  const isPopup = location.pathname.startsWith('/popup/');
+  useEffect(() => {
+    if (isPopup) return;
+    watchLevelUps();
+    watchAquarium();
+  }, [isPopup]);
   const inStandalone =
     location.pathname.startsWith('/clavea') ||
     location.pathname.startsWith('/sketchcraft') ||
     location.pathname.startsWith('/keyflow') ||
     location.pathname.startsWith('/chesslab') ||
-    location.pathname.startsWith('/popup/');
+    isPopup;
   const trayOnClose = useStore((s) => s.data.settings.trayOnClose);
   useEffect(() => {
-    void setTrayMode(!!trayOnClose);
-  }, [trayOnClose]);
+    if (!isPopup) void setTrayMode(!!trayOnClose);
+  }, [isPopup, trayOnClose]);
   return (
     <>
       <Suspense

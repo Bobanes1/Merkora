@@ -374,9 +374,9 @@ export async function onGlobalQuickCapture(cb: () => void): Promise<() => void> 
 }
 
 // ---------- floating OS tool popups (desktop only) ----------
-export async function openDesktopToolWindow(toolId: string, title: string, width: number, height: number): Promise<void> {
+export async function openDesktopToolWindow(toolId: string, title: string, width: number, height: number, dark?: boolean): Promise<void> {
   if (!inTauri || isAndroid) return;
-  await invoke<void>('open_tool_window', { toolId, title, width, height });
+  await invoke<void>('open_tool_window', { toolId, title, width, height, dark: !!dark });
 }
 
 export async function closeDesktopToolWindow(toolId: string): Promise<void> {

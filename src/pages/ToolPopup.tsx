@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAmbient } from '../lib/ambient';
 import { closeDesktopToolWindow, inTauri, isAndroid, setDesktopToolWindowPin } from '../lib/desktop';
@@ -68,9 +68,17 @@ export default function ToolPopup() {
     }
   };
 
+  const startDrag = (e: ReactMouseEvent<HTMLElement>) => {
+    if (!isDesktopWin || e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, input, select, textarea, a')) return;
+    void import('@tauri-apps/api/window')
+      .then(({ getCurrentWindow }) => getCurrentWindow().startDragging())
+      .catch(() => undefined);
+  };
+
   return (
     <div className="native-tool-popup" data-mode={id}>
-      <header className="tool-win-head native-tool-popup-head" data-tauri-drag-region>
+      <header className="tool-win-head native-tool-popup-head" data-tauri-drag-region onMouseDown={startDrag}>
         <span className="tool-win-title" data-tauri-drag-region>
           <span className="tool-win-ico" aria-hidden="true" data-tauri-drag-region>
             {TOOL_ICONS[id]}

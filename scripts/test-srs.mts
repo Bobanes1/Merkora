@@ -7467,8 +7467,12 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
       clamped[0] === 'weekReview' &&
       reordered.length === HL.DEFAULT_HOME_ORDER.length &&
       reordered[1] === 'todos' &&
-      reorderedClamp[HL.DEFAULT_HOME_ORDER.length - 1] === 'weekReview',
-    'homeLayout: resolveHomeLayout (inkl. cockpitHidden), buildHomeWidgetPatch, moveHomeWidget & reorderHomeWidget korrekt',
+      reorderedClamp[HL.DEFAULT_HOME_ORDER.length - 1] === 'weekReview' &&
+      HL.DEFAULT_HOME_ORDER.includes('sounds') &&
+      HL.homeWidgetCopy('sounds', 'de').label.length > 0 &&
+      HL.homeWidgetCopy('sounds', 'en').label.length > 0 &&
+      HL.homeWidgetCopy('sounds', 'fr').label.length > 0,
+    'homeLayout: resolveHomeLayout (inkl. cockpitHidden & sounds), buildHomeWidgetPatch, moveHomeWidget & reorderHomeWidget korrekt',
   );
 
   // ---------- lessonTimeline: Brilliant-style hook + interleaved afterBite + legacy compatibility ----------

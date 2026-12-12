@@ -396,7 +396,7 @@ fn begin_close(app: &AppHandle) {
     if state.closing.swap(true, Ordering::SeqCst) {
         return;
     }
-    let _ = app.emit("app-closing", ());
+    let _ = app.emit_to("main", "app-closing", ());
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
@@ -454,10 +454,17 @@ fn tool_window_url(tool_id: &str) -> WebviewUrl {
 }
 
 #[tauri::command]
-fn open_tool_window(app: AppHandle, tool_id: String, title: String, width: f64, height: f64) -> Result<(), String> {
+async fn open_tool_window(
+    app: AppHandle,
+    tool_id: String,
+    title: String,
+    width: f64,
+    height: f64,
+    dark: Option<bool>,
+) -> Result<(), String> {
     #[cfg(mobile)]
     {
-        let _ = (app, tool_id, title, width, height);
+        let _ = (app, tool_id, title, width, height, dark);
         Err("Eigene Tool-Fenster sind nur am Computer verfügbar.".into())
     }
     #[cfg(desktop)]
@@ -473,6 +480,11 @@ fn open_tool_window(app: AppHandle, tool_id: String, title: String, width: f64, 
             let _ = w.set_focus();
             return Ok(());
         }
+        let bg = if dark.unwrap_or(false) {
+            tauri::window::Color(13, 21, 20, 255)
+        } else {
+            tauri::window::Color(255, 255, 255, 255)
+        };
         let mut builder = WebviewWindowBuilder::new(&app, &label, tool_window_url(&tool_id))
             .title(&title)
             .inner_size(width.clamp(220.0, 900.0), height.clamp(180.0, 900.0))
@@ -481,6 +493,9 @@ fn open_tool_window(app: AppHandle, tool_id: String, title: String, width: f64, 
             .always_on_top(true)
             .resizable(true)
             .skip_taskbar(true)
+            .focused(true)
+            .center()
+            .background_color(bg)
             .disable_drag_drop_handler()
             .visible(true);
         if std::env::var("MERKORA_SMOKE").is_ok() {
@@ -488,12 +503,13 @@ fn open_tool_window(app: AppHandle, tool_id: String, title: String, width: f64, 
         }
         let w = builder.build().map_err(|e| format!("Tool-Fenster konnte nicht geöffnet werden: {e}"))?;
         let _ = w.set_always_on_top(true);
+        let _ = w.set_focus();
         Ok(())
     }
 }
 
 #[tauri::command]
-fn close_tool_window(app: AppHandle, tool_id: String) -> Result<(), String> {
+async fn close_tool_window(app: AppHandle, tool_id: String) -> Result<(), String> {
     #[cfg(mobile)]
     {
         let _ = (app, tool_id);
@@ -513,7 +529,7 @@ fn close_tool_window(app: AppHandle, tool_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn set_tool_window_pin(app: AppHandle, tool_id: String, pinned: bool) -> Result<(), String> {
+async fn set_tool_window_pin(app: AppHandle, tool_id: String, pinned: bool) -> Result<(), String> {
     #[cfg(mobile)]
     {
         let _ = (app, tool_id, pinned);
@@ -1277,7 +1293,11 @@ pub fn run() {
     #[cfg(desktop)]
     {
         builder = builder
-            .plugin(tauri_plugin_window_state::Builder::default().build())
+            .plugin(
+                tauri_plugin_window_state::Builder::default()
+                    .with_filter(|label| !label.starts_with("tool-"))
+                    .build(),
+            )
             .plugin(tauri_plugin_updater::Builder::new().build())
             .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
             .plugin(tauri_plugin_global_shortcut::Builder::new().build());
@@ -1723,6 +1743,30 @@ fn local_ai_stop() {
     #[cfg(desktop)]
     {
         local_ai::stop_server();
+    }
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_tool_window_ids() {
+        for valid in ["pomodoro", "todos", "sounds", "notes", "calc"] {
+            assert!(is_valid_tool_id(valid), "expected {valid} to be valid");
+        }
+        for invalid in ["", "unknown", "main", "../settings", "pomodoro/extra"] {
+            assert!(!is_valid_tool_id(invalid), "expected {invalid} to be invalid");
+        }
+    }
+
+    #[test]
+    fn builds_expected_tool_window_url() {
+        match tool_window_url("pomodoro") {
+            WebviewUrl::App(p) => assert_eq!(p.to_string_lossy(), "popup/pomodoro"),
+            WebviewUrl::External(u) => assert!(u.as_str().ends_with("/popup/pomodoro")),
+            _ => panic!("unexpected WebviewUrl variant"),
+        }
     }
 }
 

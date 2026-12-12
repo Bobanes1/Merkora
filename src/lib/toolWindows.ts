@@ -58,9 +58,10 @@ export const toolWindows = {
     zCounter++;
     if (useNativeToolWindows()) {
       const meta = TOOL_WINDOW_META[id];
+      const dark = typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark';
       state = { ...state, [id]: { ...state[id], open: true, minimized: false, detached: true, z: zCounter } };
       emit();
-      void openDesktopToolWindow(id, meta.title, meta.width, meta.height).catch(() => {
+      void openDesktopToolWindow(id, meta.title, meta.width, meta.height, dark).catch(() => {
         // Fallback to in-app overlay if native window creation fails
         state = { ...state, [id]: { ...state[id], open: true, minimized: false, detached: false, z: zCounter } };
         emit();

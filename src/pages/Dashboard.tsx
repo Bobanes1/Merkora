@@ -15,8 +15,10 @@ import {
   IconChecklist,
   IconDoc,
   IconFlame,
+  IconHeadphones,
   IconPlay,
   IconPlus,
+  IconPopout,
   IconPractice,
   IconStar,
   IconTarget,
@@ -44,9 +46,11 @@ import { buildDailyPlan, type DailyPlanBudget } from '../lib/dailyPlan';
 import { useT } from '../lib/i18n';
 import { useHomeworkDocs } from '../lib/useHomework';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
+import { SoundsTool } from '../components/tools/SoundsTool';
 import { CockpitLauncher } from '../components/CockpitLauncher';
 import { HomeCustomizeModal } from '../components/HomeCustomizeModal';
 import { resolveHomeLayout, type HomeWidgetId } from '../lib/homeLayout';
+import { toolWindows, useToolWindows } from '../lib/toolWindows';
 import { useCountUp } from '../lib/useCountUp';
 
 /** Streak, today's XP and level as one quiet line under the greeting (goals are set in the settings). */
@@ -115,6 +119,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   // phone: only the essentials (due decks, to-dos, next exam)
   const phone = usePhone();
+  const toolWins = useToolWindows();
   const [exam, setExam] = useState(false);
   const [homeCustOpen, setHomeCustOpen] = useState(false);
   const [session, setSession] = useState<{
@@ -290,11 +295,22 @@ export default function Dashboard() {
                         </span>
                         <h2>{t('dash.focus')}</h2>
                       </div>
-                      <Link to="/tools?tab=pomodoro" className="small-link">
-                        {l('Großer Timer', 'Full Timer', 'Grand minuteur')} <IconChevron size={12} />
-                      </Link>
+                      <div className="home-widget-acts">
+                        <button
+                          type="button"
+                          className={`icon-btn sm${toolWins.pomodoro.open ? ' on' : ''}`}
+                          aria-label={l('Pomodoro-Timer als Popup öffnen', 'Open Pomodoro timer as popup', 'Ouvrir le minuteur en fenêtre')}
+                          title={l('Pomodoro-Timer als Popup öffnen', 'Open Pomodoro timer as popup', 'Ouvrir le minuteur en fenêtre')}
+                          onClick={() => toolWindows.toggle('pomodoro')}
+                        >
+                          <IconPopout size={14} />
+                        </button>
+                        <Link to="/tools?tab=pomodoro" className="small-link">
+                          {l('Großer Timer', 'Full Timer', 'Grand minuteur')} <IconChevron size={12} />
+                        </Link>
+                      </div>
                     </div>
-                    <PomodoroTool compact skip={false} />
+                    <PomodoroTool home />
                   </section>
                 ) : (
                   <section key="todos" className="home-widget">
@@ -305,9 +321,20 @@ export default function Dashboard() {
                         </span>
                         <h2>{t('dash.todos')}</h2>
                       </div>
-                      <Link to="/tools?tab=todos&view=all" className="small-link">
-                        {l('Alle To-dos', 'All to-dos', 'Toutes les tâches')} <IconChevron size={12} />
-                      </Link>
+                      <div className="home-widget-acts">
+                        <button
+                          type="button"
+                          className={`icon-btn sm${toolWins.todos.open ? ' on' : ''}`}
+                          aria-label={l('To-dos als Popup öffnen', 'Open To-dos as popup', 'Ouvrir les tâches en fenêtre')}
+                          title={l('To-dos als Popup öffnen', 'Open To-dos as popup', 'Ouvrir les tâches en fenêtre')}
+                          onClick={() => toolWindows.toggle('todos')}
+                        >
+                          <IconPopout size={14} />
+                        </button>
+                        <Link to="/tools?tab=todos&view=all" className="small-link">
+                          {l('Alle To-dos', 'All to-dos', 'Toutes les tâches')} <IconChevron size={12} />
+                        </Link>
+                      </div>
                     </div>
                     <HomeTodos />
                   </section>
@@ -507,6 +534,36 @@ export default function Dashboard() {
                       </div>,
                     );
                   }
+                  continue;
+                }
+                if (id === 'sounds') {
+                  nodes.push(
+                    <section key="sounds" className="home-widget home-widget-sounds" data-mode="sounds">
+                      <div className="home-widget-head">
+                        <div className="home-widget-title">
+                          <span className="home-widget-ico" aria-hidden="true">
+                            <IconHeadphones size={15} />
+                          </span>
+                          <h2>{l('Lern-Klänge', 'Study Sounds', 'Sons d’étude')}</h2>
+                        </div>
+                        <div className="home-widget-acts">
+                          <button
+                            type="button"
+                            className={`icon-btn sm${toolWins.sounds.open ? ' on' : ''}`}
+                            aria-label={l('Lern-Klänge als Popup öffnen', 'Open Study Sounds as popup', 'Ouvrir les sons en fenêtre')}
+                            title={l('Lern-Klänge als Popup öffnen', 'Open Study Sounds as popup', 'Ouvrir les sons en fenêtre')}
+                            onClick={() => toolWindows.toggle('sounds')}
+                          >
+                            <IconPopout size={14} />
+                          </button>
+                          <Link to="/tools?tab=sounds" className="small-link">
+                            {l('Alle Klänge', 'All sounds', 'Tous les sons')} <IconChevron size={12} />
+                          </Link>
+                        </div>
+                      </div>
+                      <SoundsTool home />
+                    </section>,
+                  );
                 }
               }
 

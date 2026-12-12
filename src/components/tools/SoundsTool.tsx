@@ -53,8 +53,14 @@ const SoundIcon = ({ id, size = 26 }: { id: SoundId; size?: number }) => (
 
 const TIMERS = [15, 30, 60, 90];
 
+function isPresetActive(playing: Record<string, number>, mix: Record<string, number>): boolean {
+  const pKeys = Object.keys(mix);
+  const aKeys = Object.keys(playing);
+  return pKeys.length > 0 && pKeys.length === aKeys.length && pKeys.every((k) => playing[k] !== undefined);
+}
+
 /** Merkora Tools › Klänge: calm sounds and music to learn with – mix several, timer, favourites. */
-export function SoundsTool({ compact = false }: { compact?: boolean }) {
+export function SoundsTool({ compact = false, home = false }: { compact?: boolean; home?: boolean }) {
   const a = useAmbient();
   const pomo = usePomodoro();
   const [favs, setFavs] = useState<Favourite[]>(loadFavourites);
@@ -85,6 +91,234 @@ export function SoundsTool({ compact = false }: { compact?: boolean }) {
     setFavs(list);
     saveFavourites(list);
   };
+
+  if (home) {
+    const presets = [...favs, ...PRESETS];
+    const showDrawer = drawerOpen === true;
+    const activeSounds = SOUNDS.filter((s) => a.playing[s.id] !== undefined);
+    const quickStart = () => {
+      if (active) {
+        if (a.paused) resumeAll();
+        else pauseAll();
+      } else {
+        playMix((presets[0] ?? PRESETS[0]).mix);
+      }
+    };
+
+    return (
+      <div className="snd-home">
+        <div className={`snd-home-bar${active && !a.paused ? ' playing' : ''}`}>
+          <button
+            type="button"
+            className="snd-pop-play sm"
+            onClick={quickStart}
+            aria-label={active && !a.paused ? 'Pause' : 'Abspielen'}
+            title={active ? (a.paused ? 'Weiter' : 'Pause') : `Startet „${(presets[0] ?? PRESETS[0]).name}“`}
+          >
+            {active && !a.paused ? <IconPause size={14} /> : <IconPlay size={14} />}
+          </button>
+
+          <div className="snd-home-meta">
+            <div className="snd-pop-title-row">
+              <span className="sounds-eq small" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
+              <b title={active ? mixLabel(a.playing) : 'Lern-Klänge bereit'}>
+                {active ? mixLabel(a.playing) : 'Lern-Klänge bereit'}
+              </b>
+              {timerLeft !== null && <span className="snd-home-timer-badge">{timerLeft} Min.</span>}
+            </div>
+            <small className="muted">
+              {!active
+                ? 'Wähle eine Mischung oder klappe Einzelklänge auf'
+                : a.paused
+                  ? 'Pausiert'
+                  : `${activeSounds.length} ${activeSounds.length === 1 ? 'Klang' : 'Klänge'} aktiv`}
+            </small>
+          </div>
+
+          <div className="snd-home-vol">
+            <button
+              type="button"
+              className="snd-pop-mute"
+              aria-label={a.master > 0 ? 'Stumm schalten' : 'Ton einschalten'}
+              title={a.master > 0 ? 'Stumm schalten' : 'Ton einschalten'}
+              onClick={() => setMasterVolume(a.master > 0 ? 0 : 0.7)}
+            >
+              <IconSpeaker size={14} />
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={a.master}
+              aria-label="Gesamtlautstärke"
+              onChange={(e) => setMasterVolume(Number(e.target.value))}
+            />
+            <small>{Math.round(a.master * 100)}%</small>
+          </div>
+
+          <div className="snd-home-acts">
+            <button
+              type="button"
+              className={`snd-pop-iconbtn${timerOpen || timerLeft !== null ? ' on' : ''}`}
+              onClick={() => setTimerOpen((v) => !v)}
+              aria-label="Sleep-Timer"
+              title={timerLeft !== null ? `Timer: ${timerLeft} Min.` : 'Sleep-Timer stellen'}
+            >
+              <IconClock size={13} />
+            </button>
+            {active && (
+              <button type="button" className="snd-pop-iconbtn" onClick={stopAll} aria-label="Alle stoppen" title="Alle stoppen">
+                <IconStop size={12} />
+              </button>
+            )}
+            <button
+              type="button"
+              className={`snd-home-drawer-btn${showDrawer ? ' on' : ''}`}
+              aria-expanded={showDrawer}
+              onClick={() => setDrawerOpen(!showDrawer)}
+              title="Mixer & Einzelklänge ein-/ausklappen"
+            >
+              <span>Mixer</span>
+              {activeSounds.length > 0 && <span className="snd-home-cnt">{activeSounds.length}</span>}
+              <IconChevronDown size={13} style={{ transform: showDrawer ? 'rotate(180deg)' : undefined }} />
+            </button>
+          </div>
+        </div>
+
+        {timerOpen && (
+          <div className="snd-pop-timer">
+            <small className="muted">Stoppt nach:</small>
+            <div className="snd-pop-timer-chips">
+              {[15, 30, 60].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`chip sm${timerLeft !== null && Math.abs(timerLeft - m) < 1 ? ' on' : ''}`}
+                  onClick={() => (setSleepTimer(m), setTimerOpen(false))}
+                >
+                  {m}m
+                </button>
+              ))}
+              {pomoMin > 0 && (
+                <button type="button" className="chip sm" onClick={() => (setSleepTimer(pomoMin), setTimerOpen(false))}>
+                  Pomo ({pomoMin}m)
+                </button>
+              )}
+              {a.timerEnd && (
+                <button type="button" className="chip sm" onClick={() => (setSleepTimer(null), setTimerOpen(false))}>
+                  Aus
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="snd-home-presets" aria-label="Klang-Mischungen">
+          {presets.map((f, k) => {
+            const on = isPresetActive(a.playing, f.mix);
+            return (
+              <button
+                key={f.name + k}
+                type="button"
+                className={`snd-home-preset${on ? ' on' : ''}`}
+                aria-pressed={on}
+                onClick={() => (on ? (a.paused ? resumeAll() : pauseAll()) : playMix(f.mix))}
+              >
+                {on && !a.paused ? <IconPause size={11} /> : <IconPlay size={11} />}
+                <span>{f.name}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {showDrawer && (
+          <div className="snd-home-drawer">
+            {activeSounds.length > 0 && (
+              <div className="snd-pop-tracks">
+                <div className="snd-pop-sec-head">
+                  <small>Aktiver Mix</small>
+                  <button
+                    type="button"
+                    className="snd-pop-textbtn"
+                    onClick={saveFav}
+                    title="Aktuellen Mix als Favorit speichern"
+                  >
+                    <IconStarLine size={11} /> {savedToast ? 'Gespeichert ✓' : 'Merken'}
+                  </button>
+                </div>
+                {activeSounds.map((s) => (
+                  <div key={s.id} className="snd-pop-track">
+                    <span className="snd-pop-track-ico">
+                      <SoundIcon id={s.id} size={13} />
+                    </span>
+                    <span className="snd-pop-track-name" title={s.label}>
+                      {s.label}
+                    </span>
+                    <input
+                      type="range"
+                      className="snd-pop-track-slider"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={a.playing[s.id] ?? 0.7}
+                      aria-label={`Lautstärke ${s.label}`}
+                      onChange={(e) => setSoundVolume(s.id, Number(e.target.value))}
+                    />
+                    <button
+                      type="button"
+                      className="snd-pop-track-rm"
+                      aria-label={`${s.label} entfernen`}
+                      title="Aus Mix entfernen"
+                      onClick={() => toggleSound(s.id)}
+                    >
+                      <IconClose size={11} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="snd-pop-cats">
+              {(['natur', 'rauschen', 'musik'] as SoundGroup[]).map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  className={`chip sm${soundGroup === g ? ' on' : ''}`}
+                  onClick={() => setSoundGroup(g)}
+                >
+                  {g === 'rauschen' ? 'Orte & Rauschen' : GROUP_LABEL[g]}
+                </button>
+              ))}
+            </div>
+            <div className="snd-home-sound-pills">
+              {SOUNDS.filter((s) => s.group === soundGroup).map((s) => {
+                const on = a.playing[s.id] !== undefined;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`snd-home-sound-pill${on ? ' on' : ''}`}
+                    aria-pressed={on}
+                    title={s.hint}
+                    onClick={() => toggleSound(s.id)}
+                  >
+                    <SoundIcon id={s.id} size={14} />
+                    <span>{s.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (compact) {
     const presets = [...favs, ...PRESETS];
