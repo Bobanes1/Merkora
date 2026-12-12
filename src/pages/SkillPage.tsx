@@ -56,6 +56,8 @@ import { PracticeSetView, type SetHost } from '../components/practice/PracticeSe
 import { computeSessionStats } from '../lib/practiceFlow';
 import {
   checkKey,
+  cancelSkillTask,
+  clearSkillTaskError,
   buildMini,
   makeNextIdeas,
   preloadNextLesson,
@@ -81,6 +83,7 @@ import {
   buildOfflineReviewSet,
   buildSkillNotesMarkdown,
   canReview,
+  effectiveStartLevel,
   effectiveTargetDate,
   extractSkillFlashcards,
   lessonDone,
@@ -92,6 +95,7 @@ import {
   nextLesson,
   openLessons,
   planLessons,
+  proposalCacheKey,
   proposalSummary,
   reachedStage,
   recordSolved,
@@ -101,9 +105,11 @@ import {
   resetMistakeTasks,
   setStageKnown,
   skillToday,
+  skillDepth,
   skillComplete,
   skillCompletionProgress,
   skillProgress,
+  switchProposalLevel,
   wantsNextIdeas,
   stageReady,
   toggleKnown,
@@ -236,6 +242,8 @@ function cardHost(skill: Skill, progress: SetHost['progress'], updateSet?: SetHo
     progress,
     updateSet,
     level: skill.level,
+    skillTitle: skill.title,
+    depth: skillDepth(skill),
     saveCard: (front, back, html) => {
       const name = `${skill.title} – Karten`;
       const d = getState().data;
@@ -309,7 +317,7 @@ function MiniBuilder({ skill }: { skill: Skill }) {
         <h1>{skill.title}</h1>
         <p className="muted">Mini-Skill: drei kurze Lektionen zum Ausprobieren.</p>
       </header>
-      {(t.busy || !t.error) && <Busy kind="mini" task={t} text="Pip baut deinen Mini-Skill …" bgHint />}
+      {(t.busy || !t.error) && <Busy kind="mini" task={t} text="Pip baut deinen Mini-Skill …" bgHint onCancel={() => cancelSkillTask(skill.id + ':mini')} />}
       <Failed error={t.error} retry={() => void buildMini(skill.id)} />
     </>
   );
@@ -386,10 +394,22 @@ function CheckNote({ skillId, set }: { skillId: string; set?: PracticeSet }) {
 }
 
 /** While the AI works: steps, a bar from the usual duration and the time so far (components/AiProgress). */
-function Busy({ text, kind, task, bgHint = false }: { text: string; kind: AiKind; task?: { since?: number }; bgHint?: boolean }) {
+function Busy({
+  text,
+  kind,
+  task,
+  bgHint = false,
+  onCancel,
+}: {
+  text: string;
+  kind: AiKind;
+  task?: { since?: number; note?: string; busy?: boolean };
+  bgHint?: boolean;
+  onCancel?: () => void;
+}) {
   return (
     <>
-      <AiProgress kind={kind} text={text} since={task?.since} />
+      <AiProgress kind={kind} text={text} since={task?.since} note={task?.note} onCancel={task?.busy ? onCancel : undefined} />
       {bgHint && (
         <p className="muted small" style={{ marginTop: 8 }}>
           Läuft im Hintergrund weiter – du kannst dich frei in der App bewegen und jederzeit über „KI-Aufträge“ oder „Skills“ hierher zurückkehren.
@@ -463,7 +483,9 @@ function Planner({ skill }: { skill: Skill }) {
       </header>
       <SkillMaterial skill={skill} />
 
-      {!questions.length && (q.busy || !q.error) && <Busy kind="questions" task={q} text="Pip überlegt sich Fragen zu deinem Ziel …" bgHint />}
+      {!questions.length && (q.busy || !q.error) && (
+        <Busy kind="questions" task={q} text="Pip überlegt sich Fragen zu deinem Ziel …" bgHint onCancel={() => cancelSkillTask(skill.id + ':questions')} />
+      )}
       <Failed error={q.error} retry={() => void askQuestions(skill.id)} />
 
       {questions.length > 0 && !skill.stages.length && (
@@ -491,12 +513,13 @@ function Planner({ skill }: { skill: Skill }) {
           {pr.busy ? (
             <div className="planner-busy-view">
               <div className="planner-target-summary">
-                <small className="muted">Ausgewähltes Zielniveau:</small>
+                <small className="muted">Ausgewähltes Niveau:</small>
                 <span className="planner-target-badge">
+                  {effectiveStartLevel(skill) > 0 ? `${effectiveStartLevel(skill) + 1}. ${skill.levels[effectiveStartLevel(skill)] ?? ''} → ` : ''}
                   {skill.targetLevel + 1}. {skill.levels[skill.targetLevel] ?? ''}
                 </span>
               </div>
-              <Busy kind="proposal" task={pr} text="Pip plant deinen Lernpfad …" bgHint />
+              <Busy kind="proposal" task={pr} text="Pip plant deinen Lernpfad …" bgHint onCancel={() => cancelSkillTask(skill.id + ':proposal')} />
             </div>
           ) : (
             <>
@@ -520,28 +543,68 @@ function Planner({ skill }: { skill: Skill }) {
                 ))}
                 <div className="plan-q plan-q-card plan-q-goal">
                   <div className="plan-q-head">
-                    <span className="plan-q-num goal">Ziel</span>
-                    <b>Bis zu welchem Niveau willst du kommen?</b>
+                    <span className="plan-q-num goal">Niveau</span>
+                    <b>Wo startest du – und wohin willst du?</b>
                   </div>
+                  <small className="goal-row-label">Aktuelles Niveau (Einstieg)</small>
+                  <div className="goal-ladder" role="group" aria-label="Aktuelles Niveau (Einstieg) wählen">
+                    {skill.levels.map((l, k) => {
+                      const curStart = effectiveStartLevel(skill);
+                      const on = curStart === k;
+                      return (
+                        <button
+                          key={l}
+                          type="button"
+                          aria-pressed={on}
+                          className={'goal-step' + (on ? ' is-start' : '')}
+                          onClick={() => updateSkill(skill.id, { startLevel: k, targetLevel: Math.max(skill.targetLevel, k) })}
+                        >
+                          <span className="goal-step-idx">{k + 1}</span>
+                          <span>{l}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <small className="goal-row-label">Zielniveau</small>
                   <div className="goal-ladder" role="group" aria-label="Zielniveau wählen">
-                    {skill.levels.map((l, k) => (
-                      <button
-                        key={l}
-                        type="button"
-                        aria-pressed={skill.targetLevel === k}
-                        className={'goal-step' + (k < skill.targetLevel ? ' in-range' : '') + (skill.targetLevel === k ? ' is-target' : '')}
-                        onClick={() => updateSkill(skill.id, { targetLevel: k })}
-                      >
-                        <span className="goal-step-idx">{k + 1}</span>
-                        <span>{l}</span>
-                      </button>
-                    ))}
+                    {skill.levels.map((l, k) => {
+                      const curStart = effectiveStartLevel(skill);
+                      const disabled = k < curStart;
+                      return (
+                        <button
+                          key={l}
+                          type="button"
+                          disabled={disabled}
+                          aria-pressed={skill.targetLevel === k}
+                          className={
+                            'goal-step' +
+                            (!disabled && k >= curStart && k < skill.targetLevel ? ' in-range' : '') +
+                            (skill.targetLevel === k ? ' is-target' : '')
+                          }
+                          onClick={() => updateSkill(skill.id, { targetLevel: k })}
+                        >
+                          <span className="goal-step-idx">{k + 1}</span>
+                          <span>{l}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                   <div className="planner-goal-footer">
-                    <small className="muted">
-                      Dein Pfad: <b>{skill.targetLevel === 0 ? 'Stufe 1' : `Stufe 1 bis ${skill.targetLevel + 1}`}</b>
-                      {skill.levels[skill.targetLevel] ? ` (${skill.levels[skill.targetLevel]})` : ''}
-                    </small>
+                    {(() => {
+                      const curStart = effectiveStartLevel(skill);
+                      const startLabel = skill.levels[curStart] ?? '';
+                      const targetLabel = skill.levels[skill.targetLevel] ?? '';
+                      return curStart > 0 ? (
+                        <small className="muted">
+                          Einstieg auf <b>{startLabel || `Stufe ${curStart + 1}`}</b> → Ziel <b>{targetLabel || `Stufe ${skill.targetLevel + 1}`}</b>: der gesamte Lernpfad startet direkt auf diesem höheren Niveau.
+                        </small>
+                      ) : (
+                        <small className="muted">
+                          Dein Pfad: <b>{skill.targetLevel === 0 ? 'Stufe 1' : `Stufe 1 bis ${skill.targetLevel + 1}`}</b>
+                          {targetLabel ? ` (${targetLabel})` : ''}
+                        </small>
+                      );
+                    })()}
                     {skill.targetDate || showDatePicker ? (
                       <DatePicker
                         value={skill.targetDate ?? ''}
@@ -729,24 +792,97 @@ function Proposal({ skill }: { skill: Skill }) {
         </div>
       )}
 
-      <div className="plan-q">
-        <b>Zielniveau</b>
-        <div className="chips">
-          {skill.levels.map((l, k) => (
-            <button
-              key={l}
-              type="button"
-              className={'chip' + (skill.targetLevel === k ? ' on' : '')}
-              disabled={pr.busy}
-              onClick={() => {
-                if (k === skill.targetLevel) return;
-                updateSkill(skill.id, { targetLevel: k });
-                void reviseProposal(skill.id, `Passe den Lernpfad an das neue Zielniveau „${l}“ an (Stufen bis einschließlich „${l}“).`);
-              }}
-            >
-              {k + 1}. {l}
-            </button>
-          ))}
+      <div className="sk-prop-levels">
+        <div className="plan-q">
+          <b>Aktuelles Niveau (Einstieg)</b>
+          <div className="chips">
+            {skill.levels.map((l, k) => {
+              const curStart = effectiveStartLevel(skill);
+              const nextTarget = Math.max(k, skill.targetLevel);
+              const key = proposalCacheKey(k, nextTarget);
+              const isCached = k !== curStart && Boolean(skill.plan.proposals?.[key]?.stages?.length ?? (k === 0 ? skill.plan.proposals?.[String(nextTarget)]?.stages?.length : false));
+              return (
+                <button
+                  key={l}
+                  type="button"
+                  className={'chip' + (curStart === k ? ' on' : '')}
+                  title={isCached ? 'Bereits vorbereitet – sofort wechselbar' : undefined}
+                  disabled={pr.busy}
+                  onClick={() => {
+                    if (k === curStart) return;
+                    const { patch, hit } = switchProposalLevel(skill, nextTarget, k);
+                    updateSkill(skill.id, patch);
+                    if (hit) {
+                      clearSkillTaskError(skill.id + ':proposal');
+                    } else {
+                      const targetName = skill.levels[nextTarget] ?? l;
+                      void reviseProposal(
+                        skill.id,
+                        k === 0
+                          ? `Baue den Lernpfad ab Einstieg „${l}“ bis Ziel „${targetName}“ neu auf.`
+                          : `Der Lernende beherrscht alles vor „${l}“ bereits sicher. Baue den gesamten Lernpfad ab Einstiegsniveau „${l}“ bis Ziel „${targetName}“ neu auf – starte direkt auf diesem höheren Niveau mit anspruchsvoller Theorie und Aufgaben, ohne Anfänger-Stufen zu streichen oder als bekannt zu markieren.`,
+                        nextTarget,
+                        k,
+                      );
+                    }
+                  }}
+                >
+                  {k + 1}. {l}
+                  {isCached && (
+                    <>
+                      {' '}
+                      <IconCheck size={11} />
+                    </>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="plan-q">
+          <b>Zielniveau</b>
+          <div className="chips">
+            {skill.levels.map((l, k) => {
+              const curStart = effectiveStartLevel(skill);
+              const disabled = pr.busy || k < curStart;
+              const key = proposalCacheKey(curStart, k);
+              const isCached = k !== skill.targetLevel && !disabled && Boolean(skill.plan.proposals?.[key]?.stages?.length ?? (curStart === 0 ? skill.plan.proposals?.[String(k)]?.stages?.length : false));
+              return (
+                <button
+                  key={l}
+                  type="button"
+                  className={'chip' + (skill.targetLevel === k ? ' on' : '')}
+                  title={isCached ? 'Bereits vorbereitet – sofort wechselbar' : undefined}
+                  disabled={disabled}
+                  onClick={() => {
+                    if (k === skill.targetLevel || k < curStart) return;
+                    const { patch, hit } = switchProposalLevel(skill, k, curStart);
+                    updateSkill(skill.id, patch);
+                    if (hit) {
+                      clearSkillTaskError(skill.id + ':proposal');
+                    } else {
+                      const startName = skill.levels[curStart] ?? l;
+                      void reviseProposal(
+                        skill.id,
+                        `Passe den Lernpfad ab Einstiegsniveau „${startName}“ an das neue Zielniveau „${l}“ an (vollwertige Stufen direkt ab „${startName}“ bis „${l}“).`,
+                        k,
+                        curStart,
+                      );
+                    }
+                  }}
+                >
+                  {k + 1}. {l}
+                  {isCached && (
+                    <>
+                      {' '}
+                      <IconCheck size={11} />
+                    </>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -998,7 +1134,7 @@ function Proposal({ skill }: { skill: Skill }) {
         </div>
       </details>
 
-      {pr.busy && <Busy kind="proposal" task={pr} text="Pip passt den Lernpfad an …" />}
+      {pr.busy && <Busy kind="proposal" task={pr} text="Pip passt den Lernpfad an …" onCancel={() => cancelSkillTask(skill.id + ':proposal')} />}
       <Failed error={pr.error} retry={() => void makeProposal(skill.id)} />
 
       <div className="sk-prop-sticky">
@@ -1018,7 +1154,7 @@ function Proposal({ skill }: { skill: Skill }) {
           type="button"
           className="btn primary"
           disabled={pr.busy || summary.toLearn === 0}
-          onClick={() => updateSkill(skill.id, { status: 'active' })}
+          onClick={() => updateSkill(skill.id, (s) => ({ status: 'active', plan: { ...s.plan, proposals: undefined, proposalKey: undefined } }))}
         >
           Lernpfad starten ›
         </button>
@@ -1425,7 +1561,11 @@ function Path({ skill }: { skill: Skill }) {
                   {p.skipped > 0 && ` · ${p.skipped} übersprungen`}
                 </span>
                 {reached >= 0 && <span className="sk-stat-chip ok">Erreicht: {skill.stages[reached].name}</span>}
-                <span className="sk-stat-chip">Ziel: {skill.levels[skill.targetLevel] ?? '–'}</span>
+                <span className="sk-stat-chip">
+                  {effectiveStartLevel(skill) > 0
+                    ? `Niveau: ${skill.levels[effectiveStartLevel(skill)] ?? '–'} → ${skill.levels[skill.targetLevel] ?? '–'}`
+                    : `Ziel: ${skill.levels[skill.targetLevel] ?? '–'}`}
+                </span>
               </div>
             </div>
           </div>
@@ -2054,7 +2194,9 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
           ‹ {skill.title}
         </button>
       )}
-      {!lesson.set && (t.busy || !t.error) && <Busy kind="lesson" task={t} text={`Pip bereitet die Lektion „${lesson.title}“ vor …`} />}
+      {!lesson.set && (t.busy || !t.error) && (
+        <Busy kind="lesson" task={t} text={`Pip bereitet die Lektion „${lesson.title}“ vor …`} onCancel={() => cancelSkillTask(skill.id + ':' + lessonId)} />
+      )}
       <Failed error={t.error} retry={() => void ensureLesson(skill.id, lessonId)} />
       {lesson.set && (
         <PracticeSetView
@@ -2325,7 +2467,9 @@ function StageTestView({
       <button type="button" className="btn ghost sm" onClick={onBack}>
         ‹ {skill.title}
       </button>
-      {!stage.test && (t.busy || !t.error) && <Busy kind="test" task={t} text={`Pip stellt den Stufentest „${stage.name}“ zusammen …`} />}
+      {!stage.test && (t.busy || !t.error) && (
+        <Busy kind="test" task={t} text={`Pip stellt den Stufentest „${stage.name}“ zusammen …`} onCancel={() => cancelSkillTask(skill.id + ':test:' + stageId)} />
+      )}
       <Failed error={t.error} retry={() => void makeStageTest(skill.id, stageId)} />
       {stage.test && (
         <>
@@ -2431,7 +2575,7 @@ function ReviewView({ skill, plan, onBack }: { skill: Skill; plan?: ReviewPlan; 
       <button type="button" className="btn ghost sm" onClick={onBack}>
         ‹ {skill.title}
       </button>
-      {t.busy && <Busy kind="review" task={t} text="Pip mischt frische Aufgaben aus deinen Lektionen …" />}
+      {t.busy && <Busy kind="review" task={t} text="Pip mischt frische Aufgaben aus deinen Lektionen …" onCancel={() => cancelSkillTask(skill.id + ':review')} />}
       <Failed error={t.error} retry={() => void makeReview(skill.id, plan?.focus, plan?.count)} />
       {noOffline && !skill.review && !t.busy && (
         <section className="panel">

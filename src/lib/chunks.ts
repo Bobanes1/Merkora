@@ -12,7 +12,7 @@ export const CLOUD_TAIL_MAX = 150000;
 
 /** Context-aware chunk ceiling: keeps cloud requests in one pass when possible, while local models stay smaller. */
 export function chunkLimitFor(provider?: string): { partSize: number; tailMax: number } {
-  if (provider === 'local') return { partSize: 28000, tailMax: 36000 };
+  if (provider === 'local') return { partSize: 24000, tailMax: 30000 };
   if (provider === 'custom') return { partSize: PART_SIZE, tailMax: TAIL_MAX };
   return { partSize: CLOUD_PART_SIZE, tailMax: CLOUD_TAIL_MAX };
 }

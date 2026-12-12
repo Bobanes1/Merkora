@@ -78,6 +78,7 @@ export type LocalAiReady = {
   token: string;
   modelId: string;
   backend: string;
+  ctxSize?: number;
 };
 
 export type AddonCatalogEntry = {

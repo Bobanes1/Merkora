@@ -2,6 +2,7 @@
  * Key words in AI cards: the AI marks them with **…**, Merkora stores them in bold.
  * Pure – tested in scripts/test-srs.mts.
  */
+import { detectCodeLang } from './javaHighlight';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -248,22 +249,123 @@ export function unwrapMath(tex: string): string {
 export type InlineRichNode =
   | { kind: 'text'; text: string }
   | { kind: 'code'; text: string }
-  | { kind: 'codeblock'; text: string }
+  | { kind: 'codeblock'; text: string; lang?: string }
   | { kind: 'math'; tex: string; display: boolean }
   | { kind: 'strong'; children: InlineRichNode[] }
   | { kind: 'em'; children: InlineRichNode[] };
 
+function scoreCodeLine(rawLine: string): 0 | 1 | 2 {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return 0;
+  if (/\$\$|\\\(|\\\)|\\begin\{|\\end\{/.test(trimmed)) return 0;
+  if (/^([-*•]+|\d+[.)])\s/.test(trimmed) || /^#{1,6}\s/.test(trimmed)) return 0;
+
+  if (/;$/.test(trimmed) && /[=().[\]{}]|\+\+|--|\b(return|break|continue|int|double|long|boolean|char|String|var|let|const|final)\b/.test(trimmed)) {
+    return 2;
+  }
+  if (/^(for|while|if|else\s+if|else|switch|try|catch|finally|do|class|public|private|protected|static|function)\b.*[{$:]/.test(trimmed)) {
+    return 2;
+  }
+  if (/^\}?\s*(else|catch|finally)\b.*\{?$/.test(trimmed) || /^[}\])];?$/.test(trimmed)) {
+    return 2;
+  }
+  if (/^(System\.out\.\w+|console\.\w+|print|println|printf|return|throw|import|package)\b.*[;(]/.test(trimmed)) {
+    return 2;
+  }
+  if (/^(def\s+\w+\s*\(|class\s+\w+.*:|for\s+\w+\s+in\b.*:|while\s+.*:|if\s+.*:|elif\s+.*:|else\s*:)$/.test(trimmed)) {
+    return 2;
+  }
+  if (/^(SELECT|FROM|WHERE|JOIN|INNER JOIN|LEFT JOIN|GROUP BY|ORDER BY|HAVING|INSERT INTO|VALUES|CREATE TABLE|UPDATE|DELETE FROM)\b/i.test(trimmed)) {
+    return 2;
+  }
+  if (/^(int|double|float|long|boolean|char|byte|short|String|var|let|const|final)\s+[A-Za-z_]\w*(\s*\[[^\]]*\])?\s*(=|;)/.test(trimmed)) {
+    return 2;
+  }
+  if (/[A-Za-z_.]\w*\s*<-\s*\S/.test(trimmed) || /%>%|\|>/.test(trimmed)) {
+    return 2;
+  }
+
+  if (/^(?: {2,}|\t)/.test(rawLine)) return 1;
+  if (/^\/\/|^#|^\*/.test(trimmed)) return 1;
+  if (/^[A-Za-z_][\w.]*\s*([+\-*/]?=|\+\+|--|\([^)]*\))\s*.*$/.test(trimmed)) return 1;
+  return 0;
+}
+
+/**
+ * Splits multi-line text segments to extract conservative unfenced code blocks (e.g. Java/Python/SQL/R examples).
+ * Pure – tested in scripts/test-srs.mts.
+ */
+export function splitUnfencedCode(segment: string): Array<{ kind: 'text'; text: string } | { kind: 'codeblock'; text: string; lang?: string }> {
+  if (!segment.includes('\n')) return [{ kind: 'text', text: segment }];
+  const lines = segment.replace(/\r/g, '').split('\n');
+  const scores = lines.map(scoreCodeLine);
+
+  const runs: Array<{ start: number; end: number }> = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (scores[i] === 0) {
+      i++;
+      continue;
+    }
+    const start = i;
+    let end = i;
+    let strongCount = 0;
+    let nonEmptyCount = 0;
+    let hasStructure = false;
+    while (i < lines.length) {
+      const sc = scores[i];
+      if (sc > 0) {
+        if (sc === 2) strongCount++;
+        nonEmptyCount++;
+        if (/^(?: {2,}|\t)/.test(lines[i]) || /[{}:]/.test(lines[i])) hasStructure = true;
+        end = i;
+        i++;
+      } else if (!lines[i].trim() && i + 1 < lines.length && scores[i + 1] > 0 && (scores[end] === 2 || scores[i + 1] === 2)) {
+        i++;
+      } else {
+        break;
+      }
+    }
+    if (nonEmptyCount >= 2 && (strongCount >= 2 || (strongCount >= 1 && hasStructure))) {
+      runs.push({ start, end });
+    }
+  }
+
+  if (!runs.length) return [{ kind: 'text', text: segment }];
+
+  const out: Array<{ kind: 'text'; text: string } | { kind: 'codeblock'; text: string; lang?: string }> = [];
+  let cursor = 0;
+  for (const run of runs) {
+    if (run.start > cursor) {
+      const before = lines.slice(cursor, run.start).join('\n').replace(/\n+$/, '');
+      if (before) out.push({ kind: 'text', text: before });
+    }
+    const codeLines = lines.slice(run.start, run.end + 1);
+    while (codeLines.length && !codeLines[0].trim()) codeLines.shift();
+    while (codeLines.length && !codeLines[codeLines.length - 1].trim()) codeLines.pop();
+    const codeText = codeLines.join('\n');
+    const lang = detectCodeLang(codeText);
+    out.push({ kind: 'codeblock', text: codeText, ...(lang !== 'plain' ? { lang } : {}) });
+    cursor = run.end + 1;
+    while (cursor < lines.length && !lines[cursor].trim()) cursor++;
+  }
+  if (cursor < lines.length) {
+    const after = lines.slice(cursor).join('\n').replace(/^\n+/, '');
+    if (after) out.push({ kind: 'text', text: after });
+  }
+  return out;
+}
+
 /**
  * Splits plain text (Skill tasks, hints, explanations, flashcards) into structured rich nodes:
- * fenced code blocks (``` … ```), inline `code`, LaTeX formulas, **bold**, and *italic* / _italic_.
- * Inline code is protected before math and emphasis so `20.000 CHF`, `$x$`, `B2*1,1`, `2*x + 3*y`,
- * `foo_bar_baz`, and `2 ** 3` stay accurate without corrupting math or code.
+ * fenced code blocks (``` … ```), unfenced multi-line code examples, inline `code`, LaTeX formulas,
+ * **bold**, and *italic* / _italic_.
  * Pure – tested in scripts/test-srs.mts.
  */
 export function splitInlineRich(s: string): InlineRichNode[] {
   if (!s) return [{ kind: 'text', text: '' }];
   const out: InlineRichNode[] = [];
-  const pushSegment = (segment: string) => {
+  const pushInlineSegment = (segment: string) => {
     if (!segment) return;
     const repaired = repairMath(segment);
     const saved: InlineRichNode[] = [];
@@ -305,20 +407,32 @@ export function splitInlineRich(s: string): InlineRichNode[] {
     if (last < tokenized.length) out.push(...expandTokens(tokenized.slice(last)));
   };
 
+  const pushProseOrCode = (chunk: string) => {
+    if (!chunk) return;
+    for (const part of splitUnfencedCode(chunk)) {
+      if (part.kind === 'codeblock') out.push(part);
+      else pushInlineSegment(part.text);
+    }
+  };
+
   if (s.includes('```')) {
-    const parts = s.split(/```[\w+#-]*[ \t]*\n?([\s\S]*?)```/);
-    if (parts.length > 1) {
-      parts.forEach((part, idx) => {
-        if (idx % 2) {
-          out.push({ kind: 'codeblock', text: part.replace(/\n$/, '') });
-        } else {
-          pushSegment(part.replace(/^\n|\n$/g, ''));
-        }
-      });
+    const fenceRe = /```([\w+#-]*)[ \t]*\n?([\s\S]*?)```/g;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    let matched = false;
+    while ((m = fenceRe.exec(s))) {
+      matched = true;
+      if (m.index > last) pushProseOrCode(s.slice(last, m.index).replace(/^\n|\n$/g, ''));
+      const lang = m[1]?.trim() || undefined;
+      out.push({ kind: 'codeblock', text: m[2].replace(/\n$/, ''), ...(lang ? { lang } : {}) });
+      last = m.index + m[0].length;
+    }
+    if (matched) {
+      if (last < s.length) pushProseOrCode(s.slice(last).replace(/^\n|\n$/g, ''));
       return out.length ? out : [{ kind: 'text', text: '' }];
     }
   }
-  pushSegment(s);
+  pushProseOrCode(s);
   return out.length ? out : [{ kind: 'text', text: '' }];
 }
 

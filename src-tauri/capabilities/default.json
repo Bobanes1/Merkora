@@ -33,6 +33,7 @@
     "allow-import-apkg-path",
     "allow-take-open-files",
     "allow-http-fetch",
+    "allow-http-abort",
     "allow-smoke-info",
     "allow-smoke-done",
     "allow-save-download",

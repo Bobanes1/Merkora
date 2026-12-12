@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { gradeStageProject, makeStageProject, makeStageSheet, useSkillTask } from '../lib/skillRun';
+import { cancelSkillTask, gradeStageProject, makeStageProject, makeStageSheet, useSkillTask } from '../lib/skillRun';
 import { projectPassed, type Skill } from '../lib/skills';
 import { CodeEditor } from './CodeEditor';
 import { IconCheck, IconSparkle } from './Icons';
@@ -31,7 +31,15 @@ export function ProjectView({ skill, stageId, onBack }: { skill: Skill; stageId:
       <button type="button" className="btn ghost sm" onClick={onBack}>
         ‹ {skill.title}
       </button>
-      {!project && (t.busy || !t.error) && <AiProgress kind="project" since={t.since} text={`Pip entwirft dein Projekt zur Stufe „${stage.name}“ …`} />}
+      {!project && (t.busy || !t.error) && (
+        <AiProgress
+          kind="project"
+          since={t.since}
+          note={t.note}
+          onCancel={t.busy ? () => cancelSkillTask(skill.id + ':project:' + stageId) : undefined}
+          text={`Pip entwirft dein Projekt zur Stufe „${stage.name}“ …`}
+        />
+      )}
       {t.error && !project && (
         <p className="err-msg">
           {t.error}{' '}
@@ -124,7 +132,15 @@ export function SheetView({ skill, stageId, onBack }: { skill: Skill; stageId: s
           </button>
         )}
       </div>
-      {!stage.sheet && (t.busy || !t.error) && <AiProgress kind="sheet" since={t.since} text={`Pip fasst die Stufe „${stage.name}“ zusammen …`} />}
+      {!stage.sheet && (t.busy || !t.error) && (
+        <AiProgress
+          kind="sheet"
+          since={t.since}
+          note={t.note}
+          onCancel={t.busy ? () => cancelSkillTask(skill.id + ':sheet:' + stageId) : undefined}
+          text={`Pip fasst die Stufe „${stage.name}“ zusammen …`}
+        />
+      )}
       {t.error && !stage.sheet && (
         <p className="err-msg">
           {t.error}{' '}

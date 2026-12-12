@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { highlightJava, looksLikeJava } from '../lib/javaHighlight';
+import { CODE_LANG_LABEL, detectCodeLang, highlightCode as highlightSyntax } from '../lib/javaHighlight';
 import { sanitize } from '../lib/content';
 import { mediaUrl } from '../lib/db';
 import { hasMath, repairMath, splitInlineRich, splitMath, unwrapMath, type InlineRichNode } from '../lib/emphasis';
@@ -66,13 +66,14 @@ function zoomableSlides(root: ParentNode) {
   }
 }
 
-/** Code blocks on cards: Java (and similar) highlighted – our own escaped HTML, safe to insert. */
+/** Code blocks on cards: highlighted across supported languages – our own escaped HTML, safe to insert. */
 export function highlightCode(root: ParentNode) {
   for (const el of Array.from(root.querySelectorAll<HTMLElement>('pre.code code, pre > code'))) {
     if (el.dataset.hl) continue;
     const code = el.textContent ?? '';
-    if (!looksLikeJava(code)) continue;
-    el.innerHTML = highlightJava(code);
+    const lang = detectCodeLang(code);
+    if (lang === 'plain') continue;
+    el.innerHTML = highlightSyntax(code, lang);
     el.dataset.hl = '1';
   }
 }
@@ -338,6 +339,36 @@ export function MathSpan({ tex, display }: { tex: string; display?: boolean }) {
   return <span ref={ref} className={display ? 'math-block' : 'math-inline'} />;
 }
 
+/** Structured, syntax-highlighted code block with language badge and line numbers for multi-line code. */
+export function RichCodeBlock({ code, lang }: { code: string; lang?: string }) {
+  const clean = code.replace(/^\n+|\n+$/g, '');
+  const detected = detectCodeLang(clean, lang);
+  const label = CODE_LANG_LABEL[detected] ?? (clean.includes('\n') ? 'Code' : '');
+  const lines = clean.split('\n');
+  const html = useMemo(() => highlightSyntax(clean, detected), [clean, detected]);
+  return (
+    <div className="rich-code" data-lang={detected}>
+      {label && (
+        <div className="rich-code-head">
+          <span className="rich-code-lang">{label}</span>
+        </div>
+      )}
+      <div className={`rich-code-body${lines.length >= 2 ? ' has-gutter' : ''}`}>
+        {lines.length >= 2 && (
+          <div className="rich-code-gutter" aria-hidden="true">
+            {lines.map((_, idx) => (
+              <span key={idx}>{idx + 1}</span>
+            ))}
+          </div>
+        )}
+        <pre className="rich-code-pre">
+          <code dangerouslySetInnerHTML={{ __html: html }} />
+        </pre>
+      </div>
+    </div>
+  );
+}
+
 function renderRichNodes(nodes: InlineRichNode[], prefix: string, inlineMode = false): ReactNode[] {
   return nodes.map((n, k) => {
     const key = `${prefix}-${k}`;
@@ -347,9 +378,7 @@ function renderRichNodes(nodes: InlineRichNode[], prefix: string, inlineMode = f
       return inlineMode ? (
         <code key={key}>{n.text}</code>
       ) : (
-        <pre key={key} className="code">
-          <code>{n.text}</code>
-        </pre>
+        <RichCodeBlock key={key} code={n.text} lang={n.lang} />
       );
     if (n.kind === 'math') return <MathSpan key={key} tex={n.tex} display={n.display} />;
     if (n.kind === 'strong') return <strong key={key}>{renderRichNodes(n.children, key, inlineMode)}</strong>;

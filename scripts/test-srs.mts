@@ -1313,7 +1313,7 @@ console.log('Abgeschnittene Antworten und Fortsetzung');
   ok(((repairJson(chatty, 'cards') as any)?.cards?.length ?? 0) === 2, 'JSON wird auch nach einer Beschreibung mit Klammern gefunden');
   ok(((repairJson('{"note":"x"} und dann ' + full, 'cards') as any)?.cards?.length ?? 0) === 2, 'von zwei JSON-Blöcken zählt der mit "cards"');
 
-  const { parseCardsInfo, wasCut, cardsPrompt } = await import('../src/lib/ai');
+  const { parseCardsInfo, wasCut, cardsPrompt, parseOpenAiSse, parseContextLimitError, fitMessagesToContext, AiError } = await import('../src/lib/ai');
   ok(parseCardsInfo(chatty).cards.length === 2 && parseCardsInfo(chatty).cut === false, 'Karten aus einer Antwort mit Vortext');
   const pc = parseCardsInfo(cutText, false);
   ok(pc.cut && pc.cards.length === 3, 'Karten einer abgeschnittenen Antwort');
@@ -1321,6 +1321,38 @@ console.log('Abgeschnittene Antworten und Fortsetzung');
   ok(wasCut('openai', { choices: [{ finish_reason: 'length' }] }) && !wasCut('openai', { choices: [{ finish_reason: 'stop' }] }), 'OpenAI/OpenRouter: Längenlimit erkannt');
   ok(wasCut('anthropic', { stop_reason: 'max_tokens' }) && !wasCut('anthropic', { stop_reason: 'end_turn' }), 'Claude: Längenlimit erkannt');
   ok(wasCut('gemini', { candidates: [{ finishReason: 'MAX_TOKENS' }] }) && !wasCut('gemini', { candidates: [{ finishReason: 'STOP' }] }), 'Gemini: Längenlimit erkannt');
+  const sseOk = parseOpenAiSse([
+    ': ping',
+    '',
+    'data: {"choices":[{"delta":{"role":"assistant"}}]}',
+    'data: {"choices":[{"delta":{"content":"{\\"a\\":"}}]}',
+    'data: {"choices":[{"delta":{"content":[{"text":"1}"}]}}]}',
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+    'data: [DONE]',
+  ].join('\n'));
+  ok(sseOk.text === '{"a":1}' && !sseOk.cut, 'OpenAI-SSE: Chunks inkl. Keepalive sauber zusammengesetzt');
+  const sseCut = parseOpenAiSse('data: {"choices":[{"delta":{"content":"Hallo"},"finish_reason":"length"}]}\ndata: [DONE]\n');
+  ok(sseCut.text === 'Hallo' && sseCut.cut, 'OpenAI-SSE: Längenlimit im Stream erkannt');
+  let sseErr = '';
+  try {
+    parseOpenAiSse('data: {"error":{"message":"Upstream overloaded"}}\n');
+  } catch (e) {
+    if (e instanceof AiError) sseErr = e.message;
+  }
+  ok(sseErr === 'Upstream overloaded', 'OpenAI-SSE: Fehler-Chunk als AiError gemeldet');
+  const ctx1 = parseContextLimitError('request (12834 tokens) exceeds the available context size (8192 tokens), try increasing it');
+  ok(ctx1?.requestTokens === 12834 && ctx1?.contextSize === 8192, 'Kontextfehler llama.cpp/LM Studio erkannt');
+  const ctx2 = parseContextLimitError('This model maximum context length is 8192 tokens. However, your messages resulted in 12834 tokens.');
+  ok(ctx2?.requestTokens === 12834 && ctx2?.contextSize === 8192, 'Kontextfehler OpenAI/vLLM erkannt');
+  ok(parseContextLimitError('Invalid API key') === null, 'Fremdfehler nicht als Kontextlimit erkannt');
+  const fitOk = fitMessagesToContext('Kurz', [{ role: 'user', content: 'Hallo Welt' }], 9000, 8192);
+  ok(!fitOk.trimmed && fitOk.maxTokens < 8192 && fitOk.system === 'Kurz', 'Kontext-Fit: kleine Anfrage bleibt ungekürzt, Output gedeckelt');
+  const bigUser = 'Abcdefghij '.repeat(2200);
+  const fitUser = fitMessagesToContext('Systemanweisung bleibt', [{ role: 'user', content: bigUser }], 6000, 8192, 12834);
+  ok(fitUser.trimmed && fitUser.messages[0].content.length < bigUser.length && fitUser.system === 'Systemanweisung bleibt', 'Kontext-Fit: User-Material wird zuerst gekürzt, System bleibt');
+  const bigSys = 'Regel '.repeat(2600);
+  const fitSys = fitMessagesToContext(bigSys, [{ role: 'user', content: 'Kurze Frage' }], 6000, 8192, 12834);
+  ok(fitSys.trimmed && (fitSys.system?.length ?? 0) < bigSys.length && fitSys.messages[0].content === 'Kurze Frage', 'Kontext-Fit: System-Fallback wird gekürzt, wenn User-Text klein ist');
   const more = cardsPrompt('Material', 0, '', true, { i: 1, n: 1, more: true, avoid: ['Was ist A?', 'Was ist B?'] });
   ok(more.user.includes('abgeschnitten') && more.user.includes('- Was ist A?') && !more.user.includes('Dies ist Teil'), 'Fortsetzung nennt die schon vorhandenen Fragen');
   const few = cardsPrompt('Material', 0, '', true, { i: 2, n: 3, few: true, avoid: ['X?'] });
@@ -1488,9 +1520,23 @@ console.log('Übungsaufgaben: Mathe, Labore, Java');
   const javacLine = J.buildHarness(userCode, tests).split('\n').findIndex((l) => l.includes('return a')) + 1;
   ok(J.mapErrors(`prog.java:${javacLine}: error: x`, off) === 'Zeile 3: x', 'Zeilennummer zeigt genau auf die eigene Zeile');
 
-  const { highlightJava } = await import('../src/lib/javaHighlight');
+  const { highlightJava, detectCodeLang, highlightCode } = await import('../src/lib/javaHighlight');
   const h = highlightJava('public int x = 5; // Kommentar\nString s = "a // b < c";');
   ok(h.includes('<span class="tk-kw">public</span>') && h.includes('<span class="tk-type">int</span>') && h.includes('<span class="tk-com">// Kommentar</span>') && h.includes('<span class="tk-str">"a // b &lt; c"</span>') && h.includes('<span class="tk-num">5</span>'), 'Java-Hervorhebung: Schlüsselwörter, Typen, Kommentare, Strings');
+  ok(
+    detectCodeLang('for (int i = 1; i <= 10; i++) {\n  System.out.println(i);\n}') === 'java' &&
+      detectCodeLang('def f(x):\n    return x * 2') === 'python' &&
+      detectCodeLang('SELECT name FROM users WHERE id = 1') === 'sql' &&
+      detectCodeLang('const res = arr.map((x) => x + 1);') === 'javascript' &&
+      detectCodeLang('df <- data.frame(a = 1:3)') === 'r' &&
+      detectCodeLang('Nur ein normaler deutscher Satz.') === 'plain',
+    'detectCodeLang erkennt Java, Python, SQL, JS, R und Klartext sauber',
+  );
+  ok(
+    highlightCode('df <- subset(x, TRUE)', 'r').includes('<span class="tk-kw">subset</span>') &&
+      highlightCode('<div>', 'plain') === '&lt;div&gt;',
+    'highlightCode unterstützt R und escapet Plain-Code sicher',
+  );
 }
 
 console.log('Skills: aktive Aufgaben und Musik');
@@ -1630,6 +1676,124 @@ console.log('Skills: Lernpfad planen und lernen');
   ok(S.revisePrompt(skill, 'mehr Praxis').user.includes('WUNSCH DER PERSON: mehr Praxis') && S.questionsPrompt('Jura', 'Uni').user.includes('Skill: Jura'), 'Anpassen und Fragen');
   ok(S.questionsPrompt('Jura', 'Uni').system.includes('"multi": true'), 'Fragen-Prompt weist multi-select explizit an');
   ok(
+    S.questionsPrompt('Jura', 'Uni').system.includes('NICHT nach dem Zeitaufwand pro Woche'),
+    'Fragen-Prompt fragt nicht nach Zeitaufwand pro Woche',
+  );
+  const noTimeQ = S.parseQuestions({
+    title: 'Java',
+    domain: 'java',
+    levels: ['Einsteiger', 'Fortgeschritten'],
+    questions: [
+      { q: 'Wie viel Zeit hast du pro Woche?', options: ['1 h', '3 h'] },
+      { q: 'Was möchtest du mit Java bauen?', options: ['Apps', 'Backend'], multi: true },
+    ],
+  })!;
+  ok(
+    noTimeQ.questions.length === 1 && noTimeQ.questions[0].q.includes('Java bauen'),
+    'parseQuestions filtert nachträgliche Zeitaufwand-pro-Woche-Fragen heraus',
+  );
+
+  // Proposal cache across (startLevel, targetLevel) switches
+  const lvl2Stages = [{ id: 'st1', name: 'Stufe 1', goal: 'g1', lessons: [{ id: 'ls1', title: 'L1', goal: 'g', known: true }] }];
+  const lvl1Stages = [{ id: 'st1b', name: 'Einstieg', goal: 'g0', lessons: [{ id: 'ls0', title: 'L0', goal: 'g' }] }];
+  const advStages = [{ id: 'stA', name: 'Architektur', goal: 'gA', lessons: [{ id: 'lsA', title: 'Generics & Streams', goal: 'g' }] }];
+  let cachedSkill = {
+    ...base,
+    startLevel: 0,
+    targetLevel: 2,
+    plan: { ...base.plan, approach: 'Ansatz 2', duration: 'ca. 8 Stunden insgesamt' },
+    stages: lvl2Stages,
+  } as any;
+  const sw1 = S.switchProposalLevel(cachedSkill, 1);
+  ok(
+    !sw1.hit &&
+      sw1.patch.targetLevel === 1 &&
+      sw1.patch.plan?.proposals?.['0-2']?.stages?.[0]?.lessons?.[0]?.known === true &&
+      sw1.patch.plan?.proposalKey === '0-2',
+    'Zielniveau-Wechsel speichert aktuellen Lernpfad inkl. „kann ich schon“ im Cache',
+  );
+  // Aborting level 1 before it finishes and switching back to level 2 restores level 2 without corrupting cache['0-1']
+  cachedSkill = { ...cachedSkill, ...sw1.patch };
+  const swAbortBack = S.switchProposalLevel(cachedSkill, 2);
+  ok(
+    swAbortBack.hit &&
+      swAbortBack.patch.plan?.proposals?.['0-1'] === undefined &&
+      swAbortBack.patch.stages?.[0]?.lessons?.[0]?.known === true,
+    'Zurückwechseln nach Abbruch stellt Cache wieder her ohne unfertiges Niveau zu vergiften',
+  );
+  // Now suppose level 1 finished generating its own stages, then user switches 0-1 -> 0-2 -> 0-1
+  cachedSkill = {
+    ...cachedSkill,
+    targetLevel: 1,
+    stages: lvl1Stages,
+    plan: {
+      ...cachedSkill.plan,
+      approach: 'Ansatz 1',
+      duration: 'ca. 4 Stunden',
+      proposalKey: '0-1',
+      proposals: { ...sw1.patch.plan?.proposals, '0-1': { title: cachedSkill.title, stages: lvl1Stages, approach: 'Ansatz 1', duration: 'ca. 4 Stunden' } },
+    },
+  };
+  const sw2 = S.switchProposalLevel(cachedSkill, 2);
+  ok(
+    sw2.hit &&
+      sw2.patch.targetLevel === 2 &&
+      sw2.patch.stages?.[0]?.id === 'st1' &&
+      sw2.patch.plan?.approach === 'Ansatz 2' &&
+      sw2.patch.plan?.proposals?.['0-1']?.stages?.[0]?.id === 'st1b',
+    'Zurückwechseln auf bereits vorbereitetes Niveau lädt sofort aus dem Cache',
+  );
+  cachedSkill = { ...cachedSkill, ...sw2.patch };
+  const sw3 = S.switchProposalLevel(cachedSkill, 1);
+  ok(
+    sw3.hit && sw3.patch.targetLevel === 1 && sw3.patch.stages?.[0]?.id === 'st1b',
+    'Erneuter Wechsel zurück auf Niveau 1 lädt ebenfalls sofort aus dem Cache',
+  );
+  // Switching both startLevel & targetLevel maintains distinct cache slots (e.g. '0-2' vs '2-3')
+  cachedSkill = {
+    ...cachedSkill,
+    startLevel: 2,
+    targetLevel: 3,
+    stages: advStages,
+    plan: { ...cachedSkill.plan, proposalKey: '2-3', proposals: { ...cachedSkill.plan.proposals, '2-3': { title: cachedSkill.title, stages: advStages } } },
+  };
+  const swRange = S.switchProposalLevel(cachedSkill, 2, 0);
+  ok(
+    swRange.hit &&
+      swRange.patch.startLevel === 0 &&
+      swRange.patch.targetLevel === 2 &&
+      swRange.patch.stages?.[0]?.id === 'st1' &&
+      swRange.patch.plan?.proposals?.['2-3']?.stages?.[0]?.id === 'stA',
+    'Einstiegs- und Zielniveau-Kombinationen (z. B. 0-2 vs. 2-3) cachen sauber getrennt',
+  );
+
+  // Depth progression & elevated startLevel
+  const levels5 = ['Einsteiger', 'Grundlagen sicher', 'Fortgeschritten', 'Prüfungsniveau', 'Experte'];
+  const sBeg = { ...base, levels: levels5, startLevel: 0, targetLevel: 3 };
+  const sMid = { ...base, levels: levels5, startLevel: 1, targetLevel: 3 };
+  const sAdv = { ...base, domain: 'java', levels: levels5, startLevel: 2, targetLevel: 4, stages: [{ id: 'st1', name: 'Architektur', goal: 'g', lessons: [{ id: 'l1', title: 'Streams', goal: 'g' }] }] };
+  ok(
+    S.skillDepth(sBeg, 0) === 'beginner' &&
+      S.skillDepth(sMid, 0) === 'intermediate' &&
+      S.skillDepth(sAdv, 0) === 'advanced',
+    'skillDepth unterscheidet beginner, intermediate und advanced ab Einstiegsniveau',
+  );
+  const advProp = S.proposalPrompt(sAdv);
+  ok(
+    advProp.system.includes('KEINE Anfänger-Stufen streichen') &&
+      advProp.system.includes('Fortgeschritten') &&
+      advProp.user.includes('Einstiegsniveau (bereits sicher vorhanden): Fortgeschritten'),
+    'proposalPrompt baut bei höherem Einstieg vollwertigen Lernpfad statt Anfänger-Stufen wegzustreichen',
+  );
+  const advLess = S.lessonPrompt(sAdv, sAdv.stages[0], sAdv.stages[0].lessons[0]);
+  ok(
+    !advLess.system.includes('ANFÄNGER-LEKTION') &&
+      !advLess.system.includes('Lieber zu einfach als zu schwer') &&
+      advLess.system.includes('HOHEM FACHNIVEAU') &&
+      advLess.system.includes('KEINE leichten "level": 1'),
+    'lessonPrompt bei hohem Einstieg nutzt anspruchsvolle Fachtiefe ab level 2 ohne Anfänger-Ton',
+  );
+  ok(
     S.proposalPrompt({ ...skill, targetDate: '2026-07-15' }).user.includes('Zieldatum / Prüfungstermin: 2026-07-15'),
     'Prüfungs-/Zieldatum fließt in den Vorschlags-Kontext',
   );
@@ -1722,10 +1886,57 @@ console.log('To-do-Seite: Schnelleingabe, Wiederholen, Unteraufgaben');
   const { clampPos } = await import('../src/lib/toolWindows');
   ok(JSON.stringify(clampPos(-50, 9999, 300, 1200, 800)) === '{"x":8,"y":752}' && JSON.stringify(clampPos(100, 100, 300, 1200, 800)) === '{"x":100,"y":100}', 'Fenster bleiben sichtbar');
 
-  const { setFrame, PLAIN_RULE, simplerPrompt, parseSimpler } = await import('../src/lib/practice');
+  const { setFrame, PLAIN_RULE, ADVANCED_RULE, simplerPrompt, parseSimpler } = await import('../src/lib/practice');
   ok(setFrame('math').startsWith(PLAIN_RULE) && PLAIN_RULE.includes('Alltagsbeispiel'), 'einfache Sprache in jeder Aufgaben-Anfrage');
+  ok(setFrame('java', [], 'advanced').startsWith(ADVANCED_RULE) && !setFrame('java', [], 'advanced').includes(PLAIN_RULE), 'setFrame bei advanced nutzt tiefes Fachniveau');
   const sp = simplerPrompt({ topic: 'Varianz', intro: 'x', example: { problem: 'p', steps: ['s'] } } as any, 'Gymnasium');
   ok(sp.user.includes('THEMA: Varianz') && sp.system.includes('Gymnasium') && parseSimpler({ intro: '- einfach' })!.intro === '- einfach' && parseSimpler({}) === null, '„Einfacher erklären“: Anfrage und Antwort');
+
+  // In-lesson AI Tutor context & Socratic anti-spoiler guard
+  const LT = await import('../src/lib/lessonTutor');
+  const tutorTask = { type: 'calc', problem: 'Wie viele Zeilen erscheinen?', answer: { type: 'number', value: '12' }, hints: [], steps: ['1+10+1 = 12'] } as any;
+  const tutorSet = {
+    id: 'ls',
+    createdAt: 1,
+    kind: 'java',
+    topic: 'for-Schleifen',
+    intro: '- Schleifen wiederholen Anweisungen.',
+    bites: [{ title: 'Zählerschleife', text: 'Eine for-Schleife zählt von Start bis Ende.', takeaway: 'for (init; bedingung; schritt)' }],
+    labs: [],
+    tasks: [tutorTask],
+    progress: [{ tries: 0, hints: 0 }],
+  } as any;
+  const openSys = LT.buildLessonTutorSystem({
+    set: tutorSet,
+    lessonTitle: 'Schleifen meistern',
+    skillTitle: 'Java',
+    depth: 'advanced',
+    focus: { kind: 'task', label: 'Schritt 3 · Aufgabe 1', taskIndex: 0, task: tutorTask, settled: false, solved: false },
+  });
+  ok(
+    openSys.includes('Skill: Java') &&
+      openSys.includes('Lektion: Schleifen meistern') &&
+      openSys.includes('Zählerschleife') &&
+      openSys.includes('hohes Fachniveau') &&
+      openSys.includes('Verrate NICHT direkt die finale Antwort'),
+    'Lektions-Tutor: aktiviert Sokratischen Anti-Spoiler-Schutz bei ungelöster Aufgabe',
+  );
+  const solvedSys = LT.buildLessonTutorSystem({
+    set: tutorSet,
+    lessonTitle: 'Schleifen meistern',
+    focus: { kind: 'task', label: 'Schritt 3 · Aufgabe 1', taskIndex: 0, task: tutorTask, settled: true, solved: true },
+  });
+  ok(
+    !solvedSys.includes('Verrate NICHT direkt') && solvedSys.includes('Lösung und Lösungsweg offen und klar erklären'),
+    'Lektions-Tutor: erlaubt offene Lösungsbesprechung nach Abschluss der Aufgabe',
+  );
+  const sugOpen = LT.lessonTutorSuggestions({ kind: 'task', label: 'A', taskIndex: 0, task: tutorTask, settled: false, solved: false });
+  const sugDone = LT.lessonTutorSuggestions({ kind: 'task', label: 'A', taskIndex: 0, task: tutorTask, settled: true, solved: true });
+  const sugConcept = LT.lessonTutorSuggestions({ kind: 'concept', label: 'K', title: 'T', text: 'X' });
+  ok(
+    sugOpen[0].includes('ohne Lösung') && sugDone[0].includes('richtige Antwort') && sugConcept[0].includes('Beispiel'),
+    'Lektions-Tutor: Schnellfragen passen exakt zum aktuellen Schritt-Status',
+  );
 }
 
 console.log('Skills-Lernpfad: Sterne');
@@ -3784,9 +3995,29 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   }
   const blockNodes = EM.splitInlineRich('Code:\n```py\nx = 1\n```');
   ok(
-    blockNodes.some((n) => n.kind === 'codeblock' && n.text === 'x = 1'),
-    'splitInlineRich: erkennt Fenced-Codeblöcke',
+    blockNodes.some((n) => n.kind === 'codeblock' && n.text === 'x = 1' && n.lang === 'py'),
+    'splitInlineRich: erkennt Fenced-Codeblöcke inkl. Sprache',
   );
+  const unfencedJava = EM.splitInlineRich(
+    'Das Schild am Sommerlauf-Start zeigt die Ausgabe dieses Programms:\n\nSystem.out.println("Sommerlauf-Start");\nfor (int i = 1; i <= 10; i++) {\n  System.out.println("Startnummer " + i);\n}\nSystem.out.println("Viel Erfolg!");\n\nWie viele Zeilen erscheinen insgesamt auf dem Bildschirm?',
+  );
+  const cbNode = unfencedJava.find((n): n is Extract<typeof n, { kind: 'codeblock' }> => n.kind === 'codeblock');
+  ok(
+    unfencedJava.length === 3 &&
+      unfencedJava[0].kind === 'text' &&
+      Boolean(cbNode && cbNode.lang === 'java' && cbNode.text.includes('  System.out.println("Startnummer " + i);')) &&
+      unfencedJava[2].kind === 'text' &&
+      unfencedJava[2].text.startsWith('Wie viele Zeilen'),
+    'splitInlineRich: erkennt auch unmarkierte mehrzeilige Java-Codebeispiele zwischen Prosa',
+  );
+  for (const nonCode of [
+    'Erster Absatz mit Erklärung.\nZweiter Absatz mit Beispielen.',
+    'Berechne die Werte:\n$x = 2$\n$y = 3$',
+    'Schritte:\n1. Öffne das Terminal.\n2. Führe das Skript aus.',
+  ]) {
+    const res = EM.splitInlineRich(nonCode);
+    ok(!res.some((n) => n.kind === 'codeblock'), `splitInlineRich: kein Fehlalarm bei "${nonCode.split('\n')[0]}"`);
+  }
   const storyMath = SE.markdownToStoryDeck('## Satz\n$$\na = 1\n- b = 2\n$$\n- Schritt 1 mit $x^2$', 'Mathe');
   ok(
     storyMath.length === 1 && storyMath[0].body.includes('a = 1\n- b = 2') && storyMath[0].steps.length === 1,

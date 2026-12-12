@@ -14,7 +14,7 @@ use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -921,6 +921,10 @@ struct FetchReq {
     #[serde(default)]
     headers: HashMap<String, String>,
     body: Option<String>,
+    #[serde(default)]
+    timeout_secs: Option<u64>,
+    #[serde(default)]
+    request_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -937,15 +941,73 @@ static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
     reqwest::Client::builder()
         .user_agent(concat!("Merkora/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
-        .timeout(std::time::Duration::from_secs(900))
+        .read_timeout(std::time::Duration::from_secs(120))
+        .timeout(std::time::Duration::from_secs(360))
         .build()
         .expect("http client")
 });
 
+static HTTP_ABORTS: Lazy<Mutex<HashMap<String, Arc<AtomicBool>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+struct AbortGuard(Option<String>);
+impl Drop for AbortGuard {
+    fn drop(&mut self) {
+        if let Some(id) = self.0.take() {
+            if let Ok(mut map) = HTTP_ABORTS.lock() {
+                map.remove(&id);
+            }
+        }
+    }
+}
+
+fn format_reqwest_err(e: &reqwest::Error) -> String {
+    if e.is_timeout() {
+        return "Zeitüberschreitung (keine Antwort vom Server)".to_string();
+    }
+    if e.is_connect() {
+        return format!(
+            "Keine Verbindung zu {}",
+            e.url().map(|u| u.host_str().unwrap_or("").to_string()).unwrap_or_default()
+        );
+    }
+    let top = e.to_string();
+    let mut deepest: Option<String> = None;
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(e);
+    while let Some(src) = cur {
+        deepest = Some(src.to_string());
+        cur = src.source();
+    }
+    match deepest {
+        Some(cause) if cause != top => format!("{} ({})", top, cause),
+        _ => top,
+    }
+}
+
+#[tauri::command]
+fn http_abort(request_id: String) {
+    if let Ok(map) = HTTP_ABORTS.lock() {
+        if let Some(flag) = map.get(&request_id) {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 #[tauri::command]
 async fn http_fetch(req: FetchReq) -> Result<FetchRes, String> {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let _guard = if let Some(ref id) = req.request_id {
+        if let Ok(mut map) = HTTP_ABORTS.lock() {
+            map.insert(id.clone(), cancelled.clone());
+        }
+        AbortGuard(Some(id.clone()))
+    } else {
+        AbortGuard(None)
+    };
     let method = reqwest::Method::from_bytes(req.method.as_deref().unwrap_or("GET").as_bytes()).map_err(|e| e.to_string())?;
     let mut rb = CLIENT.request(method, &req.url);
+    if let Some(secs) = req.timeout_secs {
+        rb = rb.timeout(std::time::Duration::from_secs(secs.clamp(10, 600)));
+    }
     for (k, v) in &req.headers {
         if k.eq_ignore_ascii_case("anthropic-dangerous-direct-browser-access") {
             continue;
@@ -955,23 +1017,24 @@ async fn http_fetch(req: FetchReq) -> Result<FetchRes, String> {
     if let Some(b) = req.body {
         rb = rb.body(b);
     }
-    let res = rb.send().await.map_err(|e| {
-        if e.is_timeout() {
-            "Zeitüberschreitung".to_string()
-        } else if e.is_connect() {
-            format!("Keine Verbindung zu {}", e.url().map(|u| u.host_str().unwrap_or("").to_string()).unwrap_or_default())
-        } else {
-            e.to_string()
-        }
-    })?;
+    let mut res = rb.send().await.map_err(|e| format_reqwest_err(&e))?;
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Abgebrochen".to_string());
+    }
     let status = res.status();
     let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let bytes = res.bytes().await.map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| format_reqwest_err(&e))? {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err("Abgebrochen".to_string());
+        }
+        buf.extend_from_slice(&chunk);
+    }
     Ok(FetchRes {
         status: status.as_u16(),
         status_text: status.canonical_reason().unwrap_or("").to_string(),
         content_type,
-        body: base64::engine::general_purpose::STANDARD.encode(&bytes),
+        body: base64::engine::general_purpose::STANDARD.encode(&buf),
     })
 }
 
@@ -1261,6 +1324,7 @@ pub fn run() {
             import_apkg_path,
             take_open_files,
             http_fetch,
+            http_abort,
             download_apk,
             open_media_file,
             run_java,

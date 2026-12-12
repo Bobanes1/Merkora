@@ -151,17 +151,25 @@ function b64ToBytes(b64: string) {
   return out;
 }
 
+export type NetFetchInit = RequestInit & { timeoutMs?: number };
+
+let netReqSeq = 0;
+
 /**
  * fetch() for AI requests. In the desktop app the request is sent by the Rust core,
  * so providers that block requests from browsers (CORS) and local servers work too.
  */
-export async function netFetch(url: string, init: RequestInit = {}): Promise<Response> {
+export async function netFetch(url: string, init: NetFetchInit = {}): Promise<Response> {
   if (!inTauri) return fetch(url, init);
   if (init.signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
   const headers: Record<string, string> = {};
   new Headers(init.headers ?? {}).forEach((v, k) => (headers[k] = v));
   const body = typeof init.body === 'string' ? init.body : init.body == null ? undefined : String(init.body);
-  const call = invoke<FetchRes>('http_fetch', { req: { url, method: init.method ?? 'GET', headers, body } }).then(
+  const requestId = init.signal ? `req-${++netReqSeq}` : undefined;
+  const timeoutSecs = init.timeoutMs ? Math.ceil(init.timeoutMs / 1000) : undefined;
+  const call = invoke<FetchRes>('http_fetch', {
+    req: { url, method: init.method ?? 'GET', headers, body, ...(timeoutSecs ? { timeoutSecs } : {}), ...(requestId ? { requestId } : {}) },
+  }).then(
     (r) =>
       new Response(r.status === 204 || r.status === 304 ? null : b64ToBytes(r.body), {
         status: r.status,
@@ -174,10 +182,23 @@ export async function netFetch(url: string, init: RequestInit = {}): Promise<Res
   );
   if (!init.signal) return call;
   const signal = init.signal;
-  return Promise.race([
-    call,
-    new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('Abgebrochen', 'AbortError')), { once: true })),
-  ]);
+  return new Promise<Response>((resolve, reject) => {
+    const onAbort = () => {
+      if (requestId) void invoke('http_abort', { requestId }).catch(() => undefined);
+      reject(new DOMException('Abgebrochen', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    call.then(
+      (res) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(res);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
 }
 
 // ---------- self-test used when building ----------

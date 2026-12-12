@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { askNotifications, cancelRun, canSurviveClose, JOB_LABEL, JOB_TAB, JOB_VERB, runProgress, retryJob } from '../lib/jobs';
-import { skillTaskLabel, useActiveSkillTasks } from '../lib/skillRun';
+import { cancelSkillTask, skillTaskLabel, useActiveSkillTasks } from '../lib/skillRun';
 import { UndoToast } from './UndoToast';
 import { deckUrl, getState, removeJob, useStore, type Job, type JobKind } from '../lib/store';
 import { IconBell, IconCheck, IconClose, IconSparkle, IconStop } from './Icons';
@@ -163,13 +163,13 @@ export function JobsIndicator() {
   const skillEntries = useMemo(() => {
     const skills = data.skills ?? [];
     const seen = new Set<string>();
-    const out: { id: string; title: string; status: string; busy: boolean }[] = [];
+    const out: { id: string; title: string; status: string; busy: boolean; taskKey?: string }[] = [];
     for (const sk of skills) {
       if (sk.status !== 'planning') continue;
       seen.add(sk.id);
       const task = activeSkillTasks.find((t) => t.skillId === sk.id);
       const status = task
-        ? skillTaskLabel(task.kind)
+        ? task.note || skillTaskLabel(task.kind)
         : sk.stages.length
           ? 'Lernpfad bereit – ansehen'
           : sk.plan.questions?.length
@@ -177,14 +177,14 @@ export function JobsIndicator() {
             : sk.mini
               ? 'Mini-Skill wird vorbereitet …'
               : 'Wird vorbereitet …';
-      out.push({ id: sk.id, title: sk.title, status, busy: Boolean(task) });
+      out.push({ id: sk.id, title: sk.title, status, busy: Boolean(task), taskKey: task?.key });
     }
     for (const task of activeSkillTasks) {
       if (seen.has(task.skillId)) continue;
       seen.add(task.skillId);
       const sk = skills.find((s) => s.id === task.skillId);
       if (!sk) continue;
-      out.push({ id: sk.id, title: sk.title, status: skillTaskLabel(task.kind), busy: true });
+      out.push({ id: sk.id, title: sk.title, status: task.note || skillTaskLabel(task.kind), busy: true, taskKey: task.key });
     }
     return out;
   }, [data.skills, activeSkillTasks]);
@@ -229,6 +229,11 @@ export function JobsIndicator() {
                 </Link>
                 <small>{sk.status}</small>
               </span>
+              {sk.busy && sk.taskKey && (
+                <button type="button" className="icon-btn" aria-label="Abbrechen" title="Abbrechen" onClick={() => cancelSkillTask(sk.taskKey!)}>
+                  <IconStop size={14} />
+                </button>
+              )}
             </div>
           ))}
           {recent.map((j) => {

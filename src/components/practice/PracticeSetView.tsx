@@ -9,7 +9,9 @@ import { CodeEditor } from '../CodeEditor';
 import { Confetti, Mascot } from '../Mascot';
 import { Markdown } from '../Markdown';
 import { JavaSetup } from '../JavaSetup';
-import { IconBulb, IconCheck, IconChevron, IconClose, IconHelp, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconStar, IconTarget } from '../Icons';
+import { IconBulb, IconChat, IconCheck, IconChevron, IconClose, IconHelp, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconStar, IconTarget } from '../Icons';
+import type { LessonTutorFocus } from '../../lib/lessonTutor';
+import { LessonTutorDrawer } from './LessonTutorDrawer';
 import { speak } from '../../lib/speech';
 import { detectSpeechLang } from '../../lib/speechLang';
 import { useLearnFocus } from '../../lib/learnFocus';
@@ -24,7 +26,7 @@ import { matchTimelineLabForTopic } from '../../lib/timelines';
 import { completeJson, gradeAnswer, hasKey } from '../../lib/ai';
 import { gapCheckPrompt, parseGapCheck } from '../../lib/tasks';
 import { buildHarness, harnessOffset, localJava, mapErrors, parseResults, runJavaLocal, runJavaOnline, type RunResult, type TestResult } from '../../lib/javaRun';
-import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, nextOpen, parseHarder, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeFigure, type PracticeSet, type ProblemProgress } from '../../lib/practice';
+import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, nextOpen, parseHarder, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeFigure, type PracticeSet, type ProblemProgress, type SkillDepth } from '../../lib/practice';
 import { setSettings, useStore } from '../../lib/store';
 import { CaseTaskView, ClassifyTaskView, ClozeTaskView, MultiTaskView, OrderTaskView } from './ActiveTasks';
 import { LanguageTaskView } from './LanguageTask';
@@ -64,10 +66,13 @@ export type SetHost = {
   progress: (i: number, patch: Partial<ProblemProgress>) => void;
   /** Saves a task as a flashcard (front/back, HTML or plain). Returns a short note to show. */
   saveCard: (front: string, back: string, html?: boolean) => string;
-  /** Changes the set itself (e.g. stores the simpler explanation). */
+  /** Changes the set itself (e.g. stores the simpler explanation or tutor chat). */
   updateSet?: (patch: Partial<PracticeSet>) => void;
-  /** Education level of the person (for simpler explanations). */
+  /** Education level of the person (for simpler explanations & tutor). */
   level?: string;
+  /** Parent skill title & depth (optional, for the in-lesson AI tutor). */
+  skillTitle?: string;
+  depth?: SkillDepth;
 };
 
 /** Shared by all task views: progress of this task, saving it, going on. */
@@ -184,6 +189,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
   const [sheet, setSheet] = useState(false);
   const [vocabSavedNote, setVocabSavedNote] = useState('');
   const [missionOpen, setMissionOpen] = useState(false);
+  const [tutorOpen, setTutorOpen] = useState(false);
   const matchedMission = matchLabMissionForTopic(set.topic);
   const t = tasks[i];
   const arch = t
@@ -467,7 +473,32 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
     </>
   );
 
-  if (!g)
+  if (!g) {
+    const hasChat = (set.chat?.length ?? 0) > 0;
+    const activeTask = tasks[i];
+    const activeProg = set.progress[i];
+    const classicFocus: LessonTutorFocus = activeTask
+      ? {
+          kind: 'task',
+          label: `Aufgabe ${i + 1}`,
+          taskIndex: i,
+          task: activeTask,
+          settled: isSettled(activeProg),
+          solved: !!activeProg?.solved,
+          lastWrong: activeProg?.last,
+        }
+      : { kind: 'overview', label: lessonTitle || set.topic };
+    const tutorBtn = (
+      <button
+        type="button"
+        className={`btn outline sm br-tutor-btn${tutorOpen ? ' is-open' : ''}${hasChat ? ' has-chat' : ''}`}
+        aria-expanded={tutorOpen}
+        onClick={() => setTutorOpen((o) => !o)}
+        title="KI-Tutor Pip fragen"
+      >
+        <IconChat size={14} /> Pip fragen{hasChat && <span className="br-tutor-dot" aria-hidden="true" />}
+      </button>
+    );
     return (
       <>
         {guided && (onBack || readAll) && (
@@ -477,6 +508,8 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
                 ‹ {backLabel || 'Zurück'}
               </button>
             )}
+            <span className="grow" />
+            {tutorBtn}
             <button type="button" className="btn outline sm lesson-readall-back" onClick={() => switchReadAll(false)}>
               <IconPlay size={13} /> Zurück zu Schritt für Schritt
             </button>
@@ -484,14 +517,28 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         )}
         <section className="panel">
           {head}
-          <span className={'badge ' + set.kind}>{DOMAIN_LABEL[set.kind] ?? 'Übung'}</span>
+          <div className="row-gap" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <span className={'badge ' + set.kind}>{DOMAIN_LABEL[set.kind] ?? 'Übung'}</span>
+            {!guided && tutorBtn}
+          </div>
           <h2>{set.topic}</h2>
           <Explanation set={set} host={host} />
         </section>
         {labs}
         {taskBox}
+        <LessonTutorDrawer
+          open={tutorOpen}
+          onClose={() => setTutorOpen(false)}
+          set={set}
+          host={host}
+          lessonTitle={lessonTitle}
+          lessonNote={lessonNote}
+          onLessonNote={onLessonNote}
+          focus={classicFocus}
+        />
       </>
     );
+  }
 
   const saveAllVocab = () => {
     const items = set.vocab ?? [];

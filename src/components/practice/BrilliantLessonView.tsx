@@ -35,6 +35,7 @@ import { useCountUp } from '../../lib/useCountUp';
 import { CardContent } from '../CardContent';
 import {
   IconBulb,
+  IconChat,
   IconCheck,
   IconChevron,
   IconClose,
@@ -46,6 +47,8 @@ import {
   IconStar,
   IconTarget,
 } from '../Icons';
+import type { LessonTutorFocus } from '../../lib/lessonTutor';
+import { LessonTutorDrawer } from './LessonTutorDrawer';
 import { Markdown } from '../Markdown';
 import { Confetti } from '../Mascot';
 import { useLiveSpeechHighlight } from '../useLiveSpeechHighlight';
@@ -133,6 +136,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
   const [showComplete, setShowComplete] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [tutorOpen, setTutorOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
   const [vocabSavedMsg, setVocabSavedMsg] = useState('');
   const [dir, setDir] = useState<'init' | 'next' | 'prev'>('init');
@@ -337,11 +341,12 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
         return;
       }
       if (e.key === 'Escape') {
-        if (menuOpen) setMenuOpen(false);
+        if (tutorOpen) setTutorOpen(false);
+        else if (menuOpen) setMenuOpen(false);
         else if (noteOpen) setNoteOpen(false);
         return;
       }
-      if (showComplete) return;
+      if (showComplete || tutorOpen) return;
       if (inRetry || step?.kind === 'task') {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (el.tagName !== 'BUTTON' && el.tagName !== 'A'))) {
           const box = stageRef.current;
@@ -381,13 +386,14 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [advance, goTo, inRetry, isCheckRequiredDone, isTaskSettled, menuOpen, noteOpen, safeIdx, showComplete, step, stepCheck, steps.length]);
+  }, [advance, goTo, inRetry, isCheckRequiredDone, isTaskSettled, menuOpen, noteOpen, safeIdx, showComplete, step, stepCheck, steps.length, tutorOpen]);
 
   if (!step) return null;
 
   const progressPct = showComplete ? 100 : timelineProgressPct(steps, set, seenSet);
   const fmtMeta = set.format ? LESSON_FORMAT_META[set.format] : null;
   const hasNote = Boolean(lessonNote?.trim());
+  const hasChat = (set.chat?.length ?? 0) > 0;
   const bites = set.bites ?? [];
   const hasCheats = bites.length > 0 || (set.figures?.length ?? 0) > 0 || (set.vocab?.length ?? 0) > 0;
 
@@ -829,6 +835,64 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     ((inRetry && retryIdx === retryQueue.length - 1 && isTaskSettled) ||
       (!inRetry && step.kind === 'task' && safeIdx === steps.length - 1 && isTaskSettled && allSettled));
 
+  const tutorFocus: LessonTutorFocus = (() => {
+    if (showComplete) return { kind: 'overview', label: lessonTitle || set.topic };
+    if (inRetry && retryTaskIdx >= 0 && allTasksList[retryTaskIdx]) {
+      return {
+        kind: 'task',
+        label: `Sichern ${retryIdx + 1}`,
+        taskIndex: retryTaskIdx,
+        task: allTasksList[retryTaskIdx],
+        settled: isRetrySettled,
+        solved: !!activeRetryProg?.solved,
+        lastWrong: activeRetryProg?.last,
+      };
+    }
+    if (step.kind === 'hook') {
+      return {
+        kind: 'hook',
+        label: `Schritt ${safeIdx + 1} · Einstieg`,
+        title: step.bite.title,
+        text: step.bite.text,
+        analogy: step.bite.analogy,
+        takeaway: step.bite.takeaway,
+      };
+    }
+    if (step.kind === 'concept') {
+      return {
+        kind: 'concept',
+        label: `Schritt ${safeIdx + 1} · ${step.bite.title}`,
+        title: step.bite.title,
+        text: step.bite.text,
+        analogy: step.bite.analogy,
+        pitfall: step.bite.pitfall,
+        takeaway: step.bite.takeaway,
+      };
+    }
+    if (step.kind === 'example' || step.kind === 'explore' || step.kind === 'lab') {
+      return {
+        kind: 'example',
+        label: `Schritt ${safeIdx + 1} · ${step.label}`,
+        problem: set.example?.problem,
+        steps: set.example?.steps,
+        answer: set.example?.answer,
+        code: set.example?.code || set.program?.code,
+      };
+    }
+    if (step.kind === 'task' && allTasksList[step.taskIndex]) {
+      return {
+        kind: 'task',
+        label: `Schritt ${safeIdx + 1} · ${step.label}`,
+        taskIndex: step.taskIndex,
+        task: allTasksList[step.taskIndex],
+        settled: isTaskSettled,
+        solved: !!curTaskProg?.solved,
+        lastWrong: curTaskProg?.last,
+      };
+    }
+    return { kind: 'overview', label: lessonTitle || set.topic };
+  })();
+
   return (
     <div className="br-shell" data-test-tasks={taskList(set).length}>
       <header className="br-topbar">
@@ -927,12 +991,24 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
               <span className="br-tool-text">Spicken</span>
             </button>
           )}
+          <button
+            type="button"
+            className={`btn ghost sm br-icon-tool br-tutor-btn${tutorOpen ? ' is-open' : ''}${hasChat ? ' has-chat' : ''}`}
+            aria-expanded={tutorOpen}
+            onClick={() => (setTutorOpen((o) => !o), setMenuOpen(false), setNoteOpen(false))}
+            title="KI-Tutor Pip zu dieser Lektion fragen"
+            aria-label="KI-Tutor öffnen"
+          >
+            <IconChat size={15} />
+            <span className="br-tool-text">Fragen</span>
+            {hasChat && <span className="br-tutor-dot" aria-hidden="true" />}
+          </button>
           {onLessonNote && (
             <button
               type="button"
               className={`btn ghost sm br-icon-tool${hasNote ? ' has-note' : ''}`}
               aria-expanded={noteOpen}
-              onClick={() => (setNoteOpen((o) => !o), setMenuOpen(false))}
+              onClick={() => (setNoteOpen((o) => !o), setMenuOpen(false), setTutorOpen(false))}
               title="Persönliche Lektions-Notiz"
               aria-label="Notiz öffnen"
             >
@@ -944,7 +1020,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
             className="btn ghost sm br-icon-tool"
             aria-expanded={menuOpen}
             aria-label="Weitere Optionen"
-            onClick={() => (setMenuOpen((o) => !o), setNoteOpen(false))}
+            onClick={() => (setMenuOpen((o) => !o), setNoteOpen(false), setTutorOpen(false))}
           >
             <IconMore size={16} />
           </button>
@@ -1059,6 +1135,16 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
           </footer>,
           document.body,
         )}
+      <LessonTutorDrawer
+        open={tutorOpen}
+        onClose={() => setTutorOpen(false)}
+        set={set}
+        host={host}
+        lessonTitle={lessonTitle}
+        lessonNote={lessonNote}
+        onLessonNote={onLessonNote}
+        focus={tutorFocus}
+      />
     </div>
   );
 }

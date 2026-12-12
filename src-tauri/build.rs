@@ -17,6 +17,7 @@ const COMMANDS: &[&str] = &[
     "import_apkg_path",
     "take_open_files",
     "http_fetch",
+    "http_abort",
     "download_apk",
     "open_media_file",
     "run_java",

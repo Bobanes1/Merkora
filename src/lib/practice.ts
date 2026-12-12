@@ -11,6 +11,7 @@ import { LANG_RULE, type Prompt } from './ai';
 import { parseFormulaLab, parseProgram, parseScore, parseSketch, parseSyntax, parseTables, type FormulaLab, type Program, type Score, type Sentence, type Sketch, type Table } from './visuals';
 import { FORMULA_RULE } from './ai';
 import { repairMath } from './emphasis';
+import type { ChatMsg } from './store';
 import { findModel3D, matchModel3DForTopic, MODEL3D_PROMPT_HINT, MODELS_3D } from './models3d';
 import { matchVisualPresetForTopic, presetPromptHint } from './visualPresets';
 import type { ChemistryLabTab } from './chemistryLab';
@@ -207,6 +208,8 @@ export type PracticeSet = {
   theory?: string;
   /** The explanation once more, even simpler („Einfacher erklären“). */
   simple?: { intro: string; example?: { problem: string; steps: string[]; answer?: string } };
+  /** Optional AI tutor chat history persisted for this lesson / set. */
+  chat?: ChatMsg[];
   /** All tasks (new sets). */
   tasks?: Task[];
   /** Only in sets from v0.9.5 (see taskList). */
@@ -797,6 +800,8 @@ export function taskRules(kind: PracticeKind, exclude: string[] = []): string {
   return `Aufgabentypen (mische mindestens 3–4 verschiedene Typen und setze nicht denselben Typ zweimal direkt hintereinander; der Lernende soll SELBST etwas tun – rechnen, schätzen, ordnen, Lücken füllen, entscheiden, beschriften, ausformulieren, spielen, programmieren; keine reinen Wissensfragen):\n${types.map((t) => '- ' + TASK_TYPES[t]).join('\n')}${kind === 'math' || kind === 'auto' ? '\n' + LABS_RULE : ''}`;
 }
 
+export type SkillDepth = 'beginner' | 'intermediate' | 'advanced';
+
 /** The common frame: explanation, worked example, then tasks that get harder. */
 /** How explanations are written: simple, everyday example first, every technical term explained at once. */
 export const PLAIN_RULE = `Erklärungen ("intro", "example", "hints") schreibst du EINFACH – so, dass jemand ohne Vorwissen sofort folgen kann:
@@ -808,10 +813,23 @@ export const PLAIN_RULE = `Erklärungen ("intro", "example", "hints") schreibst 
 - "example.steps": jeder Schritt ein kurzer Satz plus warum ("weil …").
 - Lieber zu einfach als zu schwer – die Tiefe kommt durch die Aufgaben.`;
 
+export const INTERMEDIATE_RULE = `Erklärungen ("intro", "example", "hints") schreibst du AUF FORTGESCHRITTENEM EINSTIEGSNIVEAU (Grundlagen sitzen bereits):
+- Setze Basisbegriffe und Grundprinzipien als bekannt voraus – keine langatmigen Anfängereinführungen.
+- Nutze präzise Fachbegriffe direkt, fokussiere auf Mechanismen, Zusammenhänge, Abgrenzungen und typische Fehlerquellen.
+- "intro": 2–4 prägnante Fach-Stichpunkte als Markdown-Liste ("- …").
+- "example.steps": jeder Schritt mit klarer fachlicher Begründung („weil …“).`;
+
+export const ADVANCED_RULE = `Erklärungen ("intro", "example", "hints") schreibst du AUF HOHEM FACHNIVEAU (erfahrene Lernende – anspruchsvoll, fundiert, direkt in die Tiefe):
+- KEINE Kinder-Analogien und KEINE Erklärung von Anfänger-Grundlagen – setze sichere Beherrschung der Basis voraus.
+- Erkläre komplexe Theorien, formale Modelle, Kausalmechanismen, Begründungszusammenhänge, Trade-offs, Ausnahmen und Grenzfälle mit präziser Fachsprache.
+- Beleuchte gezielt subtile Fehlannahmen und Experten-Fallen („Intuitiv würde man X annehmen – tatsächlich gilt Y, weil …“).
+- "intro": 2–3 dichte Fach-Thesen als Markdown-Liste ("- …").
+- "example.steps": analytisch und rigoros begründet, ohne triviale Zwischenschritte.`;
+
 /** Visual explanations per subject (optional fields next to "intro"). */
 export const VISUAL_RULES: Record<Domain, string> = {
   music: `Notenblatt: Zeig Musik als Noten – Feld "score":{"clef":"treble|bass","key":"G-Dur","time":"4/4","items":[{"notes":["G4"],"dur":1,"label":"G"},{"notes":["C4","E4","G4"],"dur":2,"label":"C-Dur"}],"caption":"…"} (dur in Vierteln: 0.25, 0.5, 1, 1.5, 2, 3, 4; mehrere notes = Akkord; Violinschlüssel etwa C4–C6, Bassschlüssel etwa C2–E4; deutsche Notennamen). Bei Tonleitern, Akkorden, Intervallen, Rhythmen, Melodien praktisch immer.`,
-  java: `Beispielprogramm: Gib der Erklärung ein kleines, vollständiges Programm (5–20 Zeilen), das man ausführen kann – Feld "program":{"lang":"java|javascript|python|sql","code":"…","output":"genaue Ausgabe","trace":[{"line":3,"vars":{"i":"0","summe":"0"},"note":"was in dieser Zeile passiert"}]} (Java: class Main mit main; SQL: zusätzlich "schema"). "trace": 4–12 Schritte durch den Ablauf, line = Zeilennummer ab 1, vars = Werte nach der Zeile.`,
+  java: `Beispielprogramm: Gib der Erklärung ein kleines, vollständiges Programm (5–20 Zeilen), das man ausführen kann – Feld "program":{"lang":"java|javascript|python|sql","code":"…","output":"genaue Ausgabe","trace":[{"line":3,"vars":{"i":"0","summe":"0"},"note":"was in dieser Zeile passiert"}]} (Java: class Main mit main; SQL: zusätzlich "schema"). "trace": 4–12 Schritte durch den Ablauf, line = Zeilennummer ab 1, vars = Werte nach der Zeile. Code-Snippets in Aufgabentexten ("problem", "prompt", "explain", "bites") immer in Markdown-Codeblöcke mit Sprache setzen (z. B. \`\`\`java\n…\n\`\`\`).`,
   law: `Fallskizze: Zeig, wer beteiligt ist und wer was von wem will – Feld "sketch":{"parties":[{"id":"k","name":"K","role":"Käufer"},{"id":"v","name":"V","role":"Verkäufer"}],"links":[{"from":"k","to":"v","label":"Kaufvertrag § 433","kind":"vertrag"},{"from":"v","to":"k","label":"Zahlung 300 €?","kind":"anspruch"}],"question":"…"} (kind: vertrag | anspruch | uebereignung | sonstiges; 2–5 Personen). Das Prüfungsschema als "figures" (flow).`,
   language: `Sprache hör- & sichtbar machen: Felder "targetLang":"es|fr|en|it|de", "vocab":[{"term":"Quiero un café, por favor.","translation":"Ich möchte bitte einen Kaffee.","example":"…","note":"höflich"}], "syntax":[{"sentence":"…","parts":[{"text":"Der Hund","role":"subjekt"},{"text":"beißt","role":"praedikat"},{"text":"den Mann","role":"akkobjekt"}],"translation":"…"}] (role: subjekt | praedikat | akkobjekt | datobjekt | adverbial | attribut | konjunktion | sonstiges) und "tables":[{"title":"Präsens von gehen","head":["Person","Form"],"rows":[["ich","geh[[e]]"],["du","geh[[st]]"]]}] – Endungen in [[…]] werden farbig.`,
   math: `Formel-Spielwiese: Wo eine Formel mehrere Größen verbindet, gib in "labs" {"type":"formula","title":"…","expr":"K*(1+p/100)^n","vars":[{"name":"K","label":"Startkapital","min":100,"max":10000,"step":100,"value":1000,"unit":"€"},{"name":"p","label":"Zins","min":0,"max":10,"step":0.5,"value":3,"unit":"%"},{"name":"n","label":"Jahre","min":0,"max":30,"step":1,"value":10}],"result":{"label":"Endkapital","unit":"€"},"plot":"n","ask":"Frage zum Ausprobieren"} (Namen 1–3 Buchstaben; Rechenzeichen + - * / ^, sqrt, exp, ln).\n${MODEL3D_PROMPT_HINT}`,
@@ -824,13 +842,20 @@ export const CREATIVE_TASK_RULE = `KREATIVITÄT & ANTI-LANGEWEILE (Pflicht für 
 - Konkrete Mini-Szenarien: Jede Aufgabe spielt in einer ANDEREN greifbaren Praxis-Situation (z. B. Bug im Logfile/Code, Notfall/Befund, Streitfall im Alltag, Kunden-Einwand, Fehlrechnung eines Kollegen, Labor-Messung, Entscheidung unter Zeitdruck) mit wechselnden Rollen/Namen/Zahlen.
 - Echte Format-Abwechslung: Nutze bei 4–5 Aufgaben mindestens 4 VERSCHIEDENE aktive Aufgabentypen und niemals denselben Typ zweimal direkt hintereinander. Höchstens 1× klassische Mehrfachauswahl ("multi") oder reines "choice" im gesamten Set – bevorzuge "scenario", "spotError", "order", "label", "roleplay", "explain", "case", "sheet", "code", "music" und "cloze".`;
 
-export function setFrame(kind: PracticeKind, exclude: string[] = []) {
-  return `${PLAIN_RULE}
+export function setFrame(kind: PracticeKind, exclude: string[] = [], depth: SkillDepth = 'beginner') {
+  const toneRule = depth === 'advanced' ? ADVANCED_RULE : depth === 'intermediate' ? INTERMEDIATE_RULE : PLAIN_RULE;
+  const rampRule =
+    depth === 'advanced'
+      ? 'KEINE leichten "level": 1-Aufwärm- oder Wiedererkennungsfragen! Starte direkt auf "level": 2 (Analyse / Anwendung in komplexem Kontext) und steigere rasch auf "level": 3 (Transfer, Fehlersuche in kniffligen Fällen, Abwägung, Synthese). Hinweise ("hints") geben gezielte Denkanstöße auf Fachniveau.'
+      : depth === 'intermediate'
+        ? 'Starte direkt auf solidem Anwendungsniveau ("level": 2) und steigere auf anspruchsvollen Transfer ("level": 3) – keine trivialen Aufwärm- oder Definitionsfragen. Hinweise ("hints") helfen schrittweise, ohne die Lösung zu verraten.'
+        : 'Steigere die Schwierigkeit langsam: zuerst verstehen, dann anwenden, dann selbst lösen. Gib jeder Aufgabe "level": 1 (leicht), 2 (mittel) oder 3 (schwer) – Merkora passt die Reihenfolge daran an, wie es läuft; mische die Stufen, damit es zu jeder etwas gibt. Hinweise ("hints") helfen schrittweise, ohne die Lösung zu verraten.';
+  return `${toneRule}
 ${CREATIVE_TASK_RULE}
 ${kind === 'auto' ? '' : VISUAL_RULES[kind]}
 Format: {"kind":"${kind === 'auto' ? 'math|java|law|music|language|general' : kind}","topic":"…","intro":"- Stichpunkt 1\\n- Stichpunkt 2 …","example":{"problem":"…","steps":["Schritt 1 …","Schritt 2 …"],"answer":"…","code":"(nur bei Programmieren)"},"problems":[…],"labs":[…]}
 ${taskRules(kind, exclude)}
-Steigere die Schwierigkeit langsam: zuerst verstehen, dann anwenden, dann selbst lösen. Gib jeder Aufgabe "level": 1 (leicht), 2 (mittel) oder 3 (schwer) – Merkora passt die Reihenfolge daran an, wie es läuft; mische die Stufen, damit es zu jeder etwas gibt. Hinweise ("hints") helfen schrittweise, ohne die Lösung zu verraten.`;
+${rampRule}`;
 }
 
 /** „Einfacher erklären“: the explanation of a set once more, even simpler, with another everyday example. */

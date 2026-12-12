@@ -5,7 +5,7 @@
  * Pure – tested in scripts/test-srs.mts. Running the AI requests: lib/skillRun.ts.
  */
 import { FORMULA_RULE, LANG_RULE, type Prompt } from './ai';
-import { cleanSolve, FIGURE_RULE, LESSON_FORMAT_META, problemCount, setFrame, settledCount, solvedCount, taskList, toDomain, type Domain, type LessonFormat, type LessonStyle, type PracticeSet, type ProblemProgress, type Task } from './practice';
+import { cleanSolve, FIGURE_RULE, LESSON_FORMAT_META, problemCount, setFrame, settledCount, solvedCount, taskList, toDomain, type Domain, type LessonFormat, type LessonStyle, type PracticeSet, type ProblemProgress, type SkillDepth, type Task } from './practice';
 import { DAY, dayKey, startOfDay } from './util';
 import { spreadClip } from './sample';
 import type { DeckFile } from './store';
@@ -81,6 +81,12 @@ export const JURISDICTION_RULE: Record<Jurisdiction, string> = {
   de: 'RECHTSORDNUNG: Deutschland – nur deutsches Recht (BGB, StGB, HGB, GG …), Normen als "§ … BGB". "law": "Deutsches Recht".',
   at: 'RECHTSORDNUNG: Österreich – nur österreichisches Recht (ABGB, StGB, UGB, B-VG …), Normen als "§ … ABGB". "law": "Österreichisches Recht".',
 };
+export type CachedProposal = {
+  title?: string;
+  stages: Stage[];
+  approach?: string;
+  duration?: string;
+};
 export type NextIdea = { title: string; why: string; mini?: boolean };
 export type Skill = {
   id: string;
@@ -92,6 +98,8 @@ export type Skill = {
   icon?: string;
   /** Levels from beginner to expert (named by the AI for this skill). */
   levels: string[];
+  /** Starting level the learner already brings (index in `levels`, default 0 = beginner). */
+  startLevel?: number;
   /** Up to which level (index in `levels`). */
   targetLevel: number;
   /** Education level of the person (school, university …). */
@@ -133,6 +141,10 @@ export type Skill = {
     placementNote?: string;
     approach?: string;
     duration?: string;
+    /** Previously prepared proposals per "startLevel-targetLevel" key, for instant switching in the preview. */
+    proposals?: Record<string, CachedProposal>;
+    /** Range key ("startLevel-targetLevel") that the currently visible `stages` actually belong to. */
+    proposalKey?: string;
   };
   stages: Stage[];
   /** When the last review and the last weak-spot training were started (for the smart „Weiter“). */
@@ -154,11 +166,14 @@ let counter = 0;
 export const newId = () => Date.now().toString(36) + (counter++).toString(36) + Math.random().toString(36).slice(2, 6);
 
 // ---------- step 1: questions ----------
+const WEEKLY_TIME_Q =
+  /(wie\s+viel\s+zeit|zeitaufwand|zeit\s+pro\s+woche|stunden\s+pro\s+woche|minuten\s+pro\s+tag|pro\s+woche\s+(?:investieren|aufwenden|lernen|üben|zeit)|how\s+much\s+time\s+per\s+week)/i;
+
 export function questionsPrompt(topic: string, level: string, material?: string): Prompt {
   return {
     system: `Du bist ein erfahrener Lerncoach. Jemand möchte einen Skill lernen – aktiv, durch eigenes Tun (learning by doing). ${LANG_RULE}
-Bevor du einen Lernpfad planst, stellst du 3–5 kurze, gezielte Fragen mit antippbaren Antworten (je 3–5 Optionen), z. B. zum Vorwissen, zum Ziel (Prüfung, Beruf, Hobby), zu Teilgebieten, die interessieren, und zur Zeit pro Woche. Frag NICHT nach dem Zielniveau – das wählt man über "levels".
-Setze "multi": true bei Fragen, bei denen mehrere Antworten sinnvoll sein können (z. B. Teilgebiete/Interessen oder mehrere Lernziele), und "multi": false bei eindeutigen Fragen (z. B. Vorwissen oder Zeit pro Woche).
+Bevor du einen Lernpfad planst, stellst du 2–4 kurze, gezielte Fragen mit antippbaren Antworten (je 3–5 Optionen) zu konkreten Schwerpunkten, Teilgebieten, Anwendungsziel (Prüfung, Beruf, Projekt, Vertiefung) oder gewünschtem Praxis-Kontext. Frag NICHT nach dem aktuellen Niveau oder dem Zielniveau (beides wählt man über "levels") und NICHT nach dem Zeitaufwand pro Woche oder Lernzeiten.
+Setze "multi": true bei Fragen, bei denen mehrere Antworten sinnvoll sein können (z. B. Teilgebiete/Interessen oder mehrere Lernziele), und "multi": false bei eindeutigen Fragen (z. B. Hauptziel oder bevorzugter Fokus).
 "levels": 4–5 Niveaustufen dieses Skills vom Einstieg bis zur Meisterschaft, mit kurzen, konkreten Namen (z. B. "Einsteiger", "Grundlagen sicher", "Fortgeschritten", "Prüfungsniveau", "Experte"; bei einer Fremdsprache immer die GER-Stufen: ["A1 Einstieg","A2 Alltag","B1 Sicher sprechen","B2 Fließend","C1 Nuancen"]).
 "domain": math | java | law | music | language | general (Programmieren = java).
 Format: {"title":"kurzer Name des Skills","domain":"…","levels":["…"],"questions":[{"q":"…","options":["…","…"],"multi":false}]}
@@ -179,10 +194,12 @@ export function parseQuestions(raw: unknown): { title: string; domain: Domain; t
     })
     .filter((q) => q.q && q.options.length >= 2)
     .slice(0, 5);
-  if (levels.length < 2 || !questions.length) return null;
+  const filtered = questions.filter((q) => !WEEKLY_TIME_Q.test(q.q));
+  const kept = filtered.length ? filtered : questions;
+  if (levels.length < 2 || !kept.length) return null;
   const domain = toDomain(r.domain);
   const targetLang = domain === 'language' ? detectTargetLang(`${s(r.title, 80)} ${Array.isArray(r.questions) ? JSON.stringify(r.questions) : ''}`) : undefined;
-  return { title: s(r.title, 80), domain, levels: domain === 'language' && !levels.some((l) => /\b[ABC][12]\b/.test(l)) ? [...CEFR_LEVELS] : levels, questions, ...(targetLang ? { targetLang } : {}) };
+  return { title: s(r.title, 80), domain, levels: domain === 'language' && !levels.some((l) => /\b[ABC][12]\b/.test(l)) ? [...CEFR_LEVELS] : levels, questions: kept, ...(targetLang ? { targetLang } : {}) };
 }
 
 /** The answers given so far as readable text for the AI. */
@@ -207,10 +224,58 @@ export function jurisdictionOf(skill: Pick<Skill, 'title' | 'topic' | 'material'
   return gradeScale === 'ch' || gradeScale === 'de' || gradeScale === 'at' ? gradeScale : undefined;
 }
 
-const context = (skill: Skill) =>
-  (skill.domain === 'law' && skill.jurisdiction ? JURISDICTION_RULE[skill.jurisdiction] + '\n' : '') +
-  (skill.domain === 'language' && skill.targetLang ? `ZIELSPRACHE-CODE: "${skill.targetLang}" (Audio, "lang"-Aufgaben und Vokabeln nutzen konsequent "${skill.targetLang}").\n` : '') +
-  `Skill: ${skill.title || skill.topic}\nFach: ${skill.domain}\nBildungsniveau: ${skill.level || 'unbekannt'}\nNiveaustufen: ${skill.levels.join(' → ')}\nZielniveau: ${skill.levels[skill.targetLevel] ?? skill.levels[skill.levels.length - 1]}${skill.targetDate ? `\nZieldatum / Prüfungstermin: ${skill.targetDate}` : ''}\nAntworten der Person:\n${answersText(skill)}${skill.plan.placementNote ? `\nEinstufung: ${skill.plan.placementNote}` : ''}${skill.material ? `\n\nMATERIAL:\n${spreadClip(skill.material, 20000)}` : ''}`;
+export const proposalCacheKey = (startLevel: number, targetLevel: number) => `${Math.max(0, startLevel)}-${Math.max(0, targetLevel)}`;
+
+export function effectiveStartLevel(skill: Pick<Skill, 'startLevel' | 'targetLevel' | 'levels'>): number {
+  const levels = skill.levels ?? [];
+  const maxIdx = levels.length ? levels.length - 1 : Math.max(0, skill.targetLevel ?? 0);
+  const target = Math.max(0, Math.min(maxIdx, skill.targetLevel ?? 0));
+  return Math.max(0, Math.min(skill.startLevel ?? 0, target));
+}
+
+const context = (skill: Skill) => {
+  const levels = skill.levels ?? [];
+  const start = effectiveStartLevel(skill);
+  const startLine = start > 0 ? `\nEinstiegsniveau (bereits sicher vorhanden): ${levels[start] ?? levels[0] ?? `Stufe ${start + 1}`}` : '';
+  return (
+    (skill.domain === 'law' && skill.jurisdiction ? JURISDICTION_RULE[skill.jurisdiction] + '\n' : '') +
+    (skill.domain === 'language' && skill.targetLang ? `ZIELSPRACHE-CODE: "${skill.targetLang}" (Audio, "lang"-Aufgaben und Vokabeln nutzen konsequent "${skill.targetLang}").\n` : '') +
+    `Skill: ${skill.title || skill.topic}\nFach: ${skill.domain}\nBildungsniveau: ${skill.level || 'unbekannt'}\nNiveaustufen: ${levels.join(' → ')}${startLine}\nZielniveau: ${levels[skill.targetLevel] ?? levels[levels.length - 1] ?? ''}${skill.targetDate ? `\nZieldatum / Prüfungstermin: ${skill.targetDate}` : ''}\nAntworten der Person:\n${answersText(skill)}${skill.plan?.placementNote ? `\nEinstufung: ${skill.plan.placementNote}` : ''}${skill.material ? `\n\nMATERIAL:\n${spreadClip(skill.material, 20000)}` : ''}`
+  );
+};
+
+/**
+ * Computes the true pedagogical depth ('beginner' | 'intermediate' | 'advanced') from explicit `startLevel`,
+ * fallback prior-knowledge answers for older skills, and optional `stageIndex`. Pure – tested.
+ */
+export function skillDepth(
+  skill: Pick<Skill, 'startLevel' | 'targetLevel' | 'levels' | 'plan' | 'stages'>,
+  stageIndex?: number,
+): SkillDepth {
+  const levels = skill.levels ?? [];
+  const maxIdx = Math.max(1, levels.length - 1);
+  const start = Math.max(0, Math.min(maxIdx, skill.startLevel ?? 0));
+  if (start > 0) {
+    const ratio = start / maxIdx;
+    if (start >= 2 || ratio >= 0.5 || (stageIndex !== undefined && stageIndex >= 2)) return 'advanced';
+    return 'intermediate';
+  }
+  const qs = skill.plan?.questions ?? [];
+  const strongLegacy = qs.some((q, i) => {
+    if (!/vorwissen|vorkenntnis|erfahrung|kennst du|kannst du schon|bisher/i.test(q.q)) return false;
+    const ans = skill.plan?.answers?.[i] ?? '';
+    return (
+      /(fortgeschritten|sehr gut|experte|profi|studium|sicher|erfahren)/i.test(ans) &&
+      !/keine?s?\b|nichts|gar nicht|null/i.test(ans)
+    );
+  });
+  if (strongLegacy) return stageIndex !== undefined && stageIndex >= 2 ? 'advanced' : 'intermediate';
+  if (stageIndex !== undefined) {
+    if (stageIndex >= 2) return 'advanced';
+    if (stageIndex === 1) return 'intermediate';
+  }
+  return 'beginner';
+}
 
 /**
  * Does the topic deal with numbers (calculating, statistics, money, physics …)? Only then do spreadsheet and
@@ -225,9 +290,9 @@ export function numericTopic(skill: Pick<Skill, 'domain' | 'title' | 'topic' | '
 /** No numbers in the topic: no spreadsheet tasks and no invented statistics. */
 export const NO_NUMBERS_RULE =
   'Das Thema handelt NICHT von Zahlen: keine Rechen- oder Tabellenaufgaben und keine erfundenen Zahlen, Studien oder Statistiken. "estimate" nur bei echten, bekannten Größen (z. B. Jahreszahlen); "calc" nur als Auswahl- oder Textantwort.';
-const kindRule = (skill: Skill) => {
+const kindRule = (skill: Skill, depth: SkillDepth = skillDepth(skill)) => {
   const plain = skill.domain === 'general' && !numericTopic(skill);
-  return `${LANG_RULE}\n${FORMULA_RULE}\n${setFrame(skill.domain, plain ? ['sheet'] : [])}${plain ? '\n' + NO_NUMBERS_RULE : ''}`;
+  return `${LANG_RULE}\n${FORMULA_RULE}\n${setFrame(skill.domain, plain ? ['sheet'] : [], depth)}${plain ? '\n' + NO_NUMBERS_RULE : ''}`;
 };
 const JSON_ONLY = 'Antworte ausschließlich mit gültigem JSON, ohne Erklärtext und ohne Markdown-Codeblock.';
 
@@ -248,13 +313,34 @@ export function placementNote(set: PracticeSet, tasks: { label: string }[]): str
 }
 
 // ---------- step 3: proposal ----------
-const PROPOSAL_FORMAT = `Format: {"title":"…","approach":"So meisterst du den Skill: 3–5 Sätze zum Vorgehen und was man am Ende jeder Stufe kann","duration":"z. B. ca. 6 Wochen bei 2 h pro Woche","stages":[{"name":"Name der Niveaustufe","goal":"was man danach kann","lessons":[{"title":"…","goal":"Lernziel in einem Satz","known":false}]}]}
-Je Stufe 3–6 Lektionen, vom Einfachen zum Schweren, aufeinander aufbauend und praxisnah. Stufen nur bis zum Zielniveau. "known": true für Lektionen, die die Person laut Einstufung schon kann.`;
+const PROPOSAL_FORMAT = `Format: {"title":"…","approach":"So meisterst du den Skill: 3–5 Sätze zum Vorgehen ab deinem Einstiegsniveau und was man am Ende jeder Stufe kann","duration":"z. B. ca. 6–8 Stunden insgesamt","stages":[{"name":"Name der Niveaustufe","goal":"was man danach kann","lessons":[{"title":"…","goal":"Lernziel in einem Satz","known":false}]}]}`;
+
+function levelProgressionRule(skill: Skill): string {
+  const levels = skill.levels ?? [];
+  const start = effectiveStartLevel(skill);
+  const target = Math.max(start, Math.min(Math.max(0, levels.length - 1), skill.targetLevel ?? 0));
+  const startName = levels[start] ?? levels[0] ?? 'Einstieg';
+  const targetName = levels[target] ?? levels[levels.length - 1] ?? startName;
+  if (start <= 0) {
+    return `NIVEAU-AUFBAU: Erstelle 3–5 aufeinander aufbauende Stufen (je 3–6 Lektionen) vom Einstieg („${startName}“) bis zum Ziel („${targetName}“). Setze alle Lektionen auf "known": false.`;
+  }
+  const skipped = levels.slice(0, start).join(', ');
+  const sameLevelNote =
+    start === target
+      ? `Da Einstieg und Ziel beide auf „${startName}“ liegen, baust du 3 vollwertige Vertiefungsstufen genau auf diesem Niveau auf: 1. Tiefere Theorie & Kernmodelle, 2. Grenzfälle, Ausnahmen & Fallstricke, 3. Komplexe Praxis, Transfer & Synthese.`
+      : `Führe in 3–4 vollwertigen, substanziellen Stufen (je 3–5 Lektionen) systematisch vom Einstieg „${startName}“ bis zum Ziel „${targetName}“.`;
+  return `EINSTIEG AUF HÖHEREM NIVEAU (wichtig – KEINE Anfänger-Stufen streichen oder als "known": true markieren!):
+- Die vorherigen Stufen (${skipped}) werden bereits sicher beherrscht und bekommen KEINE eigenen Anfänger-Stufen und KEINE Grundlageneinführung!
+- Starte den gesamten Lernpfad sofort auf dem Niveau „${startName}“ mit anspruchsvoller Theorie, komplexeren Modellen, Spezialfällen und praxisnahen Transferthemen.
+- ${sameLevelNote}
+- Jede Lektion bekommt "known": false (keine durchgestrichenen Platzhalter-Lektionen).`;
+}
 
 export function proposalPrompt(skill: Skill): Prompt {
   return {
     system: `Du planst einen Lernpfad, mit dem man einen Skill durch eigenes Tun meistert (learning by doing: jede Lektion besteht vor allem aus Aufgaben, die man selbst löst). ${LANG_RULE}
-Ohne Material nutzt du dein Fachwissen – fachlich korrekt und passend zum Bildungsniveau.
+Ohne Material nutzt du dein Fachwissen – fachlich korrekt und passend zum Einstiegs- und Bildungsniveau.
+${levelProgressionRule(skill)}
 ${PROPOSAL_FORMAT}
 ${JSON_ONLY}`,
     user: context(skill),
@@ -263,10 +349,11 @@ ${JSON_ONLY}`,
   };
 }
 
-/** Changing the proposal on request („mehr Praxis zu …“, „bis Stufe X“). */
+/** Changing the proposal on request („mehr Praxis zu …“, „bis Stufe X“, „ab Einstiegsniveau Y“). */
 export function revisePrompt(skill: Skill, request: string): Prompt {
   return {
-    system: `Du passt einen Lernpfad nach dem Wunsch der Person an. Ändere nur, was nötig ist; behalte gute Lektionen bei. ${LANG_RULE}
+    system: `Du passt einen Lernpfad nach dem Wunsch der Person an. Richte Niveau, Stufenanzahl und Komplexität konsequent am gewünschten Einstiegs- und Zielniveau aus. ${LANG_RULE}
+${levelProgressionRule(skill)}
 ${PROPOSAL_FORMAT}
 ${JSON_ONLY}`,
     user: `${context(skill)}\n\nBISHERIGER LERNPFAD:\n${JSON.stringify({ stages: skill.stages.map((st) => ({ name: st.name, goal: st.goal, lessons: st.lessons.map((l) => ({ title: l.title, goal: l.goal, known: !!l.known })) })) })}\n\nWUNSCH DER PERSON: ${request}`,
@@ -299,6 +386,59 @@ export function parseProposal(raw: unknown, old: Stage[] = []): { title: string;
     .slice(0, 6);
   if (!stages.length) return null;
   return { title: s(r.title, 80), approach: s(r.approach, 1500), duration: s(r.duration, 120), stages };
+}
+
+/**
+ * Switches between (startLevel, targetLevel) pairs in the skill preview while preserving prepared proposals
+ * so returning to any already-prepared combination is instant without another AI call. Pure – tested.
+ */
+export function switchProposalLevel(
+  skill: Skill,
+  nextTargetLevel: number,
+  nextStartLevel = skill.startLevel ?? 0,
+): { patch: Partial<Skill>; hit: boolean } {
+  const maxIdx = Math.max(0, (skill.levels ?? []).length - 1);
+  const nextStart = Math.max(0, Math.min(nextStartLevel, maxIdx));
+  const nextTarget = Math.max(nextStart, Math.min(nextTargetLevel, maxIdx));
+  const curStart = Math.max(0, Math.min(skill.startLevel ?? 0, maxIdx));
+  const nextProposals: Record<string, CachedProposal> = { ...(skill.plan.proposals ?? {}) };
+  const ownerKey = skill.plan.proposalKey ?? proposalCacheKey(curStart, skill.targetLevel);
+  if (skill.stages.length > 0) {
+    nextProposals[ownerKey] = {
+      title: skill.title,
+      stages: skill.stages,
+      approach: skill.plan.approach,
+      duration: skill.plan.duration,
+    };
+  }
+  const nextKey = proposalCacheKey(nextStart, nextTarget);
+  const cached = nextProposals[nextKey] ?? (nextStart === 0 ? nextProposals[String(nextTarget)] : undefined);
+  if (cached && cached.stages.length > 0) {
+    return {
+      hit: true,
+      patch: {
+        title: cached.title || skill.title,
+        startLevel: nextStart,
+        targetLevel: nextTarget,
+        stages: cached.stages,
+        plan: {
+          ...skill.plan,
+          approach: cached.approach,
+          duration: cached.duration,
+          proposals: nextProposals,
+          proposalKey: nextKey,
+        },
+      },
+    };
+  }
+  return {
+    hit: false,
+    patch: {
+      startLevel: nextStart,
+      targetLevel: nextTarget,
+      plan: { ...skill.plan, proposals: nextProposals, proposalKey: ownerKey },
+    },
+  };
 }
 
 // ---------- adjusting by hand ----------
@@ -363,6 +503,7 @@ export function proposalSummary(stages: Stage[], minutesEach = 10) {
  * and – when programming – mostly small programs to write yourself instead of questions about tools.
  */
 export function beginnerRule(skill: Skill, stageIndex: number, lessonIndex: number): string {
+  if (skillDepth(skill, stageIndex) !== 'beginner') return '';
   const beginner = stageIndex === 0 || lessonIndex < 3;
   if (!beginner) return 'Wenn in dieser Lektion neue Grundbegriffe vorkommen, erkläre sie im ersten Häppchen kurz.';
   const code =
@@ -373,6 +514,40 @@ Mindestens die Hälfte der Aufgaben sind "code"-Aufgaben, bei denen man selbst e
       : '';
   return `ANFÄNGER-LEKTION – setze KEIN Vorwissen voraus.
 Hole ganz am Anfang mit einer einfachen Alltagsidee ab und erkläre jeden neuen Fachbegriff sofort kurz, bevor er im Beispiel oder in den Aufgaben vorkommt. Nutze lebendige, zum Thema passende Überschriften statt starrer Standard-Titel. Die ersten Aufgaben geben ein schnelles Erfolgserlebnis, danach wird selbst angewendet.${code}`;
+}
+
+const DOMAIN_DEPTH_HINT: Record<Domain, string> = {
+  java: 'PROGRAMMIER-TIEFE: Keine „Hallo Welt“-Spielereien. Fokussiere auf saubere Architektur, Datenstrukturen/Laufzeit-Komplexität, Objekt- & Speicherverhalten, Edge-Cases, Refactoring und anspruchsvolles Debugging.',
+  law: 'JURA-TIEFE: Prüfe echte Meinungsstreite, Normensystematik, Anspruchskonkurrenzen, Beweislast und verschachtelte mehrpersonale Fallkonstellationen.',
+  math: 'MINT-TIEFE: Zeige Herleitungen, formale Struktur, Beweisideen, Modellannahmen und kritische Grenzfälle statt reiner Routine-Rechnerei.',
+  language: 'SPRACH-TIEFE (B2/C1): Register, feine Bedeutungsnuancen, Idiomatik, Konnektoren, komplexe Satzgefüge und pragmatische Stil-Abwägungen.',
+  music: 'MUSIK-TIEFE: Funktions-/Stufentheorie, Stimmführung, Modulationen, Rhythmus-Komplexität und analytisches Hören.',
+  general: 'FACH-TIEFE: Theoretische Modelle, Methodik & Methodenkritik, Kausalmechanik, Trade-offs zwischen Ansätzen, Ausnahmen und Evidenzbewertung.',
+};
+
+function depthLessonRule(skill: Skill, stageIndex: number, lessonIndex: number): string {
+  const depth = skillDepth(skill, stageIndex);
+  const pace = paceOf(skill);
+  if (depth === 'advanced') {
+    const startLabel = skill.levels[effectiveStartLevel(skill)] ?? '';
+    const extra = pace === 'gentle' ? `\n${GENTLE_RULE}` : '';
+    return `HOHES EINSTIEGSNIVEAU („${startLabel || 'Fortgeschritten'}“):
+- Setze die Grundlagen sicher voraus – KEINE Erklärungen für Einsteiger!
+- Theorie-Häppchen: 3–4 substanzielle, gehaltvolle Abschnitte (je ca. 80–120 Wörter) zu komplexeren Theorien, Mechanismen, formalen Modellen, Trade-offs und Experten-Fallen („Viele denken X – tatsächlich greift hier Y, weil …“).
+- ${DOMAIN_DEPTH_HINT[skill.domain]}
+- AUFGABEN-NIVEAU: KEINE leichten "level": 1-Aufwärmfragen! Starte direkt auf "level": 2 und steigere auf "level": 3 (Bogen: 2 → 2 → 3 → 3 → 3).${extra}`;
+  }
+  if (depth === 'intermediate') {
+    const startLabel = skill.levels[effectiveStartLevel(skill)] ?? '';
+    const extra = pace === 'gentle' ? `\n${GENTLE_RULE}` : '';
+    return `FORTGESCHRITTENES EINSTIEGSNIVEAU („${startLabel || 'Aufbau'}“):
+- Setze Basisbegriffe und Grundprinzipien als bekannt voraus und gehe rasch in Zusammenhänge, Abgrenzungen und typische Stolperfallen (ca. 65–95 Wörter je Häppchen).
+- ${DOMAIN_DEPTH_HINT[skill.domain]}
+- AUFGABEN-NIVEAU: Starte direkt auf solidem Anwendungsniveau ("level": 2 → 2 → 2 → 3 → 3) ohne triviale Aufwärmfragen.${extra}`;
+  }
+  if (pace === 'fast') return FAST_RULE;
+  if (pace === 'gentle') return `${GENTLE_RULE}\n${beginnerRule(skill, stageIndex, lessonIndex)}`;
+  return beginnerRule(skill, stageIndex, lessonIndex);
 }
 
 /** With prior knowledge the lessons go faster: no basics, straight to the new part. */
@@ -419,7 +594,7 @@ function priorPace(skill: Skill): 'fast' | 'normal' {
   const pl = skill.plan.placement;
   const placed = !!pl && pl.progress.filter((x) => x.solved).length >= 3;
   const known = skill.stages.some((st) => st.lessons.some((l) => l.known));
-  return said || placed || known ? 'fast' : 'normal';
+  return (skill.startLevel ?? 0) > 0 || said || placed || known ? 'fast' : 'normal';
 }
 
 /** Whether a placement test is recommended based on the user's prior-knowledge answer. Pure – tested. */
@@ -678,21 +853,26 @@ MINI-SKILL-AUFGABEN (direkt anspruchsvoller starten):
 export function lessonPrompt(skill: Skill, stage: Stage, lesson: Lesson, count = skill.mini ? 4 : 5): Prompt {
   const all = skill.stages.flatMap((st) => st.lessons);
   const i = all.findIndex((l) => l.id === lesson.id);
-  const stageIndex = skill.stages.findIndex((st) => st.id === stage.id);
+  const stageIndex = Math.max(0, skill.stages.findIndex((st) => st.id === stage.id));
   const inStageIndex = Math.max(0, stage.lessons.findIndex((l) => l.id === lesson.id));
   const before = all.slice(0, Math.max(0, i)).map((l) => l.title);
   const variety = lessonVariety(skill, stageIndex, Math.max(0, i), inStageIndex);
+  const depth = skillDepth(skill, stageIndex);
   const taskArc = skill.mini
     ? 'starte nach der ausführlichen Theorie direkt mit echter Anwendung auf level 2 statt einer leichten Aufwärmfrage, danach weiter anwenden und Transfer auf level 3'
-    : 'gestuft: Aufgabe 1 = sicherer Einstieg direkt zum Erklärten, danach anwenden, am Ende Transfer';
+    : depth === 'advanced'
+      ? 'starte ohne leichte Aufwärmfrage direkt auf level 2 (Analyse / Anwendung in komplexem Kontext) und steigere auf level 3 (Transfer & Synthese)'
+      : depth === 'intermediate'
+        ? 'solider Einstieg direkt in der Anwendung auf level 2, danach vertiefen und Transfer auf level 3'
+        : 'gestuft: Aufgabe 1 = sicherer Einstieg direkt zum Erklärten, danach anwenden, am Ende Transfer';
   return {
-    system: `Du bist ein geduldiger Tutor. Du erstellst eine Lektion mit idealer Balance aus klarer Theorie und eigenem Tun: zuerst eine gut merkbare, bildhafte Erklärung (genug Substanz zum echten Verstehen, aber nie überladen), dann ein konkretes durchgespieltes Beispiel, dann ${count} Aufgaben, die man selbst löst (${taskArc}). ${kindRule(skill)}
+    system: `Du bist ein geduldiger Tutor. Du erstellst eine Lektion mit idealer Balance aus klarer Theorie und eigenem Tun: zuerst eine gut merkbare, bildhafte Erklärung (genug Substanz zum echten Verstehen, aber nie überladen), dann ein konkretes durchgespieltes Beispiel, dann ${count} Aufgaben, die man selbst löst (${taskArc}). ${kindRule(skill, depth)}
 ${BITE_RULE}
 ${BITE_DOMAIN_HINT[skill.domain]}
 ${skill.domain === 'language' ? LANGUAGE_PEDAGOGY_RULE + '\n' : ''}${variety.formatRule}
 ${variety.styleRule}
 ${variety.taskRule}
-${skill.mini ? miniLessonRule(variety.style) : paceOf(skill) === 'fast' ? FAST_RULE : paceOf(skill) === 'gentle' ? GENTLE_RULE + '\n' + beginnerRule(skill, stageIndex, i) : beginnerRule(skill, stageIndex, i)}
+${skill.mini ? miniLessonRule(variety.style) : depthLessonRule(skill, stageIndex, Math.max(0, i))}
 ${FIGURE_RULE}
 ${presetPromptHint(skill.domain, `${skill.title} ${stage.name} ${lesson.title} ${lesson.goal}`)}
 BOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} und gestalte die letzte Aufgabe als spannendes Synthese-Finale ("level": 3), das genau das Ziel aus "mission.goal" abschließt.
@@ -706,8 +886,10 @@ ${JSON_ONLY}`,
 }
 
 export function stageTestPrompt(skill: Skill, stage: Stage): Prompt {
+  const stageIndex = Math.max(0, skill.stages.findIndex((st) => st.id === stage.id));
+  const depth = skillDepth(skill, stageIndex);
   return {
-    system: `Du erstellst einen Stufentest: gemischte, praxisnahe Transfer-Aufgaben quer durch alle Lektionen dieser Stufe, sodass man zeigt, dass man die Stufe wirklich anwenden kann. ${kindRule(skill)}
+    system: `Du erstellst einen Stufentest: gemischte, praxisnahe Transfer-Aufgaben quer durch alle Lektionen dieser Stufe, sodass man zeigt, dass man die Stufe wirklich anwenden kann. ${kindRule(skill, depth)}
 Mische in den 8 Aufgaben mindestens 5 verschiedene Formate (z. B. "scenario", "spotError", "order", "case"/"explain", "cloze"/"calc"/"code") mit jeweils frischem Praxis-Kontext statt trockenem Abfragen. Keine Erklärung nötig ("intro" 1 Satz, kein "example"). 8 Aufgaben. ${JSON_ONLY}`,
     user: `${context(skill)}\n\nSTUFE: ${stage.name} – ${stage.goal}\nLektionen: ${stage.lessons.map((l) => `${l.title} (${l.goal})`).join('; ')}`,
     maxTokens: 9000,
@@ -716,9 +898,10 @@ Mische in den 8 Aufgaben mindestens 5 verschiedene Formate (z. B. "scenario", "s
 }
 
 export function reviewPrompt(skill: Skill, focus?: Lesson[], count?: number): Prompt {
+  const depth = skillDepth(skill);
   if (focus?.length)
     return {
-      system: `Du erstellst ein Schwachstellen-Training: Aufgaben nur zu den Themen, bei denen die Person noch unsicher ist. Beginne mit einer etwas leichteren Aufgabe, steigere dann, und wähle für jedes Thema einen ANDEREN Blickwinkel & Aufgabentyp ("spotError", "scenario", "order", "cloze", "explain" …), damit sich nichts wiederholt. ${kindRule(skill)}
+      system: `Du erstellst ein Schwachstellen-Training: Aufgaben nur zu den Themen, bei denen die Person noch unsicher ist. Beginne mit einer ${depth === 'advanced' ? 'anspruchsvollen Anwendungsaufgabe' : 'etwas leichteren Aufgabe'}, steigere dann, und wähle für jedes Thema einen ANDEREN Blickwinkel & Aufgabentyp ("spotError", "scenario", "order", "cloze", "explain" …), damit sich nichts wiederholt. ${kindRule(skill, depth)}
 Kein "example". ${count ?? 6} Aufgaben. ${JSON_ONLY}`,
       user: `${context(skill)}
 
@@ -728,7 +911,7 @@ UNSICHERE THEMEN: ${focus.map((l) => `${l.title} (${l.goal})`).join('; ')}`,
     };
   const done = skill.stages.flatMap((st) => st.lessons).filter(lessonDone);
   return {
-    system: `Du erstellst eine gemischte Wiederholung: frische Aufgaben quer durch bereits gelernte Lektionen in neuen Mini-Szenarien und mindestens 4–5 unterschiedlichen Aufgabentypen, damit nichts vergessen wird (verteiltes Üben). ${kindRule(skill)}
+    system: `Du erstellst eine gemischte Wiederholung: frische Aufgaben quer durch bereits gelernte Lektionen in neuen Mini-Szenarien und mindestens 4–5 unterschiedlichen Aufgabentypen, damit nichts vergessen wird (verteiltes Üben). ${kindRule(skill, depth)}
 Kein "example". ${count ?? 8} Aufgaben. ${JSON_ONLY}`,
     user: `${context(skill)}\n\nGELERNTE LEKTIONEN: ${done.map((l) => `${l.title} (${l.goal})`).join('; ')}`,
     maxTokens: 9000,
@@ -785,8 +968,16 @@ export function reachedStage(skill: Skill): number {
 // ---------- mini project per stage ----------
 export function projectPrompt(skill: Skill, stage: Stage): Prompt {
   const code = skill.domain === 'java';
+  const stageIndex = Math.max(0, skill.stages.findIndex((st) => st.id === stage.id));
+  const depth = skillDepth(skill, stageIndex);
+  const depthNote =
+    depth === 'advanced'
+      ? ' Anspruchsniveau: hoch – wähle ein anspruchsvolles, realistisches Projekt mit echten Architekturentscheidungen/Grenzfällen statt einer Anfängerübung.'
+      : depth === 'intermediate'
+        ? ' Anspruchsniveau: fortgeschritten – setze Grundlagen voraus und prüfe echte Zusammenhänge.'
+        : '';
   return {
-    system: `Du entwirfst ein kleines Praxisprojekt zum Abschluss einer Lernstufe: Die Person wendet alles an, was sie in dieser Stufe gelernt hat – an einer echten, kleinen Aufgabe (30–60 Minuten). ${LANG_RULE}
+    system: `Du entwirfst ein kleines Praxisprojekt zum Abschluss einer Lernstufe: Die Person wendet alles an, was sie in dieser Stufe gelernt hat – an einer echten, kleinen Aufgabe (30–60 Minuten).${depthNote} ${LANG_RULE}
 Beispiele: ein kurzes Programm, ein Brief oder Dialog in der Fremdsprache, eine kleine Datenanalyse, ein Gutachten zu einem Mini-Fall, eine kleine Komposition.
 "brief": 3–5 Sätze, worum es geht und was am Ende herauskommt. "steps": 3–6 konkrete Schritte. "deliverable": "${code ? 'code' : 'text'}". "rubric": 3–5 Kriterien mit Punkten (zusammen 10). "solution": eine gute Musterlösung (nur für die Bewertung).${code ? ' "starter": Startcode (Java, class Solution mit main).' : ''}
 Format: {"title":"…","brief":"…","steps":["…"],"deliverable":"${code ? 'code' : 'text'}","rubric":[{"criterion":"…","points":3}],"solution":"…"${code ? ',"starter":"…"' : ''}}

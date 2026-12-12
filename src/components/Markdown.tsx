@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { repairMath, splitMath } from '../lib/emphasis';
 import { splitGlossaryRuns } from '../lib/glossary';
 import { matchCalloutLine, type CalloutKind } from '../lib/storyExplain';
-import { MathSpan } from './CardContent';
+import { MathSpan, RichCodeBlock } from './CardContent';
 
 function TermTip({ term, def }: { term: string; def: string }) {
   const [open, setOpen] = useState(false);
@@ -104,7 +104,7 @@ export function Markdown({ text }: { text: string }) {
   const st: { list: { ordered: boolean; items: string[] } | null } = { list: null };
   let para: string[] = [];
   let mathBlock: { end: string; lines: string[] } | null = null;
-  let codeBlock: string[] | null = null;
+  let codeBlock: { lang: string; lines: string[] } | null = null;
   const flushPara = () => {
     if (para.length) {
       const k = `p${blocks.length}`;
@@ -125,21 +125,17 @@ export function Markdown({ text }: { text: string }) {
     const trimmed = line.trim();
     if (codeBlock) {
       if (trimmed.startsWith('```')) {
-        blocks.push(
-          <pre key={`cb${blocks.length}`} className="code">
-            <code>{codeBlock.join('\n')}</code>
-          </pre>,
-        );
+        blocks.push(<RichCodeBlock key={`cb${blocks.length}`} code={codeBlock.lines.join('\n')} lang={codeBlock.lang || undefined} />);
         codeBlock = null;
       } else {
-        codeBlock.push(line);
+        codeBlock.lines.push(line);
       }
       continue;
     }
     if (trimmed.startsWith('```')) {
       flushPara();
       flushList();
-      codeBlock = [];
+      codeBlock = { lang: trimmed.slice(3).trim(), lines: [] };
       continue;
     }
     if (mathBlock) {
@@ -216,11 +212,7 @@ export function Markdown({ text }: { text: string }) {
     }
   }
   if (codeBlock) {
-    blocks.push(
-      <pre key={`cb${blocks.length}`} className="code">
-        <code>{codeBlock.join('\n')}</code>
-      </pre>,
-    );
+    blocks.push(<RichCodeBlock key={`cb${blocks.length}`} code={codeBlock.lines.join('\n')} lang={codeBlock.lang || undefined} />);
   }
   if (mathBlock) {
     const k = `mb${blocks.length}`;

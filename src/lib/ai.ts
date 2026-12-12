@@ -141,25 +141,36 @@ export const aiReady = (s: Snap = getState(), purpose: Purpose = 'gen') => {
   return !!c.key || c.provider === 'custom' || c.provider === 'local';
 };
 export const hasKey = (purpose: Purpose = 'gen') => aiReady(getState(), purpose);
-type Opts = { system?: string; maxTokens?: number; json?: boolean; signal?: AbortSignal; purpose?: Purpose };
+type Opts = {
+  system?: string;
+  maxTokens?: number;
+  json?: boolean;
+  signal?: AbortSignal;
+  purpose?: Purpose;
+  onStatus?: (msg: string) => void;
+  timeoutMs?: number;
+};
 
-async function fail(res: Response): Promise<never> {
-  let msg = `${res.status} ${res.statusText}`;
+function failBody(status: number, statusText: string, raw: string): never {
+  let msg = `${status} ${statusText}`;
   try {
-    const j = await res.json();
+    const j = JSON.parse(raw);
     msg = j?.error?.message || j?.error?.type || j?.message || msg;
   } catch {
-    /* keep status */
+    if (raw.trim() && raw.trim().length < 240) msg = `${msg} (${raw.trim()})`;
   }
-  if (res.status === 401 || res.status === 403) msg = `Der API-Key wurde abgelehnt (${msg}).`;
-  if (res.status === 429)
-    msg = `Zu viele Anfragen oder kein Guthaben beim Anbieter (${msg}).`;
+  if (status === 401 || status === 403) msg = `Der API-Key wurde abgelehnt (${msg}).`;
+  if (status === 429) msg = `Zu viele Anfragen oder kein Guthaben beim Anbieter (${msg}).`;
   throw new AiError(msg);
+}
+
+async function fail(res: Response): Promise<never> {
+  failBody(res.status, res.statusText, await res.text().catch(() => ''));
 }
 
 /**
  * Sends a conversation and returns the reply text. Empty or garbled replies (some models return only their
- * hidden "thinking" or word salad when overloaded) are retried twice before a clear error is shown.
+ * hidden "thinking" or word salad when overloaded) are retried once before a clear error is shown.
  */
 export async function complete(messages: ChatMsg[], opts: Opts = {}): Promise<string> {
   return (await completeInfo(messages, opts)).text;
@@ -171,8 +182,9 @@ export async function completeInfo(messages: ChatMsg[], opts: Opts = {}): Promis
   const purpose = opts.purpose ?? 'gen';
   const cfg = aiConfig(purpose);
   const st = getState().data.settings;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     const r = await completeOnce(messages, { ...opts, ...(room ? { maxTokens: room } : {}) });
+    if (opts.signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
     const text = cleanReply(r.text);
     if (text && !looksBroken(text, messages, opts.system)) {
       const inChars = (opts.system?.length ?? 0) + messages.reduce((a, m) => a + m.content.length, 0);
@@ -187,10 +199,13 @@ export async function completeInfo(messages: ChatMsg[], opts: Opts = {}): Promis
       });
       return { text, cut: r.cut };
     }
-    if (opts.signal?.aborted) break;
-    // nothing written but stopped at the limit: thinking models used the room for thinking – give them more
-    if (!text && r.cut && room) room = Math.min(64000, room * 2);
-    await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+    if (opts.signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+    if (attempt === 0) {
+      opts.onStatus?.('Antwort war unvollständig – neuer Versuch (2/2) …');
+      // nothing written but stopped at the limit: thinking models used the room for thinking – give them more
+      if (!text && r.cut && room) room = Math.min(64000, room * 2);
+      await new Promise((r) => setTimeout(r, 600));
+    }
   }
   throw new AiError('Die KI hat keine brauchbare Antwort geliefert. Bitte versuch es nochmal – oder wähle in den Einstellungen ein anderes Modell.');
 }
@@ -370,42 +385,220 @@ export function wasCut(kind: ApiKind, j: unknown): boolean {
   return o.choices?.[0]?.finish_reason === 'length';
 }
 
+/** Parses an OpenAI-compatible Server-Sent Events stream into assembled text + length-cut flag. */
+export function parseOpenAiSse(raw: string): { text: string; cut: boolean } {
+  const parts: string[] = [];
+  let finishReason = '';
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) continue;
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === '[DONE]') continue;
+    let j: Record<string, any>;
+    try {
+      j = JSON.parse(payload) as Record<string, any>;
+    } catch {
+      continue;
+    }
+    if (j?.error) {
+      throw new AiError(j.error?.message || j.error?.type || (typeof j.error === 'string' ? j.error : 'KI-Fehler im Stream'));
+    }
+    const ch = j?.choices?.[0];
+    const delta = ch?.delta?.content ?? ch?.message?.content;
+    if (typeof delta === 'string') parts.push(delta);
+    else if (Array.isArray(delta)) parts.push(delta.map((c: { text?: string }) => c?.text ?? '').join(''));
+    if (ch?.finish_reason) finishReason = String(ch.finish_reason);
+  }
+  return { text: parts.join(''), cut: finishReason === 'length' };
+}
+
+async function readOpenAiResponse(res: Response): Promise<{ text: string; cut: boolean }> {
+  const raw = await res.text();
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/event-stream') || /^(?::|event:|id:|retry:|data:)/i.test(raw.trimStart())) {
+    return parseOpenAiSse(raw);
+  }
+  const j = JSON.parse(raw) as Record<string, any>;
+  if (j?.error) throw new AiError(j.error?.message || j.error?.type || 'KI-Fehler');
+  const content = j.choices?.[0]?.message?.content;
+  const text = Array.isArray(content) ? content.map((c: { text?: string }) => c?.text ?? '').join('') : String(content ?? '');
+  return { text, cut: wasCut('openai', j) };
+}
+
+/** Parses server context-limit errors (llama.cpp, LM Studio, Ollama, OpenAI, vLLM). Pure – tested. */
+export function parseContextLimitError(raw: string): { requestTokens: number; contextSize: number } | null {
+  const m1 = /request\s*\(\s*(\d+)\s*tokens?\s*\)\s*exceeds\s+the\s+available\s+context\s+size\s*\(\s*(\d+)\s*tokens?\s*\)/i.exec(raw);
+  if (m1) return { requestTokens: Number(m1[1]), contextSize: Number(m1[2]) };
+  const m2 = /maximum\s+context\s+length\s+is\s+(\d+)\s*tokens?[\s\S]{0,120}?(?:resulted\s+in|requested)\s+(\d+)\s*tokens?/i.exec(raw);
+  if (m2) return { requestTokens: Number(m2[2]), contextSize: Number(m2[1]) };
+  return null;
+}
+
+/** Fits system prompt, messages, and output token budget into a known context window. Pure – tested. */
+export function fitMessagesToContext(
+  system: string | undefined,
+  messages: ChatMsg[],
+  maxTokens: number,
+  contextSize: number,
+  knownRequestTokens?: number,
+): { system?: string; messages: ChatMsg[]; maxTokens: number; trimmed: boolean } {
+  const ctx = Math.max(2048, Math.floor(contextSize));
+  const reserveOut = ctx <= 4096 ? Math.max(1024, Math.floor(ctx * 0.3)) : Math.min(4096, Math.max(1536, Math.floor(ctx * 0.3)));
+  const targetPromptTokens = Math.max(1024, ctx - reserveOut - 128);
+  const totalChars = (system?.length ?? 0) + messages.reduce((n, m) => n + m.content.length, 0);
+  const charsPerToken = knownRequestTokens && knownRequestTokens > 0 ? Math.max(1.8, Math.min(4.5, totalChars / knownRequestTokens)) : 3.0;
+  const estTokens = knownRequestTokens && knownRequestTokens > 0 ? knownRequestTokens : Math.ceil(totalChars / charsPerToken);
+
+  if (estTokens <= targetPromptTokens) {
+    const clampedMax = Math.min(maxTokens, Math.max(1024, ctx - estTokens - 128));
+    return { system, messages, maxTokens: clampedMax, trimmed: false };
+  }
+
+  let charsToCut = Math.ceil((estTokens - targetPromptTokens) * charsPerToken * 1.15);
+  const nextMessages = messages.map((m) => ({ ...m }));
+  const order = nextMessages.map((m, i) => ({ i, len: m.content.length })).sort((a, b) => b.len - a.len);
+  for (const { i } of order) {
+    if (charsToCut <= 0) break;
+    const content = nextMessages[i].content;
+    if (content.length <= 600) continue;
+    const canDrop = content.length - 600;
+    const drop = Math.min(canDrop, charsToCut);
+    const trimmed = spreadClip(content, content.length - drop);
+    nextMessages[i].content = trimmed;
+    charsToCut -= content.length - trimmed.length;
+  }
+
+  let nextSystem = system;
+  if (charsToCut > 0 && nextSystem && nextSystem.length > 1800) {
+    const keepSys = Math.max(1800, nextSystem.length - charsToCut);
+    nextSystem = spreadClip(nextSystem, keepSys);
+  }
+
+  return { system: nextSystem, messages: nextMessages, maxTokens: Math.min(maxTokens, reserveOut), trimmed: true };
+}
+
+async function postOpenAi(
+  url: string,
+  headers: Record<string, string>,
+  bodyObj: Record<string, unknown>,
+  signal: AbortSignal,
+  timeoutMs: number,
+  onContextOverflow?: (info: { requestTokens: number; contextSize: number }) => Record<string, unknown> | null,
+): Promise<{ text: string; cut: boolean }> {
+  const execute = async (payload: Record<string, unknown>): Promise<{ ok: true; res: Response } | { ok: false; status: number; statusText: string; errText: string }> => {
+    const send = (stream: boolean) =>
+      netFetch(url, {
+        method: 'POST',
+        signal,
+        timeoutMs,
+        headers,
+        body: JSON.stringify({ ...payload, stream }),
+      });
+    let res = await send(true);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      if ((res.status === 400 || res.status === 422) && /stream/i.test(errText)) {
+        res = await send(false);
+        if (!res.ok) return { ok: false, status: res.status, statusText: res.statusText, errText: await res.text().catch(() => '') };
+        return { ok: true, res };
+      }
+      return { ok: false, status: res.status, statusText: res.statusText, errText };
+    }
+    return { ok: true, res };
+  };
+
+  let out = await execute(bodyObj);
+  if (!out.ok && (out.status === 400 || out.status === 413 || out.status === 422)) {
+    const ctxErr = parseContextLimitError(out.errText);
+    if (ctxErr) {
+      const shrunk = onContextOverflow?.(ctxErr);
+      if (shrunk) {
+        out = await execute(shrunk);
+        if (!out.ok) {
+          const retryCtx = parseContextLimitError(out.errText);
+          if (retryCtx) {
+            throw new AiError(
+              `Das Kontextfenster des Modells (${retryCtx.contextSize} Tokens) ist zu klein für diese Anfrage (${retryCtx.requestTokens} Tokens). Erhöhe das Kontextfenster beim Server (z. B. 16384+) oder nutze weniger Material.`,
+            );
+          }
+          failBody(out.status, out.statusText, out.errText);
+        }
+      } else {
+        throw new AiError(
+          `Das Kontextfenster des Modells (${ctxErr.contextSize} Tokens) ist zu klein für diese Anfrage (${ctxErr.requestTokens} Tokens). Erhöhe das Kontextfenster beim Server (z. B. 16384+) oder nutze weniger Material.`,
+        );
+      }
+    }
+  }
+  if (!out.ok) failBody(out.status, out.statusText, out.errText);
+  return readOpenAiResponse(out.res);
+}
+
+function withTimeoutSignal(external?: AbortSignal, timeoutMs = 180_000) {
+  const ac = new AbortController();
+  let timedOut = false;
+  const onExt = () => ac.abort();
+  if (external?.aborted) ac.abort();
+  else external?.addEventListener('abort', onExt, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ac.abort();
+  }, timeoutMs);
+  return {
+    signal: ac.signal,
+    isTimedOut: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timer);
+      external?.removeEventListener('abort', onExt);
+    },
+  };
+}
+
 async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ text: string; cut: boolean }> {
   const purpose = opts.purpose ?? 'gen';
   const cfg = aiConfig(purpose);
   if (!cfg.key && cfg.provider !== 'custom' && cfg.provider !== 'local') throw new AiError('Kein API-Key hinterlegt. Trage ihn in den Einstellungen ein.');
   const maxTokens = opts.maxTokens ?? 4000;
+  const timeoutMs = opts.timeoutMs ?? (cfg.provider === 'local' ? 300_000 : 180_000);
+  const tSig = withTimeoutSignal(opts.signal, timeoutMs);
   try {
     if (cfg.provider === 'local') {
       const ready = await localAiEnsureReady(cfg.model);
-      const res = await netFetch(`${ready.baseUrl}/chat/completions`, {
-        method: 'POST',
-        signal: opts.signal,
-        headers: {
+      const ctxSize = ready.ctxSize ?? 16384;
+      const fitted = fitMessagesToContext(opts.system, messages, maxTokens, ctxSize);
+      if (fitted.trimmed) opts.onStatus?.('Material an lokales Kontextfenster angepasst …');
+      const buildLocalBody = (sys: string | undefined, msgs: ChatMsg[], limit: number): Record<string, unknown> => ({
+        model: ready.modelId,
+        messages: [
+          ...(sys ? [{ role: 'system', content: systemFor('openai', ready.modelId, sys) }] : []),
+          ...providerMessages('openai', msgs),
+        ],
+        max_tokens: limit,
+        temperature: opts.json ? 0.3 : 0.6,
+        ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+      });
+      return await postOpenAi(
+        `${ready.baseUrl}/chat/completions`,
+        {
           'content-type': 'application/json',
           authorization: `Bearer ${ready.token}`,
         },
-        body: JSON.stringify({
-          model: ready.modelId,
-          messages: [
-            ...(opts.system ? [{ role: 'system', content: systemFor('openai', ready.modelId, opts.system) }] : []),
-            ...providerMessages('openai', messages),
-          ],
-          max_tokens: maxTokens,
-          temperature: opts.json ? 0.3 : 0.6,
-          ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
-        }),
-      });
-      if (!res.ok) await fail(res);
-      const j = await res.json();
-      const content = j.choices?.[0]?.message?.content;
-      const text = Array.isArray(content) ? content.map((c: { text?: string }) => c?.text ?? '').join('') : String(content ?? '');
-      return { text, cut: wasCut('openai', j) };
+        buildLocalBody(fitted.system, fitted.messages, fitted.maxTokens),
+        tSig.signal,
+        timeoutMs,
+        (info) => {
+          const shrunk = fitMessagesToContext(fitted.system, fitted.messages, fitted.maxTokens, info.contextSize, info.requestTokens);
+          if (!shrunk.trimmed && shrunk.maxTokens >= fitted.maxTokens) return null;
+          opts.onStatus?.(`Kontextfenster (${info.contextSize} Tokens) erreicht – kürze Anfrage automatisch …`);
+          return buildLocalBody(shrunk.system, shrunk.messages, shrunk.maxTokens);
+        },
+      );
     }
     if (cfg.provider === 'anthropic') {
       const res = await netFetch(`${cfg.baseUrl}/messages`, {
         method: 'POST',
-        signal: opts.signal,
+        signal: tSig.signal,
+        timeoutMs,
         headers: {
           'content-type': 'application/json',
           'x-api-key': cfg.key,
@@ -421,7 +614,8 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
     if (cfg.provider === 'gemini') {
       const res = await netFetch(`${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
         method: 'POST',
-        signal: opts.signal,
+        signal: tSig.signal,
+        timeoutMs,
         headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
         body: JSON.stringify({
           systemInstruction: opts.system ? { parts: [{ text: opts.system }] } : undefined,
@@ -433,33 +627,50 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
       const j = await res.json();
       return { text: (j.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || '').join(''), cut: wasCut('gemini', j) };
     }
-    // OpenAI and OpenAI-compatible servers
+    // OpenAI and OpenAI-compatible servers (streamed to prevent proxy idle drops on long generations)
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (cfg.key) headers.authorization = `Bearer ${cfg.key}`;
     if (cfg.provider === 'openrouter') headers['X-Title'] = 'Merkora';
-    const res = await netFetch(`${cfg.baseUrl}/chat/completions`, {
-      method: 'POST',
-      signal: opts.signal,
-      headers,
-      body: JSON.stringify({
+    const buildOpenAiBody = (sys: string | undefined, msgs: ChatMsg[], limit: number, cap = false): Record<string, unknown> => {
+      const ts = tokenSettings(cfg.provider, cfg.model, limit);
+      if (cap) {
+        if (typeof ts.max_tokens === 'number') ts.max_tokens = Math.min(ts.max_tokens, limit);
+        if (typeof ts.max_completion_tokens === 'number') ts.max_completion_tokens = Math.min(ts.max_completion_tokens, limit);
+      }
+      return {
         model: cfg.model,
-        messages: [...(opts.system ? [{ role: 'system', content: systemFor(cfg.provider === 'openrouter' ? 'openrouter' : 'openai', cfg.model, opts.system) }] : []), ...providerMessages('openai', messages)],
-        ...tokenSettings(cfg.provider, cfg.model, maxTokens),
+        messages: [
+          ...(sys ? [{ role: 'system', content: systemFor(cfg.provider === 'openrouter' ? 'openrouter' : 'openai', cfg.model, sys) }] : []),
+          ...providerMessages('openai', msgs),
+        ],
+        ...ts,
         ...(opts.json && cfg.provider === 'openai' ? { response_format: { type: 'json_object' } } : {}),
-      }),
-    });
-    if (!res.ok) await fail(res);
-    const j = await res.json();
-    const content = j.choices?.[0]?.message?.content;
-    // some servers answer with parts instead of plain text
-    const text = Array.isArray(content) ? content.map((c: { text?: string }) => c?.text ?? '').join('') : String(content ?? '');
-    return { text, cut: wasCut('openai', j) };
+      };
+    };
+    return await postOpenAi(
+      `${cfg.baseUrl}/chat/completions`,
+      headers,
+      buildOpenAiBody(opts.system, messages, maxTokens),
+      tSig.signal,
+      timeoutMs,
+      (info) => {
+        const shrunk = fitMessagesToContext(opts.system, messages, maxTokens, info.contextSize, info.requestTokens);
+        if (!shrunk.trimmed && shrunk.maxTokens >= maxTokens) return null;
+        opts.onStatus?.(`Kontextfenster (${info.contextSize} Tokens) erreicht – kürze Anfrage automatisch …`);
+        return buildOpenAiBody(shrunk.system, shrunk.messages, shrunk.maxTokens, true);
+      },
+    );
   } catch (e) {
+    if (tSig.isTimedOut()) {
+      throw new AiError('Zeitüberschreitung: Der KI-Anbieter hat zu lange nicht geantwortet. Bitte versuche es noch einmal oder wähle ein schnelleres Modell.');
+    }
     if (e instanceof AiError) throw e;
-    if ((e as Error).name === 'AbortError') throw e;
+    if ((e as Error).name === 'AbortError' || opts.signal?.aborted) throw e;
     throw new AiError(
       `Keine Verbindung zum KI-Anbieter (${(e as Error).message}). Prüfe Internet und Adresse.`,
     );
+  } finally {
+    tSig.cleanup();
   }
 }
 
@@ -488,18 +699,27 @@ export function parseJsonInfo<T>(text: string, key?: string): { value: T; cut: b
   throw new AiFormatError('Die Antwort der KI war nicht im erwarteten Format. Bitte versuche es noch einmal.');
 }
 
-export async function completeJson<T>(system: string, user: string, maxTokens = 6000, purpose: Purpose = 'gen'): Promise<T> {
-  const ask = (tokens: number, extra = '') =>
+export async function completeJson<T>(
+  system: string,
+  user: string,
+  maxTokens = 6000,
+  purpose: Purpose = 'gen',
+  extra?: { signal?: AbortSignal; onStatus?: (msg: string) => void },
+): Promise<T> {
+  const ask = (tokens: number, suffix = '') =>
     complete([{ role: 'user', content: user }], {
       purpose,
-      system: system + '\nAntworte ausschließlich mit gültigem JSON, ohne Erklärtext und ohne Markdown-Codeblock.' + extra,
+      system: system + '\nAntworte ausschließlich mit gültigem JSON, ohne Erklärtext und ohne Markdown-Codeblock.' + suffix,
       json: true,
       maxTokens: tokens,
+      signal: extra?.signal,
+      onStatus: extra?.onStatus,
     });
   try {
     return parseJson<T>(await ask(maxTokens));
   } catch (e) {
-    if (!(e instanceof AiFormatError)) throw e;
+    if (!(e instanceof AiFormatError) || extra?.signal?.aborted) throw e;
+    extra?.onStatus?.('Antwort wird neu angefordert (Format-Korrektur) …');
     // one more try with more room and a clear reminder
     return parseJson<T>(await ask(Math.round(maxTokens * 1.5), '\nWICHTIG: Deine letzte Antwort war kein vollständiges, gültiges JSON. Antworte jetzt nur mit dem JSON-Objekt; halte die Antworttexte kürzer, damit es vollständig ist (Grafiken behalten).'));
   }
@@ -1011,23 +1231,23 @@ export async function tutorReply(deckName: string, material: string, history: Ch
 }
 
 /**
- * Streams Tutor Pip's reply word-by-word via SSE (`fetch`), automatically falling back to `tutorReply`
- * when the provider / Tauri sandbox does not stream directly.
+ * Streams a chat reply word-by-word via SSE (`fetch`), automatically falling back to `complete`
+ * (`purpose: 'chat'`) when the provider, local daemon, or Tauri sandbox does not stream directly.
  */
-export async function streamTutorReply(
-  deckName: string,
-  material: string,
+export async function streamSystemChat(
+  system: string,
   history: ChatMsg[],
   onDelta: (partial: string) => void,
   signal?: AbortSignal,
+  maxTokens = 2000,
 ): Promise<string> {
   const cfg = aiConfig('chat');
-  const system = `Du bist „Pip“, ein freundlicher KI-Lerntutor. Der Lernende arbeitet am Deck „${deckName}“. Nutze das folgende Material als Grundlage, sag ehrlich, wenn etwas nicht darin steht. Antworte kurz und hilfreich, Markdown erlaubt. ${LANG_RULE}\n\n${material}`;
   const msgs = chatWindow(history);
   const canTryStream =
     typeof fetch !== 'undefined' &&
     typeof ReadableStream !== 'undefined' &&
-    cfg.provider !== 'anthropic'; // Anthropic direct CORS works via netFetch fallback smoothly
+    cfg.provider !== 'anthropic' &&
+    cfg.provider !== 'local';
 
   if (canTryStream) {
     try {
@@ -1040,7 +1260,7 @@ export async function streamTutorReply(
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
             contents: providerMessages('gemini', msgs),
-            generationConfig: tokenSettings('gemini', cfg.model, 2000),
+            generationConfig: tokenSettings('gemini', cfg.model, maxTokens),
           }),
         });
       } else {
@@ -1058,7 +1278,7 @@ export async function streamTutorReply(
               { role: 'system', content: systemFor(cfg.provider === 'openrouter' ? 'openrouter' : 'openai', cfg.model, system) },
               ...providerMessages('openai', msgs),
             ],
-            ...tokenSettings(cfg.provider, cfg.model, 2000),
+            ...tokenSettings(cfg.provider, cfg.model, maxTokens),
           }),
         });
       }
@@ -1119,9 +1339,23 @@ export async function streamTutorReply(
       /* fallback cleanly to buffered netFetch below */
     }
   }
-  const full = await tutorReply(deckName, material, history, signal);
+  const full = await complete(msgs, { system, maxTokens, purpose: 'chat', signal });
   onDelta(full);
   return full;
+}
+
+/**
+ * Streams Tutor Pip's reply for a flashcard deck, automatically falling back to `tutorReply`.
+ */
+export async function streamTutorReply(
+  deckName: string,
+  material: string,
+  history: ChatMsg[],
+  onDelta: (partial: string) => void,
+  signal?: AbortSignal,
+): Promise<string> {
+  const system = `Du bist „Pip“, ein freundlicher KI-Lerntutor. Der Lernende arbeitet am Deck „${deckName}“. Nutze das folgende Material als Grundlage, sag ehrlich, wenn etwas nicht darin steht. Antworte kurz und hilfreich, Markdown erlaubt. ${LANG_RULE}\n\n${material}`;
+  return streamSystemChat(system, history, onDelta, signal, 2000);
 }
 
 /** Transcribes a lecture audio file using the OpenAI Whisper `/audio/transcriptions` endpoint. */

@@ -1025,6 +1025,99 @@ html.phone .files-chip {
 pre.code { margin: 8px 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); font-size: 13px; line-height: 1.5; overflow-x: auto; white-space: pre; text-align: left; }
 .card-content code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.9em; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--surface-2) 88%, var(--ink) 12%); border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); }
 .card-content pre.code code { padding: 0; border: 0; background: none; font-size: inherit; }
+.rich-code {
+  margin: 10px 0;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  overflow: hidden;
+  font-weight: 400;
+  white-space: normal;
+  text-align: left;
+}
+:root[data-theme='dark'] .rich-code {
+  background: #0c1118;
+  border-color: color-mix(in srgb, var(--line-strong) 85%, #334155);
+  color: #e6edf3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .rich-code {
+    background: #0c1118;
+    border-color: color-mix(in srgb, var(--line-strong) 85%, #334155);
+    color: #e6edf3;
+  }
+}
+.rich-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 70%, var(--bg));
+}
+:root[data-theme='dark'] .rich-code-head {
+  background: #111822;
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .rich-code-head {
+    background: #111822;
+    border-bottom-color: rgba(148, 163, 184, 0.16);
+  }
+}
+.rich-code-lang {
+  font: 600 11px/1.2 ui-monospace, 'Cascadia Code', Consolas, monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rich-code-body {
+  display: grid;
+  grid-template-columns: 1fr;
+  overflow-x: auto;
+}
+.rich-code-body.has-gutter {
+  grid-template-columns: auto 1fr;
+}
+.rich-code-gutter {
+  display: flex;
+  flex-direction: column;
+  padding: 11px 10px 11px 12px;
+  font: 13px/1.6 ui-monospace, 'Cascadia Code', Consolas, monospace;
+  text-align: right;
+  color: var(--muted);
+  opacity: 0.72;
+  border-right: 1px solid var(--line);
+  user-select: none;
+}
+:root[data-theme='dark'] .rich-code-gutter {
+  color: #64748b;
+  opacity: 1;
+  border-right-color: rgba(148, 163, 184, 0.16);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .rich-code-gutter {
+    color: #64748b;
+    opacity: 1;
+    border-right-color: rgba(148, 163, 184, 0.16);
+  }
+}
+.rich-code-pre {
+  margin: 0;
+  padding: 11px 14px;
+  font: 13px/1.6 ui-monospace, 'Cascadia Code', Consolas, monospace;
+  white-space: pre;
+  tab-size: 4;
+  overflow: visible;
+}
+.card-content .rich-code code, .md .rich-code code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+}
 .card-content strong { font-weight: 650; color: var(--ink); }
 .code-output { display: grid; gap: 4px; }
 .code-output pre { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); white-space: pre-wrap; font-size: 13px; }

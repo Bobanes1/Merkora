@@ -11,7 +11,19 @@ const clock = (s: number) => (s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 
  * While the AI works: what Pip is doing right now (steps), ambient underwater bubbles,
  * a realistic progress bar, and calm rotating learning tips so waiting feels short and useful.
  */
-export function AiProgress({ kind, text, since }: { kind: AiKind; text: string; since?: number }) {
+export function AiProgress({
+  kind,
+  text,
+  since,
+  note,
+  onCancel,
+}: {
+  kind: AiKind;
+  text: string;
+  since?: number;
+  note?: string;
+  onCancel?: () => void;
+}) {
   const [start] = useState(() => since ?? Date.now());
   const [now, setNow] = useState(Date.now());
   const [tipIdx, setTipIdx] = useState(() => pickTipIndex((since ?? Date.now()) / 1000));
@@ -73,9 +85,13 @@ export function AiProgress({ kind, text, since }: { kind: AiKind; text: string; 
       </span>
       <div className="ai-meta-row">
         <span className="ai-time-pill">{clock(elapsed)}</span>
-        <small className="muted">
-          {long ? 'heute dauert es etwas länger – Pip ist noch dran' : `meist ca. ${clock(typical)}`}
-        </small>
+        {note ? (
+          <span className="ai-retry-note">{note}</span>
+        ) : (
+          <small className="muted">
+            {long ? 'heute dauert es etwas länger – Pip ist noch dran' : `meist ca. ${clock(typical)}`}
+          </small>
+        )}
       </div>
       <div className="ai-tip-box">
         <div className="ai-tip-head">
@@ -92,6 +108,13 @@ export function AiProgress({ kind, text, since }: { kind: AiKind; text: string; 
         <p>{tip.text}</p>
       </div>
       <small className="muted ai-hint">Du kannst währenddessen woanders hin – Pip arbeitet im Hintergrund weiter.</small>
+      {onCancel && (
+        <div className="ai-actions">
+          <button type="button" className="btn ghost sm" onClick={onCancel}>
+            Abbrechen
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -60,6 +60,7 @@ pub struct LocalAiReady {
     pub token: String,
     pub model_id: String,
     pub backend: String,
+    pub ctx_size: u32,
 }
 
 struct CuratedModel {
@@ -355,6 +356,7 @@ struct DaemonState {
     token: String,
     model_id: String,
     backend: String,
+    ctx_size: u32,
     last_used: std::time::Instant,
 }
 
@@ -933,8 +935,18 @@ pub fn shutdown() {
     }
 }
 
+fn ctx_candidates(ram_gb: u32) -> Vec<u32> {
+    if ram_gb >= 16 {
+        vec![32768, 24576, 16384, 8192]
+    } else if ram_gb >= 10 {
+        vec![24576, 16384, 8192]
+    } else {
+        vec![16384, 8192]
+    }
+}
+
 #[cfg(desktop)]
-fn spawn_llama_process(bin: &Path, model_path: &Path, port: u16, token: &str, use_gpu: bool) -> Result<std::process::Child, String> {
+fn spawn_llama_process(bin: &Path, model_path: &Path, port: u16, token: &str, use_gpu: bool, ctx_size: u32) -> Result<std::process::Child, String> {
     let mut cmd = std::process::Command::new(bin);
     cmd.arg("--model")
         .arg(model_path)
@@ -945,7 +957,7 @@ fn spawn_llama_process(bin: &Path, model_path: &Path, port: u16, token: &str, us
         .arg("--api-key")
         .arg(token)
         .arg("--ctx-size")
-        .arg("8192")
+        .arg(ctx_size.to_string())
         .arg("--jinja")
         .arg("--chat-template-kwargs")
         .arg("{\"enable_thinking\":false}")
@@ -993,6 +1005,7 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
                     token: st.token.clone(),
                     model_id: st.model_id.clone(),
                     backend: st.backend.clone(),
+                    ctx_size: st.ctx_size,
                 });
             }
         }
@@ -1006,23 +1019,27 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
         .ok_or_else(|| format!("Modelldatei für „{model_id}“ wurde nicht gefunden."))?;
 
     let hw = detect_hardware();
-    let try_gpu_first = hw.gpu_backend != "cpu";
-    let attempts: &[(&str, bool)] = if try_gpu_first {
-        &[(hw.gpu_backend.as_str(), true), ("cpu", false)]
-    } else {
-        &[("cpu", false)]
-    };
+    let ctxs = ctx_candidates(hw.ram_gb);
+    let mut attempts: Vec<(&str, bool, u32)> = Vec::new();
+    if hw.gpu_backend != "cpu" {
+        for &c in &ctxs {
+            attempts.push((hw.gpu_backend.as_str(), true, c));
+        }
+    }
+    for &c in &ctxs {
+        attempts.push(("cpu", false, c));
+    }
 
     let mut last_err = String::new();
 
-    for &(backend_name, use_gpu) in attempts {
+    for &(backend_name, use_gpu, ctx_size) in &attempts {
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .map_err(|e| e.to_string())?
             .local_addr()
             .map_err(|e| e.to_string())?
             .port();
         let token = uuid::Uuid::new_v4().to_string();
-        let mut child = spawn_llama_process(&bin, &model_path, port, &token, use_gpu)?;
+        let mut child = spawn_llama_process(&bin, &model_path, port, &token, use_gpu, ctx_size)?;
 
         let health_url = format!("http://127.0.0.1:{port}/health");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
@@ -1051,6 +1068,7 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
                     token: token.clone(),
                     model_id: model_id.clone(),
                     backend: backend_name.to_string(),
+                    ctx_size,
                     last_used: std::time::Instant::now(),
                 });
             }
@@ -1080,6 +1098,7 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
                 token,
                 model_id,
                 backend: backend_name.to_string(),
+                ctx_size,
             });
         }
 
@@ -1160,5 +1179,13 @@ mod tests {
         DOWNLOAD_DISCARD.store(false, Ordering::SeqCst);
         DOWNLOAD_CANCEL.store(false, Ordering::SeqCst);
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn ctx_candidates_scale_with_ram() {
+        assert_eq!(ctx_candidates(32), vec![32768, 24576, 16384, 8192]);
+        assert_eq!(ctx_candidates(16), vec![32768, 24576, 16384, 8192]);
+        assert_eq!(ctx_candidates(12), vec![24576, 16384, 8192]);
+        assert_eq!(ctx_candidates(8), vec![16384, 8192]);
     }
 }

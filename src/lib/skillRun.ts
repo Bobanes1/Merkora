@@ -9,6 +9,7 @@ import { parsePractice, taskList, toDomain, type PracticeSet, type Task } from '
 import { applyVerify, codeSelfCheck, parseVerify, plausibility, verifyPrompt } from './taskCheck';
 import {
   detectTargetLang,
+  effectiveStartLevel,
   lessonAfter,
   jurisdictionOf,
   JURISDICTION_RULE,
@@ -21,6 +22,7 @@ import {
   parseQuestions,
   placementNote,
   placementPrompt,
+  proposalCacheKey,
   proposalPrompt,
   questionsPrompt,
   reviewPrompt,
@@ -39,11 +41,13 @@ import { caseGradePrompt, fullGrade, matchesSolution, parseCaseGrade } from './t
 import { addSkill, getState, updateSkill } from './store';
 import { pushAppToast } from './undo';
 
-export type ActiveSkillTask = { key: string; skillId: string; kind: string; since?: number };
+export type ActiveSkillTask = { key: string; skillId: string; kind: string; since?: number; note?: string };
 const EMPTY_ACTIVE: ActiveSkillTask[] = [];
 
-type Status = { busy: boolean; error?: string; /** When the request started (for the progress display). */ since?: number };
+type Status = { busy: boolean; error?: string; /** When the request started (for the progress display). */ since?: number; note?: string };
+type RunCtx = { signal: AbortSignal; setNote: (note?: string) => void };
 const status = new Map<string, Status>();
+const controllers = new Map<string, AbortController>();
 const subs = new Set<() => void>();
 let activeTasksSnap: ActiveSkillTask[] = [];
 const rebuildActiveTasks = () => {
@@ -53,7 +57,7 @@ const rebuildActiveTasks = () => {
     const idx = key.indexOf(':');
     const skillId = idx >= 0 ? key.slice(0, idx) : key;
     const kind = idx >= 0 ? key.slice(idx + 1) : '';
-    out.push({ key, skillId, kind, since: st.since });
+    out.push({ key, skillId, kind, since: st.since, ...(st.note ? { note: st.note } : {}) });
   }
   activeTasksSnap = out;
 };
@@ -98,19 +102,59 @@ function notifyAway(skillId: string, text: string) {
   }
 }
 
+/** Clears a stale (non-busy) task error, e.g. when switching back to an already-cached proposal. */
+export function clearSkillTaskError(key: string) {
+  const cur = status.get(key);
+  if (cur && !cur.busy) {
+    status.delete(key);
+    emit();
+  }
+}
+
+/** Cancels a running skill AI task and aborts any in-flight network request. */
+export function cancelSkillTask(key: string) {
+  const ac = controllers.get(key);
+  if (ac) {
+    controllers.delete(key);
+    ac.abort();
+  }
+  if (status.get(key)?.busy) {
+    status.set(key, { busy: false, error: 'Anfrage abgebrochen.' });
+    emit();
+  }
+}
+
 /** Runs `fn` once per key; errors are kept for the page to show („Nochmal versuchen“). */
-async function run(key: string, fn: () => Promise<void>) {
+async function run(key: string, fn: (ctx: RunCtx) => Promise<void>) {
   if (status.get(key)?.busy) return;
   const since = Date.now();
+  const ac = new AbortController();
+  controllers.set(key, ac);
   status.set(key, { busy: true, since });
   emit();
+  const setNote = (note?: string) => {
+    if (controllers.get(key) !== ac) return;
+    const cur = status.get(key);
+    if (!cur?.busy || cur.note === note) return;
+    status.set(key, { ...cur, note });
+    emit();
+  };
   try {
-    await fn();
+    await fn({ signal: ac.signal, setNote });
+    if (ac.signal.aborted || controllers.get(key) !== ac) return;
     // remembered, so the next wait of this kind shows a fitting progress
     recordAiTime(kindOfKey(key), Date.now() - since);
     status.delete(key);
   } catch (e) {
-    status.set(key, { busy: false, error: (e as Error).message || 'Unbekannter Fehler' });
+    if (ac.signal.aborted || (e as Error)?.name === 'AbortError') {
+      if (status.get(key)?.busy) {
+        status.set(key, { busy: false, error: 'Anfrage abgebrochen.' });
+      }
+    } else {
+      status.set(key, { busy: false, error: (e as Error).message || 'Unbekannter Fehler' });
+    }
+  } finally {
+    if (controllers.get(key) === ac) controllers.delete(key);
   }
   emit();
 }
@@ -122,7 +166,8 @@ const skill = (id: string) => {
   const j = jurisdictionOf(s, getState().data.settings.gradeScale);
   return j ? { ...s, jurisdiction: j } : s;
 };
-const ask = <T>(p: { system: string; user: string; maxTokens: number }) => completeJson<T>(p.system, p.user, p.maxTokens);
+const ask = <T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx) =>
+  completeJson<T>(p.system, p.user, p.maxTokens, 'gen', ctx ? { signal: ctx.signal, onStatus: ctx.setNote } : undefined);
 /** The phrase that asks again when an answer brought no usable tasks (usually: too long and cut off). */
 export const RETRY_SHORTER =
   'WICHTIG: Deine letzte Antwort enthielt keine gültigen Aufgaben – vermutlich war sie zu lang und wurde abgeschnitten. Schreibe Häppchen, Beispiel und Erklärungen diesmal KÜRZER und liefere unbedingt "problems" mit gültigen Aufgaben, als erstes Feld nach "topic".';
@@ -131,10 +176,16 @@ export const RETRY_SHORTER =
  * A practice set from the AI. Brings the answer no usable tasks (long lessons get cut off at the length limit,
  * and the tasks come last), Merkora asks once more – with more room and the request to be shorter.
  */
-async function askSet(p: Prompt) {
-  const first = parsePractice(await ask(p), newId(), Date.now());
+async function askSet(p: Prompt, ctx?: RunCtx) {
+  const first = parsePractice(await ask(p, ctx), newId(), Date.now());
   if (first) return first;
-  const again = parsePractice(await ask({ ...p, system: p.system + '\n' + RETRY_SHORTER, maxTokens: Math.min(24000, Math.round(p.maxTokens * 1.5)) }), newId(), Date.now());
+  if (ctx?.signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+  ctx?.setNote('Antwort war abgeschnitten – kompakterer 2. Versuch …');
+  const again = parsePractice(
+    await ask({ ...p, system: p.system + '\n' + RETRY_SHORTER, maxTokens: Math.min(24000, Math.round(p.maxTokens * 1.5)) }, ctx),
+    newId(),
+    Date.now(),
+  );
   if (!again) throw new Error('Die KI hat zweimal keine brauchbaren Aufgaben geliefert. Bitte versuche es noch einmal – oder wähle in den Einstellungen ein stärkeres Modell.');
   return again;
 }
@@ -148,10 +199,11 @@ export function startMiniSkill(topic: string, level = ''): string {
   return id;
 }
 export function buildMini(id: string) {
-  return run(id + ':mini', async () => {
+  return run(id + ':mini', async (ctx) => {
     const s = skill(id);
     if (!s) return;
-    const raw = (await ask(miniPrompt(s.topic, s.level))) as Record<string, unknown>;
+    const raw = (await ask(miniPrompt(s.topic, s.level), ctx)) as Record<string, unknown>;
+    if (ctx.signal.aborted) return;
     const p = parseProposal(raw);
     if (!p) throw new Error('Die KI hat keinen Mini-Skill geliefert. Bitte versuche es noch einmal.');
     const stages = p.stages.slice(0, 1).map((st) => ({ ...st, lessons: st.lessons.slice(0, 4).map((l) => ({ ...l, known: undefined })) }));
@@ -164,11 +216,12 @@ export function buildMini(id: string) {
 
 /** „Wie geht's weiter?“: three ideas for the next skill, made once and kept. */
 export function makeNextIdeas(id: string) {
-  return run(id + ':next', async () => {
+  return run(id + ':next', async (ctx) => {
     const s = skill(id);
     if (!s) return;
     const existing = (getState().data.skills ?? []).filter((x) => x.id !== id).map((x) => x.title);
-    const ideas = parseNextIdeas(await ask(nextSkillsPrompt(s, existing)));
+    const ideas = parseNextIdeas(await ask(nextSkillsPrompt(s, existing), ctx));
+    if (ctx.signal.aborted) return;
     if (!ideas.length) throw new Error('Pip hat gerade keine Ideen geliefert. Bitte versuche es noch einmal.');
     updateSkill(id, { nextIdeas: ideas });
   });
@@ -189,7 +242,7 @@ export const checkKey = (id: string, setId: string) => id + ':check:' + setId;
  * AI looks at every task and repairs broken ones. Only untouched tasks are changed; a failing check changes nothing.
  */
 function checkSet(id: string, setId: string, spot: SetSpot) {
-  return run(checkKey(id, setId), async () => {
+  return run(checkKey(id, setId), async (ctx) => {
     try {
       const s = skill(id);
       const set = s && spot.get(s);
@@ -201,7 +254,8 @@ function checkSet(id: string, setId: string, spot: SetSpot) {
         if (note) notes[k + 1] = note;
       }
       const extra = s.domain === 'law' && s.jurisdiction ? JURISDICTION_RULE[s.jurisdiction] : '';
-      const verdict = parseVerify(await ask(verifyPrompt(set, notes, extra)), set);
+      const verdict = parseVerify(await ask(verifyPrompt(set, notes, extra), ctx), set);
+      if (ctx.signal.aborted) return;
       const now = skill(id);
       const cur = now && spot.get(now);
       if (!now || !cur || cur.id !== setId) return;
@@ -250,10 +304,11 @@ export function startSkill(
   return id;
 }
 export function askQuestions(id: string) {
-  return run(id + ':questions', async () => {
+  return run(id + ':questions', async (ctx) => {
     const s = skill(id);
     if (!s) return;
-    const q = parseQuestions(await ask(questionsPrompt(s.topic, s.level, s.material)));
+    const q = parseQuestions(await ask(questionsPrompt(s.topic, s.level, s.material), ctx));
+    if (ctx.signal.aborted) return;
     if (!q) throw new Error('Die KI hat keine Fragen geliefert. Bitte versuche es noch einmal.');
     const targetLang = q.domain === 'language' ? q.targetLang ?? detectTargetLang(`${s.topic} ${q.title} ${s.material ?? ''}`) : undefined;
     updateSkill(id, (x) => ({
@@ -277,10 +332,11 @@ export function taskLabel(t: Task): string {
 
 /** Step 2 (optional): placement test. */
 export function makePlacement(id: string) {
-  return run(id + ':placement', async () => {
+  return run(id + ':placement', async (ctx) => {
     const s = skill(id);
     if (!s) return;
-    const set = await askSet(placementPrompt(s));
+    const set = await askSet(placementPrompt(s), ctx);
+    if (ctx.signal.aborted) return;
     updateSkill(id, (x) => ({ plan: { ...x.plan, placement: set } }));
     void checkSet(id, set.id, { get: (x) => x.plan.placement, put: (x, v) => ({ plan: { ...x.plan, placement: v } }) });
   });
@@ -288,39 +344,82 @@ export function makePlacement(id: string) {
 
 /** Step 3: the proposal (with what the placement test showed). */
 export function makeProposal(id: string) {
-  return run(id + ':proposal', async () => {
+  return run(id + ':proposal', async (ctx) => {
     const s = skill(id);
     if (!s) return;
+    const start = effectiveStartLevel(s);
+    const target = Math.max(start, s.targetLevel);
+    const key = proposalCacheKey(start, target);
     const placement = s.plan.placement;
     const note = placement ? placementNote(placement, taskList(placement).map((t) => ({ label: taskLabel(t) }))) : undefined;
-    const withNote = note ? { ...s, plan: { ...s.plan, placementNote: note } } : s;
-    const p = parseProposal(await ask(proposalPrompt(withNote)), s.stages);
+    const withNote = note ? { ...s, startLevel: start, targetLevel: target, plan: { ...s.plan, placementNote: note } } : { ...s, startLevel: start, targetLevel: target };
+    const p = parseProposal(await ask(proposalPrompt(withNote), ctx), s.stages);
+    if (ctx.signal.aborted) return;
     if (!p) throw new Error('Die KI hat keinen Lernpfad geliefert. Bitte versuche es noch einmal.');
-    updateSkill(id, (x) => ({ title: p.title || x.title, stages: p.stages, plan: { ...x.plan, ...(note ? { placementNote: note } : {}), approach: p.approach, duration: p.duration } }));
+    updateSkill(id, (x) => {
+      const title = p.title || x.title;
+      return {
+        title,
+        stages: p.stages,
+        plan: {
+          ...x.plan,
+          ...(note ? { placementNote: note } : {}),
+          approach: p.approach,
+          duration: p.duration,
+          proposalKey: key,
+          proposals: {
+            ...(x.plan.proposals ?? {}),
+            [key]: { title, stages: p.stages, approach: p.approach, duration: p.duration },
+          },
+        },
+      };
+    });
     notifyAway(id, `Lernpfad für „${p.title || s.title}“ ist fertig!`);
   });
 }
 
-/** Step 4: change the path on request (free text, or a new target level). */
-export function reviseProposal(id: string, request: string) {
-  return run(id + ':proposal', async () => {
+/** Step 4: change the path on request (free text, or a new start/target level). */
+export function reviseProposal(id: string, request: string, forTargetLevel?: number, forStartLevel?: number) {
+  return run(id + ':proposal', async (ctx) => {
     const s = skill(id);
     if (!s) return;
-    const p = parseProposal(await ask(revisePrompt(s, request)), s.stages);
+    const start = forStartLevel ?? effectiveStartLevel(s);
+    const target = Math.max(start, forTargetLevel ?? s.targetLevel);
+    const key = proposalCacheKey(start, target);
+    const scoped: Skill = { ...s, startLevel: start, targetLevel: target };
+    const p = parseProposal(await ask(revisePrompt(scoped, request), ctx), s.stages);
+    if (ctx.signal.aborted) return;
     if (!p) throw new Error('Die KI konnte den Lernpfad nicht anpassen. Bitte versuche es noch einmal.');
-    updateSkill(id, (x) => ({ stages: p.stages, plan: { ...x.plan, approach: p.approach || x.plan.approach, duration: p.duration || x.plan.duration } }));
+    updateSkill(id, (x) => {
+      const approach = p.approach || x.plan.approach;
+      const duration = p.duration || x.plan.duration;
+      return {
+        stages: p.stages,
+        plan: {
+          ...x.plan,
+          approach,
+          duration,
+          proposalKey: key,
+          proposals: {
+            ...(x.plan.proposals ?? {}),
+            [key]: { title: x.title, stages: p.stages, approach, duration },
+          },
+        },
+      };
+    });
   });
 }
 
 /** A lesson's tasks (made once); background preload of the next lesson runs separately once >50 % is settled. */
 export function ensureLesson(id: string, lessonId: string) {
-  return run(id + ':' + lessonId, async () => {
+  return run(id + ':' + lessonId, async (ctx) => {
     const s = skill(id);
     const stage = s?.stages.find((st) => st.lessons.some((l) => l.id === lessonId));
     const lesson = stage?.lessons.find((l) => l.id === lessonId);
     if (!s || !stage || !lesson) return;
     if (!lesson.set) {
-      const set = await askSet(lessonPrompt(s, stage, lesson));
+      const set = await askSet(lessonPrompt(s, stage, lesson), ctx);
+      if (ctx.signal.aborted) return;
       updateSkill(id, (x) => ({ stages: x.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, set } : l)) })) }));
       void checkSet(id, set.id, lessonSpot(lessonId));
     }
@@ -334,29 +433,31 @@ export function preloadNextLesson(id: string, currentLessonId: string) {
   if (!next || next.lesson.set) return;
   const key = id + ':' + next.lesson.id;
   if (status.get(key)?.busy) return;
-  void run(key, async () => ensureLessonQuiet(id, next.lesson.id));
+  void run(key, async (ctx) => ensureLessonQuiet(id, next.lesson.id, ctx));
 }
 /** Makes a lesson again (new explanation and tasks) – its progress starts over. */
 export function redoLesson(id: string, lessonId: string) {
   updateSkill(id, (x) => ({ stages: x.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, set: undefined } : l)) })) }));
   return ensureLesson(id, lessonId);
 }
-async function ensureLessonQuiet(id: string, lessonId: string) {
+async function ensureLessonQuiet(id: string, lessonId: string, ctx: RunCtx) {
   const s = skill(id);
   const stage = s?.stages.find((st) => st.lessons.some((l) => l.id === lessonId));
   const lesson = stage?.lessons.find((l) => l.id === lessonId);
   if (!s || !stage || !lesson || lesson.set) return;
-  const set = await askSet(lessonPrompt(s, stage, lesson));
+  const set = await askSet(lessonPrompt(s, stage, lesson), ctx);
+  if (ctx.signal.aborted) return;
   updateSkill(id, (x) => ({ stages: x.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, set } : l)) })) }));
   void checkSet(id, set.id, lessonSpot(lessonId));
 }
 
 export function makeStageTest(id: string, stageId: string) {
-  return run(id + ':test:' + stageId, async () => {
+  return run(id + ':test:' + stageId, async (ctx) => {
     const s = skill(id);
     const stage = s?.stages.find((st) => st.id === stageId);
     if (!s || !stage) return;
-    const set = await askSet(stageTestPrompt(s, stage));
+    const set = await askSet(stageTestPrompt(s, stage), ctx);
+    if (ctx.signal.aborted) return;
     updateSkill(id, (x) => ({ stages: x.stages.map((st) => (st.id === stageId ? { ...st, test: set, passed: undefined } : st)) }));
     void checkSet(id, set.id, { get: (x) => x.stages.find((st) => st.id === stageId)?.test, put: (x, v) => ({ stages: x.stages.map((st) => (st.id === stageId ? { ...st, test: v } : st)) }) });
   });
@@ -367,34 +468,39 @@ const patchStage = (id: string, stageId: string, patch: (st: Stage) => Partial<S
 
 /** The mini project at the end of a stage (made once). */
 export function makeStageProject(id: string, stageId: string) {
-  return run(id + ':project:' + stageId, async () => {
+  return run(id + ':project:' + stageId, async (ctx) => {
     const s = skill(id);
     const stage = s?.stages.find((st) => st.id === stageId);
     if (!s || !stage) return;
-    const project = parseProject(await ask(projectPrompt(s, stage)));
+    const project = parseProject(await ask(projectPrompt(s, stage), ctx));
+    if (ctx.signal.aborted) return;
     if (!project) throw new Error('Pip konnte kein Projekt entwerfen. Bitte versuche es noch einmal.');
     patchStage(id, stageId, () => ({ project }));
   });
 }
 /** Grades the submitted project with the rubric (done from 70 %). */
 export function gradeStageProject(id: string, stageId: string, submission: string) {
-  return run(id + ':project:' + stageId, async () => {
+  return run(id + ':project:' + stageId, async (ctx) => {
     const project = skill(id)?.stages.find((st) => st.id === stageId)?.project;
     if (!project) return;
     const task = projectAsCase(project);
     const p = caseGradePrompt(task, submission, LANG_RULE);
     // the sample solution itself always gets full points – no need to ask the AI
-    const grade = matchesSolution(submission, task.solution) ? fullGrade(task) : parseCaseGrade(task, await completeJson(p.system, p.user, 2500));
+    const grade = matchesSolution(submission, task.solution)
+      ? fullGrade(task)
+      : parseCaseGrade(task, await completeJson(p.system, p.user, 2500, 'gen', { signal: ctx.signal, onStatus: ctx.setNote }));
+    if (ctx.signal.aborted) return;
     patchStage(id, stageId, (st) => ({ project: { ...st.project!, submission, grade, done: st.project?.done || projectPassed(grade) } }));
   });
 }
 /** The cheat sheet of a passed stage: everything important on one page (made once). */
 export function makeStageSheet(id: string, stageId: string) {
-  return run(id + ':sheet:' + stageId, async () => {
+  return run(id + ':sheet:' + stageId, async (ctx) => {
     const s = skill(id);
     const stage = s?.stages.find((st) => st.id === stageId);
     if (!s || !stage) return;
-    const r = await ask<{ sheet?: string }>(sheetPrompt(s, stage));
+    const r = await ask<{ sheet?: string }>(sheetPrompt(s, stage), ctx);
+    if (ctx.signal.aborted) return;
     const sheet = typeof r?.sheet === 'string' ? r.sheet.trim().slice(0, 12000) : '';
     if (!sheet) throw new Error('Pip konnte keinen Spickzettel schreiben. Bitte versuche es noch einmal.');
     patchStage(id, stageId, () => ({ sheet }));
@@ -404,13 +510,14 @@ export function makeStageSheet(id: string, stageId: string) {
 /** A mixed review – or, with lesson ids, a training of just those (weak) topics. */
 /** A mixed review, or a training of weak lessons (focusIds); `count` tasks (short form from the smart „Weiter“). */
 export function makeReview(id: string, focusIds?: string[], count?: number) {
-  return run(id + ':review', async () => {
+  return run(id + ':review', async (ctx) => {
     const s = skill(id);
     if (!s) return;
     const focus = focusIds?.length ? s.stages.flatMap((st) => st.lessons).filter((l) => focusIds.includes(l.id)) : undefined;
     // remembered at once, so the smart „Weiter“ does not offer the same again
     updateSkill(id, focus?.length ? { lastWeakAt: Date.now() } : { lastReviewAt: Date.now() });
-    const set = await askSet(reviewPrompt(s, focus, count));
+    const set = await askSet(reviewPrompt(s, focus, count), ctx);
+    if (ctx.signal.aborted) return;
     updateSkill(id, { review: set, reviewFocus: focus?.map((l) => l.title) });
     void checkSet(id, set.id, { get: (x) => x.review, put: (_x, v) => ({ review: v }) });
   });
