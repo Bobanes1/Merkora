@@ -1,60 +1,145 @@
+import { useId } from 'react';
 import type { TimeOfDay } from '../lib/look';
+import { NIGHT_STARS, SURFACE_LOOK } from './PathDecor';
 
-/** Colours of the scene per time of day: the sky strip above the water surface, the light that falls in. */
-const LOOK: Record<TimeOfDay, { sun: string; light: string; weed: string; fish: string }> = {
-  morning: { sun: '#ffd38a', light: '#ffe2b8', weed: '#2bb673', fish: '#ffb14e' },
-  day: { sun: '#fff3b0', light: '#e8fbff', weed: '#2bb673', fish: '#ffd166' },
-  evening: { sun: '#ffb38a', light: '#ffc8a8', weed: '#2f9e7a', fish: '#ff9fb6' },
-  night: { sun: '#fff6d8', light: '#cfe3ff', weed: '#1f7a6a', fish: '#7fd3ee' },
+/** Underwater accent colours for fish & seafloor weed per time of day. */
+const REEF_LOOK: Record<TimeOfDay, { weed: string; fish: string }> = {
+  morning: { weed: '#2bb673', fish: '#ffb14e' },
+  day: { weed: '#2bb673', fish: '#ffd166' },
+  evening: { weed: '#2f9e7a', fish: '#ff9fb6' },
+  night: { weed: '#1f7a6a', fish: '#7fd3ee' },
 };
 
 /**
- * Pip's sea behind the greeting: a wavy water surface at the top (sun or moon above it),
- * light rays falling into the water, rising bubbles, seaweed and a few fish – lit by the time of day.
+ * Pip's sea behind the start-page greeting, harmonized with the learning-path ocean surface:
+ * full unclipped sun/moon with halo, time-of-day sky gradient, clouds/stars, dual rolling wave
+ * layers, shimmering crest, descending light rays, rising bubbles, seaweed and swimming fish.
  */
 export function HeroScene({ tod }: { tod: TimeOfDay }) {
-  const l = LOOK[tod];
+  const uid = useId().replace(/:/g, '');
+  const s = SURFACE_LOOK[tod];
+  const r = REEF_LOOK[tod];
+  const skyGrad = `hs-sky-${uid}`;
+  const maskGrad = `hs-mask-${uid}`;
+  const tintGrad = `hs-tint-${uid}`;
+  const moonMask = `hs-moon-${uid}`;
+  const backWave =
+    'M-200 32 Q-175 27 -150 32 T-100 32 T-50 32 T0 32 T50 32 T100 32 T150 32 T200 32 T250 32 T300 32 T350 32 T400 32 T450 32 T500 32 T550 32 T600 32';
+  const frontWave =
+    'M-200 34 Q-175 29 -150 34 T-100 34 T-50 34 T0 34 T50 34 T100 34 T150 34 T200 34 T250 34 T300 34 T350 34 T400 34 T450 34 T500 34 T550 34 T600 34';
+
+  const sunY = tod === 'day' ? 16 : tod === 'night' ? 17 : tod === 'morning' ? 25 : 28;
+  const sunR = tod === 'day' ? 9.5 : tod === 'night' ? 9 : tod === 'morning' ? 10.5 : 11.5;
+
   return (
     <span className={`hero-scene ${tod}`} aria-hidden="true">
-      {/* stretched layer: surface and light rays over the whole banner */}
-      <svg className="hs-water" viewBox="0 0 400 160" preserveAspectRatio="none">
-        <path className="hs-surface" d="M0 14 Q 12.5 9 25 14 T 50 14 T 75 14 T 100 14 T 125 14 T 150 14 T 175 14 T 200 14 T 225 14 T 250 14 T 275 14 T 300 14 T 325 14 T 350 14 T 375 14 T 400 14 T 425 14 V0 H0z" />
-        <path d="M0 14 Q 12.5 9 25 14 T 50 14 T 75 14 T 100 14 T 125 14 T 150 14 T 175 14 T 200 14 T 225 14 T 250 14 T 275 14 T 300 14 T 325 14 T 350 14 T 375 14 T 400 14" fill="none" stroke="#fff" strokeOpacity="0.45" strokeWidth="1.2" />
-        <g className="hs-rays" fill={l.light}>
-          <path d="M150 14 L190 14 L150 160 L95 160z" opacity="0.10" />
-          <path d="M235 14 L262 14 L250 160 L205 160z" opacity="0.08" />
-          <path d="M300 14 L322 14 L338 160 L292 160z" opacity="0.07" />
-        </g>
+      {/* 1. Time-of-day sky gradient strip matching the learning path */}
+      <svg className="hs-sky-svg" viewBox="0 0 400 42" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id={skyGrad} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={s.skyTop} />
+            <stop offset="100%" stopColor={s.skyBottom} />
+          </linearGradient>
+        </defs>
+        <rect x="0" y="0" width="400" height="38" fill={`url(#${skyGrad})`} />
       </svg>
-      {/* decoration at the right edge, not stretched */}
-      <svg className="hs-deco" viewBox="0 0 200 160" preserveAspectRatio="xMaxYMax meet">
+
+      {/* 2. Unstretched sun / sunset / crescent moon & stars (never clipped!) */}
+      <svg className="hs-celestial" viewBox="0 0 240 38" preserveAspectRatio="xMaxYMin meet">
         {tod === 'night' ? (
           <>
-            <circle cx="150" cy="6" r="11" fill={l.sun} />
-            <circle cx="156" cy="2" r="9.5" fill="var(--hs-sky)" />
-            {[
-              [40, 60], [70, 100], [110, 50], [130, 120], [165, 80], [185, 110], [95, 135], [55, 125],
-            ].map(([x, y], k) => (
-              <circle key={k} cx={x} cy={y} r={1.3} fill="#9ff3ff" className="hs-glow" style={{ animationDelay: `${(k % 4) * 0.7}s` }} />
+            <defs>
+              <mask id={moonMask}>
+                <rect x="0" y="0" width="240" height="38" fill="#fff" />
+                <circle cx="195" cy={sunY - 3} r={sunR * 0.86} fill="#000" />
+              </mask>
+            </defs>
+            {NIGHT_STARS.map(([x, y, rad], k) => (
+              <circle
+                key={k}
+                cx={x}
+                cy={Math.min(26, y)}
+                r={rad}
+                fill="#dff6ff"
+                className="hs-glow"
+                style={{ animationDelay: `${(k % 4) * 0.65}s` }}
+              />
             ))}
+            <circle cx="190" cy={sunY} r={sunR * 1.9} fill={s.halo} className="hs-sun-halo" />
+            <circle cx="190" cy={sunY} r={sunR} fill={s.sun} mask={`url(#${moonMask})`} />
           </>
         ) : (
-          <circle cx={tod === 'day' ? 150 : 170} cy={tod === 'day' ? 2 : 14} r={tod === 'day' ? 10 : 14} fill={l.sun} className="hs-sun" />
+          <>
+            {(tod === 'day' || tod === 'morning') && (
+              <g fill="#fff" opacity="0.32">
+                <path d="M26 20c0-3.5 3.5-6 7-6 2-2.5 6-3.5 9.5-1.5 2.5-1 6 1 6 4.5 2.5 0 4.5 1.5 4.5 3H26z" />
+                <path d="M108 15c0-2.5 2.5-4.5 5-4.5 1.5-2 4.5-2.5 7-1 2-.5 4.5.8 4.5 3 1.8 0 3.5 1 3.5 2.5H108z" opacity="0.7" />
+              </g>
+            )}
+            <circle cx="190" cy={sunY} r={sunR * 2.0} fill={s.halo} className="hs-sun-halo" />
+            <circle cx="190" cy={sunY} r={sunR} fill={s.sun} className="hs-sun" />
+          </>
         )}
-        {/* fish */}
-        <g className="hs-fish" fill={l.fish}>
-          <path d="M70 70c6-5 14-5 18 0-4 5-12 5-18 0zm18 0l6-4v8z" />
-          <path d="M100 92c4-3 9-3 12 0-3 3-8 3-12 0zm12 0l4-3v6z" opacity="0.8" />
+      </svg>
+
+      {/* 3. Rolling waves, shimmering surface & descending underwater light rays */}
+      <svg className="hs-water" viewBox="0 0 400 160" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id={maskGrad} x1="0" y1="29" x2="0" y2="58" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="var(--hs-water-top)" stopOpacity="1" />
+            <stop offset="44%" stopColor="var(--hs-water-top)" stopOpacity="1" />
+            <stop offset="100%" stopColor="var(--hs-water-top)" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id={tintGrad} x1="0" y1="31" x2="0" y2="96" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={s.waterTint} />
+            <stop offset="100%" stopColor="transparent" />
+          </linearGradient>
+        </defs>
+
+        <g className="sw-wave-back">
+          <path d={`${backWave} V44 H-200 Z`} fill={s.shimmer} />
         </g>
-        {/* seaweed and sand at the bottom right */}
-        <g fill="none" stroke={l.weed} strokeLinecap="round" className="hs-weed">
+
+        <g className="sw-wave-front">
+          <path d={`${frontWave} V58 H-200 Z`} fill={`url(#${maskGrad})`} />
+          <path d={`${frontWave} V96 H-200 Z`} fill={`url(#${tintGrad})`} />
+          <path d={frontWave} fill="none" stroke={s.crest} strokeWidth="1.4" />
+        </g>
+
+        <g className="sw-glints" fill={s.crest}>
+          <rect x="304" y="38" width="42" height="1.8" rx="0.9" opacity="0.52" />
+          <rect x="318" y="43" width="24" height="1.4" rx="0.7" opacity="0.34" />
+          <rect x="86" y="39" width="26" height="1.3" rx="0.65" opacity="0.22" />
+        </g>
+
+        <g className="hs-rays" fill={s.ray}>
+          <path d="M148 34 L188 34 L148 160 L92 160z" opacity="0.10" />
+          <path d="M234 34 L262 34 L250 160 L204 160z" opacity="0.08" />
+          <path d="M300 34 L322 34 L338 160 L292 160z" opacity="0.07" />
+        </g>
+      </svg>
+
+      {/* 4. Underwater fish, rooted seaweed & sand at bottom right */}
+      <svg className="hs-deco" viewBox="0 0 200 160" preserveAspectRatio="xMaxYMax meet">
+        {tod === 'night' &&
+          [
+            [40, 72], [72, 108], [110, 66], [132, 122], [166, 86], [185, 114], [95, 136],
+          ].map(([x, y], k) => (
+            <circle key={k} cx={x} cy={y} r={1.2} fill="#9ff3ff" className="hs-glow" style={{ animationDelay: `${(k % 4) * 0.7}s` }} />
+          ))}
+        <g className="hs-fish" fill={r.fish}>
+          <path d="M70 76c6-5 14-5 18 0-4 5-12 5-18 0zm18 0l6-4v8z" />
+          <path d="M100 98c4-3 9-3 12 0-3 3-8 3-12 0zm12 0l4-3v6z" opacity="0.8" />
+        </g>
+        <g fill="none" stroke={r.weed} strokeLinecap="round" className="hs-weed">
           <path d="M160 160c-8-14 8-22 0-36s6-20 0-30" strokeWidth="4" />
           <path d="M176 160c6-12-6-20 2-32" strokeWidth="3.5" opacity="0.85" />
           <path d="M146 160c-4-8 4-12 0-20" strokeWidth="3" opacity="0.7" />
         </g>
         <path d="M110 160c20-10 60-12 90-6v6z" fill="#f3e3b5" opacity="0.35" />
       </svg>
-      {/* bubbles rising next to Pip */}
+
+      {/* 5. Bubbles rising next to Pip */}
       <span className="hs-bubbles">
         <i />
         <i />

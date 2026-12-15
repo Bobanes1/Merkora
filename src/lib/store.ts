@@ -314,6 +314,7 @@ export type UserProfile = 'uni' | 'school' | 'work' | 'self';
 export type Palette = 'ozean' | 'indigo' | 'wald' | 'sonne' | 'beere' | 'graphit' | 'bunt' | 'klassisch';
 export type ExperienceMode = 'playful' | 'balanced' | 'calm';
 export type AiStyle = 'balanced' | 'compact' | 'visual' | 'academic';
+export type SoundPlayerStyle = 'compact' | 'retro';
 export type Settings = {
   provider: Provider;
   model: string;
@@ -370,6 +371,8 @@ export type Settings = {
   pipTips?: boolean;
   /** Glass look: sidebar, bars and windows slightly see-through (on by default). */
   glass?: boolean;
+  /** Audio player visual style on Start & in Popup: practical Hi-Fi deck ('compact', default) or full FM dial ('retro'). */
+  soundPlayerStyle?: SoundPlayerStyle;
   /** The short introduction with Pip was finished or skipped. */
   tourDone?: boolean;
   /** New cards per course and day, shared by its decks (the rest waits for the next days). */
@@ -414,9 +417,10 @@ export type Settings = {
   /** Merkora Tools: pinned favorite tools and sidebar collapse state. */
   pinnedTools?: string[];
   toolsSidebarCollapsed?: boolean;
-  /** Daily goals on the start page (cards learned, minutes). */
+  /** Daily goals on the start page (cards learned, minutes, skill tasks). */
   cardGoal?: number;
   minuteGoal?: number;
+  skillDailyGoal?: number;
   /** "Meine Decks" on the start page. */
   homeDeckSort?: 'due' | 'studied' | 'created';
   /** "Mit Grafiken" when creating cards with AI (default on). */
@@ -461,6 +465,14 @@ export type Settings = {
   chatBaseUrl: string;
 };
 
+export type ScratchNote = {
+  id: string;
+  title: string;
+  body: string;
+  courseId?: string;
+  updatedAt: number;
+};
+
 export type Data = {
   version: 2;
   workspaces: Workspace[];
@@ -490,6 +502,8 @@ export type Data = {
   pdfAnnotations?: PdfAnnotationDoc[];
   /** Structured Markdown / Cornell notes with [[Wiki-Links]] per course. */
   courseNotes?: CourseNote[];
+  /** Scratchpad notes (Tools › Notizblock), synced & backed up across devices. */
+  scratchNotes?: ScratchNote[];
   /** Deleted ids with time – so a sync doesn't bring them back. */
   deleted?: Record<string, number>;
   /** When this copy was last saved (to pick the newest copy on start). */
@@ -537,6 +551,7 @@ const defaultSettings = (): Settings => ({
   theme: 'system',
   palette: 'ozean',
   experienceMode: 'playful',
+  soundPlayerStyle: 'compact',
   aiStyle: 'balanced',
   newPerDay: DEFAULT_NEW_PER_DAY,
   fsrs: true,
@@ -1569,6 +1584,21 @@ export function deleteCourseNote(id: string) {
   }));
 }
 
+export function setScratchNotes(
+  next: ScratchNote[] | ((prev: ScratchNote[]) => ScratchNote[]),
+  deletedIds?: string[],
+) {
+  update((d) => {
+    const prev = d.scratchNotes ?? [];
+    const scratchNotes = typeof next === 'function' ? next(prev) : next;
+    return {
+      ...d,
+      scratchNotes,
+      ...(deletedIds?.length ? { deleted: tomb(d, deletedIds) } : {}),
+    };
+  });
+}
+
 // ---------- gamification ----------
 export function addXp(n: number) {
   if (n <= 0) return;
@@ -1578,7 +1608,7 @@ export function addXp(n: number) {
 export function addStudyMinutes(n: number) {
   if (n <= 0) return;
   const k = dayKey(Date.now());
-  update((d) => ({ ...d, game: { ...d.game, minutesByDay: { ...(d.game.minutesByDay ?? {}), [k]: Math.round(((d.game.minutesByDay?.[k] ?? 0) + n) * 10) / 10 } } }));
+  update((d) => ({ ...d, game: { ...d.game, minutesByDay: { ...(d.game.minutesByDay ?? {}), [k]: Math.round(((d.game.minutesByDay?.[k] ?? 0) + n) * 100) / 100 } } }));
 }
 export function setDailyGoal(n: number) {
   update((d) => ({ ...d, game: { ...d.game, dailyGoal: n } }));

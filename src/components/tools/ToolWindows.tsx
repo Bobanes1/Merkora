@@ -1,9 +1,6 @@
-import { useAmbient } from '../../lib/ambient';
-import { fmtClock, usePomodoro } from '../../lib/pomodoro';
-import { remaining } from '../../lib/pomodoroRule';
 import { useStore } from '../../lib/store';
 import { useToolWindows } from '../../lib/toolWindows';
-import { IconChecklist, IconHeadphones, IconNote, IconTarget, IconTimer } from '../Icons';
+import { IconChecklist, IconClose, IconNote, IconPopout, IconTarget } from '../Icons';
 import { CalculatorTool } from './CalculatorTool';
 import { FloatingWindow } from './FloatingWindow';
 import { PomodoroTool } from './PomodoroTool';
@@ -17,13 +14,7 @@ import { TodoTool } from './TodoTool';
  */
 export function ToolWindows() {
   const wins = useToolWindows();
-  const p = usePomodoro();
-  const amb = useAmbient();
   const openTodos = useStore((s) => (s.data.todos ?? []).filter((t) => !t.doneAt).length);
-
-  const pomoBadge = p.running ? fmtClock(remaining(p, Date.now())) : undefined;
-  const soundCount = Object.keys(amb.playing).length;
-  const soundBadge = soundCount > 0 ? (amb.paused ? 'Pause' : `${soundCount} aktiv`) : undefined;
 
   return (
     <div className="tool-wins-layer">
@@ -31,13 +22,41 @@ export function ToolWindows() {
         id="pomodoro"
         win={wins.pomodoro}
         title="Pomodoro-Timer"
-        badge={pomoBadge}
-        icon={<IconTimer size={15} />}
         defaultPos={{ right: 24, bottom: 24 }}
-        width={244}
-      >
-        <PomodoroTool compact />
-      </FloatingWindow>
+        width={224}
+        chromeless
+        renderContent={({ detach, close, isPip, dockFromPip }) => (
+          <PomodoroTool
+            compact
+            popupActions={
+              <>
+                <button
+                  type="button"
+                  className="snd-mini-win-btn"
+                  aria-label={isPip ? 'Zurück in die App andocken' : 'Als eigenes Merkora-Fenster öffnen'}
+                  title={
+                    isPip
+                      ? 'Zurück in die App andocken'
+                      : 'Als eigenes Merkora-Fenster öffnen (mit Taskleisten-Eintrag & freiem Verschieben)'
+                  }
+                  onClick={isPip ? dockFromPip : detach}
+                >
+                  <IconPopout size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="snd-mini-win-btn"
+                  aria-label="Schließen"
+                  title="Schließen"
+                  onClick={close}
+                >
+                  <IconClose size={12} />
+                </button>
+              </>
+            }
+          />
+        )}
+      />
 
       <FloatingWindow
         id="todos"
@@ -55,13 +74,41 @@ export function ToolWindows() {
         id="sounds"
         win={wins.sounds}
         title="Lern-Klänge"
-        badge={soundBadge}
-        icon={<IconHeadphones size={15} />}
         defaultPos={{ right: 24, bottom: 320 }}
-        width={318}
-      >
-        <SoundsTool compact />
-      </FloatingWindow>
+        width={280}
+        chromeless
+        renderContent={({ detach, close, isPip, dockFromPip }) => (
+          <SoundsTool
+            compact
+            popupActions={
+              <>
+                <button
+                  type="button"
+                  className="snd-mini-win-btn"
+                  aria-label={isPip ? 'Zurück in die App andocken' : 'Als eigenes Merkora-Fenster öffnen'}
+                  title={
+                    isPip
+                      ? 'Zurück in die App andocken'
+                      : 'Als eigenes Merkora-Fenster öffnen (mit Taskleisten-Eintrag & freiem Verschieben)'
+                  }
+                  onClick={isPip ? dockFromPip : detach}
+                >
+                  <IconPopout size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="snd-mini-win-btn"
+                  aria-label="Schließen"
+                  title="Schließen"
+                  onClick={close}
+                >
+                  <IconClose size={12} />
+                </button>
+              </>
+            }
+          />
+        )}
+      />
 
       <FloatingWindow
         id="notes"
@@ -69,7 +116,7 @@ export function ToolWindows() {
         title="Notizblock"
         icon={<IconNote size={15} />}
         defaultPos={{ right: 340, bottom: 80 }}
-        width={330}
+        width={320}
       >
         <ScratchpadTool compact />
       </FloatingWindow>
@@ -80,7 +127,7 @@ export function ToolWindows() {
         title="Rechner & Einheiten"
         icon={<IconTarget size={15} />}
         defaultPos={{ right: 60, bottom: 120 }}
-        width={310}
+        width={296}
       >
         <CalculatorTool compact />
       </FloatingWindow>

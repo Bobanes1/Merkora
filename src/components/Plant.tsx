@@ -16,7 +16,7 @@ export function Plant({ pct, size = 28 }: { pct: number; size?: number }) {
         {s >= 3 && <path className="plant-grow" d="M16 20c-5 .5-8-1.5-9-4.5 4-.5 7.5 1 9 4.5zM16 19c5 .5 8-1.5 9-4.5-4-.5-7.5 1-9 4.5z" fill="var(--plant-leaf-2)" />}
         {s === 4 && <ellipse className="plant-grow" cx="16" cy="8.5" rx="2.4" ry="3" fill="var(--plant-bud)" />}
         {s === 5 && (
-          <g className="plant-grow">
+          <g className="plant-grow plant-blossom">
             {[0, 72, 144, 216, 288].map((r) => (
               <ellipse key={r} cx="16" cy="5.2" rx="2.4" ry="3.2" fill="var(--plant-petal)" transform={`rotate(${r} 16 8.5)`} />
             ))}

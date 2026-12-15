@@ -202,7 +202,8 @@ export function Aquarium({ compact = false }: { compact?: boolean }) {
   const inside = AQUA_ITEMS.filter((i) => have[i.id]);
   const waiting = AQUA_ITEMS.filter((i) => !have[i.id]);
   const [selectedFact, setSelectedFact] = useState<{ id: string; name: string; text: string } | null>(null);
-  const [nameDraft, setNameDraft] = useState(data.game.pipName ?? 'Pip');
+  const [booped, setBooped] = useState<{ id: string; k: number } | null>(null);
+  const [accPulse, setAccPulse] = useState(0);
   const unlockedAccs = unlockedAccessories(stats);
   const activeAcc = data.game.pipAccessory ?? 'none';
 
@@ -219,12 +220,15 @@ export function Aquarium({ compact = false }: { compact?: boolean }) {
         {inside.map((i, k) => (
           <button
             type="button"
-            key={i.id}
-            className={`aq-item aq-btn ${i.kind}${selectedFact?.id === i.id ? ' active' : ''}`}
+            key={booped?.id === i.id ? `${i.id}-${booped.k}` : i.id}
+            className={`aq-item aq-btn ${i.kind}${selectedFact?.id === i.id ? ' active' : ''}${booped?.id === i.id ? ' booped' : ''}`}
             style={{ left: `${i.x}%`, top: `${i.y}%`, animationDelay: `${-k * 1.7}s` }}
             title={`${i.name} – klicken für Fun-Fact`}
             aria-label={`${i.name}: Wissenstipp anzeigen`}
-            onClick={() => setSelectedFact({ id: i.id, name: i.name, text: AQUA_FACTS[i.id] ?? i.how })}
+            onClick={() => {
+              setBooped({ id: i.id, k: Date.now() });
+              setSelectedFact({ id: i.id, name: i.name, text: AQUA_FACTS[i.id] ?? i.how });
+            }}
           >
             <Creature item={i} />
           </button>
@@ -253,25 +257,10 @@ export function Aquarium({ compact = false }: { compact?: boolean }) {
             {l(`${inside.length} von ${AQUA_ITEMS.length} Bewohnern · Tipp auf ein Tier für einen Lerntipp!`, `${inside.length} of ${AQUA_ITEMS.length} creatures · Tap any creature for a study tip!`, `${inside.length} sur ${AQUA_ITEMS.length} habitants · Touchez pour un conseil !`)}
           </p>
           <div className="pip-customize-panel">
-            <Mascot who="pip" mood="happy" size={64} />
+            <Mascot who="pip" mood="happy" size={64} pulse={accPulse} />
             <div className="grow min0">
-              <div className="row-gap" style={{ flexWrap: 'wrap', marginBottom: 6 }}>
-                <label className="small muted" htmlFor="pip-name-in">
-                  {l('Begleiter-Name:', 'Companion name:', 'Nom du compagnon :')}
-                </label>
-                <input
-                  id="pip-name-in"
-                  className="input sm"
-                  style={{ maxWidth: 160 }}
-                  maxLength={24}
-                  value={nameDraft}
-                  placeholder="Pip"
-                  onChange={(e) => setNameDraft(e.target.value)}
-                  onBlur={() => setPipCustomization({ pipName: nameDraft.trim() || undefined })}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') setPipCustomization({ pipName: nameDraft.trim() || undefined });
-                  }}
-                />
+              <div className="small muted" style={{ marginBottom: 6 }}>
+                {l('Pip-Accessoires', 'Pip accessories', 'Accessoires de Pip')}
               </div>
               <div className="chips">
                 {PIP_ACCESSORIES.map((acc) => {
@@ -283,7 +272,10 @@ export function Aquarium({ compact = false }: { compact?: boolean }) {
                       disabled={!ok}
                       className={`chip sm${activeAcc === acc.id ? ' on' : ''}`}
                       title={ok ? acc.how : `Gesperrt: ${acc.how}`}
-                      onClick={() => setPipCustomization({ pipAccessory: acc.id })}
+                      onClick={() => {
+                        setPipCustomization({ pipAccessory: acc.id });
+                        setAccPulse((p) => p + 1);
+                      }}
                     >
                       {acc.label}
                       {!ok && ' 🔒'}

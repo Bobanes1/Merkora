@@ -101,11 +101,11 @@ export function buildPythonSkill(now: number): Skill {
             {
               type: 'cloze',
               prompt: 'Vervollständige den Python-Code für Variablenzuweisung und Rückgabe.',
-              text: 'basis {{1}} 10\ndef quadrat(n):\n    {{2}} n * n',
+              text: 'n {{1}} 10\n\ndef quadrat(n):\n    {{2}} n * n\n\nergebnis = quadrat(n)',
               gaps: [['='], ['return']],
               distractors: ['==', 'print'],
-              hints: ['Zuweisungen nutzen ein einfaches Gleichheitszeichen.', 'Funktionen liefern Werte mit return zurück.'],
-              explain: '`=` weist `10` zu, `return` liefert das Quadrat zurück.',
+              hints: ['Zuweisungen nutzen ein einfaches Gleichheitszeichen.', 'Funktionen liefern Werte mit `return` zurück.'],
+              explain: '`n = 10` speichert den Wert in `n`, `return n * n` gibt das Quadrat zurück – beim Aufruf `quadrat(n)` landet `100` in `ergebnis`.',
             },
             {
               type: 'code',

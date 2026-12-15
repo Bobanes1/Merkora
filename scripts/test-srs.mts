@@ -1571,6 +1571,27 @@ console.log('Skills: aktive Aufgaben und Musik');
     'Lückentext: 3er-Aufzählung frei, Koordinaten und Reihenfolgen bleiben streng',
   );
   ok(T.parseActive({ type: 'cloze', text: 'Nur {{1}} Lücke', gaps: [['a'], ['b']] }) === null && T.clozeParts('A {{1}} B {{2}}').join('|') === 'A |0| B |1|', 'Lückentext: Lücken passen zum Text');
+  ok(
+    T.gapRight(['='], '=') &&
+      !T.gapRight(['='], '==') &&
+      T.gapRight(['>='], '>=') &&
+      !T.gapRight(['>='], '<=') &&
+      !T.gapRight(['x == 0'], 'x = 0') &&
+      T.gapRight(['x == 0'], 'x == 0'),
+    'gapRight: Symbole und Operatoren (=, ==, >=, <=) werden exakt geprüft statt zu leerem String normiert',
+  );
+  const pyCloze = T.parseActive({
+    type: 'cloze',
+    text: 'n {{1}} 10\n\ndef quadrat(n):\n    {{2}} n * n\n\nergebnis = quadrat(n)',
+    gaps: [['='], ['return']],
+    distractors: ['==', 'print'],
+  }) as any;
+  ok(
+    pyCloze &&
+      T.checkCloze(pyCloze, ['=', 'return']).right &&
+      T.checkCloze(pyCloze, ['==', 'return']).gaps.join(',') === 'false,true',
+    'checkCloze: Python-Operator-Lücke (= vs ==) wird sauber bewertet',
+  );
   const mu = T.parseActive({ type: 'multi', prompt: 'p', options: ['a', 'b', 'c', 'd'], correct: [2, 0, 9] }) as any;
   ok(mu.correct.join() === '0,2' && T.checkMulti(mu, [2, 0]).right && !T.checkMulti(mu, [0]).right, 'mehrere richtige Antworten');
   const cs = T.parseActive({ type: 'case', facts: 'A kauft bei B ein Rad.', question: 'Anspruch?', rubric: [{ criterion: 'Anspruchsgrundlage § 433 II', points: 2 }, { criterion: 'Ergebnis', points: 1 }], solution: 'Ja.' }) as any;
@@ -4080,41 +4101,76 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     'Logik-Labor: keine Fehlzuordnung durch Substrings (z. B. ram in programmieren, boolean, fetch, Evaluation)',
   );
 
-  // Merkora Tools catalog, route resolution, search/group filtering & recents
+  // Merkora Tools catalog, route resolution, legacy migration, search/group filtering & recents
   const TC = await import('../src/lib/toolsCatalog');
   const uniqueIds = new Set(TC.TOOL_CATALOG.map((t) => t.id));
   const validGroups = new Set(TC.TOOL_GROUPS.map((g) => g.id));
   ok(
-    TC.TOOL_CATALOG.length === 30 &&
-      uniqueIds.size === 30 &&
+    TC.TOOL_CATALOG.length === 16 &&
+      uniqueIds.size === 16 &&
       !uniqueIds.has('homework' as never) &&
       !uniqueIds.has('rsvp' as never) &&
       !uniqueIds.has('algo' as never) &&
-      uniqueIds.has('labs') &&
-      uniqueIds.has('missions') &&
-      uniqueIds.has('cases') &&
-      uniqueIds.has('focus') &&
+      uniqueIds.has('todos') &&
+      uniqueIds.has('exams') &&
+      uniqueIds.has('grades') &&
+      uniqueIds.has('pomodoro') &&
+      uniqueIds.has('sounds') &&
+      uniqueIds.has('notes') &&
+      uniqueIds.has('calc') &&
+      uniqueIds.has('code') &&
+      uniqueIds.has('network') &&
+      uniqueIds.has('science') &&
       uniqueIds.has('trading') &&
-      uniqueIds.has('linux') &&
-      uniqueIds.has('timetable') &&
-      uniqueIds.has('pdftools') &&
-      uniqueIds.has('physics') &&
-      uniqueIds.has('chemistry') &&
-      uniqueIds.has('timeline') &&
-      uniqueIds.has('diagrams') &&
+      uniqueIds.has('whiteboard') &&
+      uniqueIds.has('models3d') &&
+      uniqueIds.has('cases') &&
       uniqueIds.has('languages') &&
+      uniqueIds.has('timeline') &&
       TC.TOOL_CATALOG.every((t) => validGroups.has(t.group) && t.label.trim().length > 0 && t.desc.trim().length > 0),
-    'Tools-Katalog: alle 30 Werkzeuge (inkl. Linux-Terminal, Praxis-Missionen & Fall-Studio) eindeutig mit gültiger Kategorie, Titel & Beschreibung',
+    'Tools-Katalog: alle 16 gebündelten Studios eindeutig mit gültiger Kategorie, Titel & Beschreibung',
   );
+  const rPeriodic = TC.resolveToolRoute('periodic');
+  const rPlan = TC.resolveToolRoute('plan');
+  const rTimetable = TC.resolveToolRoute('timetable');
+  const rBreath = TC.resolveToolRoute('breath');
+  const rFocus = TC.resolveToolRoute('focus');
+  const rAlgo = TC.resolveToolRoute('algo');
+  const rLinux = TC.resolveToolRoute('linux');
+  const rLogic = TC.resolveToolRoute('logic');
+  const rDiag = TC.resolveToolRoute('diagrams');
+  const rVis = TC.resolveToolRoute('visuals');
+  const rMis = TC.resolveToolRoute('missions');
   ok(
     TC.resolveToolTab(null) === 'hub' &&
       TC.resolveToolTab('unknown') === 'hub' &&
       TC.resolveToolTab('java') === 'code' &&
-      TC.resolveToolTab('algo') === 'labs' &&
+      TC.resolveToolTab('algo') === 'calc' &&
       TC.resolveToolTab('homework') === 'hub' &&
       TC.resolveToolTab('trading') === 'trading' &&
-      TC.resolveToolTab('focus') === 'focus',
-    'Tools-Routing: Standard ist hub, Legacy ?tab=java -> code & ?tab=algo -> labs, gültige IDs (inkl. focus & trading) bleiben erhalten',
+      rPeriodic.tab === 'science' &&
+      rPeriodic.sub === 'periodic' &&
+      rPlan.tab === 'todos' &&
+      rPlan.sub === 'plan' &&
+      rTimetable.tab === 'exams' &&
+      rTimetable.sub === 'timetable' &&
+      rBreath.tab === 'pomodoro' &&
+      rBreath.sub === 'breath' &&
+      rFocus.tab === 'pomodoro' &&
+      rFocus.openFocus === true &&
+      rAlgo.tab === 'calc' &&
+      rAlgo.sub === 'algo' &&
+      rLinux.tab === 'code' &&
+      rLinux.sub === 'linux' &&
+      rLogic.tab === 'network' &&
+      rLogic.sub === 'logic' &&
+      rDiag.tab === 'whiteboard' &&
+      rDiag.sub === 'diagrams' &&
+      rVis.tab === 'models3d' &&
+      rVis.sub === 'visuals' &&
+      rMis.tab === 'cases' &&
+      rMis.sub === 'missions',
+    'Tools-Routing: Standard ist hub & alle Legacy-IDs (periodic, plan, timetable, breath, focus, algo, linux, logic, diagrams, visuals, missions) landen exakt im Ziel-Studio',
   );
   const logiHits = TC.filterTools('logisim', 'all');
   const algoHits = TC.filterTools('dijkstra', 'all');
@@ -4122,14 +4178,14 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const stemHits = TC.filterTools('', 'stem');
   ok(
     logiHits.length === 1 &&
-      logiHits[0].id === 'logic' &&
+      logiHits[0].id === 'network' &&
       algoHits.length === 1 &&
-      algoHits[0].id === 'labs' &&
+      algoHits[0].id === 'calc' &&
       algoLabelHits.length === 1 &&
-      algoLabelHits[0].id === 'labs' &&
-      stemHits.length === 11 &&
+      algoLabelHits[0].id === 'calc' &&
+      stemHits.length === 5 &&
       stemHits.every((t) => t.group === 'stem'),
-    'Tools-Filter: Suche nach Keywords (logisim, dijkstra -> labs) und Kategorie-Filter (stem = 11) arbeiten exakt',
+    'Tools-Filter: Suche nach Keywords (logisim -> network, dijkstra -> calc) und Kategorie-Filter (stem = 5) arbeiten exakt',
   );
   const rec = TC.pushRecentTool(['code', 'todos', 'pomodoro', 'notes'], 'todos', 4);
   ok(
@@ -4449,11 +4505,11 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   ok(
     SR2.searchAll(searchCheckData, 'Notenrechner').some((h) => h.kind === 'tool' && h.id === 'grades') &&
       SR2.searchAll(searchCheckData, 'Whiteboard').some((h) => h.kind === 'tool' && h.id === 'whiteboard') &&
-      SR2.searchAll(searchCheckData, 'Logik-Labor').some((h) => h.kind === 'tool' && h.id === 'logic') &&
-      SR2.searchAll(searchCheckData, 'Algo-Labor').some((h) => h.kind === 'tool' && h.id === 'labs' && h.route === '/tools?tab=labs') &&
-      SR2.searchAll(searchCheckData, 'Netzwerk-Labor').some((h) => h.kind === 'tool' && h.id === 'network') &&
-      SR2.searchAll(searchCheckData, 'Periodensystem').some((h) => h.kind === 'tool' && h.id === 'ptable' && h.route === '/tools?tab=periodic'),
-    'Strg+K findet Notenrechner, Whiteboard & Labs sowie Periodensystem unter /tools?tab=periodic',
+      SR2.searchAll(searchCheckData, 'Logik-Labor').some((h) => h.kind === 'tool' && h.id === 'logic' && h.route === '/tools?tab=network&sub=logic') &&
+      SR2.searchAll(searchCheckData, 'Algo-Labor').some((h) => h.kind === 'tool' && h.id === 'algo' && h.route === '/tools?tab=calc&sub=algo') &&
+      SR2.searchAll(searchCheckData, 'Netzwerk').some((h) => h.kind === 'tool' && h.id === 'network') &&
+      SR2.searchAll(searchCheckData, 'Periodensystem').some((h) => h.kind === 'tool' && h.id === 'ptable' && h.route === '/tools?tab=science&sub=periodic'),
+    'Strg+K findet Notenrechner, Whiteboard & gebündelte Labs sowie Periodensystem direkt unter /tools?tab=science&sub=periodic',
   );
 
   // Notenrechner: Visuelle Score-/Qualitäts-Buckets & Undo für Fächer/Teilnoten
@@ -5502,9 +5558,9 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     ok(
       clamped.x === 0 && clamped.h === 0.5 &&
         px[0] === 255 && px[4] === 18 &&
-        minTools.length === 7 &&
+        minTools.length === 4 &&
         langTools.some((x) => x.id === 'languages') &&
-        !FP.isToolVisible('logic', 'languages') &&
+        !FP.isToolVisible('network', 'languages') &&
         keysDe.length === keysEn.length && keysDe.length === keysFr.length &&
         I18N.t('nav.library', 'en') === 'Library' &&
         I18N.t('nav.library', 'fr') === 'Bibliothèque',
@@ -7878,6 +7934,47 @@ console.log('Ganzheitliche Statistik, Skills-Lernzeit & Wochenrückblick');
       wk.skillLessonsDone === 1,
     'weekly: weekReview erkennt reine Skill-Woche mit Aufgaben, Lernzeit, Tagen, Trefferquote & Serie',
   );
+
+  // Real timestamped reviews without minutesByDay must never report 0 Min.
+  const satStart = now - DAY;
+  const sat22 = Array.from({ length: 22 }, (_, i) => ({
+    deckId: 'd1',
+    cardId: `c${i}`,
+    at: satStart + i * 9_000,
+    rating: (i % 3 === 0 ? 3 : 1) as Rating,
+  }));
+  const estSat = ST.estimateReviewMinutesForDay(sat22);
+  const satDayKey = dk(-1);
+  const satOnlyData = {
+    decks: [],
+    reviews: sat22,
+    game: { xpByDay: { [satDayKey]: 60 }, dailyGoal: 50, minutesByDay: {} },
+  };
+  const wkSat = WK.weekReview(satOnlyData, now);
+  const recordedHigher = ST.studyMinutesForDay(
+    { reviews: sat22, game: { xpByDay: {}, dailyGoal: 50, minutesByDay: { [satDayKey]: 12.5 } } },
+    satDayKey,
+  );
+  const singleRev = ST.estimateReviewMinutesForDay([{ at: now }]);
+  const sameTsOnlyWeek = WK.weekReview(
+    {
+      decks: [],
+      reviews: Array.from({ length: 10 }, (_, i) => ({ deckId: 'd1', cardId: `c${i}`, at: satStart, rating: 3 as Rating })),
+      game: { xpByDay: {}, dailyGoal: 50, minutesByDay: {} },
+    },
+    now,
+  );
+  ok(
+    estSat >= 3 &&
+      estSat <= 4 &&
+      wkSat.reviews === 22 &&
+      wkSat.minutes === Math.round(estSat) &&
+      recordedHigher === 12.5 &&
+      singleRev > 0 &&
+      singleRev < 1 &&
+      sameTsOnlyWeek.minutes > 0,
+    `studyTime/weekly: 22 Reviews ohne minutesByDay -> ${wkSat.minutes} Min. (est=${estSat}), recorded wins (${recordedHigher}), single=${singleRev}, fallback=${sameTsOnlyWeek.minutes}`,
+  );
 }
 
 console.log('Farbwelten, Personalisierung, Verlauf & Mehrsprachigkeit');
@@ -7997,6 +8094,51 @@ console.log('Farbwelten, Personalisierung, Verlauf & Mehrsprachigkeit');
       migrated?.settings.animations === true &&
       migrated?.settings.pipTips === true,
     'experienceMode: 2 Modi (Verspielt & Schlicht), Migration balanced → playful + Animationen aktiv',
+  );
+
+  const TC = await import('../src/lib/toolsCatalog');
+  const SY = await import('../src/lib/sync');
+  const pHits = TC.filterSubShortcuts('Periodensystem');
+  const sHits = TC.filterSubShortcuts('Stundenplan');
+  ok(
+    pHits.some((h) => h.parentId === 'science' && h.sub === 'periodic') &&
+      sHits.some((h) => h.parentId === 'exams' && h.sub === 'timetable') &&
+      TC.filterSubShortcuts('').length === 0,
+    'toolsCatalog: filterSubShortcuts findet Untermodule direkt & liefert [] bei leerer Suche',
+  );
+
+  const dLocal = {
+    version: 2 as const,
+    workspaces: [],
+    courses: [],
+    decks: [],
+    reviews: [],
+    settings: ST.normalize({ decks: [] })!.settings,
+    game: { xpByDay: {}, streak: 0, bestStreak: 0, longest: 0, lastDay: '', freeze: 0 },
+    jobs: [],
+    exams: [],
+    scratchNotes: [
+      { id: 'n1', title: 'Alt', body: 'Alt-Text', updatedAt: 100 },
+      { id: 'n_del', title: 'Gelöscht', body: 'Weg', updatedAt: 100 },
+    ],
+    deleted: { n_del: 250 },
+  };
+  const dRemote = {
+    ...dLocal,
+    scratchNotes: [
+      { id: 'n1', title: 'Neu', body: 'Remote neuer', updatedAt: 200 },
+      { id: 'n_del', title: 'Gelöscht', body: 'Noch da', updatedAt: 150 },
+      { id: 'n2', title: 'Zweite', body: 'Vom Tablet', updatedAt: 180 },
+    ],
+    deleted: {},
+  };
+  const merged = SY.mergeData(dLocal as any, dRemote as any);
+  ok(
+    (merged.scratchNotes?.length ?? 0) === 2 &&
+      merged.scratchNotes?.find((n) => n.id === 'n1')?.body === 'Remote neuer' &&
+      !merged.scratchNotes?.some((n) => n.id === 'n_del') &&
+      merged.scratchNotes?.some((n) => n.id === 'n2'),
+    'sync: scratchNotes werden nach updatedAt zusammengeführt & Löschungen respektiert',
   );
 }
 

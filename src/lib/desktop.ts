@@ -389,6 +389,11 @@ export async function setDesktopToolWindowPin(toolId: string, pinned: boolean): 
   await invoke<void>('set_tool_window_pin', { toolId, pinned }).catch(() => undefined);
 }
 
+export async function resizeDesktopToolWindow(toolId: string, width: number, height: number): Promise<void> {
+  if (!inTauri || isAndroid) return;
+  await invoke<void>('resize_tool_window', { toolId, width, height }).catch(() => undefined);
+}
+
 export async function onDesktopToolWindowClosed(cb: (toolId: string) => void): Promise<() => void> {
   if (!inTauri || isAndroid) return () => undefined;
   const { listen } = await import('@tauri-apps/api/event');

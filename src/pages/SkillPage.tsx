@@ -46,7 +46,7 @@ import {
   IconTrash,
   IconTrophy,
 } from '../components/Icons';
-import { FloorDecor, NodeDecor, PATH_OFFSETS, PathLink, SandFloor, SwimmingFish, themeFor, Waves } from '../components/PathDecor';
+import { BiomeEdge, FloorDecor, NodeDecor, PATH_OFFSETS, PathLink, SandFloor, SwimmingFish, themeFor, Waves } from '../components/PathDecor';
 import { Mascot } from '../components/Mascot';
 import { AiProgress } from '../components/AiProgress';
 import { hasKey } from '../lib/ai';
@@ -1406,6 +1406,10 @@ function Path({ skill }: { skill: Skill }) {
   const reached = reachedStage(skill);
   const stars = skill.stages.reduce((sum, st) => sum + st.lessons.reduce((a, l) => a + lessonStars(l), 0), 0);
   const currentRef = useRef<HTMLButtonElement>(null);
+  const headerPipRef = useRef<HTMLDivElement>(null);
+  const pathPipRef = useRef<HTMLButtonElement>(null);
+  const [headerPipVisible, setHeaderPipVisible] = useState(true);
+  const headerWasVisibleRef = useRef(true);
   // the lesson just finished: back on the path its station tips over, the stars pop in and Pip hops on
   const [justDone, setJustDone] = useState<string | null>(null);
   const [poke, setPoke] = useState<{ move: PokeMove; n: number; active: boolean } | null>(null);
@@ -1489,9 +1493,32 @@ function Path({ skill }: { skill: Skill }) {
     if (!view) currentRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [view]);
   useEffect(() => {
+    if (viewMode !== 'path' || view !== null) {
+      setHeaderPipVisible(true);
+      headerWasVisibleRef.current = true;
+      return;
+    }
+    const el = headerPipRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const vis = entry.isIntersecting;
+        headerWasVisibleRef.current = vis;
+        setHeaderPipVisible(vis);
+      },
+      { threshold: 0.08 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [viewMode, view, skill.id]);
+  useEffect(() => {
     if (!justDone) return;
     const t = window.setTimeout(() => setJustDone(null), 3200);
-    return () => window.clearTimeout(t);
+    return () => {
+      window.clearTimeout(t);
+    };
   }, [justDone]);
   let offIndex = 0;
 
@@ -1581,13 +1608,15 @@ function Path({ skill }: { skill: Skill }) {
               </div>
             </div>
           </div>
-          <div className="sk-skill-pip">
+          <div ref={headerPipRef} className="sk-skill-pip">
             <button
               type="button"
               className={`skills-pip-btn${poke?.active && poke.move === 'flip' ? ' poke-flip' : ''}`}
               aria-label="Pip anstupsen"
               title="Pip anstupsen"
-              onClick={pokePip}
+              onClick={() => {
+                pokePip();
+              }}
             >
               <Mascot
                 who="pip"
@@ -1902,14 +1931,21 @@ function Path({ skill }: { skill: Skill }) {
                   { key: st.id + ':project', lesson: null as Lesson | null, project: true },
                 ]),
           ];
+          const isFirstStage = si === 0;
           const isLastStage = si === skill.stages.length - 1;
           return (
             <section
               key={st.id}
-              className={`path-unit scene${isLastStage ? ' has-floor' : ''}`}
-              style={{ ['--scene-top' as string]: theme.top, ['--scene-bottom' as string]: theme.bottom, ['--scene-accent' as string]: theme.accent }}
+              className={`path-unit scene biome-${theme.id}${isFirstStage ? ' has-waves' : ''}${isLastStage ? ' has-floor' : ''}`}
+              style={{
+                ['--scene-top' as string]: theme.top,
+                ['--scene-bottom' as string]: theme.bottom,
+                ['--scene-dark-top' as string]: theme.darkTop,
+                ['--scene-dark-bottom' as string]: theme.darkBottom,
+                ['--scene-accent' as string]: theme.accent,
+              }}
             >
-              <Waves color="var(--scene-wave)" />
+              {isFirstStage && <Waves />}
               <span className="scene-bubbles" aria-hidden="true">
                 <i />
                 <i />
@@ -1981,7 +2017,26 @@ function Path({ skill }: { skill: Skill }) {
                       {dx !== null && <PathLink dx={dx} height={state === 'current' ? 88 : 58} done={state === 'done' || state === 'current'} fill={!!justDone && state === 'current'} />}
                       <NodeDecor theme={theme} index={k + si * 2} side={decoSide} />
                       {state === 'current' && <span className="node-bubble">{l ? 'Start' : 'Test!'}</span>}
-                      {state === 'current' && <Mascot className={`node-mascot ${mascotSide}`} mood="wave" size={64} />}
+                      {state === 'current' && (
+                        <button
+                          ref={pathPipRef}
+                          type="button"
+                          className={`node-mascot node-mascot-btn ${mascotSide}${headerPipVisible ? ' is-submerged' : ' is-emerged'}${poke?.active && poke.move === 'flip' ? ' poke-flip' : ''}`}
+                          aria-label="Pip anstupsen"
+                          aria-hidden={headerPipVisible}
+                          tabIndex={headerPipVisible ? -1 : 0}
+                          onClick={() => {
+                            pokePip();
+                          }}
+                        >
+                          <Mascot
+                            who="pip"
+                            mood={poke?.active ? (poke.move === 'flip' ? 'happy' : poke.move) : 'wave'}
+                            pulse={poke ? `${poke.n}${poke.active ? 'a' : 'r'}` : headerPipVisible ? 'hide' : 'dive'}
+                            size={64}
+                          />
+                        </button>
+                      )}
                       <button
                         ref={state === 'current' ? currentRef : undefined}
                         type="button"
@@ -2014,10 +2069,11 @@ function Path({ skill }: { skill: Skill }) {
                 })}
               </div>
               <SwimmingFish seed={si} />
+              {!isLastStage && <BiomeEdge biome={theme.id} />}
               {isLastStage && (
                 <>
-                  <SandFloor />
-                  <FloorDecor />
+                  <SandFloor completed={doneAll} />
+                  <FloorDecor completed={doneAll} />
                 </>
               )}
             </section>

@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { CardContent } from '../CardContent';
 import { IconArrowDown, IconArrowUp, IconCheck, IconClose, IconGrip } from '../Icons';
 import { completeJson, LANG_RULE } from '../../lib/ai';
+import { CODE_LANG_LABEL, detectCodeLang, highlightCode } from '../../lib/javaHighlight';
 import { playUi } from '../../lib/uiSound';
 import {
   caseGradePrompt,
@@ -383,6 +384,23 @@ export function ClassifyTaskView({ ctx, task }: { ctx: TaskCtx; task: ClassifyTa
 }
 
 
+/** Splits cloze tokens (`string | number`) on line breaks so multi-line code blocks keep per-line numbering & indentation. */
+function splitClozeLines(parts: (string | number)[]): (string | number)[][] {
+  const lines: (string | number)[][] = [[]];
+  for (const part of parts) {
+    if (typeof part !== 'string') {
+      lines[lines.length - 1].push(part);
+      continue;
+    }
+    const segs = part.split('\n');
+    segs.forEach((seg, idx) => {
+      if (idx > 0) lines.push([]);
+      if (seg) lines[lines.length - 1].push(seg);
+    });
+  }
+  return lines;
+}
+
 /** Fill the gaps from a word bank: drag a word into a gap – or tap a word (it goes into the chosen or next free gap). No typing. */
 export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) {
   const { prog, host, i } = ctx;
@@ -471,36 +489,93 @@ export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) 
     setMarks(r.gaps);
     host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last: given.map((g, k) => `Lücke ${k + 1}: ${g || '(leer)'}`).join('; '), mistake: undefined }) });
   };
-  const mono = /[{};=()]/.test(task.text) && /\n/.test(task.text);
+  const parts = useMemo(() => clozeParts(task.text), [task.text]);
+  const solvedText = useMemo(
+    () => parts.map((p) => (typeof p === 'string' ? p : (task.gaps[p]?.[0] ?? ''))).join(''),
+    [parts, task.gaps],
+  );
+  const detectedLang = useMemo(() => detectCodeLang(solvedText), [solvedText]);
+  const isCode = detectedLang !== 'plain' || (/[{};=()]/.test(task.text) && /\n/.test(task.text));
+  const codeLines = useMemo(() => (isCode ? splitClozeLines(parts) : []), [isCode, parts]);
+  const mono = isCode;
+  const fenceLang = detectedLang === 'plain' ? '' : detectedLang;
+
+  const renderSlot = (p: number) => (
+    <button
+      key={`gap-${p}`}
+      type="button"
+      data-gap={p}
+      className={
+        'cloze-slot' +
+        (isCode ? ' code-slot' : '') +
+        (placed[p] >= 0 ? ' filled' : '') +
+        (sel === p ? ' sel' : '') +
+        (over === p ? ' over' : '') +
+        (marks ? (marks[p] ? ' ok' : ' bad') : '')
+      }
+      style={{ minWidth: `${Math.max(isCode ? 4 : 5, (task.gaps[p]?.[0]?.length ?? 4) + 2)}ch` }}
+      onClick={() => tapGap(p)}
+      onPointerDown={(e) => placed[p] >= 0 && startDrag(e, placed[p], p)}
+      aria-label={placed[p] >= 0 ? `Lücke ${p + 1}: ${bank[placed[p]]} – antippen zum Entfernen` : `Lücke ${p + 1} (leer)`}
+    >
+      {placed[p] >= 0 ? (
+        isCode ? (
+          <span dangerouslySetInnerHTML={{ __html: highlightCode(bank[placed[p]], detectedLang) }} />
+        ) : (
+          <CardContent text={bank[placed[p]]} className="inline" />
+        )
+      ) : (
+        p + 1
+      )}
+    </button>
+  );
+
   return (
     <div className="practice-task" ref={boxRef}>
       <CardContent text={task.prompt} className="practice-problem" />
-      <div className={'cloze' + (mono ? ' mono' : '')}>
-        {clozeParts(task.text).map((p, k) =>
-          typeof p === 'string' ? (
-            mono ? <span key={k}>{p}</span> : <CardContent key={k} text={p} className="inline" />
-          ) : (
-            <button
-              key={k}
-              type="button"
-              data-gap={p}
-              className={'cloze-slot' + (placed[p] >= 0 ? ' filled' : '') + (sel === p ? ' sel' : '') + (over === p ? ' over' : '') + (marks ? (marks[p] ? ' ok' : ' bad') : '')}
-              style={{ minWidth: `${Math.max(5, (task.gaps[p]?.[0]?.length ?? 5) + 2)}ch` }}
-              onClick={() => tapGap(p)}
-              onPointerDown={(e) => placed[p] >= 0 && startDrag(e, placed[p], p)}
-              aria-label={placed[p] >= 0 ? `Lücke ${p + 1}: ${bank[placed[p]]} – antippen zum Entfernen` : `Lücke ${p + 1} (leer)`}
-            >
-              {placed[p] >= 0 ? (mono ? bank[placed[p]] : <CardContent text={bank[placed[p]]} className="inline" />) : p + 1}
-            </button>
-          ),
-        )}
-      </div>
+      {isCode ? (
+        <div className="rich-code cloze-code">
+          <div className="rich-code-head">
+            <span className="rich-code-lang">{CODE_LANG_LABEL[detectedLang] ?? 'Code'}</span>
+          </div>
+          <div className="cloze-code-lines">
+            {codeLines.map((lineTokens, li) => (
+              <Fragment key={li}>
+                <span className="cloze-code-ln" aria-hidden="true">
+                  {li + 1}
+                </span>
+                <span className="cloze-code-line">
+                  {lineTokens.length === 0 ? (
+                    <span className="cloze-code-seg">&nbsp;</span>
+                  ) : (
+                    lineTokens.map((tok, ti) =>
+                      typeof tok === 'string' ? (
+                        <span
+                          key={ti}
+                          className="cloze-code-seg"
+                          dangerouslySetInnerHTML={{ __html: highlightCode(tok, detectedLang) }}
+                        />
+                      ) : (
+                        <Fragment key={ti}>{renderSlot(tok)}</Fragment>
+                      ),
+                    )
+                  )}
+                </span>
+              </Fragment>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="cloze">
+          {parts.map((p, k) => (typeof p === 'string' ? <CardContent key={k} text={p} className="inline" /> : renderSlot(p)))}
+        </div>
+      )}
       {!right && (
-        <div className="cloze-bank" aria-label="Wörter">
+        <div className={'cloze-bank' + (isCode ? ' code-bank' : '')} aria-label="Wörter">
           {bank.map((w, k) =>
             used.has(k) ? null : (
               <button key={k} type="button" className="label-chip" onPointerDown={(e) => startDrag(e, k)} onClick={() => tapWord(k)}>
-                {mono ? w : <CardContent text={w} className="inline" />}
+                {mono ? <span dangerouslySetInnerHTML={{ __html: highlightCode(w, detectedLang) }} /> : <CardContent text={w} className="inline" />}
               </button>
             ),
           )}
@@ -514,19 +589,50 @@ export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) 
       )}
       <Verdict ok={marks ? right : null} ctx={ctx} text={marks && !right ? `${marks.filter(Boolean).length} von ${marks.length} Lücken richtig – tausch die roten aus.` : ''} explain={right ? task.explain : undefined} />
       <Hints hints={task.hints} used={prog.hints} onMore={() => host.progress(i, { hints: prog.hints + 1 })} />
-      <TaskFooter noNext
+      <TaskFooter
+        noNext
         ctx={ctx}
         solution={
-          <div className="practice-steps">
-            <CardContent text={clozeParts(task.text).map((p) => (typeof p === 'string' ? p : `[${task.gaps[p][0]}]`)).join('')} />
-          </div>
+          isCode ? (
+            <div className="rich-code cloze-code-sol">
+              <div className="rich-code-head">
+                <span className="rich-code-lang">{CODE_LANG_LABEL[detectedLang] ?? 'Code'}</span>
+              </div>
+              <div className="cloze-code-lines">
+                {solvedText.split('\n').map((ln, idx) => (
+                  <Fragment key={idx}>
+                    <span className="cloze-code-ln" aria-hidden="true">
+                      {idx + 1}
+                    </span>
+                    <span className="cloze-code-line">
+                      <span
+                        className="cloze-code-seg"
+                        dangerouslySetInnerHTML={{ __html: ln ? highlightCode(ln, detectedLang) : '&nbsp;' }}
+                      />
+                    </span>
+                  </Fragment>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="practice-steps">
+              <CardContent text={parts.map((p) => (typeof p === 'string' ? p : `[${task.gaps[p][0]}]`)).join('')} />
+            </div>
+          )
         }
-        card={() => [task.prompt + '\n\n' + task.text.replace(/\{\{(\d+)\}\}/g, '___'), clozeParts(task.text).map((p) => (typeof p === 'string' ? p : task.gaps[p][0])).join('')]}
+        card={() =>
+          isCode
+            ? [
+                `${task.prompt}\n\n\`\`\`${fenceLang}\n${task.text.replace(/\{\{(\d+)\}\}/g, '___')}\n\`\`\``,
+                `\`\`\`${fenceLang}\n${solvedText}\n\`\`\``,
+              ]
+            : [task.prompt + '\n\n' + task.text.replace(/\{\{(\d+)\}\}/g, '___'), solvedText]
+        }
       />
       {drag &&
         createPortal(
-          <div className="label-ghost" style={{ left: drag.x, top: drag.y }}>
-            {mono ? bank[drag.w] : <CardContent text={bank[drag.w]} className="inline" />}
+          <div className={'label-ghost' + (isCode ? ' code-ghost' : '')} style={{ left: drag.x, top: drag.y }}>
+            {mono ? <span dangerouslySetInnerHTML={{ __html: highlightCode(bank[drag.w], detectedLang) }} /> : <CardContent text={bank[drag.w]} className="inline" />}
           </div>,
           document.body,
         )}

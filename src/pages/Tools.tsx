@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { IconChevronDown, IconHome, IconMoon } from '../components/Icons';
 import { Sheet } from '../components/Sheet';
@@ -13,6 +13,7 @@ import { ToolsTopbar } from '../components/tools/ToolsTopbar';
 import { TOOL_ICONS } from '../components/tools/toolIcons';
 import { WorkPlanner } from '../components/tools/WorkPlanner';
 import { useAmbient } from '../lib/ambient';
+import { useT } from '../lib/i18n';
 import { usePhone } from '../lib/phone';
 import { recordRecentItem } from '../lib/recentActivity';
 import { fmtClock, usePomodoro } from '../lib/pomodoro';
@@ -22,9 +23,10 @@ import {
   TOOL_CATALOG,
   TOOL_GROUPS,
   getToolMeta,
-  isToolId,
+  normalizeToolId,
   pushRecentTool,
-  resolveToolTab,
+  resolveToolRoute,
+  toolCopy,
   type ToolId,
   type ToolsRouteTab,
 } from '../lib/toolsCatalog';
@@ -57,13 +59,112 @@ const LinuxSandboxTool = lazy(() => import('../components/tools/LinuxSandboxTool
 
 const RECENT_KEY = 'merkora.recentTools';
 
+type SubDef = { id: string; label: string };
+
+const STUDIO_SUBTABS: Partial<Record<ToolId, SubDef[]>> = {
+  todos: [
+    { id: 'todos', label: 'To-do-Liste' },
+    { id: 'plan', label: 'Arbeitsplanung' },
+  ],
+  exams: [
+    { id: 'exams', label: 'Prüfungen & Kalender' },
+    { id: 'timetable', label: 'Stundenplan' },
+  ],
+  pomodoro: [
+    { id: 'pomodoro', label: 'Pomodoro-Timer' },
+    { id: 'breath', label: 'Atem-Reset' },
+  ],
+  sounds: [
+    { id: 'sounds', label: 'Lern-Klänge' },
+    { id: 'piano', label: 'Klavier & Metronom' },
+  ],
+  notes: [
+    { id: 'notes', label: 'Notizblock' },
+    { id: 'pdftools', label: 'PDF-Werkzeugkasten' },
+  ],
+  calc: [
+    { id: 'calc', label: 'Rechner & Einheiten' },
+    { id: 'math', label: 'Mathe & Statistik' },
+    { id: 'algo', label: 'Algorithmen' },
+  ],
+  code: [
+    { id: 'code', label: 'Code-Spielwiese' },
+    { id: 'linux', label: 'Linux-Terminal' },
+  ],
+  network: [
+    { id: 'network', label: 'Netzwerk-Labor' },
+    { id: 'logic', label: 'Logikgatter & CPU' },
+  ],
+  science: [
+    { id: 'physics', label: 'Physik-Labor' },
+    { id: 'chemistry', label: 'Chemie-Labor' },
+    { id: 'periodic', label: 'Periodensystem' },
+  ],
+  whiteboard: [
+    { id: 'whiteboard', label: 'Whiteboard' },
+    { id: 'diagrams', label: 'Diagramm-Studio' },
+  ],
+  models3d: [
+    { id: 'models3d', label: '3D-Modelle' },
+    { id: 'visuals', label: '2D-Grafiken' },
+  ],
+  cases: [
+    { id: 'cases', label: 'Fallstudien' },
+    { id: 'missions', label: 'Praxis-Missionen' },
+  ],
+};
+
 function readRecentTools(): ToolId[] {
   try {
     const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
-    return Array.isArray(raw) ? raw.filter((x): x is ToolId => isToolId(x)).slice(0, 4) : [];
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<ToolId>();
+    const out: ToolId[] = [];
+    for (const x of raw) {
+      const id = typeof x === 'string' ? normalizeToolId(x) : null;
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+        if (out.length >= 4) break;
+      }
+    }
+    return out;
   } catch {
     return [];
   }
+}
+
+/** Unified segmented sub-tab switcher for consolidated multi-module studios. */
+function ToolSubTabs({
+  tabs,
+  active,
+  onSelect,
+  rightSlot,
+}: {
+  tabs: SubDef[];
+  active: string;
+  onSelect: (id: string) => void;
+  rightSlot?: ReactNode;
+}) {
+  return (
+    <div className="tools-subtabs">
+      <div className="seg compact wrap" role="tablist" aria-label="Werkzeug-Bereich">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={item.id === active}
+            className={item.id === active ? 'on' : ''}
+            onClick={() => onSelect(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {rightSlot}
+    </div>
+  );
 }
 
 /** Phone: grouped area picker sheet with Übersicht & live badges. */
@@ -77,6 +178,7 @@ function ToolPicker({
   badges: Partial<Record<ToolId, string>>;
 }) {
   const [open, setOpen] = useState(false);
+  const { lang } = useT();
   const cur = tab === 'hub' ? null : getToolMeta(tab);
   const CurIcon = cur ? TOOL_ICONS[cur.id] : IconHome;
 
@@ -94,7 +196,7 @@ function ToolPicker({
         </span>
         <span className="grow">
           <small>{cur ? TOOL_GROUPS.find((g) => g.id === cur.group)?.label : 'Merkora Tools'}</small>
-          <b>{cur ? cur.label : 'Alle Tools'}</b>
+          <b>{cur ? toolCopy(cur, lang).label : 'Alle Tools'}</b>
         </span>
         {cur && badges[cur.id] && <span className="tab-badge">{badges[cur.id]}</span>}
         <IconChevronDown size={18} />
@@ -127,7 +229,7 @@ function ToolPicker({
                       className={`mode-${t.id} ${t.id === tab ? 'on' : ''}`}
                       onClick={() => (setTab(t.id), setOpen(false))}
                     >
-                      <Icon size={19} /> <span className="grow">{t.label}</span>
+                      <Icon size={19} /> <span className="grow">{toolCopy(t, lang).label}</span>
                       {badges[t.id] && <span className="tab-badge">{badges[t.id]}</span>}
                     </button>
                   );
@@ -142,21 +244,40 @@ function ToolPicker({
 }
 
 /**
- * Merkora Tools: full-width Studio Hub + single-tool workspace with slim Quick-Switcher topbar (no second sidebar).
+ * Merkora Tools: consolidated 16-studio Hub + single-tool workspace with slim Quick-Switcher topbar and integrated sub-tabs.
  */
 export default function Tools() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const { lang } = useT();
   const rawTab = params.get('tab');
-  const tab = resolveToolTab(rawTab);
+  const rawSub = params.get('sub');
+  const resolved = resolveToolRoute(rawTab, rawSub);
+  const tab = resolved.tab;
   const phone = usePhone();
   const [recentIds, setRecentIds] = useState<ToolId[]>(() => readRecentTools());
-  const [focusRoom, setFocusRoom] = useState(false);
+  const [focusRoom, setFocusRoom] = useState(Boolean(resolved.openFocus));
+
+  const rawSubDefs = tab !== 'hub' ? STUDIO_SUBTABS[tab] : undefined;
+  const localizedSubLabels = tab !== 'hub' ? toolCopy(getToolMeta(tab), lang).subLabels : undefined;
+  const subDefs = rawSubDefs?.map((s, idx) => ({
+    ...s,
+    label: localizedSubLabels?.[idx] ?? s.label,
+  }));
+  const activeSub = subDefs
+    ? subDefs.some((s) => s.id === resolved.sub)
+      ? resolved.sub!
+      : subDefs[0].id
+    : '';
 
   useEffect(() => {
-    const label = tab === 'hub' ? 'Merkora Tools' : getToolMeta(tab)?.label ?? 'Merkora Tools';
+    if (resolved.openFocus) setFocusRoom(true);
+  }, [resolved.openFocus, rawTab]);
+
+  useEffect(() => {
+    const label = tab === 'hub' ? 'Merkora Tools' : toolCopy(getToolMeta(tab), lang).label;
     document.title = `${label} – Merkora`;
-  }, [tab]);
+  }, [tab, lang]);
 
   useEffect(() => {
     if (params.get('tab') === 'homework') {
@@ -165,9 +286,31 @@ export default function Tools() {
     }
   }, [params, navigate]);
 
-  const setTab = (id: ToolsRouteTab) => {
-    if (id === 'hub') setParams({}, { replace: true });
-    else setParams({ tab: id }, { replace: true });
+  const setTab = (id: ToolsRouteTab, sub?: string) => {
+    if (id === 'hub') {
+      setParams({}, { replace: true });
+      return;
+    }
+    if (sub === 'focus') {
+      setParams({ tab: 'pomodoro' }, { replace: true });
+      setFocusRoom(true);
+      return;
+    }
+    const defs = STUDIO_SUBTABS[id];
+    if (sub && defs && defs.some((s) => s.id === sub) && sub !== defs[0].id) {
+      setParams({ tab: id, sub }, { replace: true });
+    } else {
+      setParams({ tab: id }, { replace: true });
+    }
+  };
+
+  const setSubTab = (subId: string) => {
+    if (tab === 'hub') return;
+    const next = new URLSearchParams(params);
+    next.set('tab', tab);
+    if (subDefs && subId === subDefs[0].id) next.delete('sub');
+    else next.set('sub', subId);
+    setParams(next, { replace: true });
   };
 
   useEffect(() => {
@@ -177,9 +320,9 @@ export default function Tools() {
       recordRecentItem({
         kind: 'tool',
         id: meta.id,
-        title: meta.label,
+        title: toolCopy(meta, lang).label,
         sub: 'Tool',
-        to: `/tools?tab=${meta.id}`,
+        to: activeSub && subDefs && activeSub !== subDefs[0].id ? `/tools?tab=${meta.id}&sub=${activeSub}` : `/tools?tab=${meta.id}`,
       });
     }
     setRecentIds((prev) => {
@@ -191,13 +334,19 @@ export default function Tools() {
       }
       return next;
     });
-  }, [tab]);
+  }, [tab, activeSub, lang]);
 
   const data = useStore((s) => s.data);
   const pomo = usePomodoro();
   const amb = useAmbient();
 
-  const pinnedIds = (data.settings.pinnedTools ?? []).filter((id): id is ToolId => isToolId(id));
+  const pinnedIds = Array.from(
+    new Set(
+      (data.settings.pinnedTools ?? [])
+        .map((id) => normalizeToolId(id))
+        .filter((id): id is ToolId => Boolean(id)),
+    ),
+  );
   const pinnedSet = new Set<ToolId>(pinnedIds);
 
   const togglePin = (id: ToolId) => {
@@ -225,15 +374,11 @@ export default function Tools() {
     ...(nextExamDays !== null ? { exams: nextExamDays === 0 ? 'Heute' : `${nextExamDays} T` } : {}),
   };
 
-  const selectTool = (id: ToolsRouteTab) => {
-    if (id === 'focus') {
-      setFocusRoom(true);
-      return;
-    }
-    setTab(id);
+  const selectTool = (id: ToolsRouteTab, sub?: string) => {
+    setTab(id, sub);
   };
 
-  const curTab = tab === 'hub' || tab === 'focus' ? null : getToolMeta(tab);
+  const curTab = tab === 'hub' ? null : getToolMeta(tab);
 
   const toolFallback = (
     <section className="panel tool-skel" role="status" aria-label="Werkzeug wird geladen">
@@ -245,126 +390,126 @@ export default function Tools() {
 
   const content = (
     <div className="tools-content" key={tab}>
-      <Suspense fallback={toolFallback}>
-      {(tab === 'hub' || tab === 'focus') && (
-        <ToolsHub
-          badges={badges}
-          pinnedIds={pinnedIds}
-          onTogglePin={togglePin}
-          onSelect={(id) => selectTool(id)}
+      {subDefs && (
+        <ToolSubTabs
+          tabs={subDefs}
+          active={activeSub}
+          onSelect={setSubTab}
+          rightSlot={
+            tab === 'pomodoro' ? (
+              <button type="button" className="btn outline sm" onClick={() => setFocusRoom(true)}>
+                <IconMoon size={14} /> Deep-Focus-Raum
+              </button>
+            ) : undefined
+          }
         />
       )}
 
-      {tab === 'todos' && <Todos embedded />}
+      <Suspense fallback={toolFallback}>
+        {tab === 'hub' && (
+          <ToolsHub
+            badges={badges}
+            pinnedIds={pinnedIds}
+            onTogglePin={togglePin}
+            onSelect={(id, sub) => selectTool(id, sub)}
+          />
+        )}
 
-      {tab === 'plan' && <WorkPlanner />}
+        {tab === 'todos' && (activeSub === 'plan' ? <WorkPlanner /> : <Todos embedded />)}
 
-      {tab === 'exams' && <CalendarPage embedded />}
+        {tab === 'exams' && (activeSub === 'timetable' ? <TimetableTool /> : <CalendarPage embedded />)}
 
-      {tab === 'grades' && <GradeCalcTool />}
+        {tab === 'grades' && <GradeCalcTool />}
 
-      {tab === 'pomodoro' && (
-        <section className="panel tools-pomo-panel">
-          <div className="panel-head">
-            <div>
-              <h2>Pomodoro-Timer</h2>
-              <p className="muted small">
-                Abgeschlossene Lernrunden zählen automatisch zu deiner Lernzeit – jede 4. Runde startet eine lange Pause.
-              </p>
-            </div>
-            <button type="button" className="btn outline sm" onClick={() => setFocusRoom(true)}>
-              <IconMoon size={14} /> Deep-Focus-Raum
-            </button>
-          </div>
-          <PomodoroTool />
-        </section>
-      )}
+        {tab === 'pomodoro' &&
+          (activeSub === 'breath' ? (
+            <section className="panel">
+              <BreathingTool />
+            </section>
+          ) : (
+            <section className="panel tools-pomo-panel">
+              <div className="panel-head">
+                <div>
+                  <h2>Pomodoro-Timer</h2>
+                  <p className="muted small">
+                    Abgeschlossene Lernrunden zählen automatisch zu deiner Lernzeit – jede 4. Runde startet eine lange Pause.
+                  </p>
+                </div>
+              </div>
+              <PomodoroTool />
+            </section>
+          ))}
 
-      {tab === 'sounds' && <SoundsTool />}
+        {tab === 'sounds' && (activeSub === 'piano' ? <PianoTool /> : <SoundsTool />)}
 
-      {tab === 'notes' && (
-        <section className="panel">
-          <ScratchpadTool />
-        </section>
-      )}
+        {tab === 'notes' &&
+          (activeSub === 'pdftools' ? (
+            <PdfToolsTool />
+          ) : (
+            <section className="panel">
+              <ScratchpadTool />
+            </section>
+          ))}
 
-      {tab === 'breath' && (
-        <section className="panel">
-          <BreathingTool />
-        </section>
-      )}
+        {tab === 'calc' &&
+          (activeSub === 'algo' ? (
+            <AlgoLabTool />
+          ) : activeSub === 'math' ? (
+            <section className="panel">
+              <div className="panel-head">
+                <div>
+                  <h2>Mathe &amp; Statistik</h2>
+                  <p className="muted small">
+                    Interaktive Simulationen für Statistik, Funktionen &amp; Matrizen – komplett offline.
+                  </p>
+                </div>
+              </div>
+              <MathLabPicker />
+            </section>
+          ) : (
+            <section className="panel">
+              <CalculatorTool />
+            </section>
+          ))}
 
-      {tab === 'whiteboard' && <WhiteboardTool />}
+        {tab === 'code' && (activeSub === 'linux' ? <LinuxSandboxTool /> : <CodePlaygroundTool />)}
 
-      {tab === 'visuals' && <VisualLibraryTool />}
+        {tab === 'network' && (activeSub === 'logic' ? <LogicSimTool /> : <NetLabTool />)}
 
-      {tab === 'models3d' && <Models3DTool />}
+        {tab === 'science' &&
+          (activeSub === 'chemistry' ? (
+            <ChemistryLabTool />
+          ) : activeSub === 'periodic' ? (
+            <PeriodicTableTool />
+          ) : (
+            <PhysicsLabTool />
+          ))}
 
-      {tab === 'code' && <CodePlaygroundTool />}
+        {tab === 'trading' && <TradingSimTool />}
 
-      {tab === 'logic' && <LogicSimTool />}
+        {tab === 'whiteboard' && (activeSub === 'diagrams' ? <DiagramStudioTool /> : <WhiteboardTool />)}
 
-      {tab === 'network' && <NetLabTool />}
+        {tab === 'models3d' && (activeSub === 'visuals' ? <VisualLibraryTool /> : <Models3DTool />)}
 
-      {tab === 'calc' && (
-        <section className="panel">
-          <CalculatorTool />
-        </section>
-      )}
+        {tab === 'cases' && (activeSub === 'missions' ? <MissionsTool /> : <CaseStudioTool />)}
 
-      {tab === 'labs' && (
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h2>Mathe- &amp; Algo-Labore</h2>
-              <p className="muted small">
-                Interaktive Simulationen für Statistik, Funktionen, Matrizen sowie Algorithmen (Sortieren, BFS/DFS/Dijkstra &amp; Suchbäume) – komplett offline.
-              </p>
-            </div>
-          </div>
-          <LabPicker initialSection={rawTab === 'algo' || params.get('sub') === 'algo' ? 'algo' : 'math'} />
-        </section>
-      )}
+        {tab === 'languages' && <LanguageStudioTool />}
 
-      {tab === 'periodic' && <PeriodicTableTool />}
-
-      {tab === 'trading' && <TradingSimTool />}
-
-      {tab === 'piano' && <PianoTool />}
-
-      {tab === 'timetable' && <TimetableTool />}
-
-      {tab === 'pdftools' && <PdfToolsTool />}
-
-      {tab === 'physics' && <PhysicsLabTool />}
-
-      {tab === 'chemistry' && <ChemistryLabTool />}
-
-      {tab === 'timeline' && <TimelineStudioTool />}
-
-      {tab === 'diagrams' && <DiagramStudioTool />}
-
-      {tab === 'languages' && <LanguageStudioTool />}
-
-      {tab === 'missions' && <MissionsTool />}
-
-      {tab === 'cases' && <CaseStudioTool />}
-
-      {tab === 'linux' && <LinuxSandboxTool />}
+        {tab === 'timeline' && <TimelineStudioTool />}
       </Suspense>
     </div>
   );
 
-  const showFocus = focusRoom || tab === 'focus';
+  const showFocus = focusRoom;
   const closeFocus = () => {
     setFocusRoom(false);
-    if (tab === 'focus') setTab('hub');
+    if (rawTab === 'focus') setTab('pomodoro');
   };
 
   if (phone) {
     return (
       <div className="page tools-page" data-mode={tab}>
-        {tab !== 'hub' && tab !== 'focus' && <ToolPicker tab={tab} setTab={selectTool} badges={badges} />}
+        {tab !== 'hub' && <ToolPicker tab={tab} setTab={selectTool} badges={badges} />}
         {content}
         {showFocus && (
           <Suspense fallback={null}>
@@ -385,7 +530,7 @@ export default function Tools() {
             recentIds={recentIds}
             badges={badges}
             onBack={() => setTab('hub')}
-            onSelect={(id) => selectTool(id)}
+            onSelect={(id, sub) => selectTool(id, sub)}
             onTogglePin={togglePin}
           />
         )}
@@ -400,53 +545,19 @@ export default function Tools() {
   );
 }
 
-function LabPicker({ initialSection = 'math' }: { initialSection?: 'math' | 'algo' }) {
-  const [section, setSection] = useState<'math' | 'algo'>(initialSection);
+function MathLabPicker() {
   const [i, setI] = useState(0);
-
-  useEffect(() => {
-    setSection(initialSection);
-  }, [initialSection]);
 
   return (
     <div className="tool">
-      <div className="seg compact wrap" role="tablist" aria-label="Mathe-Labore Bereich">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'math'}
-          className={section === 'math' ? 'on' : ''}
-          onClick={() => setSection('math')}
-        >
-          Mathe &amp; Statistik
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'algo'}
-          className={section === 'algo' ? 'on' : ''}
-          onClick={() => setSection('algo')}
-        >
-          Algorithmen (Sortieren · Graphen · Bäume)
-        </button>
+      <div className="chips">
+        {LAB_DEFAULTS.map((l, k) => (
+          <button key={l.type} type="button" className={'chip' + (k === i ? ' on' : '')} onClick={() => setI(k)}>
+            {LAB_TITLES[l.type]}
+          </button>
+        ))}
       </div>
-
-      {section === 'math' ? (
-        <>
-          <div className="chips">
-            {LAB_DEFAULTS.map((l, k) => (
-              <button key={l.type} type="button" className={'chip' + (k === i ? ' on' : '')} onClick={() => setI(k)}>
-                {LAB_TITLES[l.type]}
-              </button>
-            ))}
-          </div>
-          <Lab key={i} spec={LAB_DEFAULTS[i]} />
-        </>
-      ) : (
-        <Suspense fallback={null}>
-          <AlgoLabTool embedded />
-        </Suspense>
-      )}
+      <Lab key={i} spec={LAB_DEFAULTS[i]} />
     </div>
   );
 }

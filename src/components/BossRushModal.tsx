@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { answerBossCard, bossPhaseOf, createBossRush, pickBossCards } from '../lib/bossRush';
 import type { Deck } from '../lib/store';
+import { noteStudyActivity, useTrackStudyTime } from '../lib/studyTime';
 import { CardContent, lookOf } from './CardContent';
 import { Confetti, Mascot } from './Mascot';
 import { Modal } from './Modal';
@@ -32,6 +33,7 @@ export function BossRushModal({
   );
 
   const [state, setState] = useState(() => createBossRush(initialCards));
+  useTrackStudyTime(state.status === 'playing');
   const [revealed, setRevealed] = useState(false);
   const shownAtRef = useRef(Date.now());
 
@@ -45,6 +47,7 @@ export function BossRushModal({
   }, [state.index, state.hits, state.misses.length]);
 
   const answer = (correct: boolean) => {
+    noteStudyActivity();
     const elapsed = Date.now() - shownAtRef.current;
     setState((cur) => answerBossCard(cur, correct, elapsed));
     setRevealed(false);

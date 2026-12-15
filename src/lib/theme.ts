@@ -99,3 +99,54 @@ export function useApplyTheme() {
 }
 
 export const isDarkNow = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
+
+type ViewTransitionDoc = Document & {
+  startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+};
+
+/**
+ * Wraps a theme/palette switch in a smooth circular View Transition originating from the clicked
+ * control (playful mode only). Falls back cleanly to an instant swap in calm/no-anim/unsupported engines.
+ */
+export function transitionThemeChange(mutate: () => void, origin?: { clientX: number; clientY: number } | null): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    mutate();
+    return;
+  }
+  const root = document.documentElement;
+  const reduced =
+    root.classList.contains('no-anim') ||
+    root.dataset.experience !== 'playful' ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const vtDoc = document as ViewTransitionDoc;
+  if (reduced || typeof vtDoc.startViewTransition !== 'function') {
+    mutate();
+    return;
+  }
+  const x = origin ? origin.clientX : window.innerWidth / 2;
+  const y = origin ? origin.clientY : window.innerHeight / 2;
+  const endR = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+  try {
+    const vt = vtDoc.startViewTransition(() => {
+      mutate();
+    });
+    void vt.ready
+      .then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${Math.ceil(endR)}px at ${x}px ${y}px)`],
+          },
+          {
+            duration: 340,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          },
+        );
+      })
+      .catch(() => {
+        /* ignore aborted transition */
+      });
+  } catch {
+    mutate();
+  }
+}

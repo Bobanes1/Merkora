@@ -1,6 +1,6 @@
 /** Pomodoro timer state shared by the tools popup, /tools page and focus mode; finished work time counts as study time. */
 import { useSyncExternalStore } from 'react';
-import { ambientState, pauseAll, playMix, PRESETS as AMBIENT_PRESETS, resumeAll } from './ambient';
+import { ambientState, lastSoundMix, pauseAll, playMix, PRESETS as AMBIENT_PRESETS, resumeAll } from './ambient';
 import { notify } from './desktop';
 import { initialPomo, MIN, pause, start, tick, workedSoFar, type Phase, type Pomo } from './pomodoroRule';
 import { addStudyMinutes, getState, setSettings } from './store';
@@ -9,6 +9,7 @@ import { dayKey } from './util';
 const TODAY_KEY = 'merkora.pomo.today';
 const STATE_KEY = 'merkora.pomo.state.v1';
 const END_LOCK_KEY = 'merkora.pomo.lastEnd.v1';
+const CREDIT_LOCK_KEY = 'merkora.pomo.lastCredit.v1';
 const WIN_ID = Math.random().toString(36).slice(2, 10);
 const pomoChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('merkora-pomo-v1') : null;
 function loadTodayRounds(): number {
@@ -43,6 +44,7 @@ let pomo: Pomo = initialPomo(25);
 let initialised = false;
 let activeTodoId: string | null = null;
 let customWorkMin: number | null = null;
+let creditedWorkMs = 0;
 // the end chime: on unless switched off in the settings
 const soundIsOn = () => getState().data.settings.pomodoroSound !== false;
 
@@ -61,12 +63,13 @@ type SyncedPomoPayload = {
   pomo: Pomo;
   activeTodoId: string | null;
   customWorkMin: number | null;
+  creditedWorkMs?: number;
   at: number;
 };
 
 function persistPomo(broadcast = true) {
   if (typeof window === 'undefined') return;
-  const payload: SyncedPomoPayload = { sender: WIN_ID, pomo, activeTodoId, customWorkMin, at: Date.now() };
+  const payload: SyncedPomoPayload = { sender: WIN_ID, pomo, activeTodoId, customWorkMin, creditedWorkMs, at: Date.now() };
   try {
     localStorage.setItem(STATE_KEY, JSON.stringify(payload));
   } catch {
@@ -88,12 +91,42 @@ function applyRemotePomo(raw: unknown) {
   pomo = msg.pomo;
   activeTodoId = msg.activeTodoId ?? null;
   customWorkMin = typeof msg.customWorkMin === 'number' ? msg.customWorkMin : null;
+  if (typeof msg.creditedWorkMs === 'number' && Number.isFinite(msg.creditedWorkMs)) {
+    creditedWorkMs = Math.max(0, msg.creditedWorkMs);
+  }
   if (pomo.running) ensureInterval();
   else if (timer) {
     clearInterval(timer);
     timer = null;
   }
   emit();
+}
+
+function claimCreditLock(windowMs: number): boolean {
+  if (typeof localStorage === 'undefined') return true;
+  try {
+    const t = Date.now();
+    const prev = Number(localStorage.getItem(CREDIT_LOCK_KEY) || 0);
+    if (Number.isFinite(prev) && t - prev < windowMs) return false;
+    localStorage.setItem(CREDIT_LOCK_KEY, String(t));
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+/** Flushes newly elapsed work minutes incrementally so pausing or closing never loses studied time. */
+function flushWorkedTime(t = Date.now(), minDeltaMs = 15_000, useCrossTabLock = true) {
+  if (pomo.phase !== 'work') return;
+  const workedMs = Math.max(0, workedSoFar(pomo, t, currentWorkMin()) * MIN);
+  const deltaMs = workedMs - creditedWorkMs;
+  if (deltaMs < minDeltaMs) return;
+  if (useCrossTabLock && !claimCreditLock(Math.max(1500, minDeltaMs - 2000))) return;
+  const mins = Math.round((deltaMs / MIN) * 100) / 100;
+  if (mins <= 0) return;
+  creditedWorkMs += mins * MIN;
+  addStudyMinutes(mins);
+  persistPomo(true);
 }
 
 function claimPhaseEndLock(): boolean {
@@ -119,7 +152,11 @@ function syncAmbient(phase: Phase, running: boolean) {
   const hasAny = Object.keys(amb.playing).length > 0;
   if (running && phase === 'work') {
     if (hasAny && amb.paused) resumeAll();
-    else if (!hasAny && AMBIENT_PRESETS.length) playMix(AMBIENT_PRESETS[0].mix);
+    else if (!hasAny) {
+      const remembered = lastSoundMix();
+      if (remembered) playMix(remembered);
+      else if (AMBIENT_PRESETS.length) playMix(AMBIENT_PRESETS[0].mix);
+    }
   } else if (hasAny && !amb.paused) {
     pauseAll();
   }
@@ -175,8 +212,13 @@ function loop() {
   const r = tick(pomo, now, work, brk, longBrk, autoStart);
   if (r.ended) {
     const wonEnd = claimPhaseEndLock();
-    if (wonEnd && r.studied) addStudyMinutes(r.studied);
+    if (wonEnd && r.studied) {
+      const remainingMs = Math.max(0, r.studied * MIN - creditedWorkMs);
+      const mins = Math.round((remainingMs / MIN) * 100) / 100;
+      if (mins > 0) addStudyMinutes(mins);
+    }
     if (r.ended === 'work') {
+      creditedWorkMs = 0;
       saveTodayRounds(r.pomo.rounds);
       if (wonEnd) {
         playChime();
@@ -190,6 +232,8 @@ function loop() {
       if (autoStart) syncAmbient('work', true);
       void notify('Weiter geht’s 🌱', autoStart ? 'Die nächste Fokus-Runde läuft bereits.' : 'Die Pause ist vorbei. Starte die nächste Lernrunde, wenn du bereit bist.');
     }
+  } else if (pomo.running && pomo.phase === 'work') {
+    flushWorkedTime(now, 15_000, true);
   }
   // a new object each second so the displays redraw the clock; broadcast on phase/state transitions
   set(r.pomo !== pomo ? r.pomo : { ...pomo }, Boolean(r.ended));
@@ -210,12 +254,23 @@ function ensureInit() {
         pomo = saved.pomo;
         activeTodoId = saved.activeTodoId ?? null;
         customWorkMin = typeof saved.customWorkMin === 'number' ? saved.customWorkMin : null;
+        creditedWorkMs = typeof saved.creditedWorkMs === 'number' && Number.isFinite(saved.creditedWorkMs) ? Math.max(0, saved.creditedWorkMs) : 0;
         if (pomo.running) ensureInterval();
       }
     } catch {
       /* ignore */
     }
     pomoChannel?.addEventListener('message', (ev) => applyRemotePomo(ev.data));
+    window.addEventListener('pagehide', () => {
+      if (pomo.running && pomo.phase === 'work') flushWorkedTime(Date.now(), 1_000, true);
+    });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden' && pomo.running && pomo.phase === 'work') {
+          flushWorkedTime(Date.now(), 1_000, true);
+        }
+      });
+    }
     window.addEventListener('storage', (ev) => {
       if (ev.key === STATE_KEY && ev.newValue) {
         try {
@@ -242,15 +297,17 @@ export const pomodoro = {
     ensureInterval();
   },
   pause() {
-    const next = pause(pomo, Date.now());
+    const t = Date.now();
+    flushWorkedTime(t, 1_000, false);
+    const next = pause(pomo, t);
     set(next, true);
     syncAmbient(next.phase, false);
   },
   reset() {
     const t = Date.now();
     const work = currentWorkMin();
-    const done = workedSoFar(pomo, t, work);
-    if (pomo.running && done >= 1) addStudyMinutes(Math.round(done));
+    flushWorkedTime(t, 1_000, false);
+    creditedWorkMs = 0;
     const dur = pomo.phase === 'work' ? work : pomo.longBreak ? settings().longBrk : settings().brk;
     set({ phase: pomo.phase, running: false, endsAt: 0, left: dur * MIN, rounds: pomo.rounds }, true);
     syncAmbient(pomo.phase, false);
@@ -258,9 +315,9 @@ export const pomodoro = {
   setPhase(phase: Phase) {
     ensureInit();
     const t = Date.now();
-    if (pomo.running && pomo.phase === 'work') {
-      const done = workedSoFar(pomo, t, currentWorkMin());
-      if (done >= 1) addStudyMinutes(Math.round(done));
+    if (pomo.phase === 'work') {
+      flushWorkedTime(t, 1_000, false);
+      creditedWorkMs = 0;
     }
     const dur = phase === 'work' ? currentWorkMin() : settings().brk;
     set({ phase, running: false, endsAt: 0, left: dur * MIN, rounds: pomo.rounds }, true);
@@ -273,6 +330,8 @@ export const pomodoro = {
     customWorkMin = null;
     setSettings({ pomodoroWork: w, pomodoroBreak: b, pomodoroLongBreak: lb });
     if (!pomo.running) {
+      flushWorkedTime(Date.now(), 1_000, false);
+      creditedWorkMs = 0;
       const dur = pomo.phase === 'work' ? w : pomo.longBreak ? lb : b;
       set({ ...pomo, left: dur * MIN }, true);
     } else {
@@ -302,10 +361,12 @@ export const pomodoro = {
   startForTodo(todoId: string | null, minutes?: number) {
     ensureInit();
     unlockAudio();
+    const t = Date.now();
+    flushWorkedTime(t, 1_000, false);
+    creditedWorkMs = 0;
     activeTodoId = todoId;
     const dur = minutes && minutes >= 1 ? Math.min(180, Math.round(minutes)) : settings().work;
     customWorkMin = minutes && minutes >= 1 ? dur : null;
-    const t = Date.now();
     set({ phase: 'work', running: true, endsAt: t + dur * MIN, left: dur * MIN, rounds: pomo.rounds }, true);
     syncAmbient('work', true);
     ensureInterval();

@@ -16,8 +16,10 @@ import {
   summarizeSkillsStats,
 } from '../lib/holisticStats';
 import { DAY, dayKey, download, startOfDay } from '../lib/util';
+import { studyMinutesForDay } from '../lib/studyTime';
 import { WeekReview } from '../components/WeekReview';
 import { analyzeChronotype } from '../lib/chronotype';
+import { useCountUp } from '../lib/useCountUp';
 import { useT } from '../lib/i18n';
 
 /** Small hover tooltip shared by the charts. */
@@ -113,9 +115,12 @@ export default function Stats() {
   // ---- study time (Pomodoro + learning), last 7 days
   const week = Array.from({ length: 7 }, (_, i) => {
     const d = today - (6 - i) * DAY;
-    return { day: d, min: data.game.minutesByDay?.[dayKey(d)] ?? 0 };
+    return { day: d, min: studyMinutesForDay(data, dayKey(d)) };
   });
   const maxW = Math.max(1, ...week.map((w) => w.min));
+  const animStreak = useCountUp(curStreak, 380);
+  const animUnits30 = useCountUp(units30, 440);
+  const animMastered = useCountUp(counts.mastered, 440);
 
   // ---- per deck, grouped like the library (workspace → course → folder → deck)
   const visibleDecks = showArchived ? data.decks : activeDecks;
@@ -218,7 +223,7 @@ export default function Stats() {
       <div className="stat-tiles">
         <div className="stat-tile">
           <small>{l('Lernserie', 'Study Streak', 'Série')}</small>
-          <b>{curStreak}</b>
+          <b>{animStreak}</b>
           <span>
             {l('Tage in Folge', 'days in a row', 'jours de suite')}{longestStreak > curStreak ? ` · ${l('Rekord:', 'Best:', 'Record :')} ${longestStreak}` : longestStreak > 0 ? ` · ${l('Rekord!', 'Record!', 'Record !')}` : ''}
           </span>
@@ -228,7 +233,7 @@ export default function Stats() {
         </div>
         <div className="stat-tile">
           <small>{skillsSummary.totalSkills > 0 ? l('Lerneinheiten', 'Study Units', 'Unités') : l('Wiederholungen', 'Reviews', 'Révisions')}</small>
-          <b>{units30}</b>
+          <b>{animUnits30}</b>
           <span>
             {last30.length > 0 && skillTasks30 > 0
               ? `${last30.length} ${l('Karten', 'cards', 'cartes')} · ${skillTasks30} ${l('Skill-Aufgaben (30 T.)', 'skill tasks (30d)', 'exercices (30 j)')}`
@@ -255,7 +260,7 @@ export default function Stats() {
         </div>
         <div className="stat-tile">
           <small>{l('Gemeistert', 'Mastered', 'Maîtrisées')}</small>
-          <b>{counts.mastered}</b>
+          <b>{animMastered}</b>
           <span>{l(`von ${cards.length} aktiven Karten`, `of ${cards.length} active cards`, `sur ${cards.length} cartes actives`)}</span>
           {skillsSummary.totalLessons > 0 && (
             <div className="stat-tile-meta">
@@ -385,8 +390,8 @@ export default function Stats() {
           </div>
         </div>
         <div className="heatmap-scroll">
-          <div className="heatmap" role="img" aria-label={`${activeDays} ${l('Lerntage', 'active days', 'jours actifs')}`}>
-            {days.map((d) => {
+          <div key={hmFilter} className="heatmap" role="img" aria-label={`${activeDays} ${l('Lerntage', 'active days', 'jours actifs')}`}>
+            {days.map((d, idx) => {
               const k = dayKey(d);
               const entry = holisticMap.get(k);
               const n = hmCount(d);
@@ -394,6 +399,7 @@ export default function Stats() {
                 <span
                   key={d}
                   className={`hm l${level(n)}`}
+                  style={{ '--hm-delay': `${Math.min(52, Math.floor(idx / 7)) * 6}ms` } as React.CSSProperties}
                   tabIndex={-1}
                   onMouseEnter={(e) =>
                     tip.show(
@@ -494,14 +500,14 @@ export default function Stats() {
           <small className="muted">{l('automatisch beim Lernen & mit Pomodoro gemessen', 'tracked automatically during study & Pomodoro', 'mesuré automatiquement')}</small>
         </div>
         <div className="forecast week" role="img" aria-label={l('Lernminuten der letzten 7 Tage', 'Study minutes last 7 days', 'Minutes d’étude (7 j)')}>
-          {week.map((w) => (
+          {week.map((w, idx) => (
             <div
               key={w.day}
               className="fc-col"
               onMouseEnter={(e) => tip.show(e, <><b>{fmtMinutes(w.min)}</b><br />{fmtDay(w.day)}</>)}
               onMouseLeave={tip.hide}
             >
-              <i style={{ height: `${(w.min / maxW) * 100}%` }} className={w.min ? '' : 'zero'} />
+              <i style={{ height: `${(w.min / maxW) * 100}%`, ['--bar-delay' as string]: `${idx * 28}ms` }} className={w.min ? 'fc-bar-rise' : 'zero'} />
             </div>
           ))}
         </div>
@@ -525,7 +531,7 @@ export default function Stats() {
               onMouseEnter={(e) => tip.show(e, <><b>{f.n} {l('Karten', 'cards', 'cartes')}</b><br />{i === 0 ? l('heute (inkl. überfällige)', 'today (incl. overdue)', 'aujourd’hui (incl. retard)') : fmtDay(f.day)}</>)}
               onMouseLeave={tip.hide}
             >
-              <i style={{ height: `${(f.n / maxF) * 100}%` }} className={f.n ? '' : 'zero'} />
+              <i style={{ height: `${(f.n / maxF) * 100}%`, ['--bar-delay' as string]: `${Math.min(i, 18) * 18}ms` }} className={f.n ? 'fc-bar-rise' : 'zero'} />
             </div>
           ))}
         </div>

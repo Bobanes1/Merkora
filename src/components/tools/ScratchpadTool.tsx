@@ -1,106 +1,92 @@
-import { useEffect, useRef, useState } from 'react';
-import { addCards, useStore } from '../../lib/store';
+import { useEffect, useState } from 'react';
+import { addCards, addTodo, setScratchNotes, useStore, type ScratchNote } from '../../lib/store';
 import { Markdown } from '../Markdown';
-import { IconCheck, IconCopy, IconEye, IconPlus, IconTrash } from '../Icons';
+import { IconCheck, IconCopy, IconDownload, IconEye, IconPlus, IconTrash } from '../Icons';
 
-type Note = { id: string; title: string; body: string; updatedAt: number };
 type ViewMode = 'write' | 'split' | 'preview';
 
-const STORE_KEY = 'merkora.scratchpad.v1';
-const SCRATCH_WIN_ID = Math.random().toString(36).slice(2, 10);
-const scratchChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('merkora-scratchpad-v1') : null;
+const LEGACY_STORE_KEY = 'merkora.scratchpad.v1';
+const EMPTY_NOTES: ScratchNote[] = [];
+const FALLBACK_NOTE: ScratchNote = { id: 'n1', title: 'Schmierzettel', body: '', updatedAt: 0 };
+const OPEN_CHECKLIST_RE = /^[ \t]*[-*]\s+\[\s\]\s+(.+)$/gm;
 
-function loadNotes(): Note[] {
+function readLegacyNotes(): ScratchNote[] | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as Note[] | null;
-    if (Array.isArray(raw) && raw.length) return raw;
+    const raw = JSON.parse(localStorage.getItem(LEGACY_STORE_KEY) ?? 'null') as ScratchNote[] | null;
+    if (Array.isArray(raw) && raw.length > 0) {
+      return raw.map((n, idx) => ({
+        id: n.id || `legacy_${idx}`,
+        title: typeof n.title === 'string' ? n.title : 'Schmierzettel',
+        body: typeof n.body === 'string' ? n.body : '',
+        ...(n.courseId ? { courseId: n.courseId } : {}),
+        updatedAt: typeof n.updatedAt === 'number' ? n.updatedAt : Date.now(),
+      }));
+    }
   } catch {
-    /* default below */
+    /* ignore legacy parse errors */
   }
-  return [{ id: 'n1', title: 'Schmierzettel', body: '', updatedAt: Date.now() }];
+  return null;
 }
 
 /**
  * Markdown + LaTeX scratchpad for Merkora Tools (with live Split-View studio) & floating popup window.
- * Supports multiple notes, live preview, clipboard copy, and 1-click saving as a flashcard into any deck.
+ * Stored in the central Merkora store (sync & backup safe), supports course links, checklist → to-do conversion,
+ * `.md` export, live preview, clipboard copy, and 1-click saving as a flashcard into any deck.
  */
 export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
   const decks = useStore((s) => s.data.decks);
-  const [notes, setNotes] = useState<Note[]>(loadNotes);
+  const courses = useStore((s) => s.data.courses);
+  const storeNotes = useStore((s) => s.data.scratchNotes ?? EMPTY_NOTES);
+
+  // One-time migration from legacy localStorage to synced store
+  useEffect(() => {
+    if (storeNotes.length > 0) return;
+    const migrated = readLegacyNotes();
+    if (migrated?.length) {
+      setScratchNotes(migrated);
+      try {
+        localStorage.removeItem(LEGACY_STORE_KEY);
+      } catch {
+        /* ignore */
+      }
+    } else {
+      setScratchNotes([{ id: 'n1', title: 'Schmierzettel', body: '', updatedAt: Date.now() }]);
+    }
+  }, [storeNotes.length]);
+
+  const notes = storeNotes.length ? storeNotes : [FALLBACK_NOTE];
   const [activeId, setActiveId] = useState<string>(() => notes[0]?.id ?? 'n1');
   const [viewMode, setViewMode] = useState<ViewMode>(compact ? 'write' : 'split');
   const [deckId, setDeckId] = useState<string>(() => decks[0]?.id ?? '');
   const [savedMsg, setSavedMsg] = useState('');
   const [copied, setCopied] = useState(false);
-  const fromRemoteRef = useRef(false);
-
-  useEffect(() => {
-    if (fromRemoteRef.current) {
-      fromRemoteRef.current = false;
-      return;
-    }
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(notes));
-    } catch {
-      /* ignore */
-    }
-    try {
-      scratchChannel?.postMessage({ sender: SCRATCH_WIN_ID, notes });
-    } catch {
-      /* ignore */
-    }
-  }, [notes]);
-
-  useEffect(() => {
-    const onBc = (ev: MessageEvent) => {
-      const msg = ev.data as { sender?: string; notes?: Note[] } | null;
-      if (!msg || msg.sender === SCRATCH_WIN_ID || !Array.isArray(msg.notes) || !msg.notes.length) return;
-      fromRemoteRef.current = true;
-      setNotes(msg.notes);
-    };
-    const onStorage = (ev: StorageEvent) => {
-      if (ev.key !== STORE_KEY || !ev.newValue) return;
-      try {
-        const parsed = JSON.parse(ev.newValue) as Note[] | null;
-        if (Array.isArray(parsed) && parsed.length) {
-          fromRemoteRef.current = true;
-          setNotes(parsed);
-        }
-      } catch {
-        /* ignore */
-      }
-    };
-    scratchChannel?.addEventListener('message', onBc);
-    window.addEventListener('storage', onStorage);
-    return () => {
-      scratchChannel?.removeEventListener('message', onBc);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
 
   const active = notes.find((n) => n.id === activeId) ?? notes[0];
-  const patch = (upd: Partial<Note>) =>
-    setNotes((list) => list.map((n) => (n.id === active.id ? { ...n, ...upd, updatedAt: Date.now() } : n)));
+  const patch = (upd: Partial<ScratchNote>) =>
+    setScratchNotes((list) => {
+      const base = list.length ? list : [{ ...FALLBACK_NOTE, updatedAt: Date.now() }];
+      return base.map((n) => (n.id === active.id ? { ...n, ...upd, updatedAt: Date.now() } : n));
+    });
 
   const addNote = () => {
-    const n: Note = {
+    const n: ScratchNote = {
       id: 'n_' + Math.random().toString(36).slice(2, 8),
       title: `Notiz ${notes.length + 1}`,
       body: '',
       updatedAt: Date.now(),
     };
-    setNotes((list) => [n, ...list]);
+    setScratchNotes((list) => [n, ...list]);
     setActiveId(n.id);
     if (viewMode === 'preview') setViewMode(compact ? 'write' : 'split');
   };
 
   const removeNote = (id: string) => {
     if (notes.length <= 1) {
-      patch({ body: '', title: 'Schmierzettel' });
+      patch({ body: '', title: 'Schmierzettel', courseId: undefined });
       return;
     }
     const rest = notes.filter((n) => n.id !== id);
-    setNotes(rest);
+    setScratchNotes(rest, [id]);
     if (activeId === id) setActiveId(rest[0].id);
   };
 
@@ -118,6 +104,36 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
     } catch {
       /* clipboard blocked */
     }
+  };
+
+  const exportMarkdown = () => {
+    if (!active.body.trim()) return;
+    const rawName = (active.title || 'notiz')
+      .toLowerCase()
+      .replace(/[^a-z0-9äöüß_-]+/gi, '-')
+      .replace(/^-+|-+$/g, '');
+    const fileName = `${rawName || 'notiz'}.md`;
+    const md = active.title.trim() ? `# ${active.title.trim()}\n\n${active.body}` : active.body;
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const uncheckedLines = Array.from(active.body.matchAll(OPEN_CHECKLIST_RE)).map((m) => m[1].trim()).filter(Boolean);
+
+  const checklistToTodos = () => {
+    if (!uncheckedLines.length) return;
+    uncheckedLines.forEach((text) => {
+      addTodo({ text, ...(active.courseId ? { courseId: active.courseId } : {}) });
+    });
+    const nextBody = active.body.replace(/^([ \t]*[-*]\s+)\[\s\](\s+.+)$/gm, '$1[x]$2');
+    patch({ body: nextBody });
+    setSavedMsg(`${uncheckedLines.length} ${uncheckedLines.length === 1 ? 'Aufgabe' : 'Aufgaben'} in To-dos übernommen!`);
+    setTimeout(() => setSavedMsg(''), 2800);
   };
 
   const saveAsCard = () => {
@@ -147,7 +163,7 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
           <div>
             <h2>Schmierzettel &amp; Notizblock</h2>
             <p className="muted small">
-              Markdown &amp; LaTeX-Formeln (<code>$a^2 + b^2 = c^2$</code>) mit Live-Vorschau schreiben oder direkt als Karteikarte sichern.
+              Markdown &amp; LaTeX-Formeln (<code>$a^2 + b^2 = c^2$</code>) – automatisch im Backup &amp; Sync gesichert.
             </p>
           </div>
           <div className="seg compact" role="tablist" aria-label="Notiz-Ansicht">
@@ -182,6 +198,21 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
           placeholder="Titel der Notiz …"
           onChange={(e) => patch({ title: e.target.value })}
         />
+        {!compact && courses.length > 0 && (
+          <select
+            className="input sm scratchpad-course"
+            aria-label="Fach zuordnen"
+            value={active.courseId ?? ''}
+            onChange={(e) => patch({ courseId: e.target.value || undefined })}
+          >
+            <option value="">Ohne Fach</option>
+            {courses.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
         {compact && (
           <button
             type="button"
@@ -234,8 +265,18 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
 
       <div className="scratchpad-foot">
         {!compact && (
-          <button type="button" className="btn ghost sm" disabled={!active.body.trim()} onClick={copyBody}>
-            {copied ? <IconCheck size={13} /> : <IconCopy size={13} />} {copied ? 'Kopiert' : 'Kopieren'}
+          <>
+            <button type="button" className="btn ghost sm" disabled={!active.body.trim()} onClick={copyBody}>
+              {copied ? <IconCheck size={13} /> : <IconCopy size={13} />} {copied ? 'Kopiert' : 'Kopieren'}
+            </button>
+            <button type="button" className="btn ghost sm" disabled={!active.body.trim()} onClick={exportMarkdown} title="Als Markdown-Datei herunterladen">
+              <IconDownload size={13} /> .md
+            </button>
+          </>
+        )}
+        {uncheckedLines.length > 0 && (
+          <button type="button" className="btn outline sm" onClick={checklistToTodos}>
+            <IconPlus size={13} /> Checkliste → To-dos ({uncheckedLines.length})
           </button>
         )}
         {decks.length > 0 && (

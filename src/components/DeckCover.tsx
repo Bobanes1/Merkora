@@ -1,58 +1,119 @@
-import { useState } from 'react';
-import { COVER_ICONS, COVER_PATTERNS, coverOf, type CoverIcon, type CoverPattern, type DeckCover } from '../lib/look';
+import { useState, type ReactNode } from 'react';
+import { COVER_ICONS, coverOf, type CoverIcon, type DeckCover } from '../lib/look';
 import { updateDeck, type Deck } from '../lib/store';
 import { Modal } from './Modal';
 
-/** Thin line icons for deck covers (24×24, stroke only). */
-const ICON_PATHS: Record<CoverIcon, string> = {
-  cards: 'M4 7h12v13H4zM8 4h12v13',
-  book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5M8 7h7',
-  brain: 'M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1',
-  flask: 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7 15h10',
-  globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
-  music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z',
-  code: 'm8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',
-  calc: 'M6 3h12v18H6zM9 7h6M9 12h1M14 12h1M9 16h1M14 16h1',
-  scale: 'M12 4v16M7 20h10M5 8h14M5 8l-3 6a3 3 0 0 0 6 0zM19 8l-3 6a3 3 0 0 0 6 0z',
-  leaf: 'M5 19c0-9 6-14 15-14 0 9-5 15-14 15M5 19l7-7',
-  heart: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
-  star: 'm12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
-  chart: 'M4 20h16M7 16v-4M12 16V8M17 16v-7',
-  palette: 'M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-2 0-3 3 0 4-1 3-2 3-5A9 9 0 0 0 12 3zM7.5 11h.01M10 7.5h.01M15 7.5h.01',
-  language: 'M4 5h9M8.5 3v2M6 5c1 4 4 7 7 8M11 5c-1 4-4 7-7 8M13 21l4-9 4 9M14.5 18h5',
-  target: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 11v2',
+/** Modern rounded stroke icons for decks and courses (24×24, matching Icons.tsx). */
+const ICON_NODES: Record<CoverIcon, ReactNode> = {
+  cards: (
+    <>
+      <rect x="3" y="6" width="14" height="14" rx="2.5" />
+      <path d="M7 3h11a3 3 0 0 1 3 3v11" />
+    </>
+  ),
+  book: (
+    <>
+      <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+      <path d="M8 7h8M8 11h5" />
+    </>
+  ),
+  brain: (
+    <>
+      <path d="M9.5 4a3 3 0 0 0-3 2.5A3 3 0 0 0 4.5 11a3 3 0 0 0 1.8 5.2A3 3 0 0 0 12 18V5.5A2.5 2.5 0 0 0 9.5 4Z" />
+      <path d="M14.5 4a3 3 0 0 1 3 2.5A3 3 0 0 1 19.5 11a3 3 0 0 1-1.8 5.2A3 3 0 0 1 12 18V5.5A2.5 2.5 0 0 1 14.5 4Z" />
+    </>
+  ),
+  flask: (
+    <>
+      <path d="M9 3h6M10 3v5.5L5.2 17a2 2 0 0 0 1.7 3h10.2a2 2 0 0 0 1.7-3L14 8.5V3" />
+      <path d="M7.5 14.5h9" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3.2 12h17.6M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" />
+    </>
+  ),
+  music: (
+    <>
+      <path d="M9 17.5V5.5l10-2v12" />
+      <circle cx="6.5" cy="17.5" r="2.5" />
+      <circle cx="16.5" cy="15.5" r="2.5" />
+    </>
+  ),
+  code: <path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 4l-4 16" />,
+  calc: (
+    <>
+      <rect x="5" y="3" width="14" height="18" rx="2.5" />
+      <path d="M8.5 7.5h7M9 12h.01M12 12h.01M15 12h.01M9 15.5h.01M12 15.5h.01M15 15.5h.01" />
+    </>
+  ),
+  scale: (
+    <>
+      <path d="M12 4v16M7 20h10M5 7.5h14" />
+      <path d="m5 7.5-2.5 5a2.7 2.7 0 0 0 5 0zM19 7.5l-2.5 5a2.7 2.7 0 0 0 5 0z" />
+    </>
+  ),
+  leaf: <path d="M6 19C6 10.5 11.5 5 20 5c0 8.5-5.5 14-14 14Zm0 0 6.5-6.5" />,
+  heart: <path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 6.8 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z" />,
+  star: <path d="m12 3.2 2.6 5.4 6 .9-4.3 4.2 1 6-5.3-2.8-5.3 2.8 1-6-4.3-4.2 6-.9z" />,
+  chart: (
+    <>
+      <path d="M3 20h18" />
+      <rect x="5.5" y="12" width="3" height="5" rx="1" />
+      <rect x="10.5" y="7" width="3" height="10" rx="1" />
+      <rect x="15.5" y="9.5" width="3" height="7.5" rx="1" />
+    </>
+  ),
+  palette: (
+    <>
+      <path d="M12 3a9 9 0 1 0 0 18c1.4 0 2.2-.9 2.2-2s-.8-1.9 0-2.9 2.6-.1 3.8-1A8.8 8.8 0 0 0 12 3Z" />
+      <circle cx="8" cy="11.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="10.5" cy="7.8" r="1" fill="currentColor" stroke="none" />
+      <circle cx="14.8" cy="8.2" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  language: <path d="M4 5.5h8.5M8.2 3.5v2M5.5 5.5c1 3.8 3.6 6.8 6.5 8M11 5.5c-.9 3.8-3.5 6.8-6.5 8M13.5 20.5l3.8-8.5 3.7 8.5M14.8 17.8h5" />,
+  target: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    </>
+  ),
 };
+
 export const COVER_ICON_LABEL: Record<CoverIcon, string> = {
   cards: 'Karten', book: 'Buch', brain: 'Kopf', flask: 'Labor', globe: 'Welt', music: 'Musik', code: 'Code', calc: 'Rechnen',
   scale: 'Recht', leaf: 'Natur', heart: 'Medizin', star: 'Stern', chart: 'Daten', palette: 'Kunst', language: 'Sprache', target: 'Ziel',
 };
-const PATTERN_LABEL: Record<CoverPattern, string> = { dots: 'Punkte', waves: 'Wellen', grid: 'Raster', stripes: 'Streifen', plain: 'Schlicht' };
 
 export function CoverIconSvg({ icon, size = 18 }: { icon: CoverIcon; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={ICON_PATHS[icon]} />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {ICON_NODES[icon]}
     </svg>
   );
 }
 
-/** The small square cover of a deck: colour gradient, pattern, icon. */
+/** The small square cover of a deck: soft tinted colour badge + crisp icon. */
 export function DeckCoverTile({ cover, size = 40, onClick, title }: { cover: DeckCover; size?: number; onClick?: () => void; title?: string }) {
   const style = { width: size, height: size, ['--cv' as string]: `var(--c${cover.color})` };
-  const inner = <CoverIconSvg icon={cover.icon} size={Math.round(size * 0.5)} />;
+  const inner = <CoverIconSvg icon={cover.icon} size={Math.round(size * 0.54)} />;
   return onClick ? (
-    <button type="button" className={`deck-cover p-${cover.pattern}`} style={style} onClick={onClick} title={title ?? 'Cover ändern'} aria-label={title ?? 'Cover ändern'}>
+    <button type="button" className="deck-cover" style={style} onClick={onClick} title={title ?? 'Cover ändern'} aria-label={title ?? 'Cover ändern'}>
       {inner}
     </button>
   ) : (
-    <span className={`deck-cover p-${cover.pattern}`} style={style} aria-hidden="true">
+    <span className="deck-cover" style={style} aria-hidden="true">
       {inner}
     </span>
   );
 }
 export const DeckCoverOf = ({ deck, size }: { deck: Pick<Deck, 'id' | 'cover'>; size?: number }) => <DeckCoverTile cover={coverOf(deck)} size={size} />;
 
-/** „Cover ändern“: colour, pattern, icon – with a live preview. */
+/** „Cover ändern“: colour and icon – with a live preview. */
 export function CoverDialog({ deck, onClose }: { deck: Deck; onClose: () => void }) {
   const [c, setC] = useState<DeckCover>(coverOf(deck));
   const save = () => (updateDeck(deck.id, { cover: c }), onClose());
@@ -60,21 +121,13 @@ export function CoverDialog({ deck, onClose }: { deck: Deck; onClose: () => void
     <Modal title="Cover ändern" onClose={onClose}>
       <div className="cover-dialog">
         <div className="cover-preview">
-          <DeckCoverTile cover={c} size={88} />
+          <DeckCoverTile cover={c} size={64} />
           <b>{deck.name}</b>
         </div>
         <span className="field-label">Farbe</span>
         <div className="cover-colors" role="radiogroup" aria-label="Farbe">
           {[1, 2, 3, 4, 5, 6].map((n) => (
             <button key={n} type="button" role="radio" aria-checked={c.color === n} aria-label={`Farbe ${n}`} className={c.color === n ? 'on' : ''} style={{ ['--cv' as string]: `var(--c${n})` }} onClick={() => setC((x) => ({ ...x, color: n }))} />
-          ))}
-        </div>
-        <span className="field-label">Muster</span>
-        <div className="chips">
-          {COVER_PATTERNS.map((p) => (
-            <button key={p} type="button" className={`chip ${c.pattern === p ? 'on' : ''}`} onClick={() => setC((x) => ({ ...x, pattern: p }))}>
-              {PATTERN_LABEL[p]}
-            </button>
           ))}
         </div>
         <span className="field-label">Symbol</span>

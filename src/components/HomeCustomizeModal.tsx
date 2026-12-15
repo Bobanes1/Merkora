@@ -51,9 +51,13 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
     setSettings({ homeOrder: moveHomeWidget(order, id, dir) });
   };
 
-  const startDrag = (e: ReactPointerEvent<HTMLSpanElement>, id: HomeWidgetId) => {
-    if (settlingRef.current) return;
+  const startDrag = (e: ReactPointerEvent<HTMLLIElement>, id: HomeWidgetId) => {
+    if (settlingRef.current || order.length < 2) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('input, button, a')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const viaGrip = !!target.closest('.home-cust-grip');
+    if (e.pointerType !== 'mouse' && !viaGrip) return;
     e.preventDefault();
 
     const listEl = listRef.current;
@@ -72,6 +76,7 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
     const maxDy = listRect.bottom - draggedRect.bottom + 8;
     const startY = e.clientY;
     const pointerId = e.pointerId;
+    let engaged = viaGrip;
     let currentTarget = fromIdx;
     let lastDy = 0;
     let settleTimer: number | null = null;
@@ -96,11 +101,19 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
       }
     };
 
-    setDragId(id);
-    setSettlingId(null);
+    if (engaged) {
+      setDragId(id);
+      setSettlingId(null);
+    }
 
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
+      if (!engaged) {
+        if (Math.abs(ev.clientY - startY) < 4) return;
+        engaged = true;
+        setDragId(id);
+        setSettlingId(null);
+      }
       lastDy = Math.max(minDy, Math.min(maxDy, ev.clientY - startY));
       draggedEl.style.transform = `translate3d(0, ${lastDy}px, 0) scale(1.015)`;
 
@@ -137,6 +150,10 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
     const finish = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       detachListeners();
+      if (!engaged) {
+        if (cleanupDragRef.current === fullCleanup) cleanupDragRef.current = null;
+        return;
+      }
       const commitIdx = ev.type === 'pointerup' ? currentTarget : fromIdx;
       if (ev.type === 'pointercancel') applySiblingShifts(fromIdx);
 
@@ -204,9 +221,9 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
     >
       <p className="muted small" style={{ marginTop: 0 }}>
         {l(
-          'Wähle eine Vorlage, schalte Bereiche links ein oder aus und verschiebe sie rechts per Drag & Drop.',
-          'Pick a preset, toggle widgets on the left, or drag & drop to reorder on the right.',
-          'Choisissez un modèle, activez les sections ou glissez pour réorganiser.',
+          'Wähle eine Vorlage, aktiviere Bereiche links und ziehe Einträge per Drag & Drop an die gewünschte Position.',
+          'Pick a preset, toggle sections on the left, and drag & drop rows anywhere to reorder.',
+          'Choisissez un modèle, activez les sections à gauche et glissez-déposez les éléments pour les réorganiser.',
         )}
       </p>
 
@@ -219,7 +236,7 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
       </div>
 
       <ul ref={listRef} className={`home-cust-list${dragId ? ' is-dragging' : ''}`}>
-        {order.map((id, idx) => {
+        {order.map((id) => {
           const meta = homeWidgetCopy(id, lang);
           const visible = !hidden.has(id);
           const isDragging = dragId === id;
@@ -228,48 +245,35 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
             <li
               key={id}
               data-widget-id={id}
+              tabIndex={0}
+              aria-label={`${meta.label} (${l('Zum Sortieren ziehen oder Pfeiltasten nutzen', 'Drag to reorder or use arrow keys', 'Glisser pour réorganiser')})`}
+              onPointerDown={(e) => startDrag(e, id)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  move(id, -1);
+                } else if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  move(id, 1);
+                }
+              }}
               className={`home-cust-row${visible ? '' : ' is-off'}${isDragging ? ' is-dragging' : ''}${isSettling ? ' is-settling' : ''}`}
             >
-              <label className="home-cust-toggle">
+              <div className="home-cust-toggle">
                 <input
                   type="checkbox"
                   checked={visible}
+                  aria-label={meta.label}
                   onChange={(e) => toggleWidget(id, e.target.checked)}
                 />
                 <span>
                   <b>{meta.label}</b>
                   <small className="muted">{meta.desc}</small>
                 </span>
-              </label>
+              </div>
               <div className="home-cust-move">
-                <button
-                  type="button"
-                  className="btn ghost sm"
-                  disabled={idx === 0}
-                  aria-label={`${meta.label} nach oben`}
-                  title="Nach oben"
-                  onClick={() => move(id, -1)}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className="btn ghost sm"
-                  disabled={idx === order.length - 1}
-                  aria-label={`${meta.label} nach unten`}
-                  title="Nach unten"
-                  onClick={() => move(id, 1)}
-                >
-                  ↓
-                </button>
-                <span
-                  className="home-cust-grip"
-                  role="button"
-                  tabIndex={-1}
-                  aria-label={`${meta.label} ziehen`}
-                  title="Zum Sortieren ziehen"
-                  onPointerDown={(e) => startDrag(e, id)}
-                >
+                <span className="home-cust-grip" aria-hidden="true" title={l('Zum Sortieren ziehen', 'Drag to reorder', 'Glisser pour réorganiser')}>
                   <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
                     <circle cx="4.5" cy="3" r="1.2" />
                     <circle cx="9.5" cy="3" r="1.2" />

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fmtClock, pomodoro, usePomodoro, usePomodoroMeta } from '../../lib/pomodoro';
 import { useT } from '../../lib/i18n';
 import { MIN, remaining } from '../../lib/pomodoroRule';
@@ -26,7 +26,17 @@ const BREAK_TIPS = [
 /**
  * Pomodoro Timer: 2-column Focus Cockpit in Merkora Tools and lean compact view in the floating popup window.
  */
-export function PomodoroTool({ compact = false, home = false, skip = true }: { compact?: boolean; home?: boolean; skip?: boolean }) {
+export function PomodoroTool({
+  compact = false,
+  home = false,
+  skip = true,
+  popupActions,
+}: {
+  compact?: boolean;
+  home?: boolean;
+  skip?: boolean;
+  popupActions?: ReactNode;
+}) {
   const { l, t } = useT();
   const p = usePomodoro();
   const meta = usePomodoroMeta();
@@ -44,6 +54,26 @@ export function PomodoroTool({ compact = false, home = false, skip = true }: { c
   const [brkIn, setBrkIn] = useState(String(meta.breakMin));
   const [longIn, setLongIn] = useState(String(meta.longBreakMin));
   const [goalIn, setGoalIn] = useState(String(meta.goal));
+  const [rippleKey, setRippleKey] = useState(0);
+  const prevStateRef = useRef<{ running: boolean; phase: string; rounds: number }>({
+    running: p.running,
+    phase: p.phase,
+    rounds: p.rounds,
+  });
+  const [roundBurst, setRoundBurst] = useState(false);
+
+  useEffect(() => {
+    const prev = prevStateRef.current;
+    prevStateRef.current = { running: p.running, phase: p.phase, rounds: p.rounds };
+    if ((!prev.running && p.running) || prev.phase !== p.phase) {
+      setRippleKey((k) => k + 1);
+    }
+    if (p.rounds > prev.rounds) {
+      setRoundBurst(true);
+      const id = window.setTimeout(() => setRoundBurst(false), 900);
+      return () => window.clearTimeout(id);
+    }
+  }, [p.running, p.phase, p.rounds]);
 
   const left = remaining(p, Date.now());
   const breakDur = p.longBreak ? meta.longBreakMin : meta.breakMin;
@@ -68,7 +98,8 @@ export function PomodoroTool({ compact = false, home = false, skip = true }: { c
   const breakTip = BREAK_TIPS[p.rounds % BREAK_TIPS.length];
 
   const ringBlock = (
-    <div className="pomo-ring-wrap">
+    <div className={`pomo-ring-wrap${p.running ? ' is-running' : ''}`}>
+      {rippleKey > 0 && <span key={rippleKey} className="pomo-ring-ripple" aria-hidden="true" />}
       <svg className="pomo-ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle className="pomo-ring-bg" cx={size / 2} cy={size / 2} r={r} strokeWidth={compact ? 6 : home ? 8 : 9} fill="none" />
         <circle
@@ -350,7 +381,7 @@ export function PomodoroTool({ compact = false, home = false, skip = true }: { c
                 <span className="pomo-home-goal-txt">
                   <b>{p.rounds} / {meta.goal}</b> {l('Runden', 'rounds', 'sessions')}
                 </span>
-                <span className="pomo-goal-bar" aria-hidden="true">
+                <span className={`pomo-goal-bar${roundBurst ? ' sheen' : ''}`} aria-hidden="true">
                   <i style={{ width: `${goalPct}%` }} />
                 </span>
               </div>
@@ -365,6 +396,18 @@ export function PomodoroTool({ compact = false, home = false, skip = true }: { c
               </button>
             </div>
           )}
+          {p.phase === 'break' && (
+            <div className="pomo-mini-break">
+              <button
+                type="button"
+                className={`chip sm${showBreath ? ' on' : ''}`}
+                onClick={() => setShowBreath((v) => !v)}
+              >
+                {showBreath ? l('Atemübung schließen', 'Hide breathing', 'Fermer') : l('Atem-Reset', 'Breathing reset', 'Respiration')}
+              </button>
+              {showBreath && <BreathingTool compact />}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -372,9 +415,22 @@ export function PomodoroTool({ compact = false, home = false, skip = true }: { c
 
   if (compact) {
     return (
-      <div className={`pomo-tool ${p.phase} ${p.running ? 'running' : ''} compact`}>
+      <div className={`pomo-tool ${p.phase} ${p.running ? 'running' : ''} compact${popupActions ? ' chromeless-card' : ''}`}>
+        {popupActions && <div className="pomo-pop-actions">{popupActions}</div>}
         {ringBlock}
         {controlsBlock}
+        {p.phase === 'break' && (
+          <div className="pomo-mini-break">
+            <button
+              type="button"
+              className={`chip sm${showBreath ? ' on' : ''}`}
+              onClick={() => setShowBreath((v) => !v)}
+            >
+              {showBreath ? l('Atemübung schließen', 'Hide breathing', 'Fermer') : l('Atem-Reset', 'Breathing reset', 'Respiration')}
+            </button>
+            {showBreath && <BreathingTool compact />}
+          </div>
+        )}
         {showExtras && taskSection}
         {showExtras && presetsSection}
       </div>

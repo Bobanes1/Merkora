@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { isLeech } from '../lib/cardLinks';
 import { cardBackText, cardFrontText, cardHasMedia } from '../lib/content';
 import { buildMatchRounds, formatTime, isPair, makeTiles, type Tile } from '../lib/match';
+import { emitBurst } from '../lib/sparks';
 import { useTrackStudyTime } from '../lib/studyTime';
 import { playUi } from '../lib/uiSound';
 import { updateDeck, type Deck } from '../lib/store';
@@ -65,6 +66,7 @@ export function MatchGame({
   const [streak, setStreak] = useState(0);
   const [matchedBeforeRound, setMatchedBeforeRound] = useState(0);
   const [penalty, setPenalty] = useState(0);
+  const [penaltyPop, setPenaltyPop] = useState(0);
   const [start, setStart] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const [roundTransition, setRoundTransition] = useState(false);
@@ -107,12 +109,13 @@ export function MatchGame({
     setStreak(0);
     setMatchedBeforeRound(0);
     setPenalty(0);
+    setPenaltyPop(0);
     setStart(null);
     setRoundTransition(false);
     setResult(null);
   };
 
-  const click = (t: Tile) => {
+  const click = (t: Tile, e: ReactMouseEvent<HTMLButtonElement>) => {
     if (finished || roundTransition || gone.has(t.key)) return;
     if (start === null) setStart(Date.now());
     if (!picked) {
@@ -125,6 +128,7 @@ export function MatchGame({
     }
     if (isPair(picked, t)) {
       playUi('right');
+      emitBurst(e, streak >= 2 ? 'combo' : 'sparks');
       const next = new Set(gone).add(picked.key).add(t.key);
       setGone(next);
       setPicked(null);
@@ -155,6 +159,7 @@ export function MatchGame({
       setWrong([picked.key, t.key]);
       setMistakes((m) => m + 1);
       setStreak(0);
+      setPenaltyPop((k) => k + 1);
       setMissedIds((cur) => {
         const s = new Set(cur);
         s.add(picked.pairId);
@@ -221,9 +226,18 @@ export function MatchGame({
             </button>
           </div>
         )}
-        {streak >= 3 && !finished && <span className="match-streak-pill">{streak}× in Folge</span>}
+        {streak >= 3 && !finished && (
+          <span key={streak} className="match-streak-pill">
+            {streak}× in Folge
+          </span>
+        )}
         <span className="match-time" aria-live="off">
           {formatTime(elapsed)}
+          {penaltyPop > 0 && (
+            <span key={penaltyPop} className="match-penalty-pop" aria-hidden="true">
+              +1s
+            </span>
+          )}
         </span>
         {mode === 'quick' && deck.matchBest && !retryIds?.length && (
           <span className="muted small">Bestzeit {formatTime(deck.matchBest)}</span>
@@ -260,7 +274,7 @@ export function MatchGame({
         </div>
       ) : (
         <div className="match-grid">
-          {tiles.map((t) => {
+          {tiles.map((t, idx) => {
             const isGone = gone.has(t.key);
             const isPicked = picked?.key === t.key;
             const isWrong = wrong.includes(t.key);
@@ -275,9 +289,10 @@ export function MatchGame({
                   (isGone ? ' gone' : '') +
                   (t.side === 'back' ? ' back' : ' front')
                 }
+                style={{ '--tile-delay': `${idx * 24}ms` } as CSSProperties}
                 disabled={isGone || roundTransition}
                 aria-pressed={isPicked}
-                onClick={() => click(t)}
+                onClick={(e) => click(t, e)}
               >
                 <span className="match-tile-role">{t.side === 'front' ? 'Frage' : 'Antwort'}</span>
                 <span className="match-tile-text">{t.text}</span>

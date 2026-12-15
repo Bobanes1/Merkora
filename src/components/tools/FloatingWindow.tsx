@@ -35,7 +35,14 @@ type Props = {
   icon?: ReactNode;
   defaultPos: { right: number; bottom?: number; top?: number };
   width?: number;
-  children: ReactNode;
+  chromeless?: boolean;
+  renderContent?: (ctx: {
+    detach: () => void;
+    close: () => void;
+    isPip: boolean;
+    dockFromPip: () => void;
+  }) => ReactNode;
+  children?: ReactNode;
 };
 
 /**
@@ -43,21 +50,64 @@ type Props = {
  * Supports floating above other apps/minimized browser via Document Picture-in-Picture (Chromium)
  * or standalone popup window fallback, and hides in-app when Desktop OS window mode (`win.detached`) is active.
  */
-export function FloatingWindow({ id, win, title, badge, icon, defaultPos, width = 340, children }: Props) {
+export function FloatingWindow({
+  id,
+  win,
+  title,
+  badge,
+  icon,
+  defaultPos,
+  width = 340,
+  chromeless = false,
+  renderContent,
+  children,
+}: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const drag = useRef<{ dx: number; dy: number; startX: number; startY: number } | null>(null);
+  const lastMovedRef = useRef(false);
+  const [dragging, setDragging] = useState(false);
   const [pipWin, setPipWin] = useState<Window | null>(null);
 
-  // safety net: releasing the mouse anywhere ends a drag
+  // Global window pointer listeners during drag so fast mouse moves, re-renders, or capture loss never drop the drag
   useEffect(() => {
-    const end = () => (drag.current = null);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('blur', end);
-    return () => {
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('blur', end);
+    if (!dragging) return;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+
+    const onMove = (e: PointerEvent) => {
+      const d = drag.current;
+      const el = ref.current;
+      if (!d || !el) return;
+      if (e.pointerType === 'mouse' && e.buttons === 0) {
+        drag.current = null;
+        setDragging(false);
+        return;
+      }
+      if (!lastMovedRef.current && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) >= 4) {
+        lastMovedRef.current = true;
+      }
+      const rect = el.getBoundingClientRect();
+      const p = clampPos(e.clientX - d.dx, e.clientY - d.dy, rect.width, window.innerWidth, window.innerHeight);
+      toolWindows.move(id, p.x, p.y);
     };
-  }, []);
+
+    const onEnd = () => {
+      drag.current = null;
+      setDragging(false);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    window.addEventListener('blur', onEnd);
+    return () => {
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      window.removeEventListener('blur', onEnd);
+    };
+  }, [dragging, id]);
 
   useEffect(() => {
     const onResize = () => {
@@ -103,32 +153,65 @@ export function FloatingWindow({ id, win, title, badge, icon, defaultPos, width 
       return;
     }
     const meta = TOOL_WINDOW_META[id];
-    const pipApi = (window as unknown as { documentPictureInPicture?: DocPipApi }).documentPictureInPicture;
-    if (pipApi?.requestWindow) {
-      try {
-        const w = await pipApi.requestWindow({ width: meta.width, height: meta.height });
-        copyStylesToPopup(w.document);
-        w.document.title = `${title} · Merkora`;
-        w.document.body.style.margin = '0';
-        w.document.body.style.overflow = 'hidden';
-        setPipWin(w);
-        return;
-      } catch {
-        /* fallback below if PiP blocked or unsupported */
-      }
-    }
+    const measuredRect = chromeless && ref.current ? ref.current.getBoundingClientRect() : null;
+    const popW = measuredRect ? Math.max(216, Math.ceil(measuredRect.width)) : meta.width;
+    const popH = measuredRect ? Math.max(96, Math.ceil(measuredRect.height)) : meta.height;
+    // Prefer a real second browser/OS window with native titlebar, minimize & taskbar entry
     const pop = window.open(
       `/popup/${id}`,
       `merkora-popup-${id}`,
-      `popup=yes,width=${meta.width},height=${meta.height},resizable=yes`,
+      `popup=yes,width=${popW},height=${popH},resizable=yes,menubar=no,toolbar=no,location=no,status=no`,
     );
     if (pop) {
       pop.focus();
       toolWindows.close(id);
+      return;
+    }
+    // Fallback to Document Picture-in-Picture if browser popup was blocked
+    const pipApi = (window as unknown as { documentPictureInPicture?: DocPipApi }).documentPictureInPicture;
+    if (pipApi?.requestWindow) {
+      try {
+        const w = await pipApi.requestWindow({ width: popW, height: popH });
+        copyStylesToPopup(w.document);
+        w.document.title = `${title} – Merkora`;
+        w.document.body.style.margin = '0';
+        w.document.body.style.overflow = 'hidden';
+        setPipWin(w);
+      } catch {
+        /* stay in-app if both are blocked */
+      }
     }
   };
 
+  const content = renderContent
+    ? renderContent({
+        detach: () => void detachToFloatingWindow(),
+        close: () => {
+          if (pipWin) {
+            pipWin.close();
+            setPipWin(null);
+          }
+          toolWindows.close(id);
+        },
+        isPip: !!pipWin,
+        dockFromPip: () => {
+          if (pipWin) {
+            pipWin.close();
+            setPipWin(null);
+          }
+        },
+      })
+    : children;
+
   if (pipWin) {
+    if (chromeless) {
+      return createPortal(
+        <div className="native-tool-popup pip-tool-popup chromeless" data-mode={id}>
+          <div className="native-tool-popup-body">{content}</div>
+        </div>,
+        pipWin.document.body,
+      );
+    }
     return createPortal(
       <div className="native-tool-popup pip-tool-popup" data-mode={id}>
         <header className="tool-win-head native-tool-popup-head">
@@ -169,47 +252,44 @@ export function FloatingWindow({ id, win, title, badge, icon, defaultPos, width 
             </button>
           </span>
         </header>
-        <div className="native-tool-popup-body">{children}</div>
+        <div className="native-tool-popup-body">{content}</div>
       </div>,
       pipWin.document.body,
     );
   }
 
-  // Dragging by the title bar. The pointer is captured by the title bar itself (not the whole window), so
-  // move and release always reach these handlers; any end of the gesture stops dragging.
   const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
-    if ((e.target as HTMLElement).closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (
+      (e.target as HTMLElement).closest('button, input, select, textarea, a, [role="slider"], .snd-radio-dial') ||
+      (e.pointerType === 'mouse' && e.button !== 0)
+    ) {
+      return;
+    }
     toolWindows.focus(id);
     const el = ref.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    drag.current = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* not supported: the window listener below still ends the drag */
-    }
+    lastMovedRef.current = false;
+    drag.current = {
+      dx: e.clientX - rect.left,
+      dy: e.clientY - rect.top,
+      startX: e.clientX,
+      startY: e.clientY,
+    };
+    setDragging(true);
     e.preventDefault();
   };
 
-  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
-    if (!drag.current || !ref.current) return;
-    // the button is no longer pressed (release happened outside the window): stop
-    if (e.pointerType === 'mouse' && e.buttons === 0) return stopDrag();
-    const rect = ref.current.getBoundingClientRect();
-    const p = clampPos(e.clientX - drag.current.dx, e.clientY - drag.current.dy, rect.width, window.innerWidth, window.innerHeight);
-    toolWindows.move(id, p.x, p.y);
+  const onHeaderClick = (e: React.MouseEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    if (win.minimized && !lastMovedRef.current) {
+      toolWindows.toggleMinimize(id);
+    }
   };
 
-  const stopDrag = (e?: ReactPointerEvent<HTMLElement>) => {
-    drag.current = null;
-    if (e) {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        /* already released */
-      }
-    }
+  const onHeaderDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    toolWindows.toggleMinimize(id);
   };
 
   const style: React.CSSProperties =
@@ -226,60 +306,61 @@ export function FloatingWindow({ id, win, title, badge, icon, defaultPos, width 
   return (
     <section
       ref={ref}
-      className={`tool-win ${win.minimized ? 'minimized' : ''}`}
+      className={`tool-win${chromeless ? ' chromeless' : ''}${win.minimized ? ' minimized' : ''}${dragging ? ' dragging' : ''}`}
       data-mode={id}
       style={style}
       aria-label={title}
       onMouseDown={() => toolWindows.focus(id)}
+      onPointerDown={chromeless ? onPointerDown : undefined}
     >
-      <header
-        className="tool-win-head"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={stopDrag}
-        onPointerCancel={stopDrag}
-        onLostPointerCapture={() => (drag.current = null)}
-      >
-        <span className="tool-win-title">
-          {icon && (
-            <span className="tool-win-ico" aria-hidden="true">
-              {icon}
-            </span>
-          )}
-          <b>{title}</b>
-          {badge && <span className="tool-win-badge">{badge}</span>}
-        </span>
-        <span className="tool-win-actions">
-          <button
-            type="button"
-            className="icon-btn sm"
-            aria-label="Immer sichtbar (als schwebendes Fenster abdocken)"
-            title="Immer sichtbar (abdocken – bleibt beim Minimieren sichtbar)"
-            onClick={() => void detachToFloatingWindow()}
-          >
-            <IconPopout size={13} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
-            aria-label={win.minimized ? 'Vergrößern' : 'Minimieren'}
-            title={win.minimized ? 'Vergrößern' : 'Minimieren'}
-            onClick={() => toolWindows.toggleMinimize(id)}
-          >
-            <IconMinus size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
-            aria-label="Schließen"
-            title="Schließen"
-            onClick={() => toolWindows.close(id)}
-          >
-            <IconClose size={14} />
-          </button>
-        </span>
-      </header>
-      {!win.minimized && <div className="tool-win-body">{children}</div>}
+      {!chromeless && (
+        <header
+          className="tool-win-head"
+          onPointerDown={onPointerDown}
+          onClick={onHeaderClick}
+          onDoubleClick={onHeaderDoubleClick}
+        >
+          <span className="tool-win-title">
+            {icon && (
+              <span className="tool-win-ico" aria-hidden="true">
+                {icon}
+              </span>
+            )}
+            <b>{title}</b>
+            {badge && <span className="tool-win-badge">{badge}</span>}
+          </span>
+          <span className="tool-win-actions">
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label="Als eigenes Merkora-Fenster öffnen"
+              title="Als eigenes Merkora-Fenster öffnen (mit Taskleisten-Eintrag & freiem Verschieben)"
+              onClick={() => void detachToFloatingWindow()}
+            >
+              <IconPopout size={13} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label={win.minimized ? 'Vergrößern' : 'Minimieren'}
+              title={win.minimized ? 'Vergrößern' : 'Minimieren'}
+              onClick={() => toolWindows.toggleMinimize(id)}
+            >
+              <IconMinus size={14} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label="Schließen"
+              title="Schließen"
+              onClick={() => toolWindows.close(id)}
+            >
+              <IconClose size={14} />
+            </button>
+          </span>
+        </header>
+      )}
+      {(!win.minimized || chromeless) && <div className="tool-win-body">{content}</div>}
     </section>
   );
 }

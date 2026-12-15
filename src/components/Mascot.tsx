@@ -64,12 +64,28 @@ function Dolphin({ mood }: { mood: Mood }) {
           <ellipse cx="60" cy="33" rx="3" ry="1.6" fill={dark} />
           {/* snout and smile */}
           <ellipse cx="60" cy="74" rx="12.5" ry="7.5" fill={PIP.snout} />
-          <path d={mood === 'sad' ? 'M53 78q7-5 14 0' : 'M52 74q8 7 16 0'} stroke="#0b2540" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+          <path
+            d={mood === 'sad' ? 'M55 77.2 Q60 73.8 65 77.2' : 'M52 74q8 7 16 0'}
+            stroke="#0b2540"
+            strokeWidth={mood === 'sad' ? '2.1' : '2.4'}
+            fill="none"
+            strokeLinecap="round"
+          />
           {/* eyes */}
-          <circle cx="46" cy="57" r="10" fill="#fff" />
-          <circle cx="74" cy="57" r="10" fill="#fff" />
+          <circle cx="46" cy="57" r={mood === 'sad' ? 10.5 : 10} fill="#fff" />
+          <circle cx="74" cy="57" r={mood === 'sad' ? 10.5 : 10} fill="#fff" />
           {happyEyes(mood) ? (
             <path d="M39 59q7-8 14 0M67 59q7-8 14 0" stroke="#0b2540" strokeWidth="3.4" fill="none" strokeLinecap="round" />
+          ) : mood === 'sad' ? (
+            <g className="m-pupils">
+              <path d="M39 63.5 Q46 68 53 63.5 M67 63.5 Q74 68 81 63.5" fill="none" stroke="#a9e2fb" strokeWidth="2.4" strokeLinecap="round" opacity="0.85" />
+              <circle cx="47.5" cy="59.2" r="6.2" fill="#0b2540" />
+              <circle cx="72.5" cy="59.2" r="6.2" fill="#0b2540" />
+              <circle cx="45.3" cy="56.2" r="2.8" fill="#fff" />
+              <circle cx="70.3" cy="56.2" r="2.8" fill="#fff" />
+              <circle cx="50.2" cy="61.8" r="1.3" fill="#fff" opacity="0.85" />
+              <circle cx="75.2" cy="61.8" r="1.3" fill="#fff" opacity="0.85" />
+            </g>
           ) : (
             <g className="m-pupils">
               <circle cx="47" cy="58" r="5.6" fill="#0b2540" />
@@ -84,7 +100,12 @@ function Dolphin({ mood }: { mood: Mood }) {
               <rect x="63" y="46" width="22" height="22" rx="11" />
             </g>
           )}
-          {mood === 'sad' && <path d="M37 44l15 5M83 44l-15 5" stroke="#0b2540" strokeWidth="2.6" strokeLinecap="round" />}
+          {mood === 'sad' && (
+            <>
+              <path d="M35.5 46.5 Q42.5 43.5 51 39.5 M84.5 46.5 Q77.5 43.5 69 39.5" stroke="#134066" strokeWidth="2" fill="none" strokeLinecap="round" />
+              <path className="m-tear" d="M84 65 C86.4 68.5 86.4 71 84 72 C81.6 71 81.6 68.5 84 65 Z" fill="#bce8fb" stroke="#7dd3fc" strokeWidth="0.6" />
+            </>
+          )}
           <circle cx="36" cy="70" r="4.2" fill="#f6a5c0" opacity={happyEyes(mood) ? 0.85 : 0.45} />
           <circle cx="84" cy="70" r="4.2" fill="#f6a5c0" opacity={happyEyes(mood) ? 0.85 : 0.45} />
           {accessory === 'goggles' && (

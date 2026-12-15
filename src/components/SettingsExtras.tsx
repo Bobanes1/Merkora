@@ -779,6 +779,7 @@ export function GoalSettings() {
       {row(l('XP pro Tag', 'XP per day', 'XP par jour'), l('Punkte aus Lernen, Lernpfad und Quiz', 'Points from reviews, skills & quizzes', 'Points de révision et quiz'), xp, [20, 50, 100, 200], 'XP', setDailyGoal)}
       {row(l('Karten pro Tag', 'Cards per day', 'Cartes par jour'), l('heute gelernte Karten', 'cards reviewed today', 'cartes révisées aujourd’hui'), s.cardGoal ?? 50, [20, 50, 100, 150], '', (n) => setSettings({ cardGoal: n }))}
       {row(l('Lernminuten pro Tag', 'Study minutes per day', 'Minutes par jour'), l('Lernzeit inkl. Fokus-Timer', 'active study & focus timer', 'temps actif et minuteur'), s.minuteGoal ?? 60, [15, 30, 60, 90], 'Min.', (n) => setSettings({ minuteGoal: n }))}
+      {row(l('Skill-Aufgaben pro Tag', 'Skill tasks per day', 'Exercices de skills / jour'), l('heute gelöste Skill-Aufgaben', 'skill tasks solved today', 'exercices résolus aujourd’hui'), s.skillDailyGoal ?? 6, [3, 6, 12, 20], '', (n) => setSettings({ skillDailyGoal: n }))}
     </section>
   );
 }

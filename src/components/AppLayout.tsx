@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PipTip } from './PipTip';
 import { MiniPlayer } from './MiniPlayer';
 import { Tour } from './Tour';
@@ -6,11 +6,11 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { aiReady, PROVIDERS } from '../lib/ai';
 import { isAndroid, isDesktop, setSettings, useStore } from '../lib/store';
 import { inTauri, onGlobalQuickCapture, setGlobalShortcut } from '../lib/desktop';
-import { notify } from '../lib/undo';
 import { useT } from '../lib/i18n';
 import { EXPERIENCE_MODES, experienceSettingsPatch, normalizeExperienceMode } from '../lib/learnerProfile';
 import { courseStyleOf } from '../lib/look';
-import { normalizePalette, PALETTES } from '../lib/theme';
+import { normalizePalette, PALETTES, transitionThemeChange } from '../lib/theme';
+import { useInteractiveCards } from '../lib/cardTilt';
 import { SECOND_MODEL } from '../config';
 import { CreateWithAI } from './CreateWithAI';
 import { CoverIconSvg } from './DeckCover';
@@ -21,20 +21,23 @@ import { QuickCaptureModal, type CaptureKind } from './QuickCaptureModal';
 import {
   IconCards,
   IconCheck,
+  IconChecklist,
   IconChevronDown,
   IconClose,
   IconDoc,
   IconFolder,
+  IconHeadphones,
   IconHome,
   IconHelp,
   IconKey,
   IconLibrary,
   IconMenu,
-  IconMoon,
+  IconNote,
   IconPalette,
   IconSettings,
   IconSparkle,
-  IconSun,
+  IconTarget,
+  IconTimer,
   IconTools,
   IconChart,
   IconPlus,
@@ -56,7 +59,48 @@ import { FocusBar, setFocus } from './Pomodoro';
 import { ToolWindows } from './tools/ToolWindows';
 import { fmtClock, usePomodoro } from '../lib/pomodoro';
 import { remaining } from '../lib/pomodoroRule';
-import { toolWindows, useToolWindows } from '../lib/toolWindows';
+import { useAmbient } from '../lib/ambient';
+import { toolWindows, useToolWindows, type ToolWindowId } from '../lib/toolWindows';
+
+function SidebarQuickTools({ onOpen }: { onOpen: () => void }) {
+  const { l } = useT();
+  const wins = useToolWindows();
+  const pomo = usePomodoro();
+  const amb = useAmbient();
+  const soundActive = Object.keys(amb.playing).length > 0 && !amb.paused;
+  const items: { id: ToolWindowId; icon: ReactNode; label: string; live?: boolean }[] = [
+    { id: 'pomodoro', icon: <IconTimer size={14} />, label: l('Pomodoro-Timer', 'Pomodoro Timer', 'Minuteur Pomodoro'), live: pomo.running },
+    { id: 'sounds', icon: <IconHeadphones size={14} />, label: l('Lern-Klänge', 'Study Sounds', 'Sons d’étude'), live: soundActive },
+    { id: 'notes', icon: <IconNote size={14} />, label: l('Notizblock', 'Scratchpad', 'Bloc-notes') },
+    { id: 'calc', icon: <IconTarget size={14} />, label: l('Rechner & Einheiten', 'Calculator & Units', 'Calculatrice') },
+    { id: 'todos', icon: <IconChecklist size={14} />, label: l('To-do-Liste', 'To-do List', 'Tâches') },
+  ];
+
+  return (
+    <div className="sidebar-quicktools" role="toolbar" aria-label={l('Quick-Tools', 'Quick tools', 'Outils rapides')}>
+      {items.map((it) => {
+        const isOpen = wins[it.id].open;
+        return (
+          <button
+            key={it.id}
+            type="button"
+            className={`sidebar-qt-btn mode-${it.id}${isOpen ? ' on' : ''}`}
+            aria-pressed={isOpen}
+            aria-label={it.label}
+            title={it.label}
+            onClick={() => {
+              onOpen();
+              toolWindows.toggle(it.id);
+            }}
+          >
+            {it.icon}
+            {it.live && <span className="qt-live" aria-hidden="true" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /** „Merkora Tools“ in the sidebar: one plain entry; it shows the running timer or the open to-dos. */
 function SidebarToolbar({ onNavigate }: { onNavigate: () => void }) {
@@ -101,6 +145,53 @@ function SaveState() {
 
 const SIDEBAR_KEY = 'merkora.sidebarCollapsed';
 
+const LIB_ICON_ANIM_OPTS: KeyframeAnimationOptions = {
+  duration: 440,
+  easing: 'ease-in-out',
+  fill: 'both',
+};
+
+const LIB_ICON_TRACKS: readonly [string, Keyframe[]][] = [
+  [
+    '.ico-lib-b1',
+    [
+      { transform: 'translateX(0px)', opacity: 1, offset: 0 },
+      { transform: 'translateX(0px)', opacity: 1, offset: 0.28 },
+      { transform: 'translateX(-3.5px)', opacity: 0, offset: 0.5 },
+      { transform: 'translateX(-3.5px)', opacity: 0, offset: 1 },
+    ],
+  ],
+  [
+    '.ico-lib-tilt',
+    [
+      { transform: 'translateX(0px)', opacity: 1, offset: 0 },
+      { transform: 'translateX(0px)', opacity: 1, offset: 0.28 },
+      { transform: 'translateX(3.5px)', opacity: 0, offset: 0.5 },
+      { transform: 'translateX(3.5px)', opacity: 0, offset: 1 },
+    ],
+  ],
+  [
+    '.ico-lib-b2',
+    [
+      { transform: 'translate(0px, 0px) scaleX(1)', opacity: 1, offset: 0 },
+      { transform: 'translate(0px, -3.5px) scaleX(1)', opacity: 1, offset: 0.3 },
+      { transform: 'translate(-0.5px, 0px) scaleX(0.22)', opacity: 1, offset: 0.52 },
+      { transform: 'translate(-0.5px, 0px) scaleX(0.12)', opacity: 0, offset: 0.6 },
+      { transform: 'translate(-0.5px, 0px) scaleX(0.12)', opacity: 0, offset: 1 },
+    ],
+  ],
+  [
+    '.ico-lib-open',
+    [
+      { transform: 'scaleX(0.08)', opacity: 0, offset: 0 },
+      { transform: 'scaleX(0.08)', opacity: 0, offset: 0.52 },
+      { transform: 'scaleX(0.16)', opacity: 1, offset: 0.58 },
+      { transform: 'scaleX(1.04)', opacity: 1, offset: 0.84 },
+      { transform: 'scaleX(1)', opacity: 1, offset: 1 },
+    ],
+  ],
+];
+
 /** Which area a page belongs to (colour, background and header picture of the area). */
 export function areaOf(pathname: string): string {
   if (pathname.startsWith('/library/') && pathname.split('/').filter(Boolean).length >= 4) return 'deck';
@@ -109,8 +200,63 @@ export function areaOf(pathname: string): string {
 }
 
 export function AppLayout({ children }: { children: ReactNode }) {
+  useInteractiveCards();
   const navigate = useNavigate();
   const { lang, l, t } = useT();
+  const libAnimsRef = useRef<Animation[] | null>(null);
+  useEffect(
+    () => () => {
+      libAnimsRef.current?.forEach((a) => a.cancel());
+      libAnimsRef.current = null;
+    },
+    [],
+  );
+  const driveLibraryIcon = (link: HTMLElement, dir: 1 | -1) => {
+    const motionOk =
+      !document.documentElement.classList.contains('no-anim') &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!motionOk) {
+      libAnimsRef.current?.forEach((a) => a.cancel());
+      libAnimsRef.current = null;
+      return;
+    }
+    if (dir === 1) {
+      if (libAnimsRef.current) {
+        for (const a of libAnimsRef.current) {
+          a.playbackRate = 1;
+          a.play();
+        }
+        return;
+      }
+      const created: Animation[] = [];
+      for (const [sel, frames] of LIB_ICON_TRACKS) {
+        const el = link.querySelector<SVGElement>(sel);
+        if (!el || typeof el.animate !== 'function') continue;
+        created.push(el.animate(frames, LIB_ICON_ANIM_OPTS));
+      }
+      if (!created.length) return;
+      libAnimsRef.current = created;
+      created[0].onfinish = () => {
+        if (created[0].playbackRate < 0 && libAnimsRef.current === created) {
+          created.forEach((a) => a.cancel());
+          libAnimsRef.current = null;
+        }
+      };
+      return;
+    }
+    if (!libAnimsRef.current) return;
+    for (const a of libAnimsRef.current) {
+      if (typeof a.currentTime === 'number' && a.currentTime <= 0) {
+        libAnimsRef.current.forEach((anim) => anim.cancel());
+        libAnimsRef.current = null;
+        return;
+      }
+    }
+    for (const a of libAnimsRef.current) {
+      a.playbackRate = -1;
+      a.play();
+    }
+  };
   const [open, setOpen] = useState(false);
   const [newDeck, setNewDeck] = useState(false);
   const [newMenu, setNewMenu] = useState(false);
@@ -194,11 +340,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const isDarkNow =
     theme === 'dark' ||
     (theme !== 'light' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
-  const toggleTheme = () => {
-    const next = isDarkNow ? 'light' : 'dark';
-    setSettings({ theme: next });
-    notify(next === 'dark' ? l('Dunkles Design aktiviert', 'Dark mode enabled', 'Mode sombre activé') : l('Helles Design aktiviert', 'Light mode enabled', 'Mode clair activé'));
-  };
   const { pathname } = useLocation();
   useEffect(() => {
     setOpen(false);
@@ -237,15 +378,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <header className="mobile-bar phone-bar">
           <Logo className="small" />
           <div className="row-gap" style={{ gap: 4 }}>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Passer en mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Passer en mode sombre')}
-              title={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Passer en mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Passer en mode sombre')}
-              onClick={toggleTheme}
-            >
-              {isDarkNow ? <IconSun size={20} /> : <IconMoon size={20} />}
-            </button>
             <button type="button" className="icon-btn" aria-label={l('Suchen', 'Search', 'Rechercher')} onClick={() => setSearch(true)}>
               <IconSearch size={22} />
             </button>
@@ -257,15 +389,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <IconMenu size={22} />
           </button>
           <Logo className="small" />
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Passer en mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Passer en mode sombre')}
-            title={isDarkNow ? l('Helles Design aktivieren', 'Switch to light mode', 'Passer en mode clair') : l('Dunkles Design aktivieren', 'Switch to dark mode', 'Passer en mode sombre')}
-            onClick={toggleTheme}
-          >
-            {isDarkNow ? <IconSun size={20} /> : <IconMoon size={20} />}
-          </button>
+          <span style={{ width: 36 }} aria-hidden="true" />
         </header>
       )}
       <nav className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`} aria-label={l('Hauptnavigation', 'Main navigation', 'Navigation principale')}>
@@ -330,7 +454,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <NavLink to="/dashboard" title={t('nav.start')} className={({ isActive }) => `nav-link nav-c1 ${isActive ? 'active' : ''}`}>
             <IconHome /> <span className="nav-text">{t('nav.start')}</span>
           </NavLink>
-          <NavLink to="/library" end title={t('nav.library')} className={({ isActive }) => `nav-link nav-c2 ${isActive ? 'active' : ''}`}>
+          <NavLink
+            to="/library"
+            end
+            title={t('nav.library')}
+            className={({ isActive }) => `nav-link nav-c2 ${isActive ? 'active' : ''}`}
+            onPointerEnter={(e) => {
+              if (e.pointerType !== 'touch') driveLibraryIcon(e.currentTarget, 1);
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType !== 'touch') driveLibraryIcon(e.currentTarget, -1);
+            }}
+          >
             <IconLibrary /> <span className="nav-text">{t('nav.library')}</span>
           </NavLink>
           <NavLink to="/skills" title={t('nav.skills')} className={({ isActive }) => `nav-link nav-c3 ${isActive ? 'active' : ''}`}>
@@ -371,6 +506,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <span className="grow sidebar-spacer" />
         <JobsIndicator />
         {!isDesktop && <InstallButton />}
+        <SidebarQuickTools onOpen={close} />
         <div className="sidebar-util-row">
           <SaveState />
           <div className="sidebar-util-btns" style={{ position: 'relative' }}>
@@ -402,7 +538,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                         role="radio"
                         aria-checked={(theme ?? 'system') === v}
                         className={(theme ?? 'system') === v ? 'on' : ''}
-                        onClick={() => setSettings({ theme: v })}
+                        onClick={(e) => transitionThemeChange(() => setSettings({ theme: v }), e)}
                       >
                         {label}
                       </button>
@@ -425,7 +561,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                           aria-label={p.label[lang]}
                           className={`quick-swatch${on ? ' on' : ''}`}
                           style={{ background: sw[0] }}
-                          onClick={() => setSettings({ palette: p.id })}
+                          onClick={(e) => transitionThemeChange(() => setSettings({ palette: p.id }), e)}
                         >
                           {on && <IconCheck size={13} />}
                         </button>
@@ -561,7 +697,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
         {isAndroid ? <ApkUpdateNotice /> : <UpdateNotice />}
         <MasterySnapshots />
         <ErrorBoundary key={pathname} inline>
-          {children}
+          <div key={areaOf(pathname)} className="page-stage">
+            {children}
+          </div>
         </ErrorBoundary>
       </main>
     </div>

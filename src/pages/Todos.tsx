@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { playUi } from '../lib/uiSound';
+import { emitBurst } from '../lib/sparks';
 import { DatePicker } from '../components/DatePicker';
 import { TimePicker } from '../components/TimePicker';
 import { Mascot } from '../components/Mascot';
@@ -856,7 +857,10 @@ function TodoRow(p: {
         aria-checked={done}
         aria-label={t.doneAt ? 'Wieder öffnen' : 'Erledigt'}
         title={t.priority ? `Priorität: ${PRIORITY_LABEL[t.priority]}` : undefined}
-        onClick={p.onCheck}
+        onClick={(e) => {
+          if (!done) emitBurst(e, 'sparks');
+          p.onCheck();
+        }}
       >
         <IconCheck size={11} />
       </button>
@@ -943,7 +947,17 @@ function TodoDetails({ t, today, tomorrow, inToday, deckLink, onCheck, onToggleT
         </button>
       </header>
       <div className="td-details-title">
-        <button type="button" className={'td-check' + (t.priority ? ' prio-' + t.priority : '')} role="checkbox" aria-checked={!!t.doneAt} aria-label={t.doneAt ? 'Wieder öffnen' : 'Erledigt'} onClick={onCheck}>
+        <button
+          type="button"
+          className={'td-check' + (t.priority ? ' prio-' + t.priority : '')}
+          role="checkbox"
+          aria-checked={!!t.doneAt}
+          aria-label={t.doneAt ? 'Wieder öffnen' : 'Erledigt'}
+          onClick={(e) => {
+            if (!t.doneAt) emitBurst(e, 'sparks');
+            onCheck();
+          }}
+        >
           <IconCheck size={11} />
         </button>
         <div className="grow">
@@ -1072,7 +1086,17 @@ function TodoDetails({ t, today, tomorrow, inToday, deckLink, onCheck, onToggleT
         </b>
         {subs.map((s, k) => (
           <div key={s.id} className={'td-sub' + (s.done ? ' done' : '')}>
-            <button type="button" className="td-check small" role="checkbox" aria-checked={!!s.done} aria-label={s.text} onClick={() => set({ subtasks: subs.map((x) => (x.id === s.id ? { ...x, done: !s.done } : x)) })}>
+            <button
+              type="button"
+              className="td-check small"
+              role="checkbox"
+              aria-checked={!!s.done}
+              aria-label={s.text}
+              onClick={(e) => {
+                if (!s.done) emitBurst(e, 'sparks');
+                set({ subtasks: subs.map((x) => (x.id === s.id ? { ...x, done: !s.done } : x)) });
+              }}
+            >
               <IconCheck size={9} />
             </button>
             <input className="td-sub-text" value={s.text} onChange={(e) => set({ subtasks: subs.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x)) })} />

@@ -20,6 +20,7 @@ import { setSettings, useStore } from '../../lib/store';
 import {
   TOOL_CATALOG,
   TOOL_GROUPS,
+  filterSubShortcuts,
   filterTools,
   toolCopy,
   type ToolGroupId,
@@ -27,6 +28,7 @@ import {
 } from '../../lib/toolsCatalog';
 import { toolWindows } from '../../lib/toolWindows';
 import { notify } from '../../lib/undo';
+import { emitBurst } from '../../lib/sparks';
 import { DAY, dayKey } from '../../lib/util';
 import {
   IconCalendar,
@@ -35,6 +37,7 @@ import {
   IconDownload,
   IconGrid,
   IconHeadphones,
+  IconMoon,
   IconMusic,
   IconPause,
   IconPlay,
@@ -63,7 +66,7 @@ type Props = {
   badges: Partial<Record<ToolId, string>>;
   pinnedIds: ToolId[];
   onTogglePin: (id: ToolId) => void;
-  onSelect: (id: ToolId) => void;
+  onSelect: (id: ToolId, sub?: string) => void;
 };
 
 /**
@@ -118,6 +121,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
   const baseFiltered = filterTools(query, groupFilter);
   // Keep every tool reachable via Search, while directory view respects Focus Profile + hiddenTools
   const filtered = q ? baseFiltered : baseFiltered.filter((tool) => isToolVisible(tool.id, focusProfile, hiddenTools));
+  const subMatches = q ? filterSubShortcuts(query) : [];
   const visibleGroups = TOOL_GROUPS.filter((g) => groupFilter === 'all' || groupFilter === g.id);
   const visibleTotal = TOOL_CATALOG.filter((tool) => isToolVisible(tool.id, focusProfile, hiddenTools)).length;
 
@@ -143,9 +147,14 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && filtered.length > 0) {
-                  e.preventDefault();
-                  onSelect(filtered[0].id);
+                if (e.key === 'Enter') {
+                  if (subMatches.length > 0) {
+                    e.preventDefault();
+                    onSelect(subMatches[0].parentId, subMatches[0].sub ?? (subMatches[0].id === 'focus' ? 'focus' : undefined));
+                  } else if (filtered.length > 0) {
+                    e.preventDefault();
+                    onSelect(filtered[0].id);
+                  }
                 } else if (e.key === 'Escape' && query) {
                   setQuery('');
                 }
@@ -162,25 +171,6 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
         </div>
       </header>
 
-      <div className="fp-bar" role="radiogroup" aria-label={l('Fokus-Profil', 'Focus profile', 'Profil focus')}>
-        {FOCUS_PROFILES.map((p) => {
-          const copy = focusProfileCopy(p.id, lang);
-          return (
-            <button
-              key={p.id}
-              type="button"
-              role="radio"
-              aria-checked={focusProfile === p.id}
-              className={`chip sm${focusProfile === p.id ? ' on' : ''}`}
-              title={copy.desc}
-              onClick={() => setSettings({ focusProfile: p.id })}
-            >
-              {copy.label}
-            </button>
-          );
-        })}
-      </div>
-
       {!q && groupFilter === 'all' && hasLiveStatus && (
         <div className="tools-status-strip" role="status" aria-label="Aktive Status-Übersicht">
           {pomo.running && (
@@ -189,6 +179,15 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                 <IconTimer size={14} />
                 <span className="tools-status-val">{fmtClock(remaining(pomo, now))}</span>
                 <span className="tools-status-sub">{pomo.phase === 'work' ? 'Fokus' : 'Pause'}</span>
+              </button>
+              <button
+                type="button"
+                className="tools-status-act"
+                title={l('Deep-Focus-Raum öffnen', 'Open Deep Focus Room', 'Ouvrir Deep Focus')}
+                aria-label={l('Deep-Focus-Raum öffnen', 'Open Deep Focus Room', 'Ouvrir Deep Focus')}
+                onClick={() => onSelect('pomodoro', 'focus')}
+              >
+                <IconMoon size={12} />
               </button>
               <button
                 type="button"
@@ -275,7 +274,51 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
             );
           })}
         </div>
+
+        <label className="tools-fp-wrap">
+          <span className="sr-only">{l('Fokus-Profil', 'Focus profile', 'Profil focus')}</span>
+          <select
+            className="input sm tools-fp-select"
+            aria-label={l('Fokus-Profil', 'Focus profile', 'Profil focus')}
+            value={focusProfile}
+            onChange={(e) => setSettings({ focusProfile: e.target.value as typeof focusProfile })}
+          >
+            {FOCUS_PROFILES.map((p) => (
+              <option key={p.id} value={p.id}>
+                {l('Profil: ', 'Profile: ', 'Profil : ')}
+                {focusProfileCopy(p.id, lang).label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
+
+      {q && subMatches.length > 0 && (
+        <section className="tools-sub-hits" aria-label={l('Direkt zu Untermodulen', 'Direct sub-modules', 'Sous-modules directs')}>
+          <span className="tools-section-kicker">{l('Direkt zu Untermodulen', 'Direct sub-modules', 'Sous-modules directs')}</span>
+          <div className="tools-pinned-strip">
+            {subMatches.map((s) => {
+              const Icon = TOOL_ICONS[s.parentId];
+              const targetSub = s.sub ?? (s.id === 'focus' ? 'focus' : undefined);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`tools-sub-hit mode-${s.parentId}`}
+                  title={s.desc}
+                  onClick={() => onSelect(s.parentId, targetSub)}
+                >
+                  <span className="tools-pinned-ico" aria-hidden="true">
+                    <Icon size={13} />
+                  </span>
+                  <b>{s.title}</b>
+                  <span className="tools-sub-hit-parent">{toolCopy(TOOL_CATALOG.find((x) => x.id === s.parentId)!, lang).label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {!q && groupFilter === 'all' && pinnedTools.length > 0 && (
         <section className="tools-hub-pinned" aria-label={l('Angeheftete Werkzeuge', 'Pinned tools', 'Outils épinglés')}>
@@ -320,12 +363,13 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                 <h2>{grpTitle}</h2>
                 <span className="muted small">{items.length}</span>
               </div>
-              <div className="tools-hub-grid">
+              <div key={`${g.id}-${groupFilter}`} className="tools-hub-grid">
                 {items.map((tool) => {
                   const Icon = TOOL_ICONS[tool.id];
                   const pinned = pinnedSet.has(tool.id);
                   const badge = badges[tool.id];
                   const tc = toolCopy(tool, lang);
+                  const activeSubs = tc.subLabels ?? tool.subLabels;
                   return (
                     <div key={tool.id} className={`tools-card mode-${tool.id}`}>
                       <button type="button" className="tools-card-main" onClick={() => onSelect(tool.id)}>
@@ -345,6 +389,24 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                         </div>
                       </button>
 
+                      {activeSubs && activeSubs.length > 0 && (
+                        <div className="tools-card-subs">
+                          {activeSubs.map((lbl, idx) => {
+                            const subId = tool.subIds?.[idx];
+                            return (
+                              <button
+                                key={`${tool.id}-sub-${idx}`}
+                                type="button"
+                                className="tools-sub-pill"
+                                onClick={() => onSelect(tool.id, subId)}
+                              >
+                                {lbl}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
                       <div className="tools-card-acts">
                         {tool.popupId && (
                           <button
@@ -359,12 +421,17 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                         )}
                         <button
                           type="button"
-                          className={`tools-card-act${pinned ? ' pinned' : ''}`}
+                          className={`tools-card-act tool-pin-btn${pinned ? ' pinned' : ''}`}
                           title={pinned ? l('Aus Favoriten lösen', 'Unpin', 'Désépingler') : l('Als Favorit anheften', 'Pin tool', 'Épingler')}
                           aria-label={pinned ? l(`${tc.label} lösen`, `Unpin ${tc.label}`, `Désépingler ${tc.label}`) : l(`${tc.label} anheften`, `Pin ${tc.label}`, `Épingler ${tc.label}`)}
-                          onClick={() => onTogglePin(tool.id)}
+                          onClick={(e) => {
+                            if (!pinned) emitBurst(e, 'sparks');
+                            onTogglePin(tool.id);
+                          }}
                         >
-                          {pinned ? <IconStar size={13} /> : <IconStarLine size={13} />}
+                          <span key={pinned ? 'pin-on' : 'pin-off'} className="tool-pin-ico" aria-hidden="true">
+                            {pinned ? <IconStar size={13} /> : <IconStarLine size={13} />}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -376,6 +443,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
         })}
 
         {filtered.length === 0 &&
+          subMatches.length === 0 &&
           (!q ||
             (!CLAVEA_KEYWORDS.includes(q.toLowerCase()) &&
               !SKETCHCRAFT_KEYWORDS.includes(q.toLowerCase()) &&
@@ -402,6 +470,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
             <h2>Extra-Apps (Optional herunterladbar)</h2>
             <span className="muted small">Eigenständig · Vollbild ohne Merkora</span>
           </div>
+          <div className="extra-apps-grid">
           <div className="extra-app-card">
             <div className="extra-app-icon brand" aria-hidden="true">
               <ClaveaLogo size={48} />
@@ -460,7 +529,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
             </div>
           </div>
 
-          <div className="extra-app-card" style={{ marginTop: 12 }}>
+          <div className="extra-app-card">
             <div className="extra-app-icon brand" aria-hidden="true">
               <SketchcraftLogo size={48} />
             </div>
@@ -518,7 +587,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
             </div>
           </div>
 
-          <div className="extra-app-card" style={{ marginTop: 12 }}>
+          <div className="extra-app-card">
             <div className="extra-app-icon brand" aria-hidden="true">
               <KeyflowLogo size={48} />
             </div>
@@ -571,7 +640,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
             </div>
           </div>
 
-          <div className="extra-app-card" style={{ marginTop: 12 }}>
+          <div className="extra-app-card">
             <div className="extra-app-icon brand" aria-hidden="true">
               <ChesslabLogo size={48} />
             </div>
@@ -622,6 +691,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                 )}
               </div>
             </div>
+          </div>
           </div>
         </section>
       )}

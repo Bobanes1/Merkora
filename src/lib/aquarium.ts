@@ -6,6 +6,7 @@ import { pathProgress, totalXp, xpStreak } from './path';
 import { lessonDone, skillComplete } from './skills';
 import { masteryPercent, streak } from './stats';
 import type { Data, PipAccessory } from './store';
+import { totalStudyMinutes } from './studyTime';
 
 export type AquaStats = {
   cards: number;
@@ -24,7 +25,7 @@ export function aquaStats(d: Data, now = Date.now()): AquaStats {
   return {
     cards: new Set(d.reviews.map((r) => r.cardId)).size,
     streak: Math.max(xpStreak(d, now), streak(d.reviews, now)),
-    minutes: Math.round(Object.values(d.game.minutesByDay ?? {}).reduce((a, b) => a + b, 0)),
+    minutes: Math.round(totalStudyMinutes(d)),
     decksMastered: d.decks.filter((x) => x.cards.length >= 10 && masteryPercent(x.cards) >= 80).length,
     pathStars: d.decks.reduce((a, x) => a + (x.cards.length ? pathProgress(x).stars : 0), 0),
     skillLessons: (d.skills ?? []).reduce((a, s) => a + s.stages.flatMap((st) => st.lessons).filter((l) => !l.known && lessonDone(l)).length, 0),

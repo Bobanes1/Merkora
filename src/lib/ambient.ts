@@ -92,6 +92,8 @@ export const ambientState = () => state;
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let reverbIn: GainNode | null = null;
+let reverbOut: GainNode | null = null;
+const REVERB_VOICES = new Set<SoundId>(['birds', 'pad', 'piano', 'classical', 'lofi']);
 export function audioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (!ctx) {
@@ -131,14 +133,17 @@ function masterOut(): GainNode | null {
   if (!c) return null;
   if (!master) {
     master = c.createGain();
-    master.gain.value = state.master;
+    master.gain.value = perceptualGain(state.master);
     meter = c.createAnalyser();
     meter.fftSize = 4096;
     master.connect(meter);
     meter.connect(c.destination);
     // a small reverb (two feedback delays through a soft filter) for the music
     reverbIn = c.createGain();
-    reverbIn.gain.value = 0.35;
+    reverbIn.gain.value = 0.42;
+    reverbOut = c.createGain();
+    reverbOut.gain.value = 1;
+    reverbOut.connect(master);
     for (const [t, fb] of [
       [0.137, 0.55],
       [0.211, 0.5],
@@ -154,7 +159,7 @@ function masterOut(): GainNode | null {
       d.connect(lp);
       lp.connect(g);
       g.connect(d);
-      lp.connect(master);
+      lp.connect(reverbOut);
     }
   }
   return master;
@@ -191,7 +196,7 @@ function noise(kind: 'white' | 'pink' | 'brown'): AudioBuffer {
   return buf;
 }
 
-type Voice = { gain: GainNode; stop: () => void };
+type Voice = { gain: GainNode; wet: GainNode; stop: () => void };
 const voices: Partial<Record<SoundId, Voice>> = {};
 
 function loopNoise(c: AudioContext, kind: 'white' | 'pink' | 'brown', out: AudioNode) {
@@ -457,16 +462,16 @@ function startRealLoop(c: AudioContext, url: string, out: AudioNode, gainScale =
   };
 }
 
-function build(id: SoundId, c: AudioContext, out: GainNode): () => void {
+function build(id: SoundId, c: AudioContext, out: GainNode, wet: GainNode): () => void {
   const realUrl = REAL_SOUND_URL[id];
   if (realUrl) {
     // Use real studio recording with seamless crossfade looping; fall back to synthesis only if unavailable
-    return startRealLoop(c, realUrl, out, 0.92, () => buildSynth(id, c, out));
+    return startRealLoop(c, realUrl, out, 0.92, () => buildSynth(id, c, out, wet));
   }
-  return buildSynth(id, c, out);
+  return buildSynth(id, c, out, wet);
 }
 
-function buildSynth(id: SoundId, c: AudioContext, out: GainNode): () => void {
+function buildSynth(id: SoundId, c: AudioContext, out: GainNode, wet: GainNode): () => void {
   const stops: (() => void)[] = [];
   const keep = (n: AudioScheduledSourceNode) => stops.push(() => n.stop());
   switch (id) {
@@ -619,7 +624,7 @@ function buildSynth(id: SoundId, c: AudioContext, out: GainNode): () => void {
         const lp = filter(c, 'lowpass', near ? 9000 : 3800);
         const place = panned(c, out, (k % 2 ? -1 : 1) * rnd(0.3, 0.85));
         lp.connect(place);
-        if (!near) lp.connect(reverbIn!);
+        if (!near) lp.connect(wet);
         return { kind, base: kind === 'whistle' ? rnd(2000, 2900) : rnd(2900, 4600), out: lp, vol: near ? 0.16 : 0.06, next: c.currentTime + rnd(0.3, 4) };
       });
       stops.push(
@@ -647,7 +652,7 @@ function buildSynth(id: SoundId, c: AudioContext, out: GainNode): () => void {
       ];
       const lp = filter(c, 'lowpass', 900);
       lp.connect(out);
-      lp.connect(reverbIn!);
+      lp.connect(wet);
       let i = 0;
       let next = c.currentTime + 0.1;
       stops.push(
@@ -686,11 +691,11 @@ function buildSynth(id: SoundId, c: AudioContext, out: GainNode): () => void {
       g.gain.value = 0.88;
       feltLp.connect(g);
       g.connect(out);
-      g.connect(reverbIn!);
+      g.connect(wet);
 
       const playKey = (n: number, at: number, dur: number, vel: number) => {
         const hum = at + rnd(-0.012, 0.014);
-        if (!playSampledGrandNote(c, feltLp, reverbIn, n, Math.max(c.currentTime, hum), dur, vel)) {
+        if (!playSampledGrandNote(c, feltLp, null, n, Math.max(c.currentTime, hum), dur, vel)) {
           tone(c, feltLp, Math.max(c.currentTime, hum), midi(n), vel * 0.95, dur, [
             [1, 1],
             [2, 0.24],
@@ -868,18 +873,18 @@ function buildSynth(id: SoundId, c: AudioContext, out: GainNode): () => void {
       g.gain.value = 0.92;
       grandLp.connect(g);
       g.connect(out);
-      g.connect(reverbIn!);
+      g.connect(wet);
 
       const strLp = filter(c, 'lowpass', 1050, 0.55);
       const strG = c.createGain();
       strG.gain.value = 0.34;
       strLp.connect(strG);
       strG.connect(out);
-      strG.connect(reverbIn!);
+      strG.connect(wet);
 
       const playGrand = (n: number, at: number, dur: number, vel: number) => {
         const t = Math.max(c.currentTime, at + rnd(-0.008, 0.01));
-        if (!playSampledGrandNote(c, grandLp, reverbIn, n, t, dur, vel)) {
+        if (!playSampledGrandNote(c, grandLp, null, n, t, dur, vel)) {
           tone(c, grandLp, t, midi(n), vel * 0.9, dur, [
             [1, 1],
             [2, 0.28],
@@ -1168,7 +1173,7 @@ function buildSynth(id: SoundId, c: AudioContext, out: GainNode): () => void {
       preloadPianoSamples(c);
       const lp = filter(c, 'lowpass', 1800, 0.65);
       lp.connect(out);
-      lp.connect(reverbIn!);
+      lp.connect(wet);
       // Slow warm tape-filter breathing LFO
       const tapeLfo = lfo(c, 0.06, 360, lp.frequency);
       stops.push(() => tapeLfo.stop());
@@ -1299,7 +1304,7 @@ function buildSynth(id: SoundId, c: AudioContext, out: GainNode): () => void {
       const playChord = (notes: number[], at: number, dur: number, vel: number, spread = 0.026) => {
         notes.forEach((n, idx) => {
           const t = at + idx * spread;
-          if (!playSampledGrandNote(c, lp, reverbIn, n, t, dur, vel)) {
+          if (!playSampledGrandNote(c, lp, null, n, t, dur, vel)) {
             tone(c, lp, t, midi(n), vel * 0.92, dur, [
               [1, 1],
               [2, 0.22],
@@ -1353,7 +1358,7 @@ function buildSynth(id: SoundId, c: AudioContext, out: GainNode): () => void {
               const stepDir = melPtr <= 1 ? 1 : melPtr >= tr.scale.length - 2 ? -1 : Math.random() < 0.52 ? 1 : -1;
               melPtr = Math.max(0, Math.min(tr.scale.length - 1, melPtr + stepDir));
               const mn = tr.scale[melPtr];
-              if (!playSampledGrandNote(c, lp, reverbIn, mn, swung, beat * 1.9, 0.068)) {
+              if (!playSampledGrandNote(c, lp, null, mn, swung, beat * 1.9, 0.068)) {
                 tone(c, lp, swung, midi(mn), 0.06, beat * 1.9, [[1, 1], [2, 0.18]]);
               }
             }
@@ -1542,29 +1547,69 @@ const LEVEL: Record<SoundId, number> = {
   classical: 0.92,
 };
 
+/** Perceptual loudness curve so volume sliders feel natural to human ears (0 → 0, 1 → 1). */
+const perceptualGain = (v: number): number => {
+  const clamped = Math.max(0, Math.min(1, v));
+  return clamped <= 0 ? 0 : Math.pow(clamped, 1.65);
+};
+
+const voiceGainFor = (id: SoundId, vol: number): number => perceptualGain(vol) * LEVEL[id];
+
+function smoothParam(param: AudioParam, target: number, now: number, tc = 0.035) {
+  if (typeof param.cancelAndHoldAtTime === 'function') {
+    param.cancelAndHoldAtTime(now);
+  } else {
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(param.value, now);
+  }
+  param.setTargetAtTime(target, now, tc);
+}
+
+function rampParam(param: AudioParam, target: number, now: number, durSec: number) {
+  if (typeof param.cancelAndHoldAtTime === 'function') {
+    param.cancelAndHoldAtTime(now);
+  } else {
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(param.value, now);
+  }
+  param.linearRampToValueAtTime(target, now + durSec);
+}
+
 function startVoice(id: SoundId, vol: number) {
   const c = audioContext();
   const out = masterOut();
-  if (!c || !out || voices[id]) return;
+  if (!c || !out || !reverbIn || !reverbOut || voices[id]) return;
+  if (REVERB_VOICES.has(id)) rampParam(reverbOut.gain, 1, c.currentTime, 0.06);
+  const target = voiceGainFor(id, vol);
   const g = c.createGain();
   g.gain.setValueAtTime(0, c.currentTime);
-  g.gain.linearRampToValueAtTime(vol * LEVEL[id], c.currentTime + 1.2);
+  g.gain.linearRampToValueAtTime(target, c.currentTime + 0.45);
   g.connect(out);
-  const stopGraph = build(id, c, g);
+
+  const wet = c.createGain();
+  wet.gain.setValueAtTime(0, c.currentTime);
+  wet.gain.linearRampToValueAtTime(target, c.currentTime + 0.45);
+  wet.connect(reverbIn);
+
+  const stopGraph = build(id, c, g, wet);
   voices[id] = {
     gain: g,
+    wet,
     stop: () => {
       const t = c.currentTime;
-      g.gain.cancelScheduledValues(t);
-      g.gain.setValueAtTime(g.gain.value, t);
-      g.gain.linearRampToValueAtTime(0, t + 0.8);
-      window.setTimeout(() => (stopGraph(), g.disconnect()), 900);
+      rampParam(g.gain, 0, t, 0.12);
+      rampParam(wet.gain, 0, t, 0.12);
+      window.setTimeout(() => (stopGraph(), g.disconnect(), wet.disconnect()), 150);
     },
   };
 }
 function stopVoice(id: SoundId) {
   voices[id]?.stop();
   delete voices[id];
+  const hasReverbVoice = (Object.keys(voices) as SoundId[]).some((k) => REVERB_VOICES.has(k));
+  if (!hasReverbVoice && reverbOut && ctx) {
+    rampParam(reverbOut.gain, 0, ctx.currentTime, 0.12);
+  }
 }
 
 // ---------- public controls ----------
@@ -1583,12 +1628,35 @@ export function setSoundVolume(id: SoundId, v: number) {
   const vol = Math.max(0, Math.min(1, v));
   set({ playing: { ...state.playing, [id]: vol } });
   const voice = voices[id];
-  if (voice && ctx) voice.gain.gain.setTargetAtTime(vol * LEVEL[id], ctx.currentTime, 0.1);
+  if (voice && ctx) {
+    const target = voiceGainFor(id, vol);
+    const now = ctx.currentTime;
+    smoothParam(voice.gain.gain, target, now, 0.035);
+    smoothParam(voice.wet.gain, target, now, 0.035);
+  }
 }
 export function setMasterVolume(v: number) {
-  set({ master: Math.max(0, Math.min(1, v)) });
-  if (master && ctx) master.gain.setTargetAtTime(state.master, ctx.currentTime, 0.1);
+  const vol = Math.max(0, Math.min(1, v));
+  set({ master: vol });
+  if (master && ctx) smoothParam(master.gain, perceptualGain(vol), ctx.currentTime, 0.035);
 }
+const LAST_MIX_KEY = 'merkora.lastSoundMix.v1';
+
+export function lastSoundMix(): Mix | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAST_MIX_KEY) ?? 'null') as Record<string, unknown> | null;
+    if (!raw || typeof raw !== 'object') return null;
+    const valid = new Set<string>(SOUNDS.map((s) => s.id));
+    const clean: Mix = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (valid.has(k) && typeof v === 'number' && v > 0) clean[k as SoundId] = v;
+    }
+    return Object.keys(clean).length ? clean : null;
+  } catch {
+    return null;
+  }
+}
+
 export function playMix(mix: Mix) {
   stopAll();
   const valid = new Set<string>(SOUNDS.map((s) => s.id));
@@ -1598,6 +1666,13 @@ export function playMix(mix: Mix) {
     if (!valid.has(id) || typeof v !== 'number') continue;
     clean[id] = v;
     startVoice(id, v);
+  }
+  if (Object.keys(clean).length) {
+    try {
+      localStorage.setItem(LAST_MIX_KEY, JSON.stringify(clean));
+    } catch {
+      /* ignore private mode */
+    }
   }
   set({ playing: clean, paused: false });
 }

@@ -9,6 +9,7 @@ import { materialFrom } from '../../lib/ai';
 import { startJob } from '../../lib/jobs';
 import { DOMAIN_LABEL, problemCount, solvedCount, type PracticeKind, type PracticeSet } from '../../lib/practice';
 import { addCards, updateDeck, type Deck } from '../../lib/store';
+import { useTrackStudyTime } from '../../lib/studyTime';
 import { useAiReady } from './SummaryTab';
 
 const KINDS: [PracticeKind, string][] = [
@@ -30,6 +31,7 @@ export default function PracticeTab({ deck }: { deck: Deck }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const sets = deck.practice ?? [];
   const open = sets.find((s) => s.id === openId);
+  useTrackStudyTime(Boolean(open));
   const hasMaterial = deck.source.trim() || deck.cards.length;
 
   // a new set arrived from the background: open it

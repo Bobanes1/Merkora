@@ -23,6 +23,8 @@ import { CreateWithAI } from '../../components/CreateWithAI';
 import { PortalMenu } from '../../components/PortalMenu';
 import {
   IconBulb,
+  IconCheck,
+  IconChevronDown,
   IconEdit,
   IconPause,
   IconPlay,
@@ -72,6 +74,14 @@ const STATUS_CHIPS: { id: CardStatusFilter; label: string }[] = [
   { id: 'learning', label: 'Lernend' },
   { id: 'mastered', label: 'Gemeistert' },
   { id: 'suspended', label: 'Pausiert' },
+];
+
+const SORT_OPTIONS: { id: CardSort; label: string }[] = [
+  { id: 'order', label: 'Standard' },
+  { id: 'newest', label: 'Neueste zuerst' },
+  { id: 'hardest', label: 'Schwierigste' },
+  { id: 'due', label: 'Als Nächstes fällig' },
+  { id: 'alpha', label: 'A–Z' },
 ];
 
 export function CardEditor({
@@ -350,7 +360,6 @@ export default function CardsTab({
   const [ai, setAi] = useState(false);
   const term = q.trim().toLowerCase();
   const [anki, setAnki] = useState(false);
-  const [occlusion, setOcclusion] = useState(false);
   const [textImport, setTextImport] = useState(false);
   const [showDups, setShowDups] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -368,15 +377,16 @@ export default function CardsTab({
   const [notice, setNotice] = useState('');
   // compact overflow menus (toolbar + per-card)
   const [toolsMenu, setToolsMenu] = useState(false);
+  const [viewMenu, setViewMenu] = useState(false);
   const [cardMenuId, setCardMenuId] = useState<string | null>(null);
-  const [showFilters, setShowFilters] = useState(false);
 
   // Esc closes overflow menus or selection
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || document.querySelector('.modal')) return;
-      if (toolsMenu || cardMenuId) {
+      if (toolsMenu || viewMenu || cardMenuId) {
         setToolsMenu(false);
+        setViewMenu(false);
         setCardMenuId(null);
       } else if (sel) {
         setSel(null);
@@ -384,7 +394,7 @@ export default function CardsTab({
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [sel, toolsMenu, cardMenuId]);
+  }, [sel, toolsMenu, viewMenu, cardMenuId]);
 
   const toggleSel = (id: string) => setSel((s) => (s ? (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])) : s));
   const markedCount = deck.cards.filter((c) => c.marked).length;
@@ -408,7 +418,6 @@ export default function CardsTab({
   const job = useJob(deck.id, 'cards');
   const isFiltered = Boolean(term || tag || status !== 'all' || onlyMarked || onlyLeech);
   const activeFilterCount = (status !== 'all' ? 1 : 0) + (tag ? 1 : 0) + (onlyMarked ? 1 : 0) + (onlyLeech ? 1 : 0);
-  const filtersVisible = !embedded || showFilters || activeFilterCount > 0;
   const resetChipFilters = () => {
     setStatus('all');
     setTag('');
@@ -463,17 +472,6 @@ export default function CardsTab({
       </button>
       {toolsMenu && (
         <PortalMenu className="cards-popover-menu" align="right" onClose={() => setToolsMenu(false)}>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setToolsMenu(false);
-              setOcclusion(true);
-            }}
-          >
-            <IconImage size={14} /> Bild abdecken
-          </button>
-          <div className="cards-menu-sep" />
           <button
             type="button"
             role="menuitem"
@@ -546,14 +544,133 @@ export default function CardsTab({
     </div>
   );
 
-  const sortSelect = (
-    <select className="input sm cards-sort-select" aria-label="Sortieren" value={sortBy} onChange={(e) => setSortBy(e.target.value as CardSort)}>
-      <option value="order">Standard</option>
-      <option value="newest">Neueste zuerst</option>
-      <option value="hardest">Schwierigste</option>
-      <option value="due">Als Nächstes fällig</option>
-      <option value="alpha">A–Z</option>
-    </select>
+  const currentSortLabel = SORT_OPTIONS.find((o) => o.id === sortBy)?.label ?? 'Standard';
+  const viewDropdown = (
+    <div className="cards-menu-wrap cards-view-wrap">
+      <button
+        type="button"
+        className={`input sm cards-sort-select cards-view-trigger${activeFilterCount > 0 ? ' active' : ''}`}
+        aria-label="Sortieren und Filtern"
+        aria-expanded={viewMenu}
+        aria-haspopup="menu"
+        onClick={() => {
+          setViewMenu((v) => !v);
+          setToolsMenu(false);
+          setCardMenuId(null);
+        }}
+      >
+        <span className="cards-view-trigger-label">{currentSortLabel}</span>
+        {activeFilterCount > 0 && <span className="count-badge">{activeFilterCount}</span>}
+        <IconChevronDown size={14} className={`cards-view-caret${viewMenu ? ' open' : ''}`} />
+      </button>
+      {viewMenu && (
+        <PortalMenu
+          className="cards-view-menu"
+          align="left"
+          ariaLabel="Sortieren und Filtern"
+          onClose={() => setViewMenu(false)}
+        >
+          <div className="cards-view-section">
+            <div className="cards-view-label">Sortieren</div>
+            <div className="cards-view-list">
+              {SORT_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={sortBy === opt.id}
+                  className={`cards-view-opt${sortBy === opt.id ? ' on' : ''}`}
+                  onClick={() => {
+                    setSortBy(opt.id);
+                    setViewMenu(false);
+                  }}
+                >
+                  <span>{opt.label}</span>
+                  {sortBy === opt.id && <IconCheck size={14} />}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="cards-menu-sep" />
+
+          <div className="cards-view-section">
+            <div className="cards-view-label">Status</div>
+            <div className="cards-view-chips" aria-label="Nach Status filtern">
+              {STATUS_CHIPS.filter((s) => s.id !== 'suspended' || suspendedCount > 0).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`tag ${status === s.id ? 'on' : ''}`}
+                  onClick={() => setStatus(s.id)}
+                >
+                  {s.label}
+                  {s.id === 'suspended' ? ` (${suspendedCount})` : ''}
+                </button>
+              ))}
+              {markedCount > 0 && (
+                <button
+                  type="button"
+                  className={`tag mark-filter ${onlyMarked ? 'on' : ''}`}
+                  aria-pressed={onlyMarked}
+                  onClick={() => setOnlyMarked(!onlyMarked)}
+                >
+                  <IconStar size={12} /> Markiert ({markedCount})
+                </button>
+              )}
+              {leechCount > 0 && (
+                <button
+                  type="button"
+                  className={`tag leech-filter ${onlyLeech ? 'on' : ''}`}
+                  aria-pressed={onlyLeech}
+                  title="Karten, die du immer wieder vergisst"
+                  onClick={() => setOnlyLeech(!onlyLeech)}
+                >
+                  Problemkarten ({leechCount})
+                </button>
+              )}
+            </div>
+          </div>
+
+          {tags.length > 0 && (
+            <>
+              <div className="cards-menu-sep" />
+              <div className="cards-view-section">
+                <div className="cards-view-label">
+                  <IconTag size={12} /> Tags
+                </div>
+                <div className="cards-view-chips" aria-label="Nach Tag filtern">
+                  {tags.slice(0, 24).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`tag ${tag === t ? 'on' : ''}`}
+                      onClick={() => setTag(tag === t ? '' : t)}
+                    >
+                      #{t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {(isFiltered || activeFilterCount > 0) && (
+            <>
+              <div className="cards-menu-sep" />
+              <div className="cards-view-foot">
+                <small className="muted">{filtered.length} Treffer</small>
+                {activeFilterCount > 0 && (
+                  <button type="button" className="link-btn small" onClick={resetChipFilters}>
+                    Zurücksetzen
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </PortalMenu>
+      )}
+    </div>
   );
 
   return (
@@ -562,18 +679,7 @@ export default function CardsTab({
         {deck.cards.length > 0 && (
           <>
             {searchBox}
-            {sortSelect}
-            {embedded && (
-              <button
-                type="button"
-                className={`btn sm ${showFilters || activeFilterCount > 0 ? 'soft' : 'outline'} cards-filter-btn`}
-                aria-expanded={filtersVisible}
-                onClick={() => setShowFilters((v) => !v)}
-              >
-                Filter
-                {activeFilterCount > 0 && <span className="count-badge">{activeFilterCount}</span>}
-              </button>
-            )}
+            {viewDropdown}
           </>
         )}
         <div className="cards-embedded-acts">
@@ -652,59 +758,6 @@ export default function CardsTab({
       )}
       {isActive(job) && job && <JobBanner job={job} />}
       <JobError job={job} />
-
-      {deck.cards.length > 0 && (
-        <>
-          {filtersVisible && (
-            <div className="tag-filter cards-chip-bar" aria-label="Nach Status und Tag filtern">
-              {STATUS_CHIPS.filter((s) => s.id !== 'suspended' || suspendedCount > 0).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  className={`tag ${status === s.id ? 'on' : ''}`}
-                  onClick={() => setStatus(s.id)}
-                >
-                  {s.label}
-                  {s.id === 'suspended' ? ` (${suspendedCount})` : ''}
-                </button>
-              ))}
-              {markedCount > 0 && (
-                <button type="button" className={`tag mark-filter ${onlyMarked ? 'on' : ''}`} aria-pressed={onlyMarked} onClick={() => setOnlyMarked(!onlyMarked)}>
-                  <IconStar size={12} /> Markiert ({markedCount})
-                </button>
-              )}
-              {leechCount > 0 && (
-                <button
-                  type="button"
-                  className={`tag leech-filter ${onlyLeech ? 'on' : ''}`}
-                  aria-pressed={onlyLeech}
-                  title="Karten, die du immer wieder vergisst"
-                  onClick={() => setOnlyLeech(!onlyLeech)}
-                >
-                  Problemkarten ({leechCount})
-                </button>
-              )}
-              {tags.length > 0 && <span className="cards-tag-sep" aria-hidden="true" />}
-              {tags.length > 0 && <IconTag size={13} />}
-              {tags.slice(0, 24).map((t) => (
-                <button key={t} type="button" className={`tag ${tag === t ? 'on' : ''}`} onClick={() => setTag(tag === t ? '' : t)}>
-                  #{t}
-                </button>
-              ))}
-              {isFiltered && (
-                <small className="muted" style={{ marginLeft: 'auto' }}>
-                  {filtered.length} Treffer
-                </small>
-              )}
-              {embedded && activeFilterCount > 0 && (
-                <button type="button" className="link-btn small" onClick={resetChipFilters}>
-                  Zurücksetzen
-                </button>
-              )}
-            </div>
-          )}
-        </>
-      )}
 
       {deck.cards.length === 0 ? (
         <div className="empty">
@@ -916,7 +969,6 @@ export default function CardsTab({
       )}
       {del && <ConfirmModal title="Karte löschen?" text={cardFrontText(del)} onClose={() => setDel(null)} onConfirm={() => deleteCard(deck.id, del.id)} />}
       {ai && <CreateWithAI deckId={deck.id} onClose={() => setAi(false)} />}
-      {occlusion && <OcclusionEditor deck={deck} onClose={() => setOcclusion(false)} />}
       {anki && <AnkiImport onClose={() => setAnki(false)} targetDeckId={deck.id} />}
       {textImport && <TextImportModal deck={deck} onClose={() => setTextImport(false)} />}
       {showDups && <DuplicatesModal deck={deck} onClose={() => setShowDups(false)} />}

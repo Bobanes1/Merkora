@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useT } from '../lib/i18n';
+import { useCountUp } from '../lib/useCountUp';
 import { deckUrl, recordMasterySnapshot, useData } from '../lib/store';
 import { reviewWeekKey, weekReview } from '../lib/weekly';
 import { Mascot } from './Mascot';
@@ -30,8 +31,11 @@ export function WeekReview({ always = false }: { always?: boolean }) {
   const data = useData();
   const { locale, l } = useT();
   const week = reviewWeekKey();
-  if (!always && !week) return null;
   const w = weekReview(data);
+  const animReviews = useCountUp(w.reviews, 420);
+  const animSkillTasks = useCountUp(w.skillTasks, 420);
+  const animNew = useCountUp(w.newLearned, 420);
+  if (!always && !week) return null;
   const hasActivity = w.totalUnits > 0 || w.minutes > 0 || w.skillLessonsDone > 0;
   if (!always && !hasActivity) return null;
   const diff = w.totalUnits - w.prevTotalUnits;
@@ -58,13 +62,13 @@ export function WeekReview({ always = false }: { always?: boolean }) {
       )}
       <div className="week-tiles">
         <div>
-          <b>{w.reviews}</b>
+          <b>{animReviews}</b>
           <small>{l('Karten wiederholt', 'Cards reviewed', 'Cartes révisées')}</small>
           {w.prevReviews > 0 && <em className={w.reviews >= w.prevReviews ? 'up' : 'down'}>{w.reviews >= w.prevReviews ? `+${w.reviews - w.prevReviews}` : w.reviews - w.prevReviews} {l('zur Vorwoche', 'vs last week', 'vs sem. préc.')}</em>}
         </div>
         {(w.skillTasks > 0 || (data.skills?.length ?? 0) > 0) && (
           <div>
-            <b>{w.skillTasks}</b>
+            <b>{animSkillTasks}</b>
             <small>{l('Skill-Aufgaben', 'Skill tasks', 'Exercices')}</small>
             {w.skillLessonsDone > 0 && (
               <em className="up">
@@ -86,7 +90,7 @@ export function WeekReview({ always = false }: { always?: boolean }) {
           <small>{l('gewusst', 'recall rate', 'réussite')}</small>
         </div>
         <div>
-          <b>{w.newLearned}</b>
+          <b>{animNew}</b>
           <small>{l('neue Karten', 'new cards', 'nouvelles cartes')}</small>
         </div>
       </div>

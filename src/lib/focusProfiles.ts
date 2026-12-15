@@ -3,7 +3,7 @@
  * filters visible Merkora Tools calmly per learner type without removing search access.
  * Pure & dependency-free from store.ts.
  */
-import { TOOL_CATALOG, type ToolId, type ToolMeta } from './toolsCatalog';
+import { normalizeToolId, TOOL_CATALOG, type ToolId, type ToolMeta } from './toolsCatalog';
 
 export type FocusProfileId = 'all' | 'school' | 'uni_stem' | 'languages' | 'minimal';
 
@@ -23,91 +23,25 @@ export const FOCUS_PROFILES: {
     id: 'school',
     label: 'Schule & Gymi',
     desc: 'Fokus auf Hausaufgaben, Prüfungen, Noten, Stundenplan, Sprachen & Naturwissenschaften.',
-    tools: [
-      'todos',
-      'plan',
-      'exams',
-      'grades',
-      'timetable',
-      'pomodoro',
-      'focus',
-      'sounds',
-      'notes',
-      'breath',
-      'pdftools',
-      'languages',
-      'whiteboard',
-      'timeline',
-      'calc',
-      'missions',
-      'cases',
-      'physics',
-      'chemistry',
-      'periodic',
-    ],
+    tools: ['todos', 'exams', 'grades', 'pomodoro', 'sounds', 'notes', 'languages', 'whiteboard', 'timeline', 'calc', 'cases', 'science'],
   },
   {
     id: 'uni_stem',
     label: 'Studium MINT',
-    desc: 'Coding, Algorithmen, Logik, Netzwerk, Labor-Tools, Diagramme, PDF & Planung.',
-    tools: [
-      'todos',
-      'plan',
-      'exams',
-      'grades',
-      'timetable',
-      'pomodoro',
-      'focus',
-      'sounds',
-      'notes',
-      'breath',
-      'pdftools',
-      'visuals',
-      'models3d',
-      'whiteboard',
-      'diagrams',
-      'code',
-      'logic',
-      'network',
-      'calc',
-      'labs',
-      'missions',
-      'physics',
-      'chemistry',
-      'periodic',
-      'trading',
-      'linux',
-    ],
+    desc: 'Coding, Algorithmen, Logik, Netzwerk, NaWi-Labore, Diagramme, PDF & Planung.',
+    tools: ['todos', 'exams', 'grades', 'pomodoro', 'sounds', 'notes', 'calc', 'code', 'network', 'science', 'trading', 'whiteboard', 'models3d', 'cases'],
   },
   {
     id: 'languages',
     label: 'Sprachen & Geisteswiss.',
-    desc: 'Sprachen-Studio, Zeitleisten, Diagramme, Notizen, PDFs, Fokus & Klavier.',
-    tools: [
-      'todos',
-      'plan',
-      'exams',
-      'grades',
-      'timetable',
-      'pomodoro',
-      'focus',
-      'sounds',
-      'notes',
-      'breath',
-      'pdftools',
-      'languages',
-      'cases',
-      'timeline',
-      'diagrams',
-      'whiteboard',
-      'piano',
-    ],
+    desc: 'Sprachen-Studio, Zeitleisten, Fallstudien, Diagramme, Notizen, PDFs & Fokus.',
+    tools: ['todos', 'exams', 'grades', 'pomodoro', 'sounds', 'notes', 'languages', 'cases', 'timeline', 'whiteboard'],
   },
   {
     id: 'minimal',
     label: 'Minimal',
-    desc: 'Nur die wichtigsten Essentials: To-dos, Prüfungen, Stundenplan, Pomodoro, Fokus, Notizblock & PDFs.',
-    tools: ['todos', 'exams', 'timetable', 'pomodoro', 'focus', 'notes', 'pdftools'],
+    desc: 'Nur die wichtigsten Essentials: Aufgaben, Prüfungen & Stundenplan, Fokus & Notizen/PDF.',
+    tools: ['todos', 'exams', 'pomodoro', 'notes'],
   },
 ];
 
@@ -145,7 +79,8 @@ export function isToolVisible(
   profile: FocusProfileId = 'all',
   hiddenTools: string[] = [],
 ): boolean {
-  if (hiddenTools.includes(id)) return false;
+  const hiddenNorm = hiddenTools.map((x) => normalizeToolId(x) ?? x);
+  if (hiddenNorm.includes(id)) return false;
   const meta = getFocusProfileMeta(profile);
   if (meta.tools === 'all') return true;
   return meta.tools.includes(id);

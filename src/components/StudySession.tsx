@@ -22,6 +22,7 @@ import { becomesLeech, isLeech } from '../lib/cardLinks';
 import { capForExam, nextExamAt } from '../lib/exams';
 import { hasCloze, renderClozeAnswer, renderClozeQuestion } from '../lib/deckTools';
 import { RATINGS, formatDelay, schedule, type Rating } from '../lib/srs';
+import { emitBurst, type BurstOrigin } from '../lib/sparks';
 import { skillProgress } from '../lib/skills';
 import { addXp, deckUrl, dueCards, getState, logReview, reviewCard, setSettings, toggleSuspendCard, undoReview, useStore, type Card } from '../lib/store';
 import { undoable } from '../lib/undo';
@@ -33,7 +34,7 @@ import { FocusButton } from './Pomodoro';
 import { PdfSourceDrawer } from './PdfStudio';
 import { pdfFiles } from '../lib/deckFiles';
 import { resolveCardPage } from '../lib/interference';
-import { noteStudyActivity, useTrackStudyTime } from '../lib/studyTime';
+import { noteStudyActivity, recordAnswerStudyTime, useTrackStudyTime } from '../lib/studyTime';
 import { cardFrontText, htmlToText } from '../lib/content';
 import { playUi } from '../lib/uiSound';
 
@@ -134,6 +135,8 @@ export function StudySession({
   const [liveStreak, setLiveStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [xpEarned, setXpEarned] = useState(0);
+  const [xpFloat, setXpFloat] = useState<{ xp: number; rating: Rating; k: number } | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const runStats = useRef({ streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0 });
   const phone = usePhone();
   const [undo, setUndo] = useState<{ deckId: string; cardId: string; prevSrs: Card['srs']; at: number; xp: number; queue: SessionItem[]; done: number } | null>(null);
@@ -198,15 +201,16 @@ export function StudySession({
   );
 
   const rate = useCallback(
-    (r: Rating) => {
+    (r: Rating, origin?: BurstOrigin) => {
       if (!card || !deck || exitTimerRef.current !== null) return;
       stopSpeaking();
       const due = card.srs.due <= Date.now();
       const at = due ? reviewCard(deck.id, card.id, r) : logReview(deck.id, card.id, r);
       const xp = r === 1 ? 2 : r === 2 ? 5 : r === 3 ? 8 : 10;
       addXp(xp);
+      setXpFloat({ xp, rating: r, k: Date.now() });
       setUndo({ deckId: deck.id, cardId: card.id, prevSrs: card.srs, at, xp, queue, done });
-      noteStudyActivity();
+      recordAnswerStudyTime();
       const back = r === 1;
       const hadMissed = missed.some((x) => x.deckId === deck.id && x.cardId === card.id);
       if (back) {
@@ -220,6 +224,9 @@ export function StudySession({
         runStats.current.streak += 1;
         runStats.current.bestStreak = Math.max(runStats.current.bestStreak, runStats.current.streak);
         runStats.current.misses = 0;
+      }
+      if (r === 4 || (r >= 3 && runStats.current.streak >= 3)) {
+        emitBurst(origin ?? stageRef.current, runStats.current.streak >= 5 ? 'combo' : 'sparks');
       }
       runStats.current.xpEarned += xp;
       setLiveStreak(runStats.current.streak);
@@ -603,12 +610,18 @@ export function StudySession({
         </div>
       )}
       <Mascot className="learn-mascot" who="pip" mood={mood} pulse={done + queue.length} size={56} say={moodSay || undefined} />
-      <div
-        key={cardKey}
-        className={`flashcard${flipped ? ' flipped' : ''}${exitDir ? ` fc-exit-${exitDir}` : cardKey > 0 ? ' fc-enter' : ''}`}
-        onClick={() => !typeMode && (!mcMode || !mcChoices) && setFlipped(true)}
-        {...swipeProps}
-      >
+      <div ref={stageRef} className={`fc-stage${liveStreak >= 5 ? ' is-fire' : liveStreak >= 3 ? ' is-hot' : ''}`}>
+        {xpFloat && (
+          <span key={xpFloat.k} className={`fc-xp-float r-${xpFloat.rating}`} aria-hidden="true">
+            +{xpFloat.xp} XP
+          </span>
+        )}
+        <div
+          key={cardKey}
+          className={`flashcard${flipped ? ' flipped fc-tilt-flip' : ''}${exitDir ? ` fc-exit-${exitDir}` : cardKey > 0 ? ' fc-enter' : ''}`}
+          onClick={() => !typeMode && (!mcMode || !mcChoices) && setFlipped(true)}
+          {...swipeProps}
+        >
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
           {l('Frage', 'Question', 'Question')} <SpeakButton text={say(displayQ)} label={l('Frage vorlesen', 'Read question', 'Lire la question')} className="icon-btn fc-speak" />
@@ -638,7 +651,7 @@ export function StudySession({
           </div>
         )}
         {flipped && (
-          <>
+          <div className="fc-answer-reveal">
             <hr />
             <small className="fc-label">
               {l('Antwort', 'Answer', 'Réponse')} <SpeakButton text={say(displayA)} label={l('Antwort vorlesen', 'Read answer', 'Lire la réponse')} className="icon-btn fc-speak" />
@@ -657,7 +670,7 @@ export function StudySession({
                 </button>
               </div>
             )}
-          </>
+          </div>
         )}
         {!flipped && (
           <span className="fc-hint">
@@ -666,6 +679,7 @@ export function StudySession({
               : l('Klicken oder Leertaste zum Umdrehen', 'Click or press Space to flip', 'Cliquer ou Espace pour retourner')}
           </span>
         )}
+        </div>
       </div>
 
       {mcMode && mcChoices && (
@@ -763,7 +777,7 @@ export function StudySession({
               const isRec = (grade && grade.score === r.value) || actionRec === r.value;
               const rLabel = r.value === 1 ? t('srs.again') : r.value === 2 ? t('srs.hard') : r.value === 3 ? t('srs.good') : t('srs.easy');
               return (
-                <button type="button" key={r.value} className={`rate rate-btn ${r.cls} ${isRec ? 'suggested' : ''}`} onClick={() => rate(r.value)}>
+                <button type="button" key={r.value} className={`rate rate-btn ${r.cls} ${isRec ? 'suggested' : ''}`} onClick={(e) => rate(r.value, e)}>
                   <b>
                     {rLabel}
                     <span className="kbd-hint" aria-hidden="true">{r.value}</span>

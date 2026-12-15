@@ -76,7 +76,18 @@ export type SetHost = {
 };
 
 /** Shared by all task views: progress of this task, saving it, going on. */
-export type TaskCtx = { set: PracticeSet; i: number; prog: ProblemProgress; host: SetHost; onNext: () => void; isLast: boolean; streak?: number; isBoss?: boolean };
+export type TaskCtx = {
+  set: PracticeSet;
+  i: number;
+  prog: ProblemProgress;
+  host: SetHost;
+  onNext: () => void;
+  isLast: boolean;
+  streak?: number;
+  isBoss?: boolean;
+  /** True inside BrilliantLessonView where a bottom sticky "Weiter" dock button is already rendered. */
+  hasExternalNext?: boolean;
+};
 
 const READ_ALL_KEY = 'merkora.readAll';
 
@@ -1331,7 +1342,8 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
 
 /** „Prüfen“ – and once the answer is right, the same button takes you on to the next task. */
 export function CheckButton({ ctx, right, onCheck, disabled, busy }: { ctx: TaskCtx; right: boolean; onCheck: () => void; disabled?: boolean; busy?: boolean }) {
-  if (right)
+  if (right) {
+    if (ctx.hasExternalNext) return null;
     return ctx.isLast ? (
       <button type="button" className="btn primary" disabled>
         <IconCheck size={15} /> Gelöst
@@ -1341,6 +1353,7 @@ export function CheckButton({ ctx, right, onCheck, disabled, busy }: { ctx: Task
         Weiter <IconChevron size={15} />
       </button>
     );
+  }
   return (
     <button type="button" className="btn primary" data-primary onClick={onCheck} disabled={disabled || busy}>
       {busy ? 'Wird geprüft …' : 'Prüfen'}
@@ -1489,12 +1502,12 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
             {ctx.prog.guessed ? 'Geraten ✓' : 'War geraten'}
           </button>
         )}
-        {ctx.prog.solved && !noNext && (
+        {ctx.prog.solved && !noNext && !ctx.hasExternalNext && (
           <button type="button" className="btn outline sm" data-primary onClick={ctx.onNext}>
             Nächste Aufgabe ›
           </button>
         )}
-        {(ctx.prog.dunno || ctx.prog.shown) && !ctx.prog.solved && (
+        {(ctx.prog.dunno || ctx.prog.shown) && !ctx.prog.solved && !ctx.hasExternalNext && (
           <button type="button" className="btn primary sm next-btn" data-primary onClick={ctx.onNext}>
             Weiter <IconChevron size={14} />
           </button>
@@ -1545,7 +1558,7 @@ export function Verdict({
             </div>
           )}
         </div>
-        {ctx && !ctx.isLast && (
+        {ctx && !ctx.isLast && !ctx.hasExternalNext && (
           <button type="button" className="btn primary tf-next" data-primary onClick={ctx.onNext}>
             Weiter <IconChevron size={15} />
           </button>

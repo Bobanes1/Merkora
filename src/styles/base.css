@@ -3764,8 +3764,12 @@ a.deck-row:hover {
 .mascot .m-ear-r,
 .mascot .m-pupils,
 .mascot .m-lids rect,
+.mascot .m-tear,
 .mascot .m-shadow {
   transform-box: fill-box;
+}
+.mascot .m-tear {
+  transform-origin: 50% 0%;
 }
 .mascot .m-body {
   transform-origin: 50% 100%;
@@ -3887,16 +3891,31 @@ a.deck-row:hover {
 .mascot .m-sparks path:nth-child(2) {
   animation-delay: 0.45s;
 }
-/* sad: droop and slow */
+/* sad: gentle sigh, soft head tilt, drooping flippers, natural blink & teardrop */
 .mascot.mood-sad .m-body {
-  animation: m-droop 0.6s ease-out forwards;
+  animation: m-sad-sigh 3.2s ease-in-out infinite;
 }
 .mascot.mood-sad .m-head {
-  animation: m-shake 0.5s ease-in-out 1;
+  transform-origin: 50% 65%;
+  animation: m-sad-head 3.2s ease-in-out infinite;
 }
 .mascot.mood-sad .m-lids rect {
+  animation: m-sad-blink 4.8s ease-in-out infinite;
+  transform: scaleY(0);
+}
+.mascot.mood-sad .m-pupils {
   animation: none;
-  transform: scaleY(0.42);
+}
+.mascot.mood-sad .m-wing-l {
+  transform-origin: 100% 25%;
+  animation: m-sad-wing-l 3.2s ease-in-out infinite;
+}
+.mascot.mood-sad .m-wing-r {
+  transform-origin: 0% 25%;
+  animation: m-sad-wing-r 3.2s ease-in-out infinite;
+}
+.mascot.mood-sad .m-tear {
+  animation: m-tear 3.4s ease-in-out infinite;
 }
 .mascot.mood-sad .m-ear-l {
   transform: rotate(-24deg);
@@ -3985,6 +4004,71 @@ a.deck-row:hover {
 @keyframes m-droop {
   to {
     transform: translateY(4px) scale(1.03, 0.95);
+  }
+}
+@keyframes m-sad-sigh {
+  0%,
+  100% {
+    transform: translateY(1.5px) scale(1.01, 0.99);
+  }
+  55% {
+    transform: translateY(4.5px) scale(1.035, 0.945);
+  }
+}
+@keyframes m-sad-head {
+  0%,
+  100% {
+    transform: translateY(1px) rotate(-2deg);
+  }
+  55% {
+    transform: translateY(3px) rotate(-5deg);
+  }
+}
+@keyframes m-sad-wing-l {
+  0%,
+  100% {
+    transform: rotate(-13deg);
+  }
+  55% {
+    transform: rotate(-20deg);
+  }
+}
+@keyframes m-sad-wing-r {
+  0%,
+  100% {
+    transform: rotate(13deg);
+  }
+  55% {
+    transform: rotate(20deg);
+  }
+}
+@keyframes m-sad-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(0);
+  }
+  96% {
+    transform: scaleY(1);
+  }
+}
+@keyframes m-tear {
+  0% {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.65);
+  }
+  22% {
+    opacity: 0.95;
+    transform: translateY(0) scale(1);
+  }
+  70% {
+    opacity: 0.85;
+    transform: translateY(4px) scale(0.95);
+  }
+  92%,
+  100% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.8);
   }
 }
 @keyframes m-shake {
@@ -5988,7 +6072,7 @@ a.deck-row:hover {
 .course-head.course-hero {
   position: relative;
   margin-bottom: 0;
-  padding: 18px 20px 0;
+  padding: 18px 20px 14px;
   border-radius: 20px;
   border: 1px solid var(--line);
   background: linear-gradient(
@@ -6050,10 +6134,49 @@ a.deck-row:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
-  padding-bottom: 12px;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   font-size: 13px;
   color: var(--muted);
+}
+.course-meta-metrics {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.course-area-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.course-area-trigger {
+  height: 32px;
+  padding: 0 9px 0 5px;
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+  font-size: 13px;
+}
+.course-area-trigger .course-area-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--mode-soft, var(--primary-soft));
+  color: var(--mode-ink, var(--primary-ink));
+}
+.course-area-trigger:hover .course-area-ico,
+.course-area-trigger.open .course-area-ico {
+  background: var(--mode, var(--primary));
+  color: #fff;
+}
+.tools-switcher-pop.course-area-pop {
+  width: min(240px, calc(100vw - 24px));
+  background: var(--white);
 }
 .course-meta-item {
   display: inline-flex;
@@ -6209,12 +6332,12 @@ a.deck-row:hover {
 }
 .cdeck:hover {
   background: var(--surface-2);
-  transform: translateX(2px);
+  border-color: var(--line);
 }
 .cdeck.on {
-  background: color-mix(in srgb, var(--acc, var(--primary)) 12%, var(--white));
-  border-color: color-mix(in srgb, var(--acc, var(--primary)) 32%, transparent);
-  box-shadow: inset 3px 0 0 var(--acc, var(--primary));
+  background: var(--surface-2);
+  border-color: var(--line-strong, color-mix(in srgb, var(--ink) 18%, var(--line)));
+  box-shadow: none;
 }
 .cdeck.menu-open {
   z-index: 25;
@@ -6256,11 +6379,8 @@ a.deck-row:hover {
   white-space: nowrap;
 }
 .cdeck.on .cdeck-name {
-  color: var(--acc, var(--primary));
+  color: var(--ink);
   font-weight: 700;
-}
-:root[data-theme='dark'] .cdeck.on .cdeck-name {
-  color: color-mix(in srgb, var(--acc, var(--primary)) 65%, #fff);
 }
 .cdeck-sub {
   display: flex;
@@ -6355,38 +6475,75 @@ a.deck-row:hover {
 .path-unit.scene {
   position: relative;
   max-width: 560px;
-  padding: 34px 18px 34px;
+  padding: 24px 18px 34px;
   border-radius: 28px;
   background: linear-gradient(180deg, var(--scene-top) 0%, var(--scene-bottom) 100%);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.04), 0 10px 30px -18px rgba(0, 60, 80, 0.35);
   overflow: hidden;
+  --scene-water-top: var(--scene-top);
   --scene-wave: rgba(255, 255, 255, 0.55);
   --sand: #f3e3b5;
   --pebble: #e2cd8f;
 }
+.path-unit.scene.has-waves {
+  padding-top: 64px;
+}
 .path-unit.scene.has-floor {
-  padding-bottom: 64px;
+  padding-bottom: 122px;
 }
 :root[data-theme='dark'] .path-unit.scene {
-  background: linear-gradient(180deg, #102a4c 0%, #081830 100%);
+  background: linear-gradient(180deg, var(--scene-dark-top, #102a4c) 0%, var(--scene-dark-bottom, #081830) 100%);
   box-shadow: inset 0 0 0 1px rgba(125, 196, 255, 0.12), 0 12px 32px -18px rgba(0, 12, 34, 0.7);
+  --scene-water-top: var(--scene-dark-top, #102a4c);
   --scene-wave: rgba(147, 210, 255, 0.14);
-  --sand: #2f2b1f;
-  --pebble: #423c2b;
+  --sand: #3c3424;
+  --sand-back: #2d271b;
+  --pebble: #524833;
 }
 .scene-waves {
   position: absolute;
   top: 0;
   left: 0;
+  right: 0;
+  height: 185px;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.scene-waves .sw-sky {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
-  height: 22px;
+  height: 54px;
+  z-index: 0;
+}
+.scene-waves .sw-celestial {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 100%;
+  max-width: 320px;
+  height: 46px;
+  z-index: 1;
+}
+.scene-waves .sw-water {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 185px;
+  z-index: 2;
 }
 .scene-sand {
   position: absolute;
   left: 0;
   bottom: 0;
   width: 100%;
-  height: 40px;
+  height: 76px;
+  pointer-events: none;
+  z-index: 0;
 }
 .scene-bubbles i {
   position: absolute;
@@ -6718,24 +6875,39 @@ a.deck-row:hover {
 
 .floor-decor .fd {
   position: absolute;
-  bottom: 10px;
-  z-index: 0;
+  bottom: 18px;
+  z-index: 1;
   pointer-events: none;
 }
 .floor-decor .fd-weed1 {
-  left: 6%;
+  left: 4%;
+  bottom: 20px;
+}
+.floor-decor .fd-star {
+  left: 16%;
+  bottom: 14px;
 }
 .floor-decor .fd-shell {
   left: 28%;
-  bottom: 8px;
+  bottom: 16px;
 }
-.floor-decor .fd-coral {
-  right: 9%;
+.floor-decor .fd-chest {
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 2;
+}
+.floor-decor .fd-crab {
+  right: 26%;
+  bottom: 15px;
 }
 .floor-decor .fd-weed2 {
-  right: 26%;
-  transform: scale(0.8);
-  transform-origin: bottom;
+  right: 15%;
+  bottom: 20px;
+}
+.floor-decor .fd-coral {
+  right: 4%;
+  bottom: 20px;
 }
 .floor-decor .sway {
   transform-origin: 50% 100%;
@@ -6744,11 +6916,78 @@ a.deck-row:hover {
 .floor-decor .fd-weed2 .sway {
   animation-delay: -2s;
 }
-:root[data-theme='dark'] .floor-decor {
-  opacity: 0.7;
+.floor-decor .scuttle {
+  animation: scuttle 6.5s ease-in-out infinite;
 }
-.no-anim .floor-decor .sway {
+:root[data-theme='dark'] .floor-decor {
+  opacity: 0.92;
+}
+.no-anim .floor-decor .sway,
+.no-anim .floor-decor .scuttle {
   animation: none !important;
+}
+
+/* Grounded biome edge scenery (reef ledges, kelp forests & abyss bioluminescence) */
+.biome-edge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+.biome-edge .be-ledge {
+  position: absolute;
+  bottom: 0;
+}
+.biome-edge .be-ledge.left { left: 0; }
+.biome-edge .be-ledge.right { right: 0; }
+.biome-edge .be-kelp {
+  position: absolute;
+  bottom: -4px;
+}
+.biome-edge .be-kelp.left { left: 4%; }
+.biome-edge .be-kelp.right { right: 4%; }
+.biome-edge .sway {
+  transform-origin: 50% 100%;
+  animation: sway 5.2s ease-in-out infinite;
+}
+.biome-edge .be-kelp.right .sway { animation-delay: -2.4s; }
+.biome-abyss i {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #7ee8fa;
+  box-shadow: 0 0 10px 2px rgba(126, 232, 250, 0.55);
+  opacity: 0.35;
+}
+.biome-abyss i:nth-child(1) { left: 12%; top: 24%; }
+.biome-abyss i:nth-child(2) { left: 84%; top: 32%; }
+.biome-abyss i:nth-child(3) { left: 18%; top: 58%; width: 4px; height: 4px; }
+.biome-abyss i:nth-child(4) { left: 78%; top: 68%; }
+.biome-abyss i:nth-child(5) { left: 26%; top: 82%; width: 3.5px; height: 3.5px; }
+.biome-abyss i:nth-child(6) { left: 88%; top: 86%; width: 4px; height: 4px; }
+.node-decor .bio-glow {
+  filter: drop-shadow(0 0 8px rgba(126, 232, 250, 0.45));
+}
+
+/* Scroll-triggered path Pip (never duplicated when header Pip is in view) */
+.node-mascot-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  z-index: 3;
+}
+.node-mascot-btn.is-submerged {
+  opacity: 0;
+  pointer-events: none !important;
+  transform: translateY(-22px) scale(0.66);
+  transition: opacity 220ms ease, transform 240ms ease;
+}
+.node-mascot-btn.is-emerged {
+  opacity: 1;
+  pointer-events: auto !important;
 }
 
 /* fish swimming through the scene: across, turn, back */
@@ -6775,9 +7014,20 @@ a.deck-row:hover {
   display: block;
   animation: swim-bob 2.6s ease-in-out infinite;
 }
+.swimmer.is-turtle .swimmer-bob svg {
+  animation: turtle-glide 3.4s ease-in-out infinite;
+}
+.turtle-fin-front {
+  transform-origin: 44px 33px;
+  animation: turtle-flap 3.4s ease-in-out infinite;
+}
+.turtle-fin-back {
+  transform-origin: 36px 32px;
+  animation: turtle-flap-back 3.4s ease-in-out infinite;
+}
 @keyframes swim-across {
   0% {
-    left: -70px;
+    left: -95px;
   }
   48% {
     left: calc(100% + 10px);
@@ -6786,10 +7036,10 @@ a.deck-row:hover {
     left: calc(100% + 10px);
   }
   98% {
-    left: -70px;
+    left: -95px;
   }
   100% {
-    left: -70px;
+    left: -95px;
   }
 }
 /* the fish looks left by default: swimming right it is mirrored */
@@ -6818,12 +7068,44 @@ a.deck-row:hover {
     transform: translateY(8px) rotate(4deg);
   }
 }
+@keyframes turtle-glide {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  35% {
+    transform: translateY(-4px) rotate(-2deg);
+  }
+  70% {
+    transform: translateY(3px) rotate(1.5deg);
+  }
+}
+@keyframes turtle-flap {
+  0%,
+  100% {
+    transform: rotate(-18deg);
+  }
+  50% {
+    transform: rotate(24deg);
+  }
+}
+@keyframes turtle-flap-back {
+  0%,
+  100% {
+    transform: rotate(-12deg);
+  }
+  50% {
+    transform: rotate(16deg);
+  }
+}
 :root[data-theme='dark'] .swimmers {
   opacity: 0.8;
 }
 .no-anim .swimmer,
 .no-anim .swimmer-body,
-.no-anim .swimmer-bob svg {
+.no-anim .swimmer-bob svg,
+.no-anim .turtle-fin-front,
+.no-anim .turtle-fin-back {
   animation: none !important;
 }
 .no-anim .swimmer {
@@ -6832,7 +7114,9 @@ a.deck-row:hover {
 @media (prefers-reduced-motion: reduce) {
   .swimmer,
   .swimmer-body,
-  .swimmer-bob svg {
+  .swimmer-bob svg,
+  .turtle-fin-front,
+  .turtle-fin-back {
     animation: none !important;
   }
   .swimmer {
@@ -8096,8 +8380,17 @@ a.deck-row:hover {
   font-family: inherit;
   font-size: 11px;
 }
+.modal-backdrop.search-backdrop {
+  align-items: flex-start;
+  padding-top: min(11vh, 88px);
+}
+html.phone .modal-backdrop.search-backdrop {
+  align-items: flex-start;
+  padding-top: max(12px, env(safe-area-inset-top));
+}
 .search-modal {
   width: min(640px, 100%);
+  max-height: calc(100vh - min(11vh, 88px) - 24px);
 }
 .search-field {
   display: flex;

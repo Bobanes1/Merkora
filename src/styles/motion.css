@@ -11,6 +11,11 @@
   --dur-med: 260ms;
 }
 
+.ico-lib-open {
+  opacity: 0;
+  pointer-events: none;
+}
+
 @keyframes mk-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -58,6 +63,416 @@
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+@keyframes mk-pop-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mk-pomo-breathe {
+  0%, 100% {
+    opacity: 0.22;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(1.045);
+  }
+}
+
+@keyframes mk-pomo-ripple {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes mk-sheen {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(220%); }
+}
+
+@keyframes mk-check-draw {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes mk-strike-sweep {
+  from { background-size: 0% 1.5px; }
+  to { background-size: 100% 1.5px; }
+}
+
+@keyframes mk-fc-tilt {
+  0% { transform: rotateX(5deg) scale(0.988); }
+  55% { transform: rotateX(-1.5deg) scale(1.006); }
+  100% { transform: rotateX(0) scale(1); }
+}
+
+@keyframes mk-xp-float {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.88);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.04);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-16px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-24px) scale(0.96);
+  }
+}
+
+@keyframes mk-bar-rise {
+  from {
+    opacity: 0.35;
+    transform: scaleY(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes mk-ring-shine {
+  0% { filter: brightness(1); }
+  45% { filter: brightness(1.32) drop-shadow(0 0 6px color-mix(in srgb, var(--primary) 55%, transparent)); }
+  100% { filter: brightness(1); }
+}
+
+@keyframes mk-flame-glow {
+  0%, 100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+  50% {
+    transform: scale(1.09);
+    filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.55));
+  }
+}
+
+@keyframes mk-path-draw {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* Creative Waves 1–5 Keyframes */
+@keyframes mk-spark-fly {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(0, 0) scale(0.3) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(calc(var(--dx) * 0.35), calc(var(--dy) * 0.35)) scale(1.12) rotate(calc(var(--rot) * 0.35));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(0.25) rotate(var(--rot));
+  }
+}
+
+@keyframes mk-bubble-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(0, 4px) scale(0.35);
+  }
+  22% {
+    opacity: 0.92;
+    transform: translate(-50%, -50%) translate(calc(var(--dx) * 0.35), calc(var(--dy) * 0.35)) scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(0.85);
+  }
+}
+
+@keyframes mk-toast-spring {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mk-toast-life {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes mk-page-stage-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mk-logo-sprout {
+  0% { transform: scale(1) rotate(0deg); }
+  35% { transform: scale(1.16, 1.24) rotate(-8deg); }
+  70% { transform: scale(0.96, 1.04) rotate(5deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes mk-pip-ring {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.68);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.48);
+  }
+}
+
+@keyframes mk-plant-sway {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(-6deg); }
+  65% { transform: rotate(5deg); }
+}
+
+@keyframes mk-blossom-glow {
+  0%, 100% { filter: drop-shadow(0 0 0 transparent); }
+  50% { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--plant-petal, #f472b6) 75%, transparent)); }
+}
+
+@keyframes mk-creature-boop {
+  0% { transform: scale(1) translateY(0); }
+  35% { transform: scale(1.18, 0.9) translateY(-9px); }
+  68% { transform: scale(0.94, 1.08) translateY(2px); }
+  100% { transform: scale(1) translateY(0); }
+}
+
+@keyframes mk-btn-glint {
+  0%, 84% { transform: translateX(-140%) skewX(-22deg); opacity: 0; }
+  88% { opacity: 0.45; }
+  100% { transform: translateX(260%) skewX(-22deg); opacity: 0; }
+}
+
+@keyframes mk-combo-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent), 0 0 22px -6px color-mix(in srgb, var(--primary) 42%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, #f59e0b 55%, var(--primary)), 0 0 32px -4px color-mix(in srgb, #f59e0b 48%, var(--primary));
+  }
+}
+
+@keyframes mk-tile-deal {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mk-tile-match {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    border-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 18%, var(--white));
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.06);
+    border-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 22%, var(--white));
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.84);
+    border-color: var(--ok);
+  }
+}
+
+@keyframes mk-penalty-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.85);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -22px) scale(0.95);
+  }
+}
+
+@keyframes mk-node-float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -4px; }
+}
+
+@keyframes mk-hm-wave {
+  from {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mk-star-spin {
+  0% { transform: scale(0.6) rotate(-70deg); }
+  65% { transform: scale(1.22) rotate(14deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes mk-wave-roll-fwd {
+  from { transform: translateX(0); }
+  to { transform: translateX(100px); }
+}
+
+@keyframes mk-wave-roll-back {
+  from { transform: translateX(0); }
+  to { transform: translateX(-100px); }
+}
+
+@keyframes mk-sw-rays {
+  0% { opacity: 0.72; transform: translateX(-4px); }
+  100% { opacity: 1; transform: translateX(6px); }
+}
+
+@keyframes mk-sw-halo {
+  0%, 100% { opacity: 0.75; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+
+@keyframes mk-sw-glint {
+  0%, 100% { opacity: 0.55; transform: translateX(-3px); }
+  50% { opacity: 1; transform: translateX(4px); }
+}
+
+@keyframes mk-sw-star {
+  0%, 100% { opacity: 0.28; }
+  50% { opacity: 1; }
+}
+
+@keyframes mk-pip-dive-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.62) rotate(-10deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(4px) scale(1.07) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes mk-chest-beacon {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
+@keyframes mk-chest-spark {
+  0%, 100% { opacity: 0.45; transform: translateY(0) scale(0.92); }
+  50% { opacity: 1; transform: translateY(-4px) scale(1.1); }
+}
+
+@keyframes mk-abyss-mote {
+  0%, 100% { opacity: 0.2; transform: translateY(0); }
+  50% { opacity: 0.78; transform: translateY(-10px); }
+}
+
+@keyframes mk-ico-roof {
+  0% { transform: translateY(0); }
+  40% { transform: translateY(-1.8px); }
+  75% { transform: translateY(0.3px); }
+  100% { transform: translateY(0); }
+}
+
+@keyframes mk-ico-door {
+  0% { transform: scaleX(1); }
+  45% { transform: scaleX(0.58); }
+  80% { transform: scaleX(1.04); }
+  100% { transform: scaleX(1); }
+}
+
+@keyframes mk-ico-gear {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(180deg); }
+}
+
+@keyframes mk-ico-pen-write {
+  0% { transform: translate(0, 0) rotate(0deg); }
+  30% { transform: translate(1.8px, -1.6px) rotate(10deg); }
+  65% { transform: translate(3.8px, -0.4px) rotate(-5deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+@keyframes mk-ico-line-draw {
+  from { stroke-dashoffset: 8; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes mk-ico-wrench {
+  0% { transform: rotate(0deg); }
+  45% { transform: rotate(-20deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes mk-ico-bar {
+  0% { transform: scaleY(1); }
+  28% { transform: scaleY(0.28); }
+  72% { transform: scaleY(1.12); }
+  100% { transform: scaleY(1); }
+}
+
+@keyframes mk-ico-search {
+  0% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  35% { transform: translate(-1.4px, -1px) rotate(-12deg) scale(1.06); }
+  72% { transform: translate(1.2px, 0.5px) rotate(6deg) scale(1.03); }
+  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes mk-ico-dot-pop {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.55); }
+}
+
+@keyframes mk-ico-help {
+  0% { transform: rotate(0deg) translateY(0); }
+  38% { transform: rotate(-15deg) translateY(-0.8px); }
+  74% { transform: rotate(9deg) translateY(0); }
+  100% { transform: rotate(0deg) translateY(0); }
 }
 
 @keyframes mk-card-rise {
@@ -209,6 +624,116 @@
   }
 }
 
+/* View Transitions API — circular theme/palette reveal */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Structural hooks for micro-interactions (hidden unless enabled) */
+.fc-stage {
+  position: relative;
+  perspective: 1100px;
+}
+.fc-xp-float,
+.pomo-ring-ripple,
+.path-link-fill {
+  display: none;
+}
+.ht-row .todo-check {
+  position: relative;
+}
+.ht-row.pop .todo-check {
+  color: #fff;
+}
+.ht-all-done-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok);
+}
+
+/* Global micro-particle layer (Welle 1) */
+.spark-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9998;
+  overflow: hidden;
+}
+.spark-burst {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.spark-p {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-grid;
+  place-items: center;
+  will-change: transform, opacity;
+}
+.spark-p.s-dot {
+  border-radius: 50%;
+  background: currentColor;
+}
+.spark-p.s-bubble {
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.85), color-mix(in srgb, currentColor 22%, transparent));
+}
+
+/* Structural anchors for Wave 1–5 accents */
+.nav-main {
+  position: relative;
+}
+.toast {
+  position: relative;
+  overflow: hidden;
+}
+.toast-life {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: color-mix(in srgb, var(--primary) 65%, transparent);
+  transform-origin: left center;
+  pointer-events: none;
+}
+.toast.bad .toast-life {
+  background: color-mix(in srgb, #e05252 75%, transparent);
+}
+.hero-pip {
+  position: relative;
+}
+.hero-pip-ring,
+.match-penalty-pop {
+  display: none;
+}
+.match-time {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.tool-pin-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* Soundwave bars inside active LanguageTask AudioRow buttons */
 .lang-wave {
   display: inline-flex;
@@ -243,14 +768,50 @@
   }
   :root:not(.no-anim) .dp-popover,
   :root:not(.no-anim) .mk-select-menu,
-  :root:not(.no-anim) .br-menu-pop {
+  :root:not(.no-anim) .br-menu-pop,
+  :root:not(.no-anim) .portal-menu[data-side='bottom'] {
     transform-origin: top center;
-    animation: mk-pop-in var(--dur-fast) var(--ease-out) both;
+    animation: mk-pop-in 150ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .portal-menu[data-side='top'] {
+    transform-origin: bottom center;
+    animation: mk-pop-in-up 150ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .tool-win {
+    animation: mk-modal-in 210ms var(--ease-spring) both;
+  }
+  :root:not(.no-anim) .tool-win:not(.chromeless).dragging {
+    box-shadow: 0 22px 46px -14px rgba(0, 0, 0, 0.42);
+    border-color: color-mix(in srgb, var(--mode, var(--primary)) 46%, var(--line));
+  }
+  :root:not(.no-anim) .tool-win.chromeless.dragging .snd-mini-deck,
+  :root:not(.no-anim) .tool-win.chromeless.dragging .pomo-tool.compact.chromeless-card {
+    box-shadow: 0 22px 46px -14px rgba(0, 0, 0, 0.42);
+  }
+
+  /* Directional link chevron glide & search palette focus */
+  :root:not(.no-anim) .small-link svg,
+  :root:not(.no-anim) .course-hub-head .btn.ghost svg {
+    transition: transform 150ms var(--ease-out);
+  }
+  @media (hover: hover) {
+    :root:not(.no-anim) .small-link:hover svg,
+    :root:not(.no-anim) .course-hub-head .btn.ghost:hover svg {
+      transform: translateX(3px);
+    }
+  }
+  :root:not(.no-anim) .search-hit {
+    transition: background-color 120ms ease, color 120ms ease;
   }
 
   /* 2. Staggered card cascades & tactile hover/press feedback */
   :root:not(.no-anim) .sk-showcase-card,
+  :root:not(.no-anim) .sk-mini-showcase-card,
+  :root:not(.no-anim) .skill-tile,
+  :root:not(.no-anim) .mini-card,
+  :root:not(.no-anim) .course-skill-card,
   :root:not(.no-anim) .tool-card,
+  :root:not(.no-anim) .tools-card,
   :root:not(.no-anim) .course-card,
   :root:not(.no-anim) .home-widgets > .home-widget,
   :root:not(.no-anim) .home-tiles > * {
@@ -259,30 +820,41 @@
   }
   :root:not(.no-anim) .sk-showcase-card:nth-child(2),
   :root:not(.no-anim) .tool-card:nth-child(2),
+  :root:not(.no-anim) .tools-card:nth-child(2),
   :root:not(.no-anim) .course-card:nth-child(2),
   :root:not(.no-anim) .home-widgets > .home-widget:nth-child(2),
   :root:not(.no-anim) .home-tiles > *:nth-child(2) { animation-delay: 28ms; }
   :root:not(.no-anim) .sk-showcase-card:nth-child(3),
   :root:not(.no-anim) .tool-card:nth-child(3),
+  :root:not(.no-anim) .tools-card:nth-child(3),
   :root:not(.no-anim) .course-card:nth-child(3),
   :root:not(.no-anim) .home-tiles > *:nth-child(3) { animation-delay: 56ms; }
   :root:not(.no-anim) .sk-showcase-card:nth-child(4),
   :root:not(.no-anim) .tool-card:nth-child(4),
+  :root:not(.no-anim) .tools-card:nth-child(4),
   :root:not(.no-anim) .course-card:nth-child(4),
   :root:not(.no-anim) .home-tiles > *:nth-child(4) { animation-delay: 84ms; }
   :root:not(.no-anim) .sk-showcase-card:nth-child(5),
   :root:not(.no-anim) .tool-card:nth-child(5),
+  :root:not(.no-anim) .tools-card:nth-child(5),
   :root:not(.no-anim) .course-card:nth-child(5) { animation-delay: 112ms; }
   :root:not(.no-anim) .sk-showcase-card:nth-child(6),
   :root:not(.no-anim) .tool-card:nth-child(6),
+  :root:not(.no-anim) .tools-card:nth-child(6),
   :root:not(.no-anim) .course-card:nth-child(6) { animation-delay: 140ms; }
   :root:not(.no-anim) .sk-showcase-card:nth-child(n+7),
   :root:not(.no-anim) .tool-card:nth-child(n+7),
+  :root:not(.no-anim) .tools-card:nth-child(n+7),
   :root:not(.no-anim) .course-card:nth-child(n+7) { animation-delay: 168ms; }
 
   @media (hover: hover) {
     :root:not(.no-anim) .sk-showcase-card:hover,
+    :root:not(.no-anim) .sk-mini-showcase-card:hover,
+    :root:not(.no-anim) .skill-tile:hover,
+    :root:not(.no-anim) .mini-card:hover,
+    :root:not(.no-anim) .course-skill-card:hover,
     :root:not(.no-anim) .tool-card:hover,
+    :root:not(.no-anim) .tools-card:hover,
     :root:not(.no-anim) .course-card:hover,
     :root:not(.no-anim) .home-tiles > *:hover {
       transform: translateY(-2px);
@@ -342,9 +914,46 @@
     animation: mk-mic-ring 1.3s ease-out infinite;
   }
 
-  /* 4. StudySession flashcards & rating bar */
+  /* 4. Flashcards (LearnTab & StudySession), +XP badge & rating bar */
   :root:not(.no-anim) .flashcard.fc-enter {
     animation: mk-fc-enter 240ms var(--ease-spring) both;
+  }
+  :root:not(.no-anim) .flashcard.fc-tilt-flip {
+    animation: mk-fc-tilt 240ms var(--ease-out);
+  }
+  :root:not(.no-anim) .fc-answer-reveal {
+    animation: mk-drawer-up 200ms var(--ease-out) both;
+  }
+  :root[data-experience='playful']:not(.no-anim) .fc-xp-float {
+    display: inline-flex;
+    align-items: center;
+    position: absolute;
+    top: 10px;
+    right: 18px;
+    z-index: 6;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    pointer-events: none;
+    color: #fff;
+    background: var(--primary);
+    box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--primary) 65%, transparent);
+    animation: mk-xp-float 680ms var(--ease-out) forwards;
+  }
+  :root[data-experience='playful']:not(.no-anim) .fc-xp-float.r-1 {
+    background: color-mix(in srgb, var(--ink) 62%, transparent);
+    box-shadow: none;
+  }
+  :root[data-experience='playful']:not(.no-anim) .fc-xp-float.r-2 {
+    background: var(--warn, #d97706);
+  }
+  :root[data-experience='playful']:not(.no-anim) .fc-xp-float.r-3 {
+    background: var(--ok, #16a34a);
+  }
+  :root[data-experience='playful']:not(.no-anim) .fc-xp-float.r-4 {
+    background: var(--primary);
   }
   :root:not(.no-anim) .flashcard.fc-exit-left {
     transform: translateX(-28px) rotate(-2deg);
@@ -367,7 +976,7 @@
     animation: mk-streak-pop 340ms var(--ease-spring);
   }
 
-  /* 5. Todos check-off ring-burst & entrance (kept off persistent transform on .td-row for FLIP) */
+  /* 5. Todos check-off SVG draw, strike-sweep, ring-burst & all-done sparkle */
   :root:not(.no-anim) .td-row {
     animation: mk-row-in 190ms var(--ease-out);
   }
@@ -389,11 +998,456 @@
     pointer-events: none;
     animation: mk-ring-burst 420ms var(--ease-out) both;
   }
+  :root:not(.no-anim) .td-check[aria-checked='true'] svg path,
+  :root:not(.no-anim) .ht-row.pop .todo-check svg path {
+    stroke-dasharray: 24;
+    animation: mk-check-draw 220ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .ht-row.pop .ht-text {
+    background-image: linear-gradient(currentColor, currentColor);
+    background-repeat: no-repeat;
+    background-position: 0 54%;
+    background-size: 100% 1.5px;
+    animation: mk-strike-sweep 200ms var(--ease-out) both;
+  }
+  :root[data-experience='playful']:not(.no-anim) .ht-empty.is-celebrating .ht-all-done-badge {
+    animation: mk-chip-pop 340ms var(--ease-spring) both;
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--ok) 12%, transparent);
+  }
 
-  /* 6. Dashboard bars & progress meters */
+  /* 6. Pomodoro focus breathing halo, start ripple & goal sheen */
+  :root:not(.no-anim) .pomo-ring-ripple {
+    display: block;
+    position: absolute;
+    inset: 6px;
+    border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--primary) 55%, transparent);
+    pointer-events: none;
+    animation: mk-pomo-ripple 520ms var(--ease-out) forwards;
+  }
+  :root:not(.no-anim) .pomo-tool.break .pomo-ring-ripple {
+    border-color: color-mix(in srgb, #e29e2b 60%, transparent);
+  }
+  :root[data-experience='playful']:not(.no-anim) .pomo-ring-wrap.is-running::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--primary) 22%, transparent) 48%, transparent 74%);
+    pointer-events: none;
+    animation: mk-pomo-breathe 4s ease-in-out infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .pomo-tool.break .pomo-ring-wrap.is-running::before {
+    background: radial-gradient(circle, color-mix(in srgb, #e29e2b 24%, transparent) 48%, transparent 74%);
+  }
+  :root:not(.no-anim) .pomo-goal-bar.sheen > i {
+    position: relative;
+    overflow: hidden;
+  }
+  :root:not(.no-anim) .pomo-goal-bar.sheen > i::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    animation: mk-sheen 720ms var(--ease-out) both;
+  }
+
+  /* 7. Dashboard bars, Stats bars & GoalRing shine */
   :root:not(.no-anim) .hero-stats-bar > i,
   :root:not(.no-anim) .ht-prog-fill {
     transition: width 550ms var(--ease-out);
+  }
+  :root:not(.no-anim) .fc-bar-rise {
+    transform-origin: center bottom;
+    animation: mk-bar-rise 360ms var(--ease-out) var(--bar-delay, 0ms) both;
+  }
+  :root[data-experience='playful']:not(.no-anim) .goal-ring.has-full .gr-arc {
+    animation: mk-ring-shine 720ms var(--ease-out) 260ms 1;
+  }
+
+  /* 8. Playful signature details: streak flame glow & skill path connector draw */
+  :root[data-experience='playful']:not(.no-anim) .hero-stats .lit svg {
+    transform-origin: center bottom;
+    animation: mk-flame-glow 3.2s ease-in-out infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .path-link.filling .path-link-fill {
+    display: block;
+    fill: none;
+    stroke: var(--scene-accent);
+    stroke-width: 6;
+    stroke-linecap: round;
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    opacity: 0.92;
+    animation: mk-path-draw 620ms var(--ease-out) forwards;
+  }
+
+  /* 9. Creative Wave 1 — Particles, lively Toasts & Merkora Logo Sprout */
+  :root[data-experience='playful']:not(.no-anim) .spark-p.s-star,
+  :root[data-experience='playful']:not(.no-anim) .spark-p.s-dot {
+    animation: mk-spark-fly 520ms var(--ease-out) both;
+  }
+  :root[data-experience='playful']:not(.no-anim) .spark-p.s-bubble {
+    animation: mk-bubble-float 600ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .toast {
+    animation: mk-toast-spring 240ms var(--ease-spring) both;
+  }
+  :root:not(.no-anim) .toast-ico {
+    animation: mk-chip-pop 280ms var(--ease-spring) 60ms both;
+  }
+  :root:not(.no-anim) .toast-life {
+    animation: mk-toast-life linear forwards;
+  }
+  :root[data-experience='playful']:not(.no-anim) .logo-card-back {
+    transform-origin: 15px 23px;
+    transition: transform 240ms var(--ease-spring);
+  }
+  :root[data-experience='playful']:not(.no-anim) .logo-sprout {
+    transform-origin: 25.8px 12px;
+  }
+  @media (hover: hover) {
+    :root[data-experience='playful']:not(.no-anim) .logo:hover .logo-card-back {
+      transform: translate(-1.5px, -1px) rotate(-7deg);
+    }
+    :root[data-experience='playful']:not(.no-anim) .logo:hover .logo-sprout {
+      animation: mk-logo-sprout 520ms var(--ease-spring);
+    }
+  }
+
+  /* 10. Creative Wave 2 — Page depth glide, bespoke nav icons & 3D card tilt/spotlight */
+  :root:not(.no-anim) .page-stage {
+    animation: mk-page-stage-in 210ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .new-deck-btn .plus svg {
+    transition: transform 220ms var(--ease-spring);
+  }
+  :root:not(.no-anim) .new-deck-btn[aria-expanded='true'] .plus svg {
+    transform: rotate(45deg);
+  }
+
+  /* Bespoke per-icon hover animations in sidebar & menus */
+  :root:not(.no-anim) .nav-link svg *,
+  :root:not(.no-anim) .search-btn svg *,
+  :root:not(.no-anim) .sidebar-collapse svg *,
+  :root:not(.no-anim) .sidebar-util-btns .icon-btn svg *,
+  :root:not(.no-anim) .add-menu button svg * {
+    transform-box: view-box;
+  }
+  :root:not(.no-anim) .nav-link .ico-gear {
+    transform-origin: 12px 12px;
+  }
+  :root:not(.no-anim) .nav-link .ico-lib-b1 {
+    transform-origin: 5.5px 12px;
+  }
+  :root:not(.no-anim) .nav-link .ico-lib-b2 {
+    transform-origin: 12.5px 12px;
+  }
+  :root:not(.no-anim) .nav-link .ico-lib-tilt {
+    transform-origin: 18.5px 12px;
+  }
+  :root:not(.no-anim) .nav-link .ico-lib-open {
+    transform-origin: 12px 12.5px;
+  }
+  :root:not(.no-anim) .sidebar-collapse .ico-sb-divider {
+    transition: transform 240ms var(--ease-spring);
+  }
+  :root:not(.no-anim) .ico-cards-front {
+    transform-origin: 10px 20px;
+    transition: transform 240ms var(--ease-spring);
+  }
+  :root:not(.no-anim) .ico-folder {
+    transform-origin: 12px 19px;
+    transition: transform 240ms var(--ease-spring);
+  }
+  :root:not(.no-anim) .ico-sparkle-main {
+    transform-origin: 12px 11px;
+    transition: transform 280ms var(--ease-spring);
+  }
+
+  @media (hover: hover) {
+    :root:not(.no-anim) .new-deck-btn:not([aria-expanded='true']):hover .plus svg {
+      transform: rotate(90deg);
+    }
+
+    /* Start: roof lifts softly & door opens */
+    :root:not(.no-anim) .nav-link:hover .ico-home-roof {
+      transform-origin: 12px 8px;
+      animation: mk-ico-roof 460ms var(--ease-spring);
+    }
+    :root:not(.no-anim) .nav-link:hover .ico-home-door {
+      transform-origin: 9px 17px;
+      animation: mk-ico-door 460ms var(--ease-spring);
+    }
+
+    /* Skills: pencil writes across line & stroke draws */
+    :root:not(.no-anim) .nav-link:hover .ico-pen-body {
+      transform-origin: 5px 19px;
+      animation: mk-ico-pen-write 520ms var(--ease-out);
+    }
+    :root:not(.no-anim) .nav-link:hover .ico-pen-line {
+      stroke-dasharray: 8;
+      animation: mk-ico-line-draw 520ms var(--ease-out);
+    }
+
+    /* Merkora Tools: single wrench turn */
+    :root:not(.no-anim) .nav-link:hover .ico-wrench {
+      transform-origin: 15.5px 8.5px;
+      animation: mk-ico-wrench 420ms var(--ease-out);
+    }
+
+    /* Statistik: chart bars rise sequentially */
+    :root:not(.no-anim) .nav-link:hover .ico-chart-b1 {
+      transform-origin: 4px 20px;
+      animation: mk-ico-bar 480ms var(--ease-spring);
+    }
+    :root:not(.no-anim) .nav-link:hover .ico-chart-b2 {
+      transform-origin: 10px 20px;
+      animation: mk-ico-bar 480ms var(--ease-spring) 60ms both;
+    }
+    :root:not(.no-anim) .nav-link:hover .ico-chart-b3 {
+      transform-origin: 16px 20px;
+      animation: mk-ico-bar 480ms var(--ease-spring) 120ms both;
+    }
+
+    /* Einstellungen: gear rotates 180deg (exact symmetry) so end matches start */
+    :root:not(.no-anim) .nav-link:hover .ico-gear {
+      animation: mk-ico-gear 620ms cubic-bezier(0.22, 1.06, 0.36, 1);
+    }
+
+    /* Suchen: magnifying glass scans left-right */
+    :root:not(.no-anim) .search-btn:hover .ico-search {
+      transform-origin: 11px 11px;
+      animation: mk-ico-search 500ms var(--ease-out);
+    }
+
+    /* Seitenleiste: divider bar slides toward collapse/expand direction */
+    :root:not(.no-anim) .sidebar:not(.collapsed) .sidebar-collapse:hover .ico-sb-divider {
+      transform: translateX(-2.2px);
+    }
+    :root:not(.no-anim) .sidebar.collapsed .sidebar-collapse:hover .ico-sb-divider {
+      transform: translateX(2.2px);
+    }
+
+    /* Palette & Hilfe in sidebar utility row */
+    :root:not(.no-anim) .sidebar-util-btns .icon-btn:hover .ico-pal-d1 {
+      transform-origin: 7.5px 11.5px;
+      animation: mk-ico-dot-pop 440ms var(--ease-spring);
+    }
+    :root:not(.no-anim) .sidebar-util-btns .icon-btn:hover .ico-pal-d2 {
+      transform-origin: 10.5px 7.5px;
+      animation: mk-ico-dot-pop 440ms var(--ease-spring) 60ms;
+    }
+    :root:not(.no-anim) .sidebar-util-btns .icon-btn:hover .ico-pal-d3 {
+      transform-origin: 15px 8px;
+      animation: mk-ico-dot-pop 440ms var(--ease-spring) 120ms;
+    }
+    :root:not(.no-anim) .sidebar-util-btns .icon-btn:hover .ico-help-mark {
+      transform-origin: 12px 13px;
+      animation: mk-ico-help 480ms var(--ease-spring);
+    }
+
+    /* "+ Neu" menu & navigation card/doc/folder/sparkle micro-motions */
+    :root:not(.no-anim) .add-menu button:hover .ico-cards-front {
+      transform: rotate(-7deg) translate(-0.8px, -0.4px);
+    }
+    :root:not(.no-anim) .add-menu button:hover .ico-doc-l1 {
+      stroke-dasharray: 8;
+      animation: mk-ico-line-draw 380ms var(--ease-out);
+    }
+    :root:not(.no-anim) .add-menu button:hover .ico-doc-l2 {
+      stroke-dasharray: 8;
+      animation: mk-ico-line-draw 380ms var(--ease-out) 60ms both;
+    }
+    :root:not(.no-anim) .add-menu button:hover .ico-folder {
+      transform: scaleY(1.07) skewX(-3deg);
+    }
+    :root:not(.no-anim) .add-menu button:hover .ico-sparkle-main {
+      transform: rotate(18deg) scale(1.12);
+    }
+
+    /* Subtle interactive 3D tilt (playful desktop only; no cursor-following glow) */
+    :root[data-experience='playful']:not(.no-anim) .course-card,
+    :root[data-experience='playful']:not(.no-anim) .sk-showcase-card,
+    :root[data-experience='playful']:not(.no-anim) .sk-mini-showcase-card,
+    :root[data-experience='playful']:not(.no-anim) .skill-tile,
+    :root[data-experience='playful']:not(.no-anim) .mini-card,
+    :root[data-experience='playful']:not(.no-anim) .course-skill-card,
+    :root[data-experience='playful']:not(.no-anim) .tool-card,
+    :root[data-experience='playful']:not(.no-anim) .tools-card,
+    :root[data-experience='playful']:not(.no-anim) .home-tiles > * {
+      position: relative;
+      transform-style: preserve-3d;
+    }
+    :root[data-experience='playful']:not(.no-anim) .course-card.is-tilting,
+    :root[data-experience='playful']:not(.no-anim) .sk-showcase-card.is-tilting,
+    :root[data-experience='playful']:not(.no-anim) .sk-mini-showcase-card.is-tilting,
+    :root[data-experience='playful']:not(.no-anim) .skill-tile.is-tilting,
+    :root[data-experience='playful']:not(.no-anim) .mini-card.is-tilting,
+    :root[data-experience='playful']:not(.no-anim) .course-skill-card.is-tilting,
+    :root[data-experience='playful']:not(.no-anim) .tool-card.is-tilting,
+    :root[data-experience='playful']:not(.no-anim) .tools-card.is-tilting,
+    :root[data-experience='playful']:not(.no-anim) .home-tiles > *.is-tilting {
+      transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-2px);
+      transition: transform 90ms linear, box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease;
+    }
+  }
+
+  /* 11. Creative Wave 3 — Pip Water Ring, Deck Plants, Daily Plan Glint & Aquarium */
+  :root[data-experience='playful']:not(.no-anim) .hero-pip-ring {
+    display: block;
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    border: 2px solid rgba(186, 230, 253, 0.72);
+    pointer-events: none;
+    animation: mk-pip-ring 620ms var(--ease-out) forwards;
+  }
+  :root:not(.no-anim) .daily-step-check.checked svg path {
+    stroke-dasharray: 24;
+    animation: mk-check-draw 220ms var(--ease-out) both;
+  }
+  :root[data-experience='playful']:not(.no-anim) .btn-glint {
+    position: relative;
+    overflow: hidden;
+  }
+  :root[data-experience='playful']:not(.no-anim) .btn-glint::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    width: 42%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+    pointer-events: none;
+    animation: mk-btn-glint 7s ease-in-out infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .plant svg {
+    transform-origin: center 78%;
+  }
+  @media (hover: hover) {
+    :root[data-experience='playful']:not(.no-anim) .deck-row:hover .plant svg {
+      animation: mk-plant-sway 900ms var(--ease-out);
+    }
+  }
+  :root[data-experience='playful']:not(.no-anim) .plant.st-5 .plant-blossom {
+    animation: mk-blossom-glow 3.4s ease-in-out infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .aq-btn.booped .aq-creature {
+    animation: mk-creature-boop 440ms var(--ease-spring);
+  }
+  :root:not(.no-anim) .aq-fact-bubble {
+    animation: mk-drawer-up 200ms var(--ease-spring) both;
+  }
+
+  /* 12. Creative Wave 4 — Card Combo Aura, Match Deal/Pop/+1s & Skill Node Float */
+  :root[data-experience='playful']:not(.no-anim) .fc-stage.is-hot .flashcard::before,
+  :root[data-experience='playful']:not(.no-anim) .fc-stage.is-fire .flashcard::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  :root[data-experience='playful']:not(.no-anim) .fc-stage.is-hot .flashcard::before {
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--primary) 42%, transparent), 0 12px 30px -12px color-mix(in srgb, var(--primary) 36%, transparent);
+  }
+  :root[data-experience='playful']:not(.no-anim) .fc-stage.is-fire .flashcard::before {
+    animation: mk-combo-pulse 2.4s ease-in-out infinite;
+  }
+  :root:not(.no-anim) .match-tile {
+    animation: mk-tile-deal 240ms var(--ease-out) var(--tile-delay, 0ms) both;
+  }
+  :root:not(.no-anim) .match-tile.wrong {
+    animation: mk-tile-deal 240ms var(--ease-out) var(--tile-delay, 0ms) both, match-shake 360ms ease;
+  }
+  :root:not(.no-anim) .match-tile.gone {
+    animation: mk-tile-match 280ms var(--ease-out) forwards;
+  }
+  :root:not(.no-anim) .match-streak-pill {
+    animation: mk-streak-pop 320ms var(--ease-spring);
+  }
+  :root:not(.no-anim) .match-penalty-pop {
+    display: inline-block;
+    position: absolute;
+    left: 50%;
+    top: -4px;
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--danger);
+    pointer-events: none;
+    animation: mk-penalty-pop 640ms var(--ease-out) forwards;
+  }
+  :root[data-experience='playful']:not(.no-anim) .path-node.current {
+    animation: mk-node-float 3.6s ease-in-out infinite;
+  }
+
+  /* 13. Creative Wave 5 — Stats Heatmap Wave & ToolsHub Pin Star */
+  :root[data-experience='playful']:not(.no-anim) .heatmap .hm {
+    animation: mk-hm-wave 220ms var(--ease-out) var(--hm-delay, 0ms) both;
+    transition: transform 130ms var(--ease-spring), filter 130ms ease;
+  }
+  @media (hover: hover) {
+    :root[data-experience='playful']:not(.no-anim) .heatmap .hm.l1:hover,
+    :root[data-experience='playful']:not(.no-anim) .heatmap .hm.l2:hover,
+    :root[data-experience='playful']:not(.no-anim) .heatmap .hm.l3:hover,
+    :root[data-experience='playful']:not(.no-anim) .heatmap .hm.l4:hover {
+      transform: scale(1.34);
+      filter: brightness(1.15);
+      z-index: 2;
+    }
+  }
+  :root:not(.no-anim) .tool-pin-btn.pinned .tool-pin-ico {
+    animation: mk-star-spin 340ms var(--ease-spring);
+  }
+
+  /* 14. Time-of-day animated ocean surface on topmost learning path stage & start-page HeroScene */
+  :root[data-experience='playful']:not(.no-anim) .scene-waves .sw-wave-front,
+  :root[data-experience='playful']:not(.no-anim) .hero-scene .sw-wave-front {
+    animation: mk-wave-roll-fwd 9.5s linear infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .scene-waves .sw-wave-back,
+  :root[data-experience='playful']:not(.no-anim) .hero-scene .sw-wave-back {
+    animation: mk-wave-roll-back 13s linear infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .scene-waves .sw-rays {
+    animation: mk-sw-rays 6.5s ease-in-out infinite alternate;
+  }
+  :root[data-experience='playful']:not(.no-anim) .scene-waves .sw-sun-halo,
+  :root[data-experience='playful']:not(.no-anim) .hero-scene .hs-sun-halo {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: mk-sw-halo 5s ease-in-out infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .scene-waves .sw-glints,
+  :root[data-experience='playful']:not(.no-anim) .hero-scene .sw-glints {
+    animation: mk-sw-glint 4.2s ease-in-out infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .scene-waves .sw-star {
+    animation: mk-sw-star 3.2s ease-in-out infinite;
+  }
+
+  /* 15. Pip dive-in emergence, treasure chest reward & abyss bioluminescence */
+  :root[data-experience='playful']:not(.no-anim) .node-mascot-btn.is-emerged {
+    animation: mk-pip-dive-in 420ms var(--ease-spring) both;
+  }
+  :root[data-experience='playful']:not(.no-anim) .treasure-chest .chest-beacon {
+    animation: mk-chest-beacon 3.4s ease-in-out infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .treasure-chest .chest-sparks,
+  :root[data-experience='playful']:not(.no-anim) .treasure-chest .chest-glint {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: mk-chest-spark 2.6s ease-in-out infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .biome-abyss i {
+    animation: mk-abyss-mote 4.6s ease-in-out infinite;
+  }
+  :root[data-experience='playful']:not(.no-anim) .biome-abyss i:nth-child(2n) {
+    animation-delay: -1.8s;
+    animation-duration: 5.8s;
+  }
+  :root[data-experience='playful']:not(.no-anim) .biome-abyss i:nth-child(3n) {
+    animation-delay: -3.1s;
+    animation-duration: 6.4s;
   }
 }
 
@@ -406,11 +1460,65 @@
 .no-anim .dp-popover,
 .no-anim .mk-select-menu,
 .no-anim .br-menu-pop,
+.no-anim .portal-menu,
+.no-anim .tool-win,
+.no-anim .small-link svg,
+.no-anim .course-hub-head .btn.ghost svg,
+.no-anim .nav a svg,
+.no-anim .nav-link svg,
+.no-anim .new-deck-btn .plus svg,
+.no-anim .nav-link svg *,
+.no-anim .search-btn svg *,
+.no-anim .sidebar-collapse svg *,
+.no-anim .sidebar-util-btns .icon-btn svg *,
+.no-anim .add-menu button svg *,
+.no-anim .page-stage,
+.no-anim .toast,
+.no-anim .toast-ico,
+.no-anim .toast-life,
+.no-anim .logo-card-back,
+.no-anim .logo-sprout,
+.no-anim .spark-p,
+.no-anim .search-hit,
 .no-anim .sk-showcase-card,
+.no-anim .sk-mini-showcase-card,
+.no-anim .skill-tile,
+.no-anim .mini-card,
+.no-anim .course-skill-card,
 .no-anim .tool-card,
+.no-anim .tools-card,
 .no-anim .course-card,
 .no-anim .home-widgets > .home-widget,
 .no-anim .home-tiles > *,
+.no-anim .hero-pip-ring,
+.no-anim .btn-glint::after,
+.no-anim .daily-step-check svg path,
+.no-anim .plant svg,
+.no-anim .plant-blossom,
+.no-anim .aq-creature,
+.no-anim .aq-fact-bubble,
+.no-anim .match-tile,
+.no-anim .match-streak-pill,
+.no-anim .match-penalty-pop,
+.no-anim .path-node.current,
+.no-anim .heatmap .hm,
+.no-anim .tool-pin-ico,
+.no-anim .scene-waves .sw-wave-front,
+.no-anim .scene-waves .sw-wave-back,
+.no-anim .scene-waves .sw-rays,
+.no-anim .scene-waves .sw-sun-halo,
+.no-anim .scene-waves .sw-glints,
+.no-anim .scene-waves .sw-star,
+.no-anim .hero-scene .sw-wave-front,
+.no-anim .hero-scene .sw-wave-back,
+.no-anim .hero-scene .hs-sun-halo,
+.no-anim .hero-scene .sw-glints,
+.no-anim .node-mascot-btn.is-emerged,
+.no-anim .treasure-chest .chest-beacon,
+.no-anim .treasure-chest .chest-sparks,
+.no-anim .treasure-chest .chest-glint,
+.no-anim .biome-abyss i,
+.no-anim .biome-edge .sway,
 .no-anim .br-step-enter,
 .no-anim .choice-card,
 .no-anim .lang-word-chip,
@@ -418,10 +1526,29 @@
 .no-anim .lang-wave i,
 .no-anim .lang-mic-btn,
 .no-anim .flashcard,
+.no-anim .fc-answer-reveal,
+.no-anim .fc-xp-float,
+.no-anim .fc-bar-rise,
+.no-anim .goal-ring.has-full .gr-arc,
 .no-anim .rate-row .rate,
 .no-anim .td-row,
 .no-anim .td-check::after,
-.no-anim .ht-row.pop .todo-check::after {
+.no-anim .td-check svg path,
+.no-anim .ht-row.pop .todo-check::after,
+.no-anim .ht-row.pop .todo-check svg path,
+.no-anim .ht-row.pop .ht-text,
+.no-anim .ht-all-done-badge,
+.no-anim .pomo-ring-wrap::before,
+.no-anim .pomo-ring-ripple,
+.no-anim .pomo-goal-bar.sheen > i::after,
+.no-anim .hero-stats .lit svg,
+.no-anim .path-link.filling .path-link-fill {
   animation: none !important;
   transition: none !important;
+}
+.no-anim .spark-layer,
+.no-anim .hero-pip-ring,
+.no-anim .btn-glint::after,
+.no-anim .flashcard::before {
+  display: none !important;
 }

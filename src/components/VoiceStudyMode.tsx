@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { gradeAnswer, hasKey } from '../lib/ai';
 import { htmlToText } from '../lib/content';
 import { localVoiceMatch, type LocalVoiceResult } from '../lib/interference';
-import { noteStudyActivity, useTrackStudyTime } from '../lib/studyTime';
+import { recordAnswerStudyTime, useTrackStudyTime } from '../lib/studyTime';
 import { speak, stopSpeaking } from '../lib/speech';
 import { detectSpeechLang } from '../lib/speechLang';
 import { htmlSpeech } from '../lib/speechText';
@@ -62,7 +62,7 @@ export function VoiceStudyMode({
       if (scheduled) reviewCard(deck.id, c.id, r);
       else logReview(deck.id, c.id, r);
       addXp(r === 1 ? 2 : r === 2 ? 5 : r === 3 ? 8 : 10);
-      noteStudyActivity();
+      recordAnswerStudyTime();
       setQueue((q) => (r === 1 ? [...q.slice(1), q[0]] : q.slice(1)));
       if (r !== 1) setDone((n) => n + 1);
       setPhase('question');

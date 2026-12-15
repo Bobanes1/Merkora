@@ -14,8 +14,8 @@ import { normalizePalette, PALETTES, useResolvedTheme } from '../lib/theme';
 import { aquaStats, PIP_ACCESSORIES, unlockedAccessories } from '../lib/aquarium';
 import { HomeCustomizeModal } from '../components/HomeCustomizeModal';
 import { Mascot } from '../components/Mascot';
-import { TOOL_CATALOG } from '../lib/toolsCatalog';
-import { desktop, getState, isAndroid, isDesktop, replaceAll, resetAll, setApiKey, setChatKey, setPipCustomization, setPrivacy, setSettings, useStore, type Data, type Provider } from '../lib/store';
+import { normalizeToolId, TOOL_CATALOG, toolCopy } from '../lib/toolsCatalog';
+import { desktop, getState, isAndroid, isDesktop, replaceAll, resetAll, setApiKey, setChatKey, setPipCustomization, setPrivacy, setSettings, useStore, type Data, type Provider, type SoundPlayerStyle } from '../lib/store';
 import { download } from '../lib/util';
 import { notify } from '../lib/undo';
 import { APP_VERSION, SECOND_MODEL, SLIDE_FIGURES } from '../config';
@@ -115,17 +115,19 @@ export default function Settings() {
   const resolvedTheme = useResolvedTheme();
   const focusProfile = settings.focusProfile ?? 'all';
   const hiddenTools = settings.hiddenTools ?? [];
+  const normalizedHidden = Array.from(
+    new Set(hiddenTools.map((x) => normalizeToolId(x)).filter((x): x is NonNullable<typeof x> => Boolean(x))),
+  );
+  const hiddenSet = new Set(normalizedHidden);
   const apiKey = useStore((s) => s.apiKey);
   const privacy = useStore((s) => s.privacy);
   const [homeCustOpen, setHomeCustOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState(settings.displayName ?? '');
   const [interestsDraft, setInterestsDraft] = useState(settings.aiInterests ?? '');
   const [customPromptDraft, setCustomPromptDraft] = useState(settings.aiCustomPrompt ?? '');
-  const [pipNameDraft, setPipNameDraft] = useState(fullData.game.pipName ?? 'Pip');
   useEffect(() => setNameDraft(settings.displayName ?? ''), [settings.displayName]);
   useEffect(() => setInterestsDraft(settings.aiInterests ?? ''), [settings.aiInterests]);
   useEffect(() => setCustomPromptDraft(settings.aiCustomPrompt ?? ''), [settings.aiCustomPrompt]);
-  useEffect(() => setPipNameDraft(fullData.game.pipName ?? 'Pip'), [fullData.game.pipName]);
   const [tab, setTab] = useState<string>(() => {
     const h = window.location.hash.slice(1);
     if (h === 'shortcuts') return 'app';
@@ -508,6 +510,56 @@ export default function Settings() {
         </div>
 
         <div style={{ marginTop: 14 }}>
+          <span className="field-label">
+            {l('Audio-Player-Design (Startseite & Popup)', 'Audio player design (Home & Popup)', 'Style du lecteur audio (Accueil & Popup)')}
+          </span>
+          <div
+            className="fp-grid"
+            role="radiogroup"
+            aria-label={l('Audio-Player-Design', 'Audio player design', 'Style du lecteur audio')}
+          >
+            {(
+              [
+                {
+                  id: 'compact' as SoundPlayerStyle,
+                  label: l('Kompakt Hi-Fi', 'Compact Hi-Fi', 'Hi-Fi compact'),
+                  desc: l(
+                    'Praktischer, platzsparender Player mit dezenten Retro-Akzenten (LED, Taktil-Tasten & Skalen-Fader) ohne Frequenzleiste.',
+                    'Practical, compact player with subtle retro touches (LED, tactile keys & scale fader) without FM tuning bar.',
+                    'Lecteur compact et pratique avec accents rétro discrets sans barre de fréquences.',
+                  ),
+                },
+                {
+                  id: 'retro' as SoundPlayerStyle,
+                  label: l('Retro-Radio (FM-Skala)', 'Retro Radio (FM dial)', 'Radio rétro (cadran FM)'),
+                  desc: l(
+                    'Klassisches Tischradio mit Lautsprechergitter, beleuchtetem FM-Skalenfenster (88–108 MHz) und leuchtender Nadel.',
+                    'Classic tabletop radio with speaker grille, illuminated FM tuning window (88–108 MHz) and glowing needle.',
+                    'Radio de table classique avec grille haut-parleur, cadran FM éclairé et aiguille lumineuse.',
+                  ),
+                },
+              ] as const
+            ).map((opt) => {
+              const currentStyle: SoundPlayerStyle = settings.soundPlayerStyle === 'retro' ? 'retro' : 'compact';
+              const on = currentStyle === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  className={`fp-card${on ? ' on' : ''}`}
+                  onClick={() => setSettings({ soundPlayerStyle: opt.id })}
+                >
+                  <b>{opt.label}</b>
+                  <small className="muted">{opt.desc}</small>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div style={{ marginTop: 14 }}>
           <label className="check-row">
             <input type="checkbox" checked={settings.glass !== false} onChange={(e) => setSettings({ glass: e.target.checked })} />
             <span>{l('Glas-Optik: Seitenleiste, Leisten und Fenster leicht durchscheinend.', 'Glass look: subtle translucent sidebar, bars and modals.', 'Effet verre : barre latérale et fenêtres translucides.')}</span>
@@ -548,7 +600,6 @@ export default function Settings() {
               id="set-display-name"
               className="input"
               maxLength={32}
-              placeholder={l('z. B. Jan', 'e.g. Alex', 'ex. Camille')}
               value={nameDraft}
               onChange={(e) => {
                 const v = e.target.value;
@@ -645,20 +696,8 @@ export default function Settings() {
               <div className="pip-customize-panel" style={{ marginTop: 10 }}>
                 <Mascot who="pip" mood="happy" size={56} />
                 <div className="grow min0">
-                  <div className="row-gap" style={{ flexWrap: 'wrap', marginBottom: 6 }}>
-                    <label className="small muted" htmlFor="set-pip-name">
-                      {l('Begleiter-Name:', 'Companion name:', 'Nom du compagnon :')}
-                    </label>
-                    <input
-                      id="set-pip-name"
-                      className="input sm"
-                      style={{ maxWidth: 160 }}
-                      maxLength={24}
-                      value={pipNameDraft}
-                      placeholder="Pip"
-                      onChange={(e) => setPipNameDraft(e.target.value)}
-                      onBlur={() => setPipCustomization({ pipName: pipNameDraft.trim() || undefined })}
-                    />
+                  <div className="small muted" style={{ marginBottom: 6 }}>
+                    {l('Pip-Accessoires', 'Pip accessories', 'Accessoires de Pip')}
                   </div>
                   <div className="chips">
                     {(() => {
@@ -732,12 +771,13 @@ export default function Settings() {
           </div>
           <details style={{ marginTop: 10 }}>
             <summary className="small muted" style={{ cursor: 'pointer' }}>
-              {l('Einzelne Werkzeuge ein-/ausblenden', 'Show / hide individual tools', 'Afficher / masquer des outils')} ({TOOL_CATALOG.length - hiddenTools.length} / {TOOL_CATALOG.length})
+              {l('Einzelne Werkzeuge ein-/ausblenden', 'Show / hide individual tools', 'Afficher / masquer des outils')} ({TOOL_CATALOG.length - normalizedHidden.length} / {TOOL_CATALOG.length})
             </summary>
             <div className="fp-tool-list">
               {TOOL_CATALOG.map((tool) => {
-                const visible = isToolVisible(tool.id, focusProfile, hiddenTools);
-                const manuallyHidden = hiddenTools.includes(tool.id);
+                const tc = toolCopy(tool, lang);
+                const visible = isToolVisible(tool.id, focusProfile, normalizedHidden);
+                const manuallyHidden = hiddenSet.has(tool.id);
                 return (
                   <label key={tool.id} className="check-row small">
                     <input
@@ -745,13 +785,13 @@ export default function Settings() {
                       checked={!manuallyHidden}
                       onChange={(e) => {
                         const next = e.target.checked
-                          ? hiddenTools.filter((x) => x !== tool.id)
-                          : [...new Set([...hiddenTools, tool.id])];
+                          ? normalizedHidden.filter((x) => x !== tool.id)
+                          : [...new Set([...normalizedHidden, tool.id])];
                         setSettings({ hiddenTools: next });
                       }}
                     />
                     <span>
-                      {tool.label}
+                      {tc.label}
                       {!visible && !manuallyHidden ? l(' (durch Profil ausgeblendet)', ' (hidden by profile)', ' (masqué par profil)') : ''}
                     </span>
                   </label>

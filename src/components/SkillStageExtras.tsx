@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { cancelSkillTask, gradeStageProject, makeStageProject, makeStageSheet, useSkillTask } from '../lib/skillRun';
 import { projectPassed, type Skill } from '../lib/skills';
+import { useTrackStudyTime } from '../lib/studyTime';
 import { CodeEditor } from './CodeEditor';
 import { IconCheck, IconSparkle } from './Icons';
 import { Markdown } from './Markdown';
@@ -16,6 +17,7 @@ export function ProjectView({ skill, stageId, onBack }: { skill: Skill; stageId:
   const project = stage?.project;
   const t = useSkillTask(skill.id + ':project:' + stageId);
   const [answer, setAnswer] = useState(() => project?.submission ?? project?.starter ?? '');
+  useTrackStudyTime(Boolean(project));
   useEffect(() => {
     if (stage && !project && !t.busy) void makeStageProject(skill.id, stageId);
     // eslint-disable-next-line react-hooks/exhaustive-deps

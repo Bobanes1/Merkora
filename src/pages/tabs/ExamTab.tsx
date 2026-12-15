@@ -28,6 +28,7 @@ import {
   type GradeScale,
 } from '../../lib/mockExam';
 import { useStore, type Deck, type MockExam } from '../../lib/store';
+import { useTrackStudyTime } from '../../lib/studyTime';
 import { useAiReady } from './SummaryTab';
 
 const TYPE_LABEL = { mc: 'Multiple Choice', short: 'Kurzantwort', open: 'Ausführliche Antwort' } as const;
@@ -43,6 +44,7 @@ const pts = (n: number) => String(n).replace('.', ',');
 export default function ExamTab({ deck }: { deck: Deck }) {
   const ex = deck.mockExam;
   const [newOne, setNewOne] = useState(false);
+  useTrackStudyTime(ex?.status === 'running' && !newOne);
   if (!ex || newOne || ex.status === 'error') return <Setup deck={deck} error={ex?.status === 'error' ? ex.error : undefined} onStarted={() => setNewOne(false)} onCancel={ex && newOne ? () => setNewOne(false) : undefined} />;
   if (ex.status === 'generating')
     return <Waiting text="Pip schreibt deine Prüfung …" sub={`${levelLabel(ex.level)} · ${ex.minutes} Minuten · etwa ${tasksFor(ex.minutes)} Aufgaben. Das dauert meist 30–90 Sekunden – du kannst so lange woanders weiterlernen.`} />;

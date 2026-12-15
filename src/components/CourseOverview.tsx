@@ -6,7 +6,7 @@ import { useT } from '../lib/i18n';
 import { DOMAIN_LABEL } from '../lib/practice';
 import { allAcross, dueAcross } from '../lib/sessions';
 import { nextLesson, skillProgress } from '../lib/skills';
-import { dueCards, newCardsLeft, useData, type Course, type Deck } from '../lib/store';
+import { deckUrl, dueCards, newCardsLeft, useData, type Course, type Deck } from '../lib/store';
 import { masteryPercent } from '../lib/stats';
 import { useHomeworkDocs } from '../lib/useHomework';
 import { dayKey } from '../lib/util';
@@ -114,16 +114,12 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
                 const dItems = dueAcross([d], (x) => newCardsLeft(x as Deck));
                 return (
                   <li key={d.id} className="course-hub-item">
-                    <button
-                      type="button"
-                      className="course-hub-item-main"
-                      onClick={() => onOpenTab('cards', { deckId: d.id })}
-                    >
+                    <Link to={deckUrl(data, d)} className="course-hub-item-main">
                       <span className="course-hub-item-name">{d.name}</span>
                       <small className="muted">
                         {d.cards.length} {d.cards.length === 1 ? l('Karte', 'card', 'carte') : l('Karten', 'cards', 'cartes')} · {dPct} %
                       </small>
-                    </button>
+                    </Link>
                     {n > 0 && <span className="pill-count">{n}</span>}
                     {d.cards.length > 0 && (
                       <button
@@ -302,9 +298,14 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
               <h2>{l('Notizen & Material', 'Notes & Materials', 'Notes & Supports')}</h2>
               <span className="count-badge">{courseNotes.length + materials.length}</span>
             </div>
-            <button type="button" className="btn ghost sm" onClick={() => onOpenTab('docs')}>
-              {l('Alle', 'All', 'Tout')} <IconChevron size={13} />
-            </button>
+            <div className="course-hub-head-acts">
+              <button type="button" className="btn ghost sm" onClick={() => onOpenTab('notes')}>
+                {l('Notizen', 'Notes', 'Notes')}
+              </button>
+              <button type="button" className="btn ghost sm" onClick={() => onOpenTab('docs')}>
+                {l('Material', 'Materials', 'Supports')} <IconChevron size={13} />
+              </button>
+            </div>
           </div>
 
           {courseNotes.length > 0 || materials.length > 0 ? (

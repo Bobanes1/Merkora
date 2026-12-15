@@ -16,6 +16,7 @@ import { ExamDialog } from '../components/ExamDialog';
 import {
   IconCalendar,
   IconCards,
+  IconCheck,
   IconChevron,
   IconChevronDown,
   IconDoc,
@@ -820,6 +821,7 @@ function CourseView({
   const [overTarget, setOverTarget] = useState<string | null>(null);
   const [newMenu, setNewMenu] = useState(false);
   const [courseMenu, setCourseMenu] = useState(false);
+  const [areaMenu, setAreaMenu] = useState(false);
   const [startSkillOpen, setStartSkillOpen] = useState(false);
 
   const rawTab = searchParams.get('tab');
@@ -965,7 +967,7 @@ function CourseView({
             setSelected(d.id);
           }}
         >
-          <DeckCoverOf deck={d} size={24} />
+          <DeckCoverOf deck={d} size={34} />
           <span className="cdeck-info">
             <span className="cdeck-top">
               <span className="cdeck-name" title={d.name}>
@@ -1067,6 +1069,24 @@ function CourseView({
   };
 
   const courseStyle = courseStyleOf(course);
+  const courseAreas: {
+    id: CourseTab;
+    label: string;
+    icon: typeof IconGrid;
+    count?: number;
+    pill?: boolean;
+    modeClass: string;
+  }[] = [
+    { id: 'overview', label: t('course.overview'), icon: IconGrid, modeClass: 'mode-overview' },
+    { id: 'cards', label: l('Karten', 'Cards', 'Cartes'), icon: IconCards, count: activeCourseDecks.length, modeClass: 'mode-cards' },
+    { id: 'notes', label: t('course.notes'), icon: IconNote, count: noteCount, modeClass: 'mode-notes' },
+    { id: 'homework', label: l('Aufgaben', 'Homework', 'Devoirs'), icon: IconDoc, count: hwCount, pill: true, modeClass: 'mode-plan' },
+    { id: 'skills', label: t('course.skills'), icon: IconPractice, count: skillCount, modeClass: 'mode-practice' },
+    { id: 'docs', label: t('course.material'), icon: IconFolder, count: docCount, modeClass: 'mode-docs' },
+    { id: 'graph', label: t('course.graph'), icon: IconMindmap, modeClass: 'mode-graph' },
+  ];
+  const activeArea = courseAreas.find((a) => a.id === tab) ?? courseAreas[0];
+  const ActiveAreaIcon = activeArea.icon;
 
   return (
     <div className="course-view" style={{ ['--acc' as string]: `var(--c${courseStyle.color})` }}>
@@ -1089,7 +1109,7 @@ function CourseView({
 
           <div className="course-title-acts">
             <div className="add-wrap">
-              <button type="button" className="btn outline sm" aria-expanded={newMenu} onClick={() => (setCourseMenu(false), setNewMenu((v) => !v))}>
+              <button type="button" className="btn outline sm" aria-expanded={newMenu} onClick={() => (setCourseMenu(false), setAreaMenu(false), setNewMenu((v) => !v))}>
                 <IconPlus size={14} /> {t('nav.new')} <IconChevronDown size={13} />
               </button>
               {newMenu && (
@@ -1128,7 +1148,7 @@ function CourseView({
                 aria-label={l('Fach-Optionen', 'Course options', 'Options du cours')}
                 aria-expanded={courseMenu}
                 aria-haspopup="menu"
-                onClick={() => (setNewMenu(false), setCourseMenu((v) => !v))}
+                onClick={() => (setNewMenu(false), setAreaMenu(false), setCourseMenu((v) => !v))}
               >
                 ⋯
               </button>
@@ -1185,55 +1205,104 @@ function CourseView({
           </div>
         </div>
 
-        <div className="course-meta-strip" aria-label={l('Fach-Kennzahlen', 'Course metrics', 'Indicateurs')}>
-          <span className="course-meta-item">
-            <Mastery pct={pct} size={18} />
-            <b>{pct} %</b> {l('beherrscht', 'mastered', 'maîtrisé')}
-          </span>
-          <span className="course-meta-dot" aria-hidden="true">·</span>
-          <span className="course-meta-item">
-            <b>{cards.length}</b> {l('Karten', 'cards', 'cartes')}
-          </span>
-          <span className="course-meta-dot" aria-hidden="true">·</span>
-          {exam ? (
-            <Link to="/tools?tab=exams" className="course-meta-exam">
-              <IconCalendar size={13} /> {exam.title} · {countdownText(exam)}
-            </Link>
-          ) : (
-            <button type="button" className="course-meta-btn accent" onClick={() => setDialog({ kind: 'exam' })}>
-              <IconPlus size={12} /> {l('Prüfung festlegen', 'Set exam date', 'Définir examen')}
-            </button>
-          )}
-        </div>
+        <div className="course-meta-strip" aria-label={l('Fach-Kennzahlen & Bereiche', 'Course metrics & sections', 'Indicateurs et sections')}>
+          <div className="course-meta-metrics">
+            <span className="course-meta-item">
+              <Mastery pct={pct} size={18} />
+              <b>{pct} %</b> {l('beherrscht', 'mastered', 'maîtrisé')}
+            </span>
+            <span className="course-meta-dot" aria-hidden="true">·</span>
+            <span className="course-meta-item">
+              <b>{cards.length}</b> {l('Karten', 'cards', 'cartes')}
+            </span>
+            <span className="course-meta-dot" aria-hidden="true">·</span>
+            {exam ? (
+              <Link to="/tools?tab=exams" className="course-meta-exam">
+                <IconCalendar size={13} /> {exam.title} · {countdownText(exam)}
+              </Link>
+            ) : (
+              <button type="button" className="course-meta-btn accent" onClick={() => setDialog({ kind: 'exam' })}>
+                <IconPlus size={12} /> {l('Prüfung festlegen', 'Set exam date', 'Définir examen')}
+              </button>
+            )}
+          </div>
 
-        <nav className="course-tabs" role="tablist" aria-label={l('Fach-Bereiche', 'Course sections', 'Sections du cours')}>
-          <button type="button" role="tab" aria-selected={tab === 'overview'} className={`course-tab${tab === 'overview' ? ' on' : ''}`} onClick={() => openTab('overview')}>
-            <IconGrid size={14} /> {t('course.overview')}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'cards'} className={`course-tab${tab === 'cards' ? ' on' : ''}`} onClick={() => openTab('cards')}>
-            <IconCards size={14} /> {l('Karten', 'Cards', 'Cartes')}
-            {activeCourseDecks.length > 0 && <span className="count-badge">{activeCourseDecks.length}</span>}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'notes'} className={`course-tab${tab === 'notes' ? ' on' : ''}`} onClick={() => openTab('notes')}>
-            <IconNote size={14} /> {t('course.notes')}
-            {noteCount > 0 && <span className="count-badge">{noteCount}</span>}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'homework'} className={`course-tab${tab === 'homework' ? ' on' : ''}`} onClick={() => openTab('homework')}>
-            <IconDoc size={14} /> {l('Aufgaben', 'Homework', 'Devoirs')}
-            {hwCount > 0 && <span className="pill-count">{hwCount}</span>}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'skills'} className={`course-tab${tab === 'skills' ? ' on' : ''}`} onClick={() => openTab('skills')}>
-            <IconPractice size={14} /> {t('course.skills')}
-            {skillCount > 0 && <span className="count-badge">{skillCount}</span>}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'docs'} className={`course-tab${tab === 'docs' ? ' on' : ''}`} onClick={() => openTab('docs')}>
-            <IconFolder size={14} /> {t('course.material')}
-            {docCount > 0 && <span className="count-badge">{docCount}</span>}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'graph'} className={`course-tab${tab === 'graph' ? ' on' : ''}`} onClick={() => openTab('graph')}>
-            <IconMindmap size={14} /> {t('course.graph')}
-          </button>
-        </nav>
+          <nav className="course-area-nav" aria-label={l('Fach-Bereiche', 'Course sections', 'Sections du cours')}>
+            {tab !== 'overview' && (
+              <>
+                <button
+                  type="button"
+                  className="btn ghost sm tools-back-btn"
+                  onClick={() => (setAreaMenu(false), openTab('overview'))}
+                >
+                  <span className="tools-back-arrow" aria-hidden="true">
+                    <IconChevron size={14} />
+                  </span>
+                  <span>{t('course.overview')}</span>
+                </button>
+                <span className="tools-topbar-div" aria-hidden="true" />
+              </>
+            )}
+            <div className="tools-switcher course-area-switcher">
+              <button
+                type="button"
+                className={`tools-switcher-trigger course-area-trigger ${activeArea.modeClass}${areaMenu ? ' open' : ''}`}
+                aria-haspopup="listbox"
+                aria-expanded={areaMenu}
+                aria-label={l('Bereich wechseln', 'Switch section', 'Changer de section')}
+                onClick={() => (setNewMenu(false), setCourseMenu(false), setAreaMenu((v) => !v))}
+              >
+                <span className="tools-topbar-ico course-area-ico" aria-hidden="true">
+                  <ActiveAreaIcon size={14} />
+                </span>
+                <b>{activeArea.label}</b>
+                {activeArea.count ? (
+                  <span className={activeArea.pill ? 'pill-count' : 'count-badge'}>{activeArea.count}</span>
+                ) : null}
+                <IconChevronDown size={14} />
+              </button>
+              {areaMenu && (
+                <PortalMenu
+                  className="tools-switcher-pop course-area-pop"
+                  role="listbox"
+                  ariaLabel={l('Fach-Bereich wählen', 'Choose course section', 'Choisir une section')}
+                  align="right"
+                  onClose={() => setAreaMenu(false)}
+                >
+                  <div className="tools-switcher-group">
+                    <span className="tools-switcher-group-lbl">{l('Bereiche', 'Sections', 'Sections')}</span>
+                    {courseAreas.map((a) => {
+                      const Icon = a.icon;
+                      const cur = a.id === tab;
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          role="option"
+                          aria-selected={cur}
+                          className={`tools-switcher-opt ${a.modeClass}${cur ? ' cur' : ''}`}
+                          onClick={() => {
+                            setAreaMenu(false);
+                            openTab(a.id);
+                          }}
+                        >
+                          <span className="tools-switcher-ico" aria-hidden="true">
+                            <Icon size={14} />
+                          </span>
+                          <span className="tools-switcher-lbl">{a.label}</span>
+                          {a.count ? (
+                            <span className={a.pill ? 'pill-count' : 'count-badge'}>{a.count}</span>
+                          ) : null}
+                          {cur && <IconCheck size={14} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </PortalMenu>
+              )}
+            </div>
+          </nav>
+        </div>
       </header>
 
       {tab === 'overview' ? (

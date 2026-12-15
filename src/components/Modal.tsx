@@ -9,6 +9,7 @@ export function Modal({
   wide,
   footer,
   className = '',
+  backdropClassName = '',
 }: {
   title: string;
   onClose: () => void;
@@ -17,6 +18,8 @@ export function Modal({
   footer?: ReactNode;
   /** extra class for the window, e.g. a fixed size */
   className?: string;
+  /** extra class for the backdrop, e.g. top-anchored command palette */
+  backdropClassName?: string;
 }) {
   const backdrop = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -74,7 +77,7 @@ export function Modal({
   }, [onClose]);
 
   return createPortal(
-    <div ref={backdrop} className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={backdrop} className={`modal-backdrop${backdropClassName ? ` ${backdropClassName}` : ''}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={dialogRef} tabIndex={-1} className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h3>{title}</h3>

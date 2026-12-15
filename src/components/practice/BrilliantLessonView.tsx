@@ -645,6 +645,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
         isLast: retryIdx === retryQueue.length - 1,
         streak,
         isBoss: false,
+        hasExternalNext: true,
       };
       return (
         <article
@@ -726,6 +727,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
       isLast: safeIdx === steps.length - 1 && allSettled,
       streak,
       isBoss: step.isBoss,
+      hasExternalNext: true,
     };
 
     return (

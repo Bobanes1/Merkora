@@ -17,11 +17,11 @@ export type ToolWindowState = {
 };
 
 export const TOOL_WINDOW_META: Record<ToolWindowId, { title: string; width: number; height: number }> = {
-  pomodoro: { title: 'Pomodoro-Timer', width: 268, height: 330 },
-  todos: { title: 'To-do-Liste', width: 390, height: 520 },
-  sounds: { title: 'Lern-Klänge', width: 336, height: 440 },
-  notes: { title: 'Notizblock', width: 360, height: 480 },
-  calc: { title: 'Rechner & Einheiten', width: 330, height: 470 },
+  pomodoro: { title: 'Pomodoro-Timer', width: 224, height: 220 },
+  todos: { title: 'To-do-Liste', width: 420, height: 560 },
+  sounds: { title: 'Lern-Klänge', width: 280, height: 96 },
+  notes: { title: 'Notizblock', width: 320, height: 360 },
+  calc: { title: 'Rechner & Einheiten', width: 296, height: 390 },
 };
 
 type WindowsMap = Record<ToolWindowId, ToolWindowState>;

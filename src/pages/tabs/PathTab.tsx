@@ -20,8 +20,9 @@ import {
   type PathNode,
 } from '../../lib/path';
 import { comfort, Confetti, Mascot, praise } from '../../components/Mascot';
-import { FloorDecor, NodeDecor, PATH_OFFSETS, PathLink, SandFloor, SwimmingFish, themeFor, Waves } from '../../components/PathDecor';
+import { BiomeEdge, FloorDecor, NodeDecor, PATH_OFFSETS, PathLink, SandFloor, SwimmingFish, themeFor, Waves } from '../../components/PathDecor';
 import { addXp, logReview, reviewCard, savePathResult, setDailyGoal, useData, type Deck } from '../../lib/store';
+import { recordAnswerStudyTime, useTrackStudyTime } from '../../lib/studyTime';
 import type { Rating } from '../../lib/srs';
 import { cardBackText, cardFrontText } from '../../lib/content';
 
@@ -134,14 +135,22 @@ export default function PathTab({ deck }: { deck: Deck }) {
           const theme = themeFor(u.index);
           const doneHere = u.nodes.filter((n) => states[n.key] === 'done').length;
           let prevOff: number | null = null;
+          const isFirstUnit = u.index === 0;
           const isLastUnit = u.index === units[units.length - 1]?.index;
+          const pathDone = progress.total > 0 && progress.done >= progress.total;
           return (
           <section
             key={u.index}
-            className={`path-unit scene${isLastUnit ? ' has-floor' : ''}`}
-            style={{ ['--scene-top' as string]: theme.top, ['--scene-bottom' as string]: theme.bottom, ['--scene-accent' as string]: theme.accent }}
+            className={`path-unit scene biome-${theme.id}${isFirstUnit ? ' has-waves' : ''}${isLastUnit ? ' has-floor' : ''}`}
+            style={{
+              ['--scene-top' as string]: theme.top,
+              ['--scene-bottom' as string]: theme.bottom,
+              ['--scene-dark-top' as string]: theme.darkTop,
+              ['--scene-dark-bottom' as string]: theme.darkBottom,
+              ['--scene-accent' as string]: theme.accent,
+            }}
           >
-            <Waves color="var(--scene-wave)" />
+            {isFirstUnit && <Waves />}
             <span className="scene-bubbles" aria-hidden="true">
               <i />
               <i />
@@ -202,10 +211,11 @@ export default function PathTab({ deck }: { deck: Deck }) {
               })}
             </div>
             <SwimmingFish seed={u.index} />
+            {!isLastUnit && <BiomeEdge biome={theme.id} />}
             {isLastUnit && (
               <>
-                <SandFloor />
-                <FloorDecor />
+                <SandFloor completed={pathDone} />
+                <FloorDecor completed={pathDone} />
               </>
             )}
           </section>
@@ -238,6 +248,7 @@ function Lesson({ deck, node, onExit }: { deck: Deck; node: PathNode; onExit: ()
   const [lastGain, setLastGain] = useState(0);
   const [reacts, setReacts] = useState(0);
   const ex = queue[0];
+  useTrackStudyTime(!end && Boolean(ex));
   const doneCount = Object.keys(first).length;
   // the clock for multiple choice starts when a question appears
   const shownAt = useRef(Date.now());
@@ -263,6 +274,7 @@ function Lesson({ deck, node, onExit }: { deck: Deck; node: PathNode; onExit: ()
       else logReview(deck.id, card.id, rating);
       setFirst((f) => ({ ...f, [ex.cardId]: correct }));
     }
+    recordAnswerStudyTime();
     const gain = answerXp(rating, isFirst, combo);
     if (gain) {
       addXp(gain);

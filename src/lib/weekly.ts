@@ -6,6 +6,7 @@ import { holisticStreak, skillAccuracyStats, skillTasksInWindow } from './holist
 import type { Skill } from './skills';
 import { masteryPercent } from './stats';
 import type { Data } from './store';
+import { studyMinutesForDay } from './studyTime';
 import { DAY, dayKey, startOfDay } from './util';
 
 export type WeekDeck = { id: string; name: string; from: number; to: number };
@@ -63,11 +64,14 @@ export function weekReview(
   for (let i = 0; i < 7; i++) {
     const t = from + i * DAY;
     const dk = dayKey(t);
-    const m = d.game.minutesByDay?.[dk] ?? 0;
+    const m = studyMinutesForDay(d, dk);
     minutes += m;
     const hasSkillTask = skills.some((sk) => (sk.activity?.[dk] ?? 0) > 0);
     const hasXp = (d.game.xpByDay?.[dk] ?? 0) > 0;
     if (perDay.has(startOfDay(t)) || hasSkillTask || m >= 0.5 || hasXp) activeDays++;
+  }
+  if (minutes === 0 && (week.length > 0 || skillTasks > 0)) {
+    minutes = Math.max(0.2, Math.round((week.length * 0.15 + skillTasks * 0.4) * 10) / 10);
   }
   const newLearned = d.decks.reduce((n, x) => n + x.cards.filter((c) => c.srs.introduced !== undefined && c.srs.introduced >= from).length, 0);
 

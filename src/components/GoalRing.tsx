@@ -1,24 +1,48 @@
 import { useEffect, useState } from 'react';
 import { useT } from '../lib/i18n';
+import { useCountUp } from '../lib/useCountUp';
 import { dayKey } from '../lib/util';
 import { Confetti } from './Mascot';
 
 /**
- * The daily goal as a large double ring: outside the cards, inside the minutes. It fills up animated,
- * glows when the goal is reached, and celebrates once a day.
+ * The daily goal as a concentric 3-ring chart: outer = cards, middle = minutes, inner = skills.
+ * It fills up animated, glows when all goals are reached, and celebrates once a day.
  */
-export function GoalRing({ cards, cardGoal, minutes, minuteGoal, compact = false, hero = false }: { cards: number; cardGoal: number; minutes: number; minuteGoal: number; compact?: boolean; hero?: boolean }) {
+export function GoalRing({
+  cards,
+  cardGoal,
+  minutes,
+  minuteGoal,
+  skills = 0,
+  skillGoal = 6,
+  compact = false,
+  hero = false,
+}: {
+  cards: number;
+  cardGoal: number;
+  minutes: number;
+  minuteGoal: number;
+  skills?: number;
+  skillGoal?: number;
+  compact?: boolean;
+  hero?: boolean;
+}) {
   const { l } = useT();
   const pc = Math.min(1, cards / Math.max(1, cardGoal));
   const pm = Math.min(1, minutes / Math.max(1, minuteGoal));
-  const done = pc >= 1 && pm >= 1;
+  const ps = Math.min(1, skills / Math.max(1, skillGoal));
+  const totalPct = Math.round(((pc + pm + ps) / 3) * 100);
+  const shownPct = useCountUp(totalPct, 420);
+  const anyFull = pc >= 1 || pm >= 1 || ps >= 1;
+  const minText = minutes > 0 && minutes < 1 ? '< 1' : String(Math.round(minutes));
+  const done = pc >= 1 && pm >= 1 && ps >= 1;
   // start empty, then fill (the transition makes it grow)
-  const [shown, setShown] = useState({ c: 0, m: 0 });
+  const [shown, setShown] = useState({ c: 0, m: 0, s: 0 });
   useEffect(() => {
-    const t = requestAnimationFrame(() => setShown({ c: pc, m: pm }));
+    const t = requestAnimationFrame(() => setShown({ c: pc, m: pm, s: ps }));
     return () => cancelAnimationFrame(t);
-  }, [pc, pm]);
-  // confetti once a day when both are reached
+  }, [pc, pm, ps]);
+  // confetti once a day when all three are reached
   const [party, setParty] = useState(false);
   useEffect(() => {
     if (!done) return;
@@ -31,12 +55,23 @@ export function GoalRing({ cards, cardGoal, minutes, minuteGoal, compact = false
     }
     setParty(true);
   }, [done]);
-  const size = hero ? 104 : compact ? 120 : 168;
-  const R1 = 74, R2 = 54, c1 = 2 * Math.PI * R1, c2 = 2 * Math.PI * R2;
+  const size = hero ? 112 : compact ? 124 : 168;
+  const R1 = 80;
+  const R2 = 66;
+  const R3 = 52;
+  const c1 = 2 * Math.PI * R1;
+  const c2 = 2 * Math.PI * R2;
+  const c3 = 2 * Math.PI * R3;
   return (
-    <div className={`goal-ring ${done ? 'done' : ''} ${compact ? 'compact' : ''} ${hero ? 'in-hero' : ''}`}>
+    <div className={`goal-ring ${done ? 'done' : ''} ${anyFull ? 'has-full' : ''} ${compact ? 'compact' : ''} ${hero ? 'in-hero' : ''}`}>
       {party && <Confetti count={60} />}
-      <svg viewBox="0 0 180 180" width={size} height={size} role="img" aria-label={`Tagesziel: ${cards} von ${cardGoal} Karten, ${minutes} von ${minuteGoal} Minuten`}>
+      <svg
+        viewBox="0 0 180 180"
+        width={size}
+        height={size}
+        role="img"
+        aria-label={`Tagesziel: ${cards} von ${cardGoal} Karten, ${minText} von ${minuteGoal} Minuten, ${skills} von ${skillGoal} Skill-Aufgaben`}
+      >
         <defs>
           <linearGradient id="gr-cards" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="var(--chart-6)" />
@@ -46,13 +81,19 @@ export function GoalRing({ cards, cardGoal, minutes, minuteGoal, compact = false
             <stop offset="0" stopColor="#f2b84b" />
             <stop offset="1" stopColor="var(--chart-4)" />
           </linearGradient>
+          <linearGradient id="gr-skills" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#a78bfa" />
+            <stop offset="1" stopColor="var(--chart-3)" />
+          </linearGradient>
         </defs>
-        <circle cx="90" cy="90" r={R1} className="gr-track" strokeWidth="14" />
-        <circle cx="90" cy="90" r={R2} className="gr-track" strokeWidth="12" />
-        <circle cx="90" cy="90" r={R1} fill="none" stroke="url(#gr-cards)" strokeWidth="14" strokeLinecap="round" strokeDasharray={`${c1 * shown.c} ${c1}`} transform="rotate(-90 90 90)" className="gr-arc" opacity={shown.c > 0 ? 1 : 0} />
-        <circle cx="90" cy="90" r={R2} fill="none" stroke="url(#gr-min)" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${c2 * shown.m} ${c2}`} transform="rotate(-90 90 90)" className="gr-arc" opacity={shown.m > 0 ? 1 : 0} />
+        <circle cx="90" cy="90" r={R1} className="gr-track" strokeWidth="10" />
+        <circle cx="90" cy="90" r={R2} className="gr-track" strokeWidth="10" />
+        <circle cx="90" cy="90" r={R3} className="gr-track" strokeWidth="10" />
+        <circle cx="90" cy="90" r={R1} fill="none" stroke="url(#gr-cards)" strokeWidth="10" strokeLinecap="round" strokeDasharray={`${c1 * shown.c} ${c1}`} transform="rotate(-90 90 90)" className="gr-arc" opacity={shown.c > 0 ? 1 : 0} />
+        <circle cx="90" cy="90" r={R2} fill="none" stroke="url(#gr-min)" strokeWidth="10" strokeLinecap="round" strokeDasharray={`${c2 * shown.m} ${c2}`} transform="rotate(-90 90 90)" className="gr-arc" opacity={shown.m > 0 ? 1 : 0} />
+        <circle cx="90" cy="90" r={R3} fill="none" stroke="url(#gr-skills)" strokeWidth="10" strokeLinecap="round" strokeDasharray={`${c3 * shown.s} ${c3}`} transform="rotate(-90 90 90)" className="gr-arc" opacity={shown.s > 0 ? 1 : 0} />
         <text x="90" y="86" textAnchor="middle" className="gr-big">
-          {Math.round(((pc + pm) / 2) * 100)}%
+          {shownPct}%
         </text>
         <text x="90" y="106" textAnchor="middle" className="gr-small">
           {done ? l('geschafft!', 'done!', 'fait !') : l('Tagesziel', 'Daily goal', 'Objectif')}
@@ -63,7 +104,10 @@ export function GoalRing({ cards, cardGoal, minutes, minuteGoal, compact = false
           <i className="gr-dot cards" /> <b>{cards}</b>/{cardGoal} {l('Karten', 'cards', 'cartes')}
         </span>
         <span>
-          <i className="gr-dot min" /> <b>{minutes}</b>/{minuteGoal} {l('Min.', 'min', 'min')}
+          <i className="gr-dot min" /> <b>{minText}</b>/{minuteGoal} {l('Min.', 'min', 'min')}
+        </span>
+        <span>
+          <i className="gr-dot skills" /> <b>{skills}</b>/{skillGoal} {l('Skills', 'skills', 'skills')}
         </span>
       </div>
     </div>

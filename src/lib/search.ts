@@ -1,4 +1,4 @@
-import { TOOL_CATALOG, TOOL_GROUPS } from './toolsCatalog';
+import { TOOL_CATALOG, TOOL_GROUPS, TOOL_SUB_SHORTCUTS } from './toolsCatalog';
 
 /**
  * Global search (Strg+K): courses, decks, skills, homework, exams, to-dos, all tools, files and cards in one list.
@@ -21,13 +21,24 @@ export type SearchToolItem = { id: string; title: string; sub: string; keywords:
 
 const GROUP_NAME = Object.fromEntries(TOOL_GROUPS.map((g) => [g.id, g.label]));
 
-export const SEARCHABLE_TOOLS: SearchToolItem[] = TOOL_CATALOG.map((t) => ({
-  id: t.id === 'periodic' ? 'ptable' : t.id,
-  title: t.label,
-  sub: `Werkzeuge · ${GROUP_NAME[t.group] ?? t.group}`,
-  keywords: `${t.desc} ${t.keywords}`,
-  route: `/tools?tab=${t.id}`,
-}));
+const PARENT_GROUP = Object.fromEntries(TOOL_CATALOG.map((t) => [t.id, t.group]));
+
+export const SEARCHABLE_TOOLS: SearchToolItem[] = [
+  ...TOOL_CATALOG.map((t) => ({
+    id: t.id,
+    title: t.label,
+    sub: `Werkzeuge · ${GROUP_NAME[t.group] ?? t.group}`,
+    keywords: `${t.desc} ${t.keywords}`,
+    route: `/tools?tab=${t.id}`,
+  })),
+  ...TOOL_SUB_SHORTCUTS.map((s) => ({
+    id: s.id,
+    title: s.title,
+    sub: `Werkzeuge · ${GROUP_NAME[PARENT_GROUP[s.parentId]] ?? 'Studio'}`,
+    keywords: `${s.desc} ${s.keywords}`,
+    route: s.route,
+  })),
+];
 
 export type SearchHit =
   | { kind: 'course'; id: string; title: string; sub: string }

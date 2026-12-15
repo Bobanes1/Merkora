@@ -491,12 +491,27 @@ function sameWord(a: string, b: string): boolean {
   return s.length >= 4 && l.startsWith(s) && ['e', 'n', 'en', 's', 'es', 'er', 'nen'].includes(l.slice(s.length));
 }
 
-/** One gap: right if it matches one of the allowed answers (tolerant: case, ß/ss, ä/ae, punctuation, singular/plural, small typo in long words). */
+/** Normalize whitespace for literal/symbol comparisons. */
+const symNorm = (t: string) => t.trim().replace(/\s+/g, ' ');
+const HAS_CODE_OP = /(?:==|!=|<=|>=|=>|->|\+=|-=|\*=|\/=|\/\/|\*\*|&&|\|\||[=<>!*\/%&|^~;{}[\]()])/;
+
+/** One gap: right if it matches one of the allowed answers (exact for symbols/operators; tolerant for prose words). */
 export function gapRight(allowed: string[], given: string): boolean {
+  const rawGiven = symNorm(given);
+  if (!rawGiven) return false;
   const g = plain(given);
-  if (!g) return false;
   return allowed.some((a) => {
+    const rawA = symNorm(a);
+    if (!rawA) return false;
+    if (rawA === rawGiven) return true;
     const w = plain(a);
+    // Pure symbols/operators (e.g. "=", "==", ">=", "[]", "->") strip to empty in plain() and must match strictly.
+    if (!w || !g) return false;
+    if (HAS_CODE_OP.test(rawA) || HAS_CODE_OP.test(rawGiven)) {
+      const opsA = rawA.replace(/[\p{L}\p{N}\s]+/gu, '');
+      const opsG = rawGiven.replace(/[\p{L}\p{N}\s]+/gu, '');
+      return opsA === opsG && w === g;
+    }
     if (w === g || sameWord(w, g)) return true;
     // one typo is fine in words of 6+ letters
     return w.length >= 6 && Math.abs(w.length - g.length) <= 1 && editDistance(w, g) <= 1;

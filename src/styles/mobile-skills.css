@@ -1429,6 +1429,41 @@ html.phone .piano { height: 130px; }
   overflow-y: auto;
   max-height: min(520px, calc(100vh - 96px));
 }
+.tool-win.chromeless {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 0;
+  border-radius: 13px;
+  box-shadow: none;
+  overflow: visible;
+}
+.tool-win.chromeless .tool-win-body {
+  padding: 0;
+  overflow: visible;
+  max-height: none;
+}
+.tool-win.chromeless .snd-mini-deck,
+.tool-win.chromeless .pomo-tool.compact.chromeless-card {
+  box-shadow: var(--shadow-pop);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.tool-win.chromeless.dragging .snd-mini-deck,
+.tool-win.chromeless.dragging .pomo-tool.compact.chromeless-card {
+  cursor: grabbing;
+}
+.tool-win.chromeless .snd-mini-deck button,
+.tool-win.chromeless .snd-mini-deck input,
+.tool-win.chromeless .pomo-tool.compact.chromeless-card button,
+.tool-win.chromeless .pomo-tool.compact.chromeless-card input,
+.tool-win.chromeless .pomo-tool.compact.chromeless-card select {
+  cursor: pointer;
+}
+.tool-win.chromeless .snd-mini-deck .snd-radio-dial {
+  cursor: ew-resize;
+}
 html.phone .tool-win {
   left: 8px !important;
   right: 8px !important;

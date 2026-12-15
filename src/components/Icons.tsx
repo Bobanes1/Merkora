@@ -17,31 +17,42 @@ const mk = (d: ReactNode) => ({ size, ...p }: P) => (
   </svg>
 );
 
-export const IconHome = mk(<path d="M3 11 12 4l9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />);
+export const IconHome = mk(
+  <>
+    <path className="ico-home-walls" d="M3 11v8a1 1 0 0 0 1 1h5m6 0h5a1 1 0 0 0 1-1v-8" />
+    <path className="ico-home-roof" d="M3 11 12 4l9 7" />
+    <path className="ico-home-door" d="M9 20v-6h6v6" />
+  </>,
+);
 export const IconLibrary = mk(
   <>
-    <rect x="3" y="4" width="5" height="16" rx="1" />
-    <rect x="10" y="4" width="5" height="16" rx="1" />
-    <path d="m17 5 3.5 14.5" />
+    <rect className="ico-lib-b1" x="3" y="4" width="5" height="16" rx="1" />
+    <rect className="ico-lib-b2" x="10" y="4" width="5" height="16" rx="1" />
+    <path className="ico-lib-tilt" d="m17 5 3.5 14.5" />
+    <g className="ico-lib-open">
+      <path className="ico-lib-left" d="M12 6.5c-1.8-1.3-4.8-1.7-8.2-1.3v13c3.4-.4 6.4 0 8.2 1.3" />
+      <path className="ico-lib-right" d="M12 6.5c1.8-1.3 4.8-1.7 8.2-1.3v13c-3.4-.4-6.4 0-8.2 1.3" />
+      <path className="ico-lib-spine" d="M12 6.5v13" />
+    </g>
   </>,
 );
 export const IconSettings = mk(
-  <>
+  <g className="ico-gear">
     <circle cx="12" cy="12" r="3" />
     <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
-  </>,
+  </g>,
 );
 export const IconCards = mk(
   <>
-    <rect x="3" y="6" width="14" height="14" rx="2" />
-    <path d="M7 3h11a3 3 0 0 1 3 3v11" />
+    <path className="ico-cards-back" d="M7 3h11a3 3 0 0 1 3 3v11" />
+    <rect className="ico-cards-front" x="3" y="6" width="14" height="14" rx="2" />
   </>,
 );
 /** Practice tasks: a pencil over lines. */
 export const IconPractice = mk(
   <>
-    <path d="M4 20h6" />
-    <path d="M14.5 4.5l5 5L9 20H4v-5z" />
+    <path className="ico-pen-line" d="M4 20h6" />
+    <path className="ico-pen-body" d="M14.5 4.5l5 5L9 20H4v-5z" />
   </>,
 );
 export const IconPlay = mk(<path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none" />);
@@ -53,13 +64,18 @@ export const IconPause = mk(
 );
 export const IconChart = mk(
   <>
-    <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+    <path className="ico-chart-axis" d="M22 20H2" />
+    <path className="ico-chart-b1" d="M4 20V10" />
+    <path className="ico-chart-b2" d="M10 20V4" />
+    <path className="ico-chart-b3" d="M16 20v-7" />
   </>,
 );
 export const IconDoc = mk(
   <>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-    <path d="M14 3v5h5M9 13h6M9 17h6" />
+    <path d="M14 3v5h5" />
+    <path className="ico-doc-l1" d="M9 13h6" />
+    <path className="ico-doc-l2" d="M9 17h6" />
   </>,
 );
 export const IconQuiz = mk(
@@ -82,15 +98,18 @@ export const IconNote = mk(
   </>,
 );
 export const IconSparkle = mk(
-  <path d="M12 3 13.8 9.2 20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8zM19 3v4M21 5h-4" />,
+  <>
+    <path className="ico-sparkle-main" d="M12 3 13.8 9.2 20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8z" />
+    <path className="ico-sparkle-mini" d="M19 3v4M21 5h-4" />
+  </>,
 );
 export const IconChat = mk(<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />);
 export const IconPlus = mk(<path d="M12 5v14M5 12h14" />);
 export const IconSearch = mk(
-  <>
+  <g className="ico-search">
     <circle cx="11" cy="11" r="7" />
     <path d="m20 20-3.5-3.5" />
-  </>,
+  </g>,
 );
 export const IconTrash = mk(<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />);
 export const IconEdit = mk(
@@ -142,7 +161,7 @@ export const IconEyeOff = mk(
 );
 export const IconFlame = mk(<path d="M12 22a7 7 0 0 0 7-7c0-4-3-6.5-4-10-2.5 2-3 4-3 6-1-1-2-2-2-4-2.5 2-5 5-5 8a7 7 0 0 0 7 7z" />);
 export const IconCheck = mk(<path d="m5 12 5 5 9-10" />);
-export const IconFolder = mk(<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />);
+export const IconFolder = mk(<path className="ico-folder" d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />);
 export const IconRefresh = mk(<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />);
 export const IconShuffle = mk(<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />);
 export const IconDownload = mk(<path d="M12 4v12M7 11l5 5 5-5M4 20h16" />);
@@ -252,7 +271,7 @@ export const IconCopy = mk(
 );
 export const IconTools = mk(
   <>
-    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+    <path className="ico-wrench" d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
   </>,
 );
 export const IconTimer = mk(
@@ -316,15 +335,17 @@ export const IconSkip = mk(<path d="M5 6l7 6-7 6zM13 6l7 6-7 6z" />);
 export const IconSidebar = mk(
   <>
     <rect x="3" y="4" width="18" height="16" rx="3" />
-    <path d="M9 4v16" />
+    <path className="ico-sb-divider" d="M9 4v16" />
   </>,
 );
 export const IconBulb = mk(<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.1V16h5v-.1c0-.8.4-1.5 1.1-2.1A6 6 0 0 0 12 3z" />);
 export const IconHelp = mk(
   <>
     <circle cx="12" cy="12" r="9" />
-    <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6V14" />
-    <path d="M12 17h.01" />
+    <g className="ico-help-mark">
+      <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6V14" />
+      <path d="M12 17h.01" />
+    </g>
   </>,
 );
 export const IconTrend = mk(
@@ -341,9 +362,9 @@ export const IconMic = mk(
 );
 export const IconPalette = mk(
   <>
-    <path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-2 0-3 3 0 4-1 3-2 3-5A9 9 0 0 0 12 3z" />
-    <circle cx="7.5" cy="11.5" r="1" fill="currentColor" stroke="none" />
-    <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
-    <circle cx="15" cy="8" r="1" fill="currentColor" stroke="none" />
+    <path className="ico-pal-plate" d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-2 0-3 3 0 4-1 3-2 3-5A9 9 0 0 0 12 3z" />
+    <circle className="ico-pal-d1" cx="7.5" cy="11.5" r="1" fill="currentColor" stroke="none" />
+    <circle className="ico-pal-d2" cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+    <circle className="ico-pal-d3" cx="15" cy="8" r="1" fill="currentColor" stroke="none" />
   </>,
 );

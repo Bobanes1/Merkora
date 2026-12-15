@@ -8,7 +8,7 @@ import { PALETTES } from '../lib/theme';
 import { pomodoro, usePomodoro } from '../lib/pomodoro';
 import { searchAll, type SearchHit } from '../lib/search';
 import { deckUrl, dueCards, setSettings, useData, type Deck, type DeckFile } from '../lib/store';
-import { getToolMeta, toolCopy, type ToolId } from '../lib/toolsCatalog';
+import { getToolMeta, isToolId, toolCopy } from '../lib/toolsCatalog';
 import { toolWindows } from '../lib/toolWindows';
 import { notify } from '../lib/undo';
 import { FileViewer } from './FileViewer';
@@ -531,7 +531,7 @@ export function SearchPalette({
     }
     hits.forEach((h, i) => {
       const idx = matchedActions.length + i;
-      const toolTc = h.kind === 'tool' ? toolCopy(getToolMeta(h.id as ToolId), lang) : undefined;
+      const toolTc = h.kind === 'tool' && isToolId(h.id) ? toolCopy(getToolMeta(h.id), lang) : undefined;
       const hitTitle = toolTc ? toolTc.label : h.title;
       const hitSub = toolTc ? toolTc.desc : h.sub;
       if (i === 0 || hits[i - 1].kind !== h.kind)
@@ -595,7 +595,12 @@ export function SearchPalette({
 
   if (viewing) return <FileViewer file={viewing.file} deck={viewing.deck} onClose={onClose} />;
   return (
-    <Modal title={l('Suchen & Schnellaktionen', 'Search & Quick Actions', 'Recherche & Actions')} onClose={onClose} className="search-modal">
+    <Modal
+      title={l('Suchen & Schnellaktionen', 'Search & Quick Actions', 'Recherche & Actions')}
+      onClose={onClose}
+      className="search-modal"
+      backdropClassName="search-backdrop"
+    >
       <div className="search-field">
         <IconSearch size={18} />
         <input

@@ -1,12 +1,12 @@
-import { useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAmbient } from '../lib/ambient';
-import { closeDesktopToolWindow, inTauri, isAndroid, setDesktopToolWindowPin } from '../lib/desktop';
+import { inTauri, isAndroid, resizeDesktopToolWindow, setDesktopToolWindowPin } from '../lib/desktop';
 import { fmtClock, usePomodoro } from '../lib/pomodoro';
 import { remaining } from '../lib/pomodoroRule';
 import { useStore } from '../lib/store';
 import { TOOL_WINDOW_META, type ToolWindowId } from '../lib/toolWindows';
-import { IconChecklist, IconClose, IconHeadphones, IconLock, IconNote, IconTarget, IconTimer } from '../components/Icons';
+import { IconChecklist, IconHeadphones, IconLock, IconNote, IconTarget, IconTimer } from '../components/Icons';
 import { CalculatorTool } from '../components/tools/CalculatorTool';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
 import { ScratchpadTool } from '../components/tools/ScratchpadTool';
@@ -22,8 +22,8 @@ const TOOL_ICONS: Record<ToolWindowId, ReactNode> = {
 };
 
 /**
- * Standalone mini tool popup route rendered inside an independent Desktop OS window (or browser popup window)
- * so Pomodoro Timer, To-dos, Sounds, Notes & Calculator stay visible even when Merkora's main window is minimized.
+ * Standalone secondary Merkora window rendered inside an independent Desktop OS window (or browser popup window)
+ * with native OS titlebar, taskbar icon, minimize/restore, and optional always-on-top pinning.
  */
 export default function ToolPopup() {
   const { toolId } = useParams<{ toolId: string }>();
@@ -31,10 +31,14 @@ export default function ToolPopup() {
     toolId && toolId in TOOL_WINDOW_META ? (toolId as ToolWindowId) : 'pomodoro';
   const meta = TOOL_WINDOW_META[id];
 
-  const [pinned, setPinned] = useState(true);
+  const [pinned, setPinned] = useState(false);
   const p = usePomodoro();
   const amb = useAmbient();
   const openTodos = useStore((s) => (s.data.todos ?? []).filter((t) => !t.doneAt).length);
+
+  useEffect(() => {
+    document.title = `${meta.title} – Merkora`;
+  }, [meta.title]);
 
   const badge =
     id === 'pomodoro'
@@ -53,6 +57,9 @@ export default function ToolPopup() {
           : undefined;
 
   const isDesktopWin = inTauri && !isAndroid;
+  const isChromeless = id === 'sounds' || id === 'pomodoro';
+  const fitWrapRef = useRef<HTMLDivElement>(null);
+  const lastSizedHeightRef = useRef<number>(0);
 
   const togglePin = () => {
     const next = !pinned;
@@ -60,60 +67,92 @@ export default function ToolPopup() {
     if (isDesktopWin) void setDesktopToolWindowPin(id, next);
   };
 
-  const closeSelf = () => {
-    if (isDesktopWin) {
-      void closeDesktopToolWindow(id);
-    } else {
-      window.close();
-    }
-  };
+  useEffect(() => {
+    if (!isChromeless) return;
+    const el = fitWrapRef.current;
+    if (!el) return;
 
-  const startDrag = (e: ReactMouseEvent<HTMLElement>) => {
-    if (!isDesktopWin || e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('button, input, select, textarea, a')) return;
-    void import('@tauri-apps/api/window')
-      .then(({ getCurrentWindow }) => getCurrentWindow().startDragging())
-      .catch(() => undefined);
-  };
+    const minW = id === 'pomodoro' ? 224 : 260;
+    const minH = id === 'sounds' ? 92 : 196;
+
+    const syncHeight = () => {
+      const targetH = Math.min(540, Math.max(minH, Math.ceil(el.getBoundingClientRect().height)));
+      if (Math.abs(targetH - lastSizedHeightRef.current) <= 2) return;
+      lastSizedHeightRef.current = targetH;
+      const targetW = Math.max(minW, window.innerWidth || minW);
+      if (isDesktopWin) {
+        void resizeDesktopToolWindow(id, targetW, targetH);
+      } else if (typeof window !== 'undefined' && window.opener && !window.opener.closed) {
+        try {
+          const chromeW = Math.max(0, window.outerWidth - window.innerWidth);
+          const chromeH = Math.max(0, window.outerHeight - window.innerHeight);
+          window.resizeTo(targetW + chromeW, targetH + chromeH);
+        } catch {
+          /* ignore browser restrictions */
+        }
+      }
+    };
+
+    syncHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [id, isChromeless, isDesktopWin]);
+
+  const pinActionBtn = isDesktopWin ? (
+    <button
+      type="button"
+      className={`snd-mini-win-btn${pinned ? ' on' : ''}`}
+      aria-pressed={pinned}
+      aria-label={pinned ? 'Nicht mehr im Vordergrund halten' : 'Immer im Vordergrund halten'}
+      title={pinned ? 'Fenster bleibt über anderen Apps (klicken zum Lösen)' : 'Fenster immer im Vordergrund halten'}
+      onClick={togglePin}
+    >
+      <IconLock size={12} />
+    </button>
+  ) : undefined;
 
   return (
-    <div className="native-tool-popup" data-mode={id}>
-      <header className="tool-win-head native-tool-popup-head" data-tauri-drag-region onMouseDown={startDrag}>
-        <span className="tool-win-title" data-tauri-drag-region>
-          <span className="tool-win-ico" aria-hidden="true" data-tauri-drag-region>
-            {TOOL_ICONS[id]}
+    <div className={`native-tool-popup${isChromeless ? ' chromeless' : ''}`} data-mode={id}>
+      {!isChromeless && (
+        <header className="tool-win-head native-tool-popup-head">
+          <span className="tool-win-title">
+            <span className="tool-win-ico" aria-hidden="true">
+              {TOOL_ICONS[id]}
+            </span>
+            <b>{meta.title}</b>
+            {badge && <span className="tool-win-badge">{badge}</span>}
           </span>
-          <b data-tauri-drag-region>{meta.title}</b>
-          {badge && <span className="tool-win-badge">{badge}</span>}
-        </span>
-        <span className="tool-win-actions">
           {isDesktopWin && (
-            <button
-              type="button"
-              className={`icon-btn sm tool-win-pin-btn${pinned ? ' on' : ''}`}
-              aria-pressed={pinned}
-              aria-label={pinned ? 'Nicht mehr im Vordergrund halten' : 'Immer im Vordergrund halten'}
-              title={pinned ? 'Immer im Vordergrund (aktiv)' : 'Immer im Vordergrund'}
-              onClick={togglePin}
-            >
-              <IconLock size={13} />
-            </button>
+            <span className="tool-win-actions">
+              <button
+                type="button"
+                className={`tool-win-pin-pill${pinned ? ' on' : ''}`}
+                aria-pressed={pinned}
+                aria-label={pinned ? 'Nicht mehr im Vordergrund halten' : 'Immer im Vordergrund halten'}
+                title={pinned ? 'Fenster bleibt über anderen Apps (klicken zum Lösen)' : 'Fenster immer im Vordergrund halten'}
+                onClick={togglePin}
+              >
+                <IconLock size={12} />
+                <span>{pinned ? 'Angeheftet' : 'Vordergrund'}</span>
+              </button>
+            </span>
           )}
-          <button
-            type="button"
-            className="icon-btn sm"
-            aria-label="Fenster schließen"
-            title="Schließen"
-            onClick={closeSelf}
-          >
-            <IconClose size={14} />
-          </button>
-        </span>
-      </header>
+        </header>
+      )}
       <div className="native-tool-popup-body">
-        {id === 'pomodoro' && <PomodoroTool compact />}
+        {id === 'pomodoro' && (
+          <div ref={fitWrapRef} className="native-tool-popup-fit">
+            <PomodoroTool compact popupActions={pinActionBtn} />
+          </div>
+        )}
         {id === 'todos' && <TodoTool compact />}
-        {id === 'sounds' && <SoundsTool compact />}
+        {id === 'sounds' && (
+          <div ref={fitWrapRef} className="native-tool-popup-fit">
+            <SoundsTool compact popupActions={pinActionBtn} />
+          </div>
+        )}
         {id === 'notes' && <ScratchpadTool compact />}
         {id === 'calc' && <CalculatorTool compact />}
       </div>

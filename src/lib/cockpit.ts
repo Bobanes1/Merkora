@@ -6,7 +6,7 @@
 import type { AddonPackId } from './addons';
 import type { FocusProfileId } from './focusProfiles';
 import { composeBlueprint, type LearnerDomain } from './learnerBlueprints';
-import { TOOL_CATALOG, type ToolId } from './toolsCatalog';
+import { normalizeToolId, TOOL_CATALOG, type ToolId } from './toolsCatalog';
 
 export type CockpitItemKind = 'app' | 'tool' | 'course' | 'skill';
 export type CockpitItemId = string;
@@ -63,14 +63,14 @@ export const EXTRA_APPS: ExtraAppMeta[] = [
 const EXTRA_APP_IDS = new Set<string>(EXTRA_APPS.map((a) => a.id));
 
 const DOMAIN_PRESETS: Record<LearnerDomain, string[]> = {
-  school: ['tool:grades', 'tool:timetable', 'tool:languages', 'tool:physics', 'tool:calc', 'tool:pomodoro'],
-  cs: ['tool:code', 'tool:network', 'tool:logic', 'tool:linux', 'tool:diagrams', 'tool:labs'],
-  med_bio: ['tool:models3d', 'tool:cases', 'tool:chemistry', 'tool:periodic', 'tool:notes', 'tool:missions'],
-  law_soc: ['tool:cases', 'tool:timeline', 'tool:pdftools', 'tool:notes', 'tool:diagrams', 'tool:exams'],
-  econ: ['tool:trading', 'tool:cases', 'tool:calc', 'tool:diagrams', 'tool:notes', 'tool:exams'],
+  school: ['tool:grades', 'tool:exams', 'tool:languages', 'tool:science', 'tool:calc', 'tool:pomodoro'],
+  cs: ['tool:code', 'tool:network', 'tool:whiteboard', 'tool:calc', 'tool:cases', 'tool:todos'],
+  med_bio: ['tool:models3d', 'tool:cases', 'tool:science', 'tool:notes', 'tool:todos', 'tool:exams'],
+  law_soc: ['tool:cases', 'tool:timeline', 'tool:notes', 'tool:whiteboard', 'tool:exams', 'tool:todos'],
+  econ: ['tool:trading', 'tool:cases', 'tool:calc', 'tool:whiteboard', 'tool:notes', 'tool:exams'],
   lang: ['tool:languages', 'tool:notes', 'tool:pomodoro', 'tool:sounds', 'tool:timeline', 'tool:cases'],
-  stem_nat: ['tool:calc', 'tool:physics', 'tool:chemistry', 'tool:labs', 'tool:periodic', 'tool:missions'],
-  music_art: ['app:clavea', 'app:sketchcraft', 'tool:piano', 'tool:whiteboard', 'tool:visuals', 'tool:sounds'],
+  stem_nat: ['tool:calc', 'tool:science', 'tool:cases', 'tool:models3d', 'tool:code', 'tool:network'],
+  music_art: ['app:clavea', 'app:sketchcraft', 'tool:sounds', 'tool:whiteboard', 'tool:models3d', 'tool:cases'],
 };
 
 /** Parses a cockpit ID (`app:*`, `tool:*`, `course:*`, `skill:*`) safely. */
@@ -111,17 +111,26 @@ export function pruneCockpitItems(
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of list) {
-    if (seen.has(raw)) continue;
     const parsed = parseCockpitId(raw);
     if (!parsed) continue;
-    const ok =
-      (parsed.kind === 'app' && EXTRA_APP_IDS.has(parsed.key)) ||
-      (parsed.kind === 'tool' && validToolIds.has(parsed.key)) ||
-      (parsed.kind === 'course' && validCourseIds.has(parsed.key)) ||
-      (parsed.kind === 'skill' && validSkillIds.has(parsed.key));
-    if (ok) {
-      seen.add(raw);
-      out.push(raw);
+    let normalizedRaw = raw;
+    let ok = false;
+    if (parsed.kind === 'app') {
+      ok = EXTRA_APP_IDS.has(parsed.key);
+    } else if (parsed.kind === 'tool') {
+      const norm = validToolIds.has(parsed.key) ? parsed.key : normalizeToolId(parsed.key);
+      if (norm && validToolIds.has(norm)) {
+        normalizedRaw = `tool:${norm}`;
+        ok = true;
+      }
+    } else if (parsed.kind === 'course') {
+      ok = validCourseIds.has(parsed.key);
+    } else if (parsed.kind === 'skill') {
+      ok = validSkillIds.has(parsed.key);
+    }
+    if (ok && !seen.has(normalizedRaw)) {
+      seen.add(normalizedRaw);
+      out.push(normalizedRaw);
     }
   }
   return out;
@@ -144,7 +153,7 @@ export function buildDefaultCockpitItems(input: {
   focusProfile?: FocusProfileId;
 }): string[] {
   const result: string[] = [];
-  const hidden = new Set(input.hiddenTools ?? []);
+  const hidden = new Set((input.hiddenTools ?? []).map((x) => normalizeToolId(x) ?? x));
   const push = (id: string) => {
     if (result.length < 6 && !result.includes(id)) result.push(id);
   };
@@ -165,8 +174,9 @@ export function buildDefaultCockpitItems(input: {
   if (topSkill) push(`skill:${topSkill.id}`);
 
   const validToolIds = new Set<string>(TOOL_CATALOG.map((t) => t.id));
-  for (const tid of input.pinnedTools ?? []) {
-    if (validToolIds.has(tid) && !hidden.has(tid)) push(`tool:${tid}`);
+  for (const rawTid of input.pinnedTools ?? []) {
+    const tid = normalizeToolId(rawTid);
+    if (tid && validToolIds.has(tid) && !hidden.has(tid)) push(`tool:${tid}`);
   }
 
   const bp = composeBlueprint(input.profile, input.learnerDomains, input.focusProfile);

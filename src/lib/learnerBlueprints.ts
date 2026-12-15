@@ -17,7 +17,7 @@ export type LearnerDomain =
   | 'stem_nat'
   | 'music_art';
 
-export type BlueprintToolId = ToolId | 'missions' | 'cases';
+export type BlueprintToolId = ToolId;
 
 export type LearnerDomainMeta = {
   id: LearnerDomain;
@@ -37,7 +37,7 @@ export const LEARNER_DOMAINS: LearnerDomainMeta[] = [
     short: 'Schule',
     subtitle: 'Noten, Stundenplan, Sprachen & NaWi',
     colorVar: 'var(--c4)',
-    tools: ['grades', 'timetable', 'languages', 'physics', 'calc', 'missions'],
+    tools: ['grades', 'exams', 'languages', 'science', 'calc', 'cases'],
     skillIds: ['starter-physics', 'starter-chemistry', 'mini-learning'],
     tutorHint: 'Erkläre schülergerecht, kompakt und prüfungsorientiert mit klaren Merksätzen.',
   },
@@ -47,7 +47,7 @@ export const LEARNER_DOMAINS: LearnerDomainMeta[] = [
     short: 'IT & Code',
     subtitle: 'Code, Netzwerk-Baukasten, Logik & Algos',
     colorVar: 'var(--c3)',
-    tools: ['code', 'network', 'logic', 'labs', 'diagrams', 'missions'],
+    tools: ['code', 'network', 'calc', 'whiteboard', 'cases'],
     skillIds: ['starter-python', 'starter-logic', 'mini-sql', 'mini-network'],
     tutorHint: 'Arbeite mit klaren Code-Beispielen, Laufzeit-Hinweisen, Trace-Tabellen und Architektur-Skizzen.',
   },
@@ -57,7 +57,7 @@ export const LEARNER_DOMAINS: LearnerDomainMeta[] = [
     short: 'Medizin & Bio',
     subtitle: '3D-Anatomie, Diagnose-Fälle & Chemie',
     colorVar: 'var(--c2)',
-    tools: ['models3d', 'cases', 'chemistry', 'periodic', 'notes', 'missions'],
+    tools: ['models3d', 'cases', 'science', 'notes'],
     skillIds: ['starter-biology', 'starter-chemistry', 'mini-learning'],
     tutorHint: 'Führe strukturiert durch Physiologie, Differentialdiagnose, Red Flags und klinische Zusammenhänge.',
   },
@@ -67,7 +67,7 @@ export const LEARNER_DOMAINS: LearnerDomainMeta[] = [
     short: 'Jura & Politik',
     subtitle: 'Prüfschemata, Fälle, Zeitleisten & PDFs',
     colorVar: 'var(--c1)',
-    tools: ['cases', 'timeline', 'pdftools', 'notes', 'diagrams', 'exams'],
+    tools: ['cases', 'timeline', 'notes', 'whiteboard', 'exams'],
     skillIds: ['mini-history', 'mini-learning'],
     tutorHint: 'Strukturiere nach Gutachtenstil (Obersatz, Definition, Subsumtion, Ergebnis) und nenne Normbezüge.',
   },
@@ -77,7 +77,7 @@ export const LEARNER_DOMAINS: LearnerDomainMeta[] = [
     short: 'Wirtschaft',
     subtitle: 'Börsen-Sim, Vertrags-Checks & Kennzahlen',
     colorVar: 'var(--c4)',
-    tools: ['trading', 'cases', 'calc', 'diagrams', 'notes', 'exams'],
+    tools: ['trading', 'cases', 'calc', 'whiteboard', 'notes', 'exams'],
     skillIds: ['starter-finance', 'starter-stats'],
     tutorHint: 'Argumentiere praxisnah mit Chancen/Risiken, Kennzahlen, Fallbeispielen und Vertragsdetails.',
   },
@@ -97,7 +97,7 @@ export const LEARNER_DOMAINS: LearnerDomainMeta[] = [
     short: 'MINT & NaWi',
     subtitle: 'Plotter, LGS, Physik-, Chemie- & 3D-Lab',
     colorVar: 'var(--c3)',
-    tools: ['calc', 'physics', 'chemistry', 'labs', 'periodic', 'missions'],
+    tools: ['calc', 'science', 'cases'],
     skillIds: ['starter-physics', 'starter-chemistry', 'starter-stats'],
     tutorHint: 'Leite Formeln schrittweise her, prüfe Einheiten und rege zum eigenständigen Nachrechnen an.',
   },
@@ -107,7 +107,7 @@ export const LEARNER_DOMAINS: LearnerDomainMeta[] = [
     short: 'Musik & Kreativ',
     subtitle: 'Klavier, Gehör-Missionen & Whiteboard',
     colorVar: 'var(--c6)',
-    tools: ['piano', 'whiteboard', 'visuals', 'models3d', 'missions', 'sounds'],
+    tools: ['sounds', 'whiteboard', 'models3d', 'cases'],
     skillIds: ['mini-music', 'mini-history', 'mini-learning'],
     tutorHint: 'Nutze Hörbeispiele, anschauliche Bilder und kreative Übungen zum direkten Ausprobieren.',
   },

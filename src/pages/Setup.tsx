@@ -232,7 +232,6 @@ export default function Setup() {
                 id="setup-name"
                 className="input sm"
                 maxLength={32}
-                placeholder={l('z. B. Jan', 'e.g. Alex', 'ex. Camille')}
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
               />

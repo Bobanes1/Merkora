@@ -31,7 +31,7 @@ export function ShareDialog({ deck, onClose }: { deck: Deck; onClose: () => void
       <label className="field-label" htmlFor="share-name">
         Dein Name (sehen deine Freunde)
       </label>
-      <input id="share-name" className="input" value={name} maxLength={40} placeholder="z. B. Jan" onChange={(e) => setName(e.target.value)} />
+      <input id="share-name" className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
       {hasExam && (
         <>
           <label className="check-row">

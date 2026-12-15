@@ -476,23 +476,42 @@ async fn open_tool_window(
         if let Some(w) = app.get_webview_window(&label) {
             let _ = w.unminimize();
             let _ = w.show();
-            let _ = w.set_always_on_top(true);
             let _ = w.set_focus();
             return Ok(());
         }
-        let bg = if dark.unwrap_or(false) {
+        let is_dark = dark.unwrap_or(false);
+        let bg = if is_dark {
             tauri::window::Color(13, 21, 20, 255)
         } else {
             tauri::window::Color(255, 255, 255, 255)
         };
+        let win_title = if title.contains("Merkora") {
+            title.clone()
+        } else {
+            format!("{title} – Merkora")
+        };
+        let win_theme = if is_dark {
+            tauri::Theme::Dark
+        } else {
+            tauri::Theme::Light
+        };
+        let min_w: f64 = if tool_id == "pomodoro" { 216.0 } else { 260.0 };
+        let min_h: f64 = if tool_id == "sounds" {
+            92.0
+        } else if tool_id == "pomodoro" {
+            196.0
+        } else {
+            220.0
+        };
         let mut builder = WebviewWindowBuilder::new(&app, &label, tool_window_url(&tool_id))
-            .title(&title)
-            .inner_size(width.clamp(220.0, 900.0), height.clamp(180.0, 900.0))
-            .min_inner_size(220.0, 200.0)
-            .decorations(false)
-            .always_on_top(true)
+            .title(&win_title)
+            .inner_size(width.clamp(min_w, 960.0), height.clamp(min_h, 920.0))
+            .min_inner_size(min_w, min_h)
+            .decorations(true)
+            .always_on_top(false)
             .resizable(true)
-            .skip_taskbar(true)
+            .skip_taskbar(false)
+            .theme(Some(win_theme))
             .focused(true)
             .center()
             .background_color(bg)
@@ -502,7 +521,6 @@ async fn open_tool_window(
             builder = builder.data_directory(storage::data_dir().join("webview-test"));
         }
         let w = builder.build().map_err(|e| format!("Tool-Fenster konnte nicht geöffnet werden: {e}"))?;
-        let _ = w.set_always_on_top(true);
         let _ = w.set_focus();
         Ok(())
     }
@@ -543,6 +561,37 @@ async fn set_tool_window_pin(app: AppHandle, tool_id: String, pinned: bool) -> R
         let label = format!("tool-{tool_id}");
         if let Some(w) = app.get_webview_window(&label) {
             let _ = w.set_always_on_top(pinned);
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+async fn resize_tool_window(app: AppHandle, tool_id: String, width: f64, height: f64) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        let _ = (app, tool_id, width, height);
+        Ok(())
+    }
+    #[cfg(desktop)]
+    {
+        if !is_valid_tool_id(&tool_id) {
+            return Ok(());
+        }
+        let label = format!("tool-{tool_id}");
+        let min_w: f64 = if tool_id == "pomodoro" { 216.0 } else { 260.0 };
+        let min_h: f64 = if tool_id == "sounds" {
+            92.0
+        } else if tool_id == "pomodoro" {
+            196.0
+        } else {
+            220.0
+        };
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.set_size(tauri::LogicalSize::new(
+                width.clamp(min_w, 960.0),
+                height.clamp(min_h, 920.0),
+            ));
         }
         Ok(())
     }
@@ -1395,6 +1444,7 @@ pub fn run() {
             open_tool_window,
             close_tool_window,
             set_tool_window_pin,
+            resize_tool_window,
         ])
         .setup(|app| {
             // Android: learning data and pictures live in the app's own private folder

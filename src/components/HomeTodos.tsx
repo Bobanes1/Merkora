@@ -10,6 +10,7 @@ import {
   type Todo,
 } from '../lib/todos';
 import { useT } from '../lib/i18n';
+import { emitBurst } from '../lib/sparks';
 import { undoable } from '../lib/undo';
 import { dayKey } from '../lib/util';
 import {
@@ -78,7 +79,8 @@ export function HomeTodos() {
     setText('');
   }
 
-  function check(t: Todo) {
+  function check(t: Todo, e: React.MouseEvent<HTMLButtonElement>) {
+    emitBurst(e, 'sparks');
     setDoneIds((s) => new Set(s).add(t.id));
     setTimeout(() => {
       undoable(`„${t.text}“ erledigt`, () => toggleTodo(t.id));
@@ -173,7 +175,12 @@ export function HomeTodos() {
       )}
 
       {visible.length === 0 ? (
-        <div className="ht-empty">
+        <div className={`ht-empty${scope === 'today' && allOpen.length === 0 && doneTodayCount > 0 ? ' is-celebrating' : ''}`}>
+          {scope === 'today' && allOpen.length === 0 && doneTodayCount > 0 && (
+            <span className="ht-all-done-badge" aria-hidden="true">
+              <IconCheck size={14} />
+            </span>
+          )}
           <div className="ht-empty-text">
             {scope === 'today'
               ? allOpen.length > 0
@@ -202,7 +209,7 @@ export function HomeTodos() {
                 <button
                   type="button"
                   className="todo-check"
-                  onClick={() => check(t)}
+                  onClick={(e) => check(t, e)}
                   aria-label={`„${t.text}“ abhaken`}
                 >
                   {doneIds.has(t.id) && <IconCheck size={12} />}

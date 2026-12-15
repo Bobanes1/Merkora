@@ -17,6 +17,7 @@ import { fmtClock, pomodoro, usePomodoro, usePomodoroMeta } from '../../lib/pomo
 import { remaining } from '../../lib/pomodoroRule';
 import { addTodo, toggleTodo, useStore } from '../../lib/store';
 import type { Todo } from '../../lib/todos';
+import { BreathingTool } from './BreathingTool';
 import {
   IconCheck,
   IconChecklist,
@@ -86,6 +87,7 @@ export function FocusRoomOverlay({ onClose }: { onClose: () => void }) {
   const [nowClock, setNowClock] = useState(() => new Date());
   const [soundOpen, setSoundOpen] = useState(false);
   const [todosOpen, setTodosOpen] = useState(false);
+  const [breathOpen, setBreathOpen] = useState(false);
   const [todoDraft, setTodoDraft] = useState('');
 
   const p = usePomodoro();
@@ -118,10 +120,15 @@ export function FocusRoomOverlay({ onClose }: { onClose: () => void }) {
   }, []);
 
   useEffect(() => {
+    if (p.phase === 'work' && breathOpen) setBreathOpen(false);
+  }, [p.phase, breathOpen]);
+
+  useEffect(() => {
     const id = window.setInterval(() => setNowClock(new Date()), 15_000);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (soundOpen) setSoundOpen(false);
+        if (breathOpen) setBreathOpen(false);
+        else if (soundOpen) setSoundOpen(false);
         else if (todosOpen) setTodosOpen(false);
         else onClose();
       }
@@ -131,7 +138,7 @@ export function FocusRoomOverlay({ onClose }: { onClose: () => void }) {
       window.clearInterval(id);
       window.removeEventListener('keydown', onKey);
     };
-  }, [onClose, soundOpen, todosOpen]);
+  }, [onClose, soundOpen, todosOpen, breathOpen]);
 
   const selectScene = (next: SceneId) => {
     setScene(next);
@@ -286,7 +293,22 @@ export function FocusRoomOverlay({ onClose }: { onClose: () => void }) {
           <button type="button" className="focus-room-ghost" onClick={pomodoro.reset} title="Zurücksetzen" aria-label="Zurücksetzen">
             <IconRefresh size={16} />
           </button>
+          {p.phase === 'break' && (
+            <button
+              type="button"
+              className={`focus-room-btn${breathOpen ? ' on' : ''}`}
+              onClick={() => setBreathOpen((v) => !v)}
+            >
+              {breathOpen ? 'Atemübung ausblenden' : '1 Min. Atem-Reset'}
+            </button>
+          )}
         </div>
+
+        {p.phase === 'break' && breathOpen && (
+          <div className="focus-room-breath">
+            <BreathingTool compact />
+          </div>
+        )}
 
         {activeTodo && (
           <div className="focus-room-task">

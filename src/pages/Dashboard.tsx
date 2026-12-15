@@ -16,6 +16,7 @@ import {
   IconDoc,
   IconFlame,
   IconHeadphones,
+  IconMoon,
   IconPlay,
   IconPlus,
   IconPopout,
@@ -33,6 +34,7 @@ import { NoKeyHint } from '../components/NoKey';
 import { buildExamAutopilot, countdownText, dailyPlan, examAt, examCards, examForecast, forecastText, readiness, upcomingExams } from '../lib/exams';
 import { pathProgress, playerLevel, totalXp, xpToday } from '../lib/path';
 import { holisticStreak } from '../lib/holisticStats';
+import { studyMinutesForDay } from '../lib/studyTime';
 import { masteryPercent } from '../lib/stats';
 import { applyStreakProtection, deckUrl, dueCards, setSettings, useStore, type Deck } from '../lib/store';
 import { notify } from '../lib/undo';
@@ -52,6 +54,7 @@ import { HomeCustomizeModal } from '../components/HomeCustomizeModal';
 import { resolveHomeLayout, type HomeWidgetId } from '../lib/homeLayout';
 import { toolWindows, useToolWindows } from '../lib/toolWindows';
 import { useCountUp } from '../lib/useCountUp';
+import { emitBurst } from '../lib/sparks';
 
 /** Streak, today's XP and level as one quiet line under the greeting (goals are set in the settings). */
 function HeroStats({ serie }: { serie: number }) {
@@ -158,7 +161,9 @@ export default function Dashboard() {
   // Pip on the banner reacts to taps with a short move, then he is calm again
   const [poke, setPoke] = useState<{ n: number; move: PokeMove; active: boolean } | null>(null);
   const pokeTimer = useRef<number>();
-  useEffect(() => () => clearTimeout(pokeTimer.current), []);
+  useEffect(() => () => {
+    clearTimeout(pokeTimer.current);
+  }, []);
 
   const now = Date.now();
   const today = dayKey(now);
@@ -166,7 +171,7 @@ export default function Dashboard() {
   const due = activeDecks.reduce((a, d) => a + dueCards(d).length, 0);
   const estDueMin = estimateStudyMinutes(due, data.reviews);
   const cardsToday = new Set(data.reviews.filter((r) => dayKey(r.at) === today).map((r) => r.cardId)).size;
-  const minutesToday = Math.round(data.game.minutesByDay?.[today] ?? 0);
+  const minutesToday = studyMinutesForDay(data, today);
   const hour = new Date().getHours();
   const tod = timeOfDay(hour);
   const hello = personalGreeting(tod, lang, data.settings.displayName);
@@ -180,6 +185,8 @@ export default function Dashboard() {
   const todosToday = (data.todos ?? []).filter((t) => !t.doneAt && t.due && t.due <= todayKey);
   const cardGoal = data.settings.cardGoal ?? 50;
   const minuteGoal = data.settings.minuteGoal ?? 60;
+  const skillsToday = (data.skills ?? []).reduce((sum, s) => sum + (s.activity?.[today] ?? 0), 0);
+  const skillDailyGoal = data.settings.skillDailyGoal ?? 6;
   const pokePip = () => {
     const n = (poke?.n ?? -1) + 1;
     const move = pokeMove(n);
@@ -274,7 +281,7 @@ export default function Dashboard() {
             <HeroStats serie={serie} />
           </div>
           <button type="button" className="hero-ring" title={l('Statistik ansehen', 'View statistics', 'Voir les statistiques')} aria-label={l('Statistik ansehen', 'View statistics', 'Voir les statistiques')} onClick={() => navigate('/stats')}>
-            <GoalRing cards={cardsToday} cardGoal={cardGoal} minutes={minutesToday} minuteGoal={minuteGoal} hero />
+            <GoalRing cards={cardsToday} cardGoal={cardGoal} minutes={minutesToday} minuteGoal={minuteGoal} skills={skillsToday} skillGoal={skillDailyGoal} hero />
           </button>
         </section>
 
@@ -296,6 +303,14 @@ export default function Dashboard() {
                         <h2>{t('dash.focus')}</h2>
                       </div>
                       <div className="home-widget-acts">
+                        <Link
+                          to="/tools?tab=focus"
+                          className="icon-btn sm"
+                          aria-label={l('Deep-Focus-Raum öffnen', 'Open Deep Focus Room', 'Ouvrir Deep Focus')}
+                          title={l('Deep-Focus-Raum öffnen', 'Open Deep Focus Room', 'Ouvrir Deep Focus')}
+                        >
+                          <IconMoon size={14} />
+                        </Link>
                         <button
                           type="button"
                           className={`icon-btn sm${toolWins.pomodoro.open ? ' on' : ''}`}
@@ -374,7 +389,7 @@ export default function Dashboard() {
                                 </button>
                               ))}
                             </div>
-                            <button type="button" className="btn primary sm" onClick={startDailyRound}>
+                            <button type="button" className="btn primary sm btn-glint" onClick={startDailyRound}>
                               <IconPlay size={12} /> {donePlanCount === dailyPlaylist.steps.length ? l('Nochmal starten', 'Restart', 'Recommencer') : l('Tagesrunde starten', 'Start daily round', 'Démarrer la session')}
                             </button>
                           </div>
@@ -391,7 +406,10 @@ export default function Dashboard() {
                                   type="button"
                                   className={`daily-step-check${isDone ? ' checked' : ''}`}
                                   aria-label={isDone ? `${step.title} als offen markieren` : `${step.title} abhaken`}
-                                  onClick={() => markStepDone(step.id, !isDone)}
+                                  onClick={(e) => {
+                                    if (!isDone) emitBurst(e, 'sparks');
+                                    markStepDone(step.id, !isDone);
+                                  }}
                                 >
                                   {isDone ? <IconCheck size={13} /> : null}
                                 </button>

@@ -6,10 +6,12 @@ import { remaining } from '../../lib/pomodoroRule';
 import {
   TOOL_CATALOG,
   TOOL_GROUPS,
+  filterSubShortcuts,
   filterTools,
   toolCopy,
   type ToolId,
   type ToolMeta,
+  type ToolSubShortcut,
 } from '../../lib/toolsCatalog';
 import { toolWindows } from '../../lib/toolWindows';
 import {
@@ -32,7 +34,7 @@ type Props = {
   recentIds: ToolId[];
   badges: Partial<Record<ToolId, string>>;
   onBack: () => void;
-  onSelect: (id: ToolId) => void;
+  onSelect: (id: ToolId, sub?: string) => void;
   onTogglePin: (id: ToolId) => void;
 };
 
@@ -68,6 +70,7 @@ export function ToolsTopbar({
     .slice(0, 4);
 
   const filtered = useMemo(() => filterTools(query, 'all'), [query]);
+  const subMatches = useMemo(() => filterSubShortcuts(query), [query]);
   const recentTools = useMemo(
     () =>
       !query.trim()
@@ -80,24 +83,32 @@ export function ToolsTopbar({
     [query, recentIds, current.id],
   );
 
+  type SwitcherEntry =
+    | { kind: 'sub'; key: string; shortcut: ToolSubShortcut; parent: ToolMeta }
+    | { kind: 'tool'; key: string; tool: ToolMeta };
+
   // Ordered flat list for keyboard arrow navigation inside the popover
   const flatItems = useMemo(() => {
-    const list: ToolMeta[] = [];
+    const list: SwitcherEntry[] = [];
+    for (const s of subMatches) {
+      const parent = TOOL_CATALOG.find((t) => t.id === s.parentId);
+      if (parent) list.push({ kind: 'sub', key: `sub-${s.id}`, shortcut: s, parent });
+    }
     const seen = new Set<ToolId>();
     for (const r of recentTools) {
-      list.push(r);
+      list.push({ kind: 'tool', key: `recent-${r.id}`, tool: r });
       seen.add(r.id);
     }
     for (const g of TOOL_GROUPS) {
       for (const t of filtered) {
         if (t.group === g.id && !seen.has(t.id)) {
-          list.push(t);
+          list.push({ kind: 'tool', key: `tool-${t.id}`, tool: t });
           seen.add(t.id);
         }
       }
     }
     return list;
-  }, [filtered, recentTools]);
+  }, [filtered, recentTools, subMatches]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -108,10 +119,10 @@ export function ToolsTopbar({
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [open]);
 
-  const choose = (id: ToolId) => {
+  const choose = (id: ToolId, sub?: string) => {
     setOpen(false);
     setQuery('');
-    onSelect(id);
+    onSelect(id, sub);
   };
 
   return (
@@ -159,7 +170,12 @@ export function ToolsTopbar({
                       setActiveIdx((i) => (flatItems.length ? (i - 1 + flatItems.length) % flatItems.length : 0));
                     } else if (e.key === 'Enter' && flatItems[activeIdx]) {
                       e.preventDefault();
-                      choose(flatItems[activeIdx].id);
+                      const hit = flatItems[activeIdx];
+                      if (hit.kind === 'sub') {
+                        choose(hit.shortcut.parentId, hit.shortcut.sub ?? (hit.shortcut.id === 'focus' ? 'focus' : undefined));
+                      } else {
+                        choose(hit.tool.id);
+                      }
                     }
                   }}
                   placeholder={t('tools.search')}
@@ -178,12 +194,43 @@ export function ToolsTopbar({
               </div>
 
               <div className="tools-switcher-list" role="listbox" aria-label={t('tools.title')}>
+                {subMatches.length > 0 && (
+                  <div className="tools-switcher-group">
+                    <span className="tools-switcher-group-lbl">{l('Untermodule', 'Sub-modules', 'Sous-modules')}</span>
+                    {subMatches.map((s) => {
+                      const parent = TOOL_CATALOG.find((t) => t.id === s.parentId);
+                      if (!parent) return null;
+                      const Icon = TOOL_ICONS[s.parentId];
+                      const key = `sub-${s.id}`;
+                      const idx = flatItems.findIndex((x) => x.key === key);
+                      const targetSub = s.sub ?? (s.id === 'focus' ? 'focus' : undefined);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          role="option"
+                          aria-selected={false}
+                          className={`tools-switcher-opt mode-${s.parentId}${idx === activeIdx ? ' hi' : ''}`}
+                          onMouseEnter={() => setActiveIdx(idx)}
+                          onClick={() => choose(s.parentId, targetSub)}
+                        >
+                          <span className="tools-switcher-ico" aria-hidden="true">
+                            <Icon size={14} />
+                          </span>
+                          <span className="tools-switcher-lbl">{s.title}</span>
+                          <span className="tools-switcher-parent muted small">{toolCopy(parent, lang).label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {recentTools.length > 0 && (
                   <div className="tools-switcher-group">
                     <span className="tools-switcher-group-lbl">{l('Zuletzt genutzt', 'Recently used', 'Récents')}</span>
                     {recentTools.map((tool) => {
                       const Icon = TOOL_ICONS[tool.id];
-                      const idx = flatItems.findIndex((x) => x.id === tool.id);
+                      const idx = flatItems.findIndex((x) => x.key === `recent-${tool.id}`);
                       return (
                         <button
                           key={`recent-${tool.id}`}
@@ -214,7 +261,7 @@ export function ToolsTopbar({
                       <span className="tools-switcher-group-lbl">{t(`tools.group.${g.id}` as I18nKey)}</span>
                       {items.map((tool) => {
                         const Icon = TOOL_ICONS[tool.id];
-                        const idx = flatItems.findIndex((x) => x.id === tool.id);
+                        const idx = flatItems.findIndex((x) => x.key === `tool-${tool.id}`);
                         const isCur = tool.id === current.id;
                         return (
                           <button

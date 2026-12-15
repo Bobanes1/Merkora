@@ -27,6 +27,7 @@ import {
 } from '../../lib/speech';
 import { detectSpeechLang } from '../../lib/speechLang';
 import { updateDeck, type Deck } from '../../lib/store';
+import { useTrackStudyTime } from '../../lib/studyTime';
 import { slugify } from '../../lib/util';
 import { useAiReady } from './SummaryTab';
 
@@ -45,6 +46,7 @@ export default function PodcastTab({ deck }: { deck: Deck }) {
 
   const [length, setLength] = useState<PodcastLength>((deck.podcastMeta?.minutes as PodcastLength) || 6);
   const [playing, setPlaying] = useState(false);
+  useTrackStudyTime(playing);
   const [idx, setIdx] = useState(0);
   const [rate, setRate] = useState(1);
   const [exporting, setExporting] = useState<string>('');

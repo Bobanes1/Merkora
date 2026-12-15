@@ -28,6 +28,7 @@ import { useHomeworkDocs } from '../../lib/useHomework';
 import { pickAndLinkLocalFolder, supportsLiveFolders } from '../../lib/localFolders';
 import { buildMultiPagePdf, renderAnnotatedImageToJpeg } from '../../lib/pdfExport';
 import { deleteHomeworkDoc, useStore } from '../../lib/store';
+import { useTrackStudyTime } from '../../lib/studyTime';
 import { notify, undoable } from '../../lib/undo';
 import { accentFor, dayKey } from '../../lib/util';
 import { DatePicker } from '../DatePicker';
@@ -163,6 +164,7 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
   const { docs, loaded, persist: persistDocs } = useHomeworkDocs();
 
   const [activeId, setActiveId] = useState<string | null>(() => searchParams.get('doc'));
+  useTrackStudyTime(Boolean(activeId));
   const [groupBy, setGroupBy] = useState<GroupMode>('course');
   const [courseFilter, setCourseFilter] = useState<string>(() => courseId ?? searchParams.get('course') ?? '__all__');
   const [showDone, setShowDone] = useState(false);

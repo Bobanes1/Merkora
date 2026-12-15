@@ -33,9 +33,10 @@ export function PortalMenu({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const [pos, setPos] = useState<{ left: number; top: number; ready: boolean }>({
+  const [pos, setPos] = useState<{ left: number; top: number; side: 'top' | 'bottom'; ready: boolean }>({
     left: 0,
     top: 0,
+    side: 'bottom',
     ready: false,
   });
 
@@ -69,7 +70,12 @@ export function PortalMenu({
       const maxTop = Math.max(pad, vh - Math.min(mh, vh - 2 * pad) - pad);
       const top = Math.round(Math.max(pad, Math.min(rawTop, maxTop)));
 
-      setPos((prev) => (prev.ready && prev.left === left && prev.top === top ? prev : { left, top, ready: true }));
+      const side: 'top' | 'bottom' = openAbove ? 'top' : 'bottom';
+      setPos((prev) =>
+        prev.ready && prev.left === left && prev.top === top && prev.side === side
+          ? prev
+          : { left, top, side, ready: true },
+      );
     };
 
     update();
@@ -111,6 +117,7 @@ export function PortalMenu({
           <div
             ref={menuRef}
             data-portal-menu="1"
+            data-side={pos.side}
             className={`${className} portal-menu`.trim()}
             role={role}
             aria-label={ariaLabel}

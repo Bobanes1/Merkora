@@ -73,6 +73,7 @@ export type AppToast = {
   toLabel?: string;
   jobId?: string;
   sticky?: boolean;
+  durationMs?: number;
 };
 
 type Offer = { id: number; text: string; undo?: () => void };
@@ -108,12 +109,12 @@ export function dismissAppToast(id: string) {
 export function pushAppToast(input: Omit<AppToast, 'id'> & { ms?: number }): string {
   const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const { ms, ...rest } = input;
-  const toast: AppToast = { ok: true, ...rest, id };
+  const wait = !rest.sticky ? (ms ?? (rest.undo ? 8000 : rest.jobId ? 9000 : 4000)) : undefined;
+  const toast: AppToast = { ok: true, ...rest, id, durationMs: wait };
   // Keep stack tidy (max 4 non-sticky toasts visible)
   toasts = [...toasts.slice(-3), toast];
   emit();
-  if (!toast.sticky) {
-    const wait = ms ?? (toast.undo ? 8000 : toast.jobId ? 9000 : 4000);
+  if (wait) {
     timers.set(
       id,
       setTimeout(() => dismissAppToast(id), wait),

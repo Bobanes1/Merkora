@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playUi } from '../../lib/uiSound';
+import { emitBurst, type BurstOrigin } from '../../lib/sparks';
 import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconMic, IconNote, IconPause, IconPlay, IconPlus, IconSparkle } from '../../components/Icons';
 import { buildOfflineChoices, computeCardSessionStats } from '../../lib/cardQuiz';
 import { CardContent, lookOf } from '../../components/CardContent';
@@ -13,7 +14,7 @@ import { StoryExplainView } from '../../components/StoryExplainView';
 import { useLiveSpeechHighlight } from '../../components/useLiveSpeechHighlight';
 import { VoiceStudyMode } from '../../components/VoiceStudyMode';
 import { WeaknessRecap } from '../../components/WeaknessRecap';
-import { noteStudyActivity, useTrackStudyTime } from '../../lib/studyTime';
+import { noteStudyActivity, recordAnswerStudyTime, useTrackStudyTime } from '../../lib/studyTime';
 import { compareCards, explainCard, gradeAnswer, hasKey, quickAnalogy, transferQuestionsBatch } from '../../lib/ai';
 import { cardFrontText, htmlToText } from '../../lib/content';
 import { pdfFiles } from '../../lib/deckFiles';
@@ -110,6 +111,7 @@ export default function LearnTab({
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [lastRating, setLastRating] = useState<Rating | null>(null);
+  const [xpFloat, setXpFloat] = useState<{ xp: number; rating: Rating; k: number } | null>(null);
   /** A card that has just become a problem card (forgotten again and again). */
   const [leech, setLeech] = useState<string | null>(null);
   const [improving, setImproving] = useState<string | null>(null);
@@ -303,7 +305,7 @@ export default function LearnTab({
   );
 
   const rate = useCallback(
-    (r: Rating) => {
+    (r: Rating, origin?: BurstOrigin) => {
       if (!card) return;
       // Practice mode only moves the schedule for cards that are actually due.
       const scheduled = mode === 'due' || card.srs.due <= Date.now();
@@ -314,8 +316,13 @@ export default function LearnTab({
       } else at = logReview(deck.id, card.id, r);
       const xp = r === 1 ? 2 : r === 2 ? 5 : r === 3 ? 8 : 10;
       addXp(xp);
+      setXpFloat({ xp, rating: r, k: Date.now() });
+      const nextStreak = r >= 3 ? run.streak + 1 : 0;
+      if (r === 4 || (r >= 3 && nextStreak >= 3)) {
+        emitBurst(origin ?? cardRef.current, nextStreak >= 5 ? 'combo' : 'sparks');
+      }
       setUndo({ cardId: card.id, prevSrs: card.srs, at, xp, queue, done, run, say, lastRating, leech });
-      noteStudyActivity();
+      recordAnswerStudyTime();
       setLastRating(r);
       if (r === 1) setMissedIds((m) => (m.includes(card.id) ? m : [...m, card.id]));
       // Cards that are still in a short learning step (minutes) come back later in this round.
@@ -803,13 +810,19 @@ export default function LearnTab({
         </Modal>
       )}
       <Mascot className="learn-mascot" mood={mood} pulse={done + queue.length} size={64} say={moodSay} />
-      <div
-        ref={cardRef}
-        key={`${card.id}-${flipped ? 'b' : 'f'}`}
-        className={`flashcard ${flipped ? 'flipped flip-in' : 'card-in'}`}
-        onClick={() => !typeMode && (!mcMode || !mcChoices) && setFlipped(true)}
-        {...swipeProps}
-      >
+      <div className={`fc-stage${run.streak >= 5 ? ' is-fire' : run.streak >= 3 ? ' is-hot' : ''}`}>
+        {xpFloat && (
+          <span key={xpFloat.k} className={`fc-xp-float r-${xpFloat.rating}`} aria-hidden="true">
+            +{xpFloat.xp} XP
+          </span>
+        )}
+        <div
+          ref={cardRef}
+          key={card.id}
+          className={`flashcard ${flipped ? 'flipped fc-tilt-flip' : 'card-in'}`}
+          onClick={() => !typeMode && (!mcMode || !mcChoices) && setFlipped(true)}
+          {...swipeProps}
+        >
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
           {activeTransfer ? (activeTransfer.kind === 'spot_error' ? 'Transfer · Finde den Fehler' : 'Transfer · Anwendung') : 'Frage'}{' '}
@@ -845,7 +858,7 @@ export default function LearnTab({
           </div>
         )}
         {flipped && (
-          <>
+          <div className="fc-answer-reveal">
             <hr />
             <small className="fc-label">
               {activeTransfer ? 'Transfer-Lösung' : 'Antwort'}{' '}
@@ -875,9 +888,10 @@ export default function LearnTab({
                 </button>
               </div>
             )}
-          </>
+          </div>
         )}
         {!flipped && !typeMode && <span className="fc-hint">{phone ? 'Tippen zum Umdrehen – danach wischen: ← Nochmal, Gut →' : 'Klicken oder Leertaste zum Umdrehen'}</span>}
+        </div>
       </div>
 
       {sourceOpen && cardPage && (
@@ -996,7 +1010,7 @@ export default function LearnTab({
                 type="button"
                 key={r.value}
                 className={`rate ${r.cls} ${isRec ? 'suggested' : ''}`}
-                onClick={() => rate(r.value)}
+                onClick={(e) => rate(r.value, e)}
               >
                 <b>{r.label}</b>
                 <small>{actionRec === r.value ? 'Praxis ✓' : mode === 'due' ? preview(card.srs, r.value) : `Taste ${r.key}`}</small>

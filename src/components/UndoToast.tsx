@@ -42,6 +42,9 @@ export function UndoToast() {
                 <IconClose size={14} />
               </button>
             </div>
+            {t.durationMs && !t.sticky && (
+              <span className="toast-life" style={{ animationDuration: `${t.durationMs}ms` }} aria-hidden="true" />
+            )}
           </div>
         );
       })}
