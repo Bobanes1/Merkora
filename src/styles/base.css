@@ -1247,7 +1247,14 @@ input[type='range'] {
   border-right: 1px solid var(--line);
   padding: 16px 12px;
   overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   z-index: 40;
+}
+.sidebar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 .sidebar-top {
   display: flex;
@@ -2947,7 +2954,7 @@ a.deck-row:hover {
 }
 .jobs-ind {
   position: relative;
-  margin-top: 12px;
+  margin-top: 8px;
 }
 .jobs-btn {
   width: 100%;

@@ -2214,14 +2214,13 @@ html.glass .pip-tip-bubble { background: color-mix(in srgb, var(--white) 86%, tr
   }
   .sidebar.collapsed {
     width: 76px;
-    padding-left: 12px;
-    padding-right: 12px;
+    padding: 14px 12px;
     overflow-x: hidden;
   }
   .sidebar.collapsed .sidebar-top {
     flex-direction: column;
-    gap: 10px;
-    padding: 0 0 14px;
+    gap: 8px;
+    padding: 0 0 10px;
   }
   .sidebar.collapsed .logo-word,
   .sidebar.collapsed .nav-text,
@@ -2229,7 +2228,11 @@ html.glass .pip-tip-bubble { background: color-mix(in srgb, var(--white) 86%, tr
   .sidebar.collapsed .mini-player,
   .sidebar.collapsed .job-banner,
   .sidebar.collapsed .save-state,
-  .sidebar.collapsed .ai-status span,
+  .sidebar.collapsed .ai-status,
+  .sidebar.collapsed .sidebar-quicktools,
+  .sidebar.collapsed .sidebar-help-btn,
+  .sidebar.collapsed .sidebar-pinned,
+  .sidebar.collapsed .jobs-ind:not(.is-busy),
   .sidebar.collapsed .install-btn {
     display: none;
   }
@@ -2310,7 +2313,11 @@ html.glass .pip-tip-bubble { background: color-mix(in srgb, var(--white) 86%, tr
 @media (min-width: 1024px) {
   .sidebar.collapsed .jobs-btn {
     justify-content: center;
-    padding: 8px 0;
+    width: 38px;
+    height: 38px;
+    margin: 0 auto;
+    padding: 0;
+    border-radius: 12px;
   }
   .sidebar.collapsed .jobs-btn .grow,
   .sidebar.collapsed .jobs-hint {
@@ -2320,7 +2327,7 @@ html.glass .pip-tip-bubble { background: color-mix(in srgb, var(--white) 86%, tr
     position: fixed;
     left: 84px;
     right: auto;
-    bottom: 70px;
+    bottom: 18px;
     width: 300px;
   }
 }
@@ -12929,15 +12936,6 @@ body[data-zen='1'] .panel.session {
   border-radius: 50%;
   background: var(--mode, var(--ok, #10b981));
 }
-.sidebar.collapsed .sidebar-quicktools {
-  flex-direction: column;
-  padding: 4px 2px;
-}
-.sidebar.collapsed .sidebar-qt-btn {
-  flex: none;
-  width: 32px;
-  height: 26px;
-}
 .sidebar-util-row {
   display: flex;
   align-items: center;
@@ -12955,12 +12953,14 @@ body[data-zen='1'] .panel.session {
   gap: 2px;
   flex: none;
 }
-.sidebar.collapsed .sidebar-util-row {
-  justify-content: center;
-}
-.sidebar.collapsed .sidebar-util-btns {
-  flex-direction: column;
-  gap: 4px;
+@media (min-width: 1024px) {
+  .sidebar.collapsed .sidebar-util-row {
+    justify-content: center;
+  }
+  .sidebar.collapsed .sidebar-util-btns {
+    flex-direction: column;
+    gap: 4px;
+  }
 }
 .shortcuts-modal-body {
   display: grid;

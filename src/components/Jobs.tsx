@@ -202,7 +202,7 @@ export function JobsIndicator() {
   const recent = [...jobs].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
   if (!recent.length && !skillEntries.length) return null;
   return (
-    <div className="jobs-ind">
+    <div className={`jobs-ind${runningTotal ? ' is-busy' : ''}`}>
       <button type="button" className={`jobs-btn ${runningTotal ? 'busy' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} title="KI-Aufträge">
         <span className="job-spinner small" aria-hidden="true">
           {runningTotal ? <IconSparkle size={14} /> : <IconCheck size={14} />}

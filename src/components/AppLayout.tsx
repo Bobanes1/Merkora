@@ -504,7 +504,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
         )}
         <MiniPlayer onNavigate={close} />
         <span className="grow sidebar-spacer" />
-        <JobsIndicator />
         {!isDesktop && <InstallButton />}
         <SidebarQuickTools onOpen={close} />
         <div className="sidebar-util-row">
@@ -602,7 +601,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             )}
             <button
               type="button"
-              className="icon-btn sm"
+              className="icon-btn sm sidebar-help-btn"
               aria-label={l('Tastenkürzel anzeigen (?)', 'Keyboard shortcuts (?)', 'Raccourcis clavier (?)')}
               title={l('Tastenkürzel (?)', 'Keyboard shortcuts (?)', 'Raccourcis (?)')}
               onClick={() => setShortcutsOpen(true)}
@@ -634,6 +633,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </small>
           </span>
         </Link>
+        <JobsIndicator />
       </nav>
       {open && <div className="sidebar-backdrop" onClick={close} />}
       {newDeck && <NewDeckModal onClose={() => setNewDeck(false)} onAi={(courseId) => setAiCourse(courseId)} />}
