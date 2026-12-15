@@ -1908,6 +1908,16 @@ function Path({ skill }: { skill: Skill }) {
           onOpen={(v) => setView(v)}
         />
       ) : (
+      (() => {
+        const turtleStageIdx = (() => {
+          if (next) {
+            const idx = skill.stages.findIndex((s) => s.lessons.some((l) => l.id === next.lesson.id));
+            if (idx >= 0) return idx;
+          }
+          const testIdx = skill.stages.findIndex((s) => stageReady(s) && !s.passed);
+          return testIdx >= 0 ? testIdx : 0;
+        })();
+        return (
       <div className="path skill-path">
         {skill.stages.map((st, si) => {
           const theme = themeFor(si);
@@ -2068,7 +2078,7 @@ function Path({ skill }: { skill: Skill }) {
                   );
                 })}
               </div>
-              <SwimmingFish seed={si} />
+              <SwimmingFish seed={si} showTurtle={si === turtleStageIdx} />
               {!isLastStage && <BiomeEdge biome={theme.id} />}
               {isLastStage && (
                 <>
@@ -2080,6 +2090,8 @@ function Path({ skill }: { skill: Skill }) {
           );
         })}
       </div>
+        );
+      })()
       )}
       <div className="skill-below">
         <SkillCompetence

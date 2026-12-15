@@ -115,6 +115,9 @@ export default function PathTab({ deck }: { deck: Deck }) {
       </div>
     );
 
+  const activeUnit = visibleUnits.find((u) => u.nodes.some((n) => states[n.key] === 'current'));
+  const turtleUnitIdx = activeUnit ? activeUnit.index : visibleUnits[0]?.index ?? 0;
+
   let i = 0;
   return (
     <div className="path-tab">
@@ -210,7 +213,7 @@ export default function PathTab({ deck }: { deck: Deck }) {
                 );
               })}
             </div>
-            <SwimmingFish seed={u.index} />
+            <SwimmingFish seed={u.index} showTurtle={u.index === turtleUnitIdx} />
             {!isLastUnit && <BiomeEdge biome={theme.id} />}
             {isLastUnit && (
               <>

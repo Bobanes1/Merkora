@@ -598,16 +598,17 @@ export function FloorDecor({ completed = false }: { completed?: boolean }) {
   );
 }
 
-/** Two calm ocean swimmers (one gliding fish, one gentle sea turtle) that swim across and turn around. */
+/** Calm ocean swimmers (one gliding fish per stage, plus optional gentle sea turtle). */
 const SWIMMERS: { kind: 'fish' | 'turtle'; top: string; dur: number; delay: number; size: number }[] = [
   { kind: 'fish', top: '24%', dur: 36, delay: -6, size: 0.88 },
   { kind: 'turtle', top: '62%', dur: 44, delay: -22, size: 1 },
 ];
-export function SwimmingFish({ seed = 0 }: { seed?: number }) {
+export function SwimmingFish({ seed = 0, showTurtle = seed === 0 }: { seed?: number; showTurtle?: boolean }) {
   const warmFish = seed % 2 === 1;
+  const swimmers = showTurtle ? SWIMMERS : SWIMMERS.filter((s) => s.kind !== 'turtle');
   return (
     <span className="swimmers" aria-hidden="true">
-      {SWIMMERS.map((f, i) => (
+      {swimmers.map((f, i) => (
         <span
           key={i}
           className={`swimmer${f.kind === 'turtle' ? ' is-turtle' : ''}`}
