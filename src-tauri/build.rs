@@ -68,6 +68,7 @@ const COMMANDS: &[&str] = &[
     "open_tool_window",
     "close_tool_window",
     "set_tool_window_pin",
+    "resize_tool_window",
 ];
 
 fn main() {

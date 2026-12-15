@@ -92,7 +92,8 @@
     "allow-local-ai-stop",
     "allow-open-tool-window",
     "allow-close-tool-window",
-    "allow-set-tool-window-pin"
+    "allow-set-tool-window-pin",
+    "allow-resize-tool-window"
   ],
   "platforms": [
     "windows",
