@@ -36,6 +36,7 @@ import {
   IconMenu,
   IconNote,
   IconPalette,
+  IconPlanner,
   IconSettings,
   IconSparkle,
   IconTarget,
@@ -513,6 +514,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </NavLink>
           <NavLink to="/skills" title={t('nav.skills')} className={({ isActive }) => `nav-link nav-c3 ${isActive ? 'active' : ''}`}>
             <IconPractice /> <span className="nav-text">{t('nav.skills')}</span>
+          </NavLink>
+          <NavLink to="/planner" title={t('nav.planner')} className={({ isActive }) => `nav-link nav-c-planner ${isActive ? 'active' : ''}`}>
+            <IconPlanner /> <span className="nav-text">{t('nav.planner')}</span>
           </NavLink>
           <SidebarToolbar onNavigate={close} />
           <NavLink to="/stats" title={t('nav.stats')} className={({ isActive }) => `nav-link nav-c5 ${isActive ? 'active' : ''}`}>

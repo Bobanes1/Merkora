@@ -487,6 +487,7 @@ html.phone .toaster {
   --d-law: #7445d6;
   --d-music: #c0347f;
   --d-language: #1d68b6;
+  --d-software: #0891b2;
   --d-general: #08807c;
 }
 [data-mode], [class*='mode-'], [data-domain] { --mode: #0f9390; }
@@ -533,12 +534,14 @@ html.phone .toaster {
 [data-mode='timeline'], .mode-timeline { --mode: #eab308; }
 [data-mode='diagrams'], .mode-diagrams { --mode: #06b6d4; }
 [data-mode='cases'], .mode-cases { --mode: #10b981; }
+[data-mode='companion'], .mode-companion { --mode: #0891b2; }
 [data-mode='science'], .mode-science { --mode: #0d9488; }
 [data-domain='math'] { --mode: var(--d-math); }
 [data-domain='java'] { --mode: var(--d-java); }
 [data-domain='law'] { --mode: var(--d-law); }
 [data-domain='music'] { --mode: var(--d-music); }
 [data-domain='language'] { --mode: var(--d-language); }
+[data-domain='software'] { --mode: var(--d-software); }
 [data-domain='general'] { --mode: var(--d-general); }
 [data-mode], [class*='mode-'], [data-domain] {
   --mode-soft: color-mix(in srgb, var(--mode) 12%, #fff);

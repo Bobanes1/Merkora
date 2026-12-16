@@ -1,7 +1,8 @@
 import { useStore } from '../../lib/store';
 import { useToolWindows } from '../../lib/toolWindows';
-import { IconChecklist, IconClose, IconNote, IconPopout, IconTarget } from '../Icons';
+import { IconChecklist, IconClose, IconNote, IconPopout, IconSparkle, IconTarget } from '../Icons';
 import { CalculatorTool } from './CalculatorTool';
+import { CompanionTool } from './CompanionTool';
 import { FloatingWindow } from './FloatingWindow';
 import { PomodoroTool } from './PomodoroTool';
 import { ScratchpadTool } from './ScratchpadTool';
@@ -130,6 +131,17 @@ export function ToolWindows() {
         width={296}
       >
         <CalculatorTool compact />
+      </FloatingWindow>
+
+      <FloatingWindow
+        id="companion"
+        win={wins.companion}
+        title="Live-Begleiter"
+        icon={<IconSparkle size={15} />}
+        defaultPos={{ right: 24, bottom: 64 }}
+        width={350}
+      >
+        <CompanionTool />
       </FloatingWindow>
     </div>
   );

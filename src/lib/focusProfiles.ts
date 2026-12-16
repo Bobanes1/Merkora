@@ -22,26 +22,26 @@ export const FOCUS_PROFILES: {
   {
     id: 'school',
     label: 'Schule & Gymi',
-    desc: 'Fokus auf Hausaufgaben, Prüfungen, Noten, Stundenplan, Sprachen & Naturwissenschaften.',
-    tools: ['todos', 'exams', 'grades', 'pomodoro', 'sounds', 'notes', 'languages', 'whiteboard', 'timeline', 'calc', 'cases', 'science'],
+    desc: 'Fokus auf Sprachen, Naturwissenschaften, Mathe, Notizen & Lern-Timer.',
+    tools: ['pomodoro', 'sounds', 'notes', 'languages', 'whiteboard', 'timeline', 'calc', 'cases', 'science'],
   },
   {
     id: 'uni_stem',
     label: 'Studium MINT',
-    desc: 'Coding, Algorithmen, Logik, Netzwerk, NaWi-Labore, Diagramme, PDF & Planung.',
-    tools: ['todos', 'exams', 'grades', 'pomodoro', 'sounds', 'notes', 'calc', 'code', 'network', 'science', 'trading', 'whiteboard', 'models3d', 'cases'],
+    desc: 'Coding, Algorithmen, Logik, Netzwerk, NaWi-Labore, Diagramme & PDF.',
+    tools: ['pomodoro', 'sounds', 'notes', 'calc', 'code', 'network', 'science', 'trading', 'whiteboard', 'models3d', 'cases'],
   },
   {
     id: 'languages',
     label: 'Sprachen & Geisteswiss.',
     desc: 'Sprachen-Studio, Zeitleisten, Fallstudien, Diagramme, Notizen, PDFs & Fokus.',
-    tools: ['todos', 'exams', 'grades', 'pomodoro', 'sounds', 'notes', 'languages', 'cases', 'timeline', 'whiteboard'],
+    tools: ['pomodoro', 'sounds', 'notes', 'languages', 'cases', 'timeline', 'whiteboard'],
   },
   {
     id: 'minimal',
     label: 'Minimal',
-    desc: 'Nur die wichtigsten Essentials: Aufgaben, Prüfungen & Stundenplan, Fokus & Notizen/PDF.',
-    tools: ['todos', 'exams', 'pomodoro', 'notes'],
+    desc: 'Nur die wichtigsten Essentials: Fokus-Timer, Klänge & Notizen/PDF.',
+    tools: ['pomodoro', 'sounds', 'notes'],
   },
 ];
 

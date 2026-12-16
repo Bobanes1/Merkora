@@ -4,7 +4,8 @@
  * concept bites that introduced them (`afterBite`) while staying 100% backwards-compatible.
  * Pure & Node-safe – tested in scripts/test-srs.mts.
  */
-import { bitesFrom, problemCount, taskList, type Bite, type PracticeSet } from './practice';
+import { bitesFrom, problemCount, taskList, type Bite, type PracticeSet, type Task } from './practice';
+import { biteTextOf, extractTaskCodeSymbols, symbolPresentInText } from './taskCheck';
 
 export type LessonStep =
   | { id: string; kind: 'hook'; bite: Bite; label: string }
@@ -32,6 +33,33 @@ function appendExploreSteps(
       label: opts.unembeddedLabs > 0 ? 'Ausprobieren & Beispiel' : 'Beispiel Schritt für Schritt',
     });
   }
+}
+
+/**
+ * Ensures a task is only interleaved after bite `biteIndex` when its required commands/terms
+ * were already explained up to that bite, and keeps holistic synthesis tasks (`order`, `case`, `explain`, `roleplay`)
+ * after all bites during automatic interleaving. Pure – tested.
+ */
+function canPlaceTaskAfterBite(
+  task: Task,
+  biteIndex: number,
+  set: PracticeSet,
+  bites: Bite[],
+  isAuto: boolean,
+): boolean {
+  if (isAuto && (task.type === 'order' || task.type === 'case' || task.type === 'explain' || task.type === 'roleplay' || task.type === 'terminal')) {
+    return false;
+  }
+  if (biteIndex >= bites.length - 1 && !set.example && !set.program) {
+    return true;
+  }
+  const symbols = extractTaskCodeSymbols(task);
+  if (!symbols.length) return true;
+  const seenText = [set.hook ? biteTextOf(set.hook) : '', ...bites.slice(0, biteIndex + 1).map(biteTextOf)]
+    .filter(Boolean)
+    .join('\n');
+  if (!seenText.trim()) return true;
+  return symbols.every((sym) => symbolPresentInText(sym, seenText));
 }
 
 export function buildLessonTimeline(
@@ -80,7 +108,7 @@ export function buildLessonTimeline(
       });
       for (let ti = 0; ti < tasks.length; ti++) {
         if (used.has(ti) || ti === bossIdx) continue;
-        if (tasks[ti].afterBite === b) {
+        if (tasks[ti].afterBite === b && canPlaceTaskAfterBite(tasks[ti], b, set, bites, false)) {
           used.add(ti);
           steps.push({
             id: `task-${ti}`,
@@ -123,7 +151,6 @@ export function buildLessonTimeline(
 
   if (autoInterleave) {
     const used = new Set<number>();
-    let nextTaskPos = 0;
     for (let b = 0; b < bites.length; b++) {
       steps.push({
         id: `bite-${b}`,
@@ -133,19 +160,19 @@ export function buildLessonTimeline(
         label: bites[b].title || `Konzept ${b + 1}`,
       });
       // Inject an early practice task after bite 1 (and optionally after bite 2 if enough tasks remain)
-      const shouldInject =
-        (b === 1 || (b >= 2 && b < bites.length - 1 && nonBoss.length - nextTaskPos >= 2)) &&
-        nextTaskPos < nonBoss.length - 1;
+      const shouldInject = b >= 1 && b < bites.length - 1 && nonBoss.length - used.size >= 2;
       if (shouldInject) {
-        const ti = nonBoss[nextTaskPos++];
-        used.add(ti);
-        steps.push({
-          id: `task-${ti}`,
-          kind: 'task',
-          taskIndex: ti,
-          isBoss: false,
-          label: `Übung ${used.size}`,
-        });
+        const ti = nonBoss.find((idx) => !used.has(idx) && canPlaceTaskAfterBite(tasks[idx], b, set, bites, true));
+        if (ti !== undefined) {
+          used.add(ti);
+          steps.push({
+            id: `task-${ti}`,
+            kind: 'task',
+            taskIndex: ti,
+            isBoss: false,
+            label: `Übung ${used.size}`,
+          });
+        }
       }
     }
     appendExploreSteps(steps, { hasExample: opts.hasExample, unembeddedLabs });

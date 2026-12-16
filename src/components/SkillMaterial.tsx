@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { attachSkillFiles, linkExistingFilesToSkill, materialAsDeckFile, removeSkillFile } from '../lib/deckFiles';
 import { combineMaterialsText } from '../lib/courseDocs';
 import { MATERIAL_ACCEPT, readFileText } from '../lib/files';
-import type { Skill } from '../lib/skills';
+import type { Skill, SkillScreenshotTour } from '../lib/skills';
 import { updateSkill, useData, type DeckFile } from '../lib/store';
 import { CreateWithAI } from './CreateWithAI';
 import { FileViewer } from './FileViewer';
-import { IconCards, IconClose, IconFolder, IconNote, IconUpload } from './Icons';
+import { IconCards, IconClose, IconEdit, IconFolder, IconImage, IconNote, IconPlay, IconTrash, IconUpload } from './Icons';
 import { MaterialFolderPicker } from './MaterialFolderPicker';
+import { ScreenshotHotspotModal } from './ScreenshotHotspotModal';
 import { SelectMenu } from './SelectMenu';
 
 /**
@@ -21,6 +22,11 @@ export function SkillMaterial({ skill }: { skill: Skill }) {
   const [makeDeck, setMakeDeck] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [note, setNote] = useState('');
+  const [hotspotModal, setHotspotModal] = useState<{ open: boolean; tour?: SkillScreenshotTour; mode: 'edit' | 'play' }>({
+    open: false,
+    mode: 'edit',
+  });
+  const tours = skill.uiHotspots ?? [];
 
   const add = async (list: FileList | null) => {
     const picked = Array.from(list ?? []);
@@ -119,7 +125,58 @@ export function SkillMaterial({ skill }: { skill: Skill }) {
             <IconCards size={14} /> Kartendeck daraus erstellen
           </button>
         )}
+        <button type="button" className="btn outline sm" onClick={() => setHotspotModal({ open: true, mode: 'edit' })}>
+          <IconImage size={14} /> + Screenshot-Hotspots
+        </button>
       </div>
+
+      {tours.length > 0 && (
+        <div className="ss-tour-list">
+          <div className="small muted"><strong>Interaktive UI-Screenshots ({tours.length})</strong></div>
+          <ul className="skill-file-list">
+            {tours.map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  className="link-btn grow"
+                  onClick={() => setHotspotModal({ open: true, tour: t, mode: 'play' })}
+                >
+                  <IconImage size={15} /> {t.title}
+                </button>
+                <small className="muted">{t.regions.length} Bereiche</small>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  aria-label={`${t.title} Rundgang starten`}
+                  onClick={() => setHotspotModal({ open: true, tour: t, mode: 'play' })}
+                >
+                  <IconPlay size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  aria-label={`${t.title} bearbeiten`}
+                  onClick={() => setHotspotModal({ open: true, tour: t, mode: 'edit' })}
+                >
+                  <IconEdit size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  aria-label={`${t.title} löschen`}
+                  onClick={() =>
+                    updateSkill(skill.id, (s) => ({
+                      uiHotspots: (s.uiHotspots ?? []).filter((x) => x.id !== t.id),
+                    }))
+                  }
+                >
+                  <IconTrash size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {folderPickerOpen && (
         <MaterialFolderPicker
@@ -149,6 +206,14 @@ export function SkillMaterial({ skill }: { skill: Skill }) {
           initialTitle={skill.title}
           initialMaterials={initialMaterials}
           onClose={() => setMakeDeck(false)}
+        />
+      )}
+      {hotspotModal.open && (
+        <ScreenshotHotspotModal
+          skill={skill}
+          tour={hotspotModal.tour}
+          initialMode={hotspotModal.mode}
+          onClose={() => setHotspotModal({ open: false, mode: 'edit' })}
         />
       )}
     </details>

@@ -16,6 +16,7 @@ import type { HomeworkDoc } from './homework';
 import { normalizeStoredGrades, type StoredGrades } from './grades';
 import { normalizeTradingState, type TradingState } from './tradingEngine';
 import type { TimetableEntry } from './timetable';
+import type { StudyBlock } from './planner';
 import type { TimelineDoc } from './timelines';
 import type { PdfAnnotationDoc } from './pdfAnnotations';
 import type { CourseNote } from './courseNotes';
@@ -247,6 +248,10 @@ export type Course = {
   archiveSummary?: CourseArchiveSummary;
   color?: number;
   icon?: CoverIcon;
+  ects?: number;
+  semester?: string;
+  moduleStatus?: 'active' | 'passed' | 'planned';
+  targetGrade?: number;
 };
 export type Workspace = { id: string; name: string; slug: string };
 export type Review = { deckId: string; cardId: string; at: number; rating: Rating };
@@ -508,6 +513,8 @@ export type Data = {
   trading?: TradingState;
   /** Weekly timetable & semester schedule entries (lib/timetable.ts). */
   timetable?: TimetableEntry[];
+  /** Scheduled study blocks placed in the Weekly & Semester Planner (lib/planner.ts). */
+  studyBlocks?: StudyBlock[];
   /** Custom user timelines (lib/timelines.ts). */
   timelines?: TimelineDoc[];
   /** Lightweight vector PDF annotations (strokes, highlights, margin notes). */
@@ -1226,6 +1233,35 @@ export function updateCourseStyle(id: string, patch: { color?: number; icon?: Co
     }),
   }));
 }
+export function updateCourseMeta(
+  id: string,
+  patch: Partial<Pick<Course, 'ects' | 'semester' | 'moduleStatus' | 'targetGrade'>>,
+) {
+  update((d) => ({
+    ...d,
+    courses: d.courses.map((c) => {
+      if (c.id !== id) return c;
+      const next = { ...c };
+      if ('ects' in patch) {
+        if (typeof patch.ects === 'number' && Number.isFinite(patch.ects) && patch.ects > 0) next.ects = patch.ects;
+        else delete next.ects;
+      }
+      if ('semester' in patch) {
+        if (patch.semester?.trim()) next.semester = patch.semester.trim();
+        else delete next.semester;
+      }
+      if ('moduleStatus' in patch) {
+        if (patch.moduleStatus) next.moduleStatus = patch.moduleStatus;
+        else delete next.moduleStatus;
+      }
+      if ('targetGrade' in patch) {
+        if (typeof patch.targetGrade === 'number' && Number.isFinite(patch.targetGrade)) next.targetGrade = patch.targetGrade;
+        else delete next.targetGrade;
+      }
+      return next;
+    }),
+  }));
+}
 export function toggleArchiveCourse(id: string, summary?: CourseArchiveSummary) {
   update((d) => ({
     ...d,
@@ -1540,6 +1576,60 @@ export function setTimetable(next: TimetableEntry[] | ((prev: TimetableEntry[]) 
     };
   });
 }
+export function setStudyBlocks(next: StudyBlock[] | ((prev: StudyBlock[]) => StudyBlock[])) {
+  update((d) => {
+    const prev = d.studyBlocks ?? [];
+    const val = typeof next === 'function' ? next(prev) : next;
+    const nextIds = new Set(val.map((x) => x.id));
+    const removed = prev.filter((x) => !nextIds.has(x.id)).map((x) => x.id);
+    return {
+      ...d,
+      studyBlocks: val,
+      ...(removed.length ? { deleted: tomb(d, removed) } : {}),
+    };
+  });
+}
+export function addStudyBlock(block: Omit<StudyBlock, 'id' | 'updatedAt'> & { id?: string }): StudyBlock {
+  const full: StudyBlock = { ...block, id: block.id ?? `sb_${uid()}`, updatedAt: Date.now() };
+  update((d) => ({ ...d, studyBlocks: [...(d.studyBlocks ?? []), full] }));
+  return full;
+}
+export function updateStudyBlock(id: string, patch: Partial<StudyBlock>) {
+  const now = Date.now();
+  update((d) => ({
+    ...d,
+    studyBlocks: (d.studyBlocks ?? []).map((b) => (b.id === id ? { ...b, ...patch, updatedAt: now } : b)),
+  }));
+}
+export function toggleStudyBlockDone(id: string) {
+  const now = Date.now();
+  update((d) => ({
+    ...d,
+    studyBlocks: (d.studyBlocks ?? []).map((b) =>
+      b.id === id ? { ...b, doneAt: b.doneAt ? undefined : now, updatedAt: now } : b,
+    ),
+  }));
+}
+export function deleteStudyBlock(id: string) {
+  update((d) => ({
+    ...d,
+    studyBlocks: (d.studyBlocks ?? []).filter((b) => b.id !== id),
+    deleted: tomb(d, [id]),
+  }));
+}
+export function clearAutoStudyBlocks(dates?: string[]) {
+  const set = dates ? new Set(dates) : null;
+  update((d) => {
+    const prev = d.studyBlocks ?? [];
+    const kept = prev.filter((b) => !(b.auto && (!set || set.has(b.date))));
+    const removed = prev.filter((b) => b.auto && (!set || set.has(b.date))).map((b) => b.id);
+    return {
+      ...d,
+      studyBlocks: kept,
+      ...(removed.length ? { deleted: tomb(d, removed) } : {}),
+    };
+  });
+}
 export function setTimelines(next: TimelineDoc[] | ((prev: TimelineDoc[]) => TimelineDoc[])) {
   update((d) => {
     const prev = d.timelines ?? [];
@@ -1791,8 +1881,11 @@ export async function collectMediaGarbage() {
     for (const d of data.decks) for (const f of d.files ?? []) used.add(f.id);
     // module-level materials are kept too (shared cleanly across decks & skills)
     for (const c of data.courses) for (const m of c.materials ?? []) if (m.isFile) used.add(m.id);
-    // material files of skills are kept too
-    for (const s of data.skills ?? []) for (const f of s.files ?? []) used.add(f.id);
+    // material files & screenshot hotspot images of skills are kept too
+    for (const s of data.skills ?? []) {
+      for (const f of s.files ?? []) used.add(f.id);
+      for (const h of s.uiHotspots ?? []) if (h.mediaId) used.add(h.mediaId);
+    }
     // attached PDFs / images of homework are kept too
     for (const h of data.homework ?? []) if (h.mediaId) used.add(h.mediaId);
     const keys = (await mediaKeys()).map(String);

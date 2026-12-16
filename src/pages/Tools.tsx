@@ -11,7 +11,6 @@ import { SoundsTool } from '../components/tools/SoundsTool';
 import { ToolsHub } from '../components/tools/ToolsHub';
 import { ToolsTopbar } from '../components/tools/ToolsTopbar';
 import { TOOL_ICONS } from '../components/tools/toolIcons';
-import { WorkPlanner } from '../components/tools/WorkPlanner';
 import { useAmbient } from '../lib/ambient';
 import { useT } from '../lib/i18n';
 import { useGoBack, useNavHistory } from '../lib/navHistory';
@@ -31,14 +30,10 @@ import {
   type ToolId,
   type ToolsRouteTab,
 } from '../lib/toolsCatalog';
-import { DAY, dayKey } from '../lib/util';
-import CalendarPage from './Calendar';
-import Todos from './Todos';
 
 const AlgoLabTool = lazy(() => import('../components/tools/AlgoLabTool').then((m) => ({ default: m.AlgoLabTool })));
 const CodePlaygroundTool = lazy(() => import('../components/tools/CodePlaygroundTool').then((m) => ({ default: m.CodePlaygroundTool })));
 const FocusRoomOverlay = lazy(() => import('../components/tools/FocusRoomOverlay').then((m) => ({ default: m.FocusRoomOverlay })));
-const GradeCalcTool = lazy(() => import('../components/tools/GradeCalcTool').then((m) => ({ default: m.GradeCalcTool })));
 const LogicSimTool = lazy(() => import('../components/tools/LogicSimTool').then((m) => ({ default: m.LogicSimTool })));
 const Models3DTool = lazy(() => import('../components/tools/Models3DTool').then((m) => ({ default: m.Models3DTool })));
 const NetLabTool = lazy(() => import('../components/tools/NetLabTool').then((m) => ({ default: m.NetLabTool })));
@@ -47,7 +42,6 @@ const TradingSimTool = lazy(() => import('../components/tools/TradingSimTool').t
 const PianoTool = lazy(() => import('../components/tools/PianoTool').then((m) => ({ default: m.PianoTool })));
 const VisualLibraryTool = lazy(() => import('../components/tools/VisualLibraryTool').then((m) => ({ default: m.VisualLibraryTool })));
 const WhiteboardTool = lazy(() => import('../components/tools/WhiteboardTool').then((m) => ({ default: m.WhiteboardTool })));
-const TimetableTool = lazy(() => import('../components/tools/TimetableTool').then((m) => ({ default: m.TimetableTool })));
 const PdfToolsTool = lazy(() => import('../components/tools/PdfToolsTool').then((m) => ({ default: m.PdfToolsTool })));
 const PhysicsLabTool = lazy(() => import('../components/tools/PhysicsLabTool').then((m) => ({ default: m.PhysicsLabTool })));
 const ChemistryLabTool = lazy(() => import('../components/tools/ChemistryLabTool').then((m) => ({ default: m.ChemistryLabTool })));
@@ -63,14 +57,6 @@ const RECENT_KEY = 'merkora.recentTools';
 type SubDef = { id: string; label: string };
 
 const STUDIO_SUBTABS: Partial<Record<ToolId, SubDef[]>> = {
-  todos: [
-    { id: 'todos', label: 'To-do-Liste' },
-    { id: 'plan', label: 'Arbeitsplanung' },
-  ],
-  exams: [
-    { id: 'exams', label: 'Prüfungen & Kalender' },
-    { id: 'timetable', label: 'Stundenplan' },
-  ],
   pomodoro: [
     { id: 'pomodoro', label: 'Pomodoro-Timer' },
     { id: 'breath', label: 'Atem-Reset' },
@@ -283,9 +269,31 @@ export default function Tools() {
   }, [tab, lang]);
 
   useEffect(() => {
-    if (params.get('tab') === 'homework') {
+    const rt = params.get('tab');
+    const rs = params.get('sub');
+    if (rt === 'homework') {
       const doc = params.get('doc');
       navigate(doc ? `/homework?doc=${encodeURIComponent(doc)}` : '/homework', { replace: true });
+      return;
+    }
+    if (rt === 'todos' || rt === 'plan') {
+      const q = new URLSearchParams(params);
+      q.set('tab', 'todos');
+      if (rt === 'plan' || rs === 'plan') q.set('sub', 'plan');
+      else q.delete('sub');
+      navigate(`/planner?${q.toString()}`, { replace: true });
+      return;
+    }
+    if (rt === 'timetable' || (rt === 'exams' && rs === 'timetable')) {
+      navigate('/planner?tab=week', { replace: true });
+      return;
+    }
+    if (rt === 'exams') {
+      navigate('/planner?tab=semester', { replace: true });
+      return;
+    }
+    if (rt === 'grades') {
+      navigate('/planner?tab=grades', { replace: true });
     }
   }, [params, navigate]);
 
@@ -364,23 +372,11 @@ export default function Tools() {
   };
 
   const now = Date.now();
-  const today = dayKey(now);
-  const openToday = (data.todos ?? []).filter((t) => !t.doneAt && t.due && t.due <= today).length;
-  const openAll = (data.todos ?? []).filter((t) => !t.doneAt).length;
-  const nextExamDays = (() => {
-    const upcoming = (data.exams ?? [])
-      .map((e) => Math.ceil((new Date(e.date + 'T00:00:00').getTime() - new Date(today + 'T00:00:00').getTime()) / DAY))
-      .filter((d) => d >= 0)
-      .sort((a, b) => a - b);
-    return upcoming.length ? upcoming[0] : null;
-  })();
   const soundCount = Object.keys(amb.playing).length;
 
   const badges: Partial<Record<ToolId, string>> = {
-    ...(openToday > 0 ? { todos: String(openToday) } : openAll > 0 ? { todos: String(openAll) } : {}),
     ...(pomo.running ? { pomodoro: fmtClock(remaining(pomo, now)) } : {}),
     ...(soundCount > 0 ? { sounds: amb.paused ? '⏸' : '●' } : {}),
-    ...(nextExamDays !== null ? { exams: nextExamDays === 0 ? 'Heute' : `${nextExamDays} T` } : {}),
   };
 
   const selectTool = (id: ToolsRouteTab, sub?: string) => {
@@ -423,12 +419,6 @@ export default function Tools() {
             onSelect={(id, sub) => selectTool(id, sub)}
           />
         )}
-
-        {tab === 'todos' && (activeSub === 'plan' ? <WorkPlanner /> : <Todos embedded />)}
-
-        {tab === 'exams' && (activeSub === 'timetable' ? <TimetableTool /> : <CalendarPage embedded />)}
-
-        {tab === 'grades' && <GradeCalcTool />}
 
         {tab === 'pomodoro' &&
           (activeSub === 'breath' ? (

@@ -2,9 +2,6 @@ import type { ToolWindowId } from './toolWindows';
 import type { UiLang } from './i18n';
 
 export type ToolId =
-  | 'todos'
-  | 'exams'
-  | 'grades'
   | 'pomodoro'
   | 'sounds'
   | 'notes'
@@ -21,7 +18,7 @@ export type ToolId =
 
 export type ToolsRouteTab = 'hub' | ToolId;
 
-export type ToolGroupId = 'plan' | 'focus' | 'stem' | 'creative';
+export type ToolGroupId = 'focus' | 'stem' | 'creative';
 
 export type ToolMeta = {
   id: ToolId;
@@ -45,39 +42,12 @@ export type ToolSubShortcut = {
 };
 
 export const TOOL_GROUPS: { id: ToolGroupId; label: string }[] = [
-  { id: 'plan', label: 'Planen' },
   { id: 'focus', label: 'Fokus' },
   { id: 'stem', label: 'MINT & Code' },
   { id: 'creative', label: 'Visuell & Kreativ' },
 ];
 
 export const TOOL_CATALOG: ToolMeta[] = [
-  {
-    id: 'todos',
-    group: 'plan',
-    label: 'Aufgaben & Tagesplan',
-    desc: 'To-do-Liste nach Fälligkeit & Priorität plus intelligente Wochen- und Tagesplanung.',
-    keywords: 'aufgaben liste check todo erledigen arbeitsplanung zeitplan woche tagesplan lernen',
-    subLabels: ['To-do-Liste', 'Arbeitsplanung'],
-    subIds: ['todos', 'plan'],
-    popupId: 'todos',
-  },
-  {
-    id: 'exams',
-    group: 'plan',
-    label: 'Prüfungen & Stundenplan',
-    desc: 'Klausurtermine, Countdowns und Wochen-Stundenplan mit Live-Countdown & .ics-Export.',
-    keywords: 'kalender klausur termin prüfung countdown stundenplan semester wochenplan vorlesung raum ics',
-    subLabels: ['Prüfungen', 'Stundenplan'],
-    subIds: ['exams', 'timetable'],
-  },
-  {
-    id: 'grades',
-    group: 'plan',
-    label: 'Notenrechner',
-    desc: 'Gymnasium-Pluspunkte, ECTS-Schnitt (CH/DE), Teilnoten & Zielrechner.',
-    keywords: 'noten schnitt ects pluspunkte gymnasium matura teilnoten durchschnitt prüfung zielnote',
-  },
   {
     id: 'pomodoro',
     group: 'focus',
@@ -196,18 +166,6 @@ export const TOOL_CATALOG: ToolMeta[] = [
 ];
 
 const TOOL_I18N: Record<ToolId, { en: [string, string, string[]?]; fr: [string, string, string[]?] }> = {
-  todos: {
-    en: ['Tasks & Day Planner', 'Organize to-dos by due date & priority plus weekly and daily study scheduling.', ['To-do List', 'Study Planner']],
-    fr: ['Tâches & Planning', 'Gérer vos tâches par échéance et priorité avec planning hebdomadaire.', ['Liste de tâches', 'Planification']],
-  },
-  exams: {
-    en: ['Exams & Timetable', 'Exam countdowns and weekly lecture timetable with .ics import & export.', ['Exams', 'Timetable']],
-    fr: ['Examens & Emploi du temps', 'Comptes à rebours d’examens et grille hebdomadaire avec export .ics.', ['Examens', 'Emploi du temps']],
-  },
-  grades: {
-    en: ['Grade Calculator', 'Weighted GPA/ECTS averages (CH/DE), subgrades & target calculator.'],
-    fr: ['Calculateur de notes', 'Moyennes pondérées, ECTS et calculateur d’objectif.'],
-  },
   pomodoro: {
     en: ['Focus & Pomodoro', 'Pomodoro focus rounds, automatic study time, 4-7-8 breathing reset & fullscreen room.', ['Pomodoro Timer', 'Breathing Reset', 'Deep Focus']],
     fr: ['Focus & Pomodoro', 'Sessions Pomodoro, respiration guidée et espace Deep Focus plein écran.', ['Minuteur Pomodoro', 'Respiration', 'Deep Focus']],
@@ -264,8 +222,6 @@ const TOOL_I18N: Record<ToolId, { en: [string, string, string[]?]; fr: [string, 
 
 /** Direct search shortcuts for key sub-modules so Strg+K jumps straight to the right sub-tab. */
 export const TOOL_SUB_SHORTCUTS: ToolSubShortcut[] = [
-  { id: 'plan', parentId: 'todos', sub: 'plan', title: 'Arbeitsplanung', desc: 'Tages- & Wochenplan im Aufgaben-Studio', keywords: 'arbeitsplanung wochenplan tagesplan schedule', route: '/tools?tab=todos&sub=plan' },
-  { id: 'timetable', parentId: 'exams', sub: 'timetable', title: 'Stundenplan', desc: 'Wochenraster & .ics-Export im Prüfungs-Studio', keywords: 'stundenplan vorlesung ics wochenplan', route: '/tools?tab=exams&sub=timetable' },
   { id: 'focus', parentId: 'pomodoro', title: 'Deep-Focus-Raum', desc: 'Vollbild-Fokusraum mit ruhigen Szenen', keywords: 'deep focus vollbild konzentration', route: '/tools?tab=focus' },
   { id: 'breath', parentId: 'pomodoro', sub: 'breath', title: 'Atem-Reset', desc: '4-7-8 & Box-Breathing im Fokus-Studio', keywords: 'atem reset breathing entspannen', route: '/tools?tab=pomodoro&sub=breath' },
   { id: 'piano', parentId: 'sounds', sub: 'piano', title: 'Klavier', desc: 'Studio-Klaviatur, Akkorde & Metronom', keywords: 'klavier piano akkorde tonleiter metronom', route: '/tools?tab=sounds&sub=piano' },
@@ -283,8 +239,6 @@ export const TOOL_SUB_SHORTCUTS: ToolSubShortcut[] = [
 ];
 
 export const LEGACY_TOOL_MAP: Record<string, { tab: ToolId; sub?: string; openFocus?: boolean }> = {
-  plan: { tab: 'todos', sub: 'plan' },
-  timetable: { tab: 'exams', sub: 'timetable' },
   breath: { tab: 'pomodoro', sub: 'breath' },
   focus: { tab: 'pomodoro', openFocus: true },
   piano: { tab: 'sounds', sub: 'piano' },

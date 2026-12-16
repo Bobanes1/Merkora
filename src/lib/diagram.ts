@@ -28,6 +28,15 @@ export type BalanceSide = { label: string; items?: string[]; weight?: number };
 export type BalanceState = { name: string; tilt: number; note?: string };
 export type ZoomLevel = { label: string; note?: string; icon?: string; scale?: string };
 export type IllustrationPart = { id: string; label: string; note?: string };
+export type WorkspaceArea = 'topbar' | 'left' | 'main' | 'right' | 'bottom' | 'status';
+export type WorkspaceRegion = {
+  id: string;
+  area: WorkspaceArea;
+  label: string;
+  note?: string;
+  items?: string[];
+  active?: boolean;
+};
 
 export type Diagram = DiagramBase & {
   /** Small symbol per box: box label → symbol name (see lib/diagramIcons.ts). */
@@ -63,6 +72,7 @@ type DiagramBase =
   | { type: 'wave'; title?: string; x?: string; y?: string; waves: WaveCurve[]; showLength?: boolean; showAmp?: boolean }
   | { type: 'balance'; title?: string; left: BalanceSide; right: BalanceSide; fulcrum?: string; states?: BalanceState[] }
   | { type: 'zoom'; title?: string; levels: ZoomLevel[] }
+  | { type: 'workspace'; title?: string; app?: string; regions: WorkspaceRegion[]; highlight?: string }
   | { type: 'illustration'; title?: string; width: number; height: number; svg: string; parts?: IllustrationPart[]; highlight?: string };
 
 export type PlotAxis = { label: string; min: number; max: number };
@@ -193,6 +203,8 @@ function boxLabels(d: DiagramBase): string[] {
       const sub = (b: DecisionBranch) => (typeof b === 'string' ? [b] : [b.question, b.yes, b.no]);
       return [d.question, ...sub(d.yes), ...sub(d.no)];
     }
+    case 'workspace':
+      return d.regions.map((rg) => rg.label);
     default:
       return [];
   }
@@ -234,6 +246,7 @@ const TYPE_ALIASES: Record<string, string> = {
   welle: 'wave', wellen: 'wave', schwingung: 'wave', schwingungen: 'wave', sinus: 'wave', frequenz: 'wave',
   waage: 'balance', gleichgewicht: 'balance', hebel: 'balance', abwaegung: 'balance', bilanz: 'balance',
   massstab: 'zoom', maßstab: 'zoom', lupe: 'zoom', skalierung: 'zoom', 'ebenen-zoom': 'zoom',
+  oberflaeche: 'workspace', oberfläche: 'workspace', ide: 'workspace', ui: 'workspace', fenster: 'workspace', layout: 'workspace',
   svg: 'illustration', skizze: 'illustration', zeichnung: 'illustration', bild: 'illustration', sketch: 'illustration',
 };
 
@@ -259,6 +272,8 @@ export function normalizeDiagram(raw: unknown): unknown {
     const hasStructuredData =
       Array.isArray(
         o.parts ??
+          o.regions ??
+          o.panels ??
           o.labels ??
           o.items ??
           o.layers ??
@@ -728,6 +743,63 @@ function parseBase(raw: unknown): DiagramBase | null {
       if (levels.length < 2) return null;
       return { type: 'zoom', title, levels };
     }
+    case 'workspace': {
+      const AREA_MAP: Record<string, WorkspaceArea> = {
+        topbar: 'topbar', top: 'topbar', menu: 'topbar', menubar: 'topbar', toolbar: 'topbar', oben: 'topbar',
+        left: 'left', sidebar: 'left', explorer: 'left', nav: 'left', links: 'left',
+        main: 'main', center: 'main', editor: 'main', canvas: 'main', viewport: 'main', mitte: 'main',
+        right: 'right', inspector: 'right', properties: 'right', details: 'right', rechts: 'right',
+        bottom: 'bottom', terminal: 'bottom', console: 'bottom', output: 'bottom', unten: 'bottom',
+        status: 'status', statusbar: 'status', footer: 'status',
+      };
+      const fallbackAreas: WorkspaceArea[] = ['left', 'main', 'right', 'bottom', 'topbar', 'status'];
+      const rawRegs = Array.isArray(r.regions ?? r.panels ?? r.areas) ? ((r.regions ?? r.panels ?? r.areas) as unknown[]) : [];
+      const regions: WorkspaceRegion[] = [];
+      const usedIds = new Set<string>();
+      rawRegs.forEach((rawReg, idx) => {
+        if (regions.length >= 6) return;
+        const o = (rawReg ?? {}) as Record<string, unknown>;
+        const label = typeof rawReg === 'string' ? str(rawReg, 36) : str(o.label ?? o.title ?? o.name, 36);
+        if (!label) return;
+        const rawArea = typeof rawReg === 'object' && rawReg ? String(o.area ?? o.pos ?? o.side ?? '').toLowerCase().trim() : '';
+        const area = AREA_MAP[rawArea] ?? fallbackAreas[idx % fallbackAreas.length];
+        const baseId =
+          (typeof rawReg === 'object' && rawReg ? str(o.id ?? o.part, 28) : '')
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]/g, '') ||
+          label
+            .toLowerCase()
+            .replace(/ä/g, 'ae')
+            .replace(/ö/g, 'oe')
+            .replace(/ü/g, 'ue')
+            .replace(/ß/g, 'ss')
+            .replace(/[^a-z0-9_-]/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 24) ||
+          `r${idx}`;
+        let id = baseId;
+        let suffix = 2;
+        while (usedIds.has(id)) id = `${baseId}-${suffix++}`;
+        usedIds.add(id);
+        const note = typeof rawReg === 'object' && rawReg ? str(o.note ?? o.desc ?? o.description, 180) || undefined : undefined;
+        const items = typeof rawReg === 'object' && rawReg ? list(o.items ?? o.lines ?? o.contents, 4).map((x) => x.slice(0, 42)) : [];
+        const active = typeof rawReg === 'object' && rawReg && o.active === true ? true : undefined;
+        regions.push({ id, area, label, ...(note ? { note } : {}), ...(items.length ? { items } : {}), ...(active ? { active } : {}) });
+      });
+      if (regions.length < 2) return null;
+      const app = str(r.app ?? r.program ?? r.software, 40) || undefined;
+      const hlRaw = str(r.highlight ?? r.focus, 36).toLowerCase();
+      const hlMatch = hlRaw
+        ? regions.find((rg) => rg.id === hlRaw || key(rg.label) === key(hlRaw) || rg.area === AREA_MAP[hlRaw])
+        : regions.find((rg) => rg.active);
+      return {
+        type: 'workspace',
+        title,
+        ...(app ? { app } : {}),
+        regions,
+        ...(hlMatch ? { highlight: hlMatch.id } : {}),
+      };
+    }
     case 'illustration': {
       const cleaned = sanitizeSvg(r.svg, r.width, r.height);
       if (!cleaned) return null;
@@ -1016,6 +1088,15 @@ export type Layout = {
     headersWrapped: string[][];
     rowsWrapped: string[][][];
     rowHeights: number[];
+  };
+  workspaceSlot?: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    app: string;
+    highlight?: string;
+    regions: (WorkspaceRegion & { rx: number; ry: number; rw: number; rh: number; tone: number })[];
   };
   fs: number;
 };
@@ -1365,6 +1446,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
   let barsSlot: Layout['barsSlot'];
   let pieSlot: Layout['pieSlot'];
   let tableSlot: Layout['tableSlot'];
+  let workspaceSlot: Layout['workspaceSlot'];
   let y = PAD;
   if (d.title) {
     const tl = wrap(d.title, W - 2 * PAD, 17);
@@ -2522,6 +2604,92 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
       }
     });
     y += cardH;
+  } else if (d.type === 'workspace') {
+    const winX = PAD;
+    const winY = y;
+    const winW = inner;
+    const titleBarH = 30;
+    const padIn = 10;
+    const gap = 8;
+    const hasTop = d.regions.some((r) => r.area === 'topbar');
+    const hasLeft = d.regions.some((r) => r.area === 'left');
+    const hasRight = d.regions.some((r) => r.area === 'right');
+    const hasBottom = d.regions.some((r) => r.area === 'bottom');
+    const hasStatus = d.regions.some((r) => r.area === 'status');
+    const topH = hasTop ? 36 : 0;
+    const statusH = hasStatus ? 26 : 0;
+    const bodyTotalH = 264;
+    const winH = titleBarH + padIn * 2 + topH + (hasTop ? gap : 0) + bodyTotalH + (hasStatus ? gap + statusH : 0);
+    const contentX = winX + padIn;
+    const contentW = winW - padIn * 2;
+    let curY = winY + titleBarH + padIn;
+    const topY = curY;
+    if (hasTop) curY += topH + gap;
+    const bodyY = curY;
+    const bottomH = hasBottom ? 78 : 0;
+    const middleH = bodyTotalH - (hasBottom ? bottomH + gap : 0);
+    const leftW = hasLeft ? Math.round(contentW * (hasRight ? 0.23 : 0.27)) : 0;
+    const rightW = hasRight ? Math.round(contentW * (hasLeft ? 0.24 : 0.28)) : 0;
+    const mainX = contentX + (hasLeft ? leftW + gap : 0);
+    const mainW = Math.max(120, contentW - (hasLeft ? leftW + gap : 0) - (hasRight ? rightW + gap : 0));
+    const bottomY = bodyY + middleH + gap;
+    const statusY = winY + winH - padIn - statusH;
+
+    const areaRect: Record<WorkspaceArea, { x: number; y: number; w: number; h: number }> = {
+      topbar: { x: contentX, y: topY, w: contentW, h: topH },
+      left: { x: contentX, y: bodyY, w: leftW || mainW, h: hasRight ? middleH : bodyTotalH },
+      main: { x: mainX, y: bodyY, w: mainW, h: middleH },
+      right: { x: contentX + contentW - rightW, y: bodyY, w: rightW || mainW, h: middleH },
+      bottom: {
+        x: hasLeft && !hasRight ? contentX + leftW + gap : contentX,
+        y: bottomY,
+        w: hasLeft && !hasRight ? contentW - leftW - gap : contentW,
+        h: bottomH,
+      },
+      status: { x: contentX, y: statusY, w: contentW, h: statusH },
+    };
+
+    const byArea = new Map<WorkspaceArea, WorkspaceRegion[]>();
+    d.regions.forEach((rg) => {
+      const listA = byArea.get(rg.area) ?? [];
+      listA.push(rg);
+      byArea.set(rg.area, listA);
+    });
+
+    const laid: (WorkspaceRegion & { rx: number; ry: number; rw: number; rh: number; tone: number })[] = [];
+    d.regions.forEach((rg, idx) => {
+      const box = areaRect[rg.area];
+      const siblings = byArea.get(rg.area) ?? [rg];
+      const posIdx = siblings.indexOf(rg);
+      const count = siblings.length;
+      let rx = box.x;
+      let ry = box.y;
+      let rw = box.w;
+      let rh = box.h;
+      if (count > 1) {
+        if (rg.area === 'topbar' || rg.area === 'bottom' || rg.area === 'status' || (rg.area === 'main' && rw > 220)) {
+          const eachW = (rw - (count - 1) * gap) / count;
+          rx = rx + posIdx * (eachW + gap);
+          rw = eachW;
+        } else {
+          const eachH = (rh - (count - 1) * gap) / count;
+          ry = ry + posIdx * (eachH + gap);
+          rh = eachH;
+        }
+      }
+      laid.push({ ...rg, rx, ry, rw, rh, tone: hueOf(idx) });
+    });
+
+    workspaceSlot = {
+      x: winX,
+      y: winY,
+      w: winW,
+      h: winH,
+      app: d.app || d.title || 'Arbeitsbereich',
+      ...(d.highlight ? { highlight: d.highlight } : {}),
+      regions: laid,
+    };
+    y += winH + 4;
   } else if (d.type === 'illustration') {
     const scaledH = Math.round(((W - 2 * PAD) * d.height) / d.width);
     rawSvg = { svg: d.svg, width: d.width, height: d.height, y, ...(d.highlight ? { highlight: d.highlight } : {}) };
@@ -2547,6 +2715,7 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     ...(barsSlot ? { barsSlot } : {}),
     ...(pieSlot ? { pieSlot } : {}),
     ...(tableSlot ? { tableSlot } : {}),
+    ...(workspaceSlot ? { workspaceSlot } : {}),
     fs: NF,
   };
 }
@@ -2658,6 +2827,7 @@ function quizBoxes(L: Layout): number[] {
 
 /** The labels of a graphic one can be asked about, in drawing order. */
 export function diagramLabels(d: Diagram): string[] {
+  if (d.type === 'workspace') return d.regions.map((r) => r.label);
   const L = layoutDiagram(d);
   return quizBoxes(L).map((i) => boxText(L.boxes[i]));
 }
@@ -2675,6 +2845,7 @@ function isStepBox(b: Box, bi: number, d: Diagram): boolean {
 
 /** How many text boxes a graphic has (the steps when it is built up). */
 export function diagramBoxCount(d: Diagram): number {
+  if (d.type === 'workspace') return d.regions.length;
   return layoutDiagram(d).boxes.filter((b, bi) => isStepBox(b, bi, d)).length;
 }
 
@@ -3355,6 +3526,57 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
       }
     }
   }
+  if (L.workspaceSlot) {
+    const ws = L.workspaceSlot;
+    const tBase = tn(1);
+    const fk = (view?.focus ?? ws.highlight ?? '').toLowerCase();
+    const hasFocus = !!fk && ws.regions.some((rg) => rg.id.toLowerCase() === fk);
+    out.push(`<g class="dg-workspace">`);
+    // Desktop window shell
+    out.push(`<rect x="${r1(ws.x)}" y="${r1(ws.y)}" width="${r1(ws.w)}" height="${r1(ws.h)}" rx="14" fill="${tBase.soft}" stroke="${tBase.stroke}" stroke-opacity="0.55" stroke-width="1.4" filter="url(#${id}-s)"/>`);
+    // Titlebar
+    out.push(`<rect x="${r1(ws.x)}" y="${r1(ws.y)}" width="${r1(ws.w)}" height="30" rx="14" fill="${tBase.node}" fill-opacity="0.85"/>`);
+    out.push(`<rect x="${r1(ws.x)}" y="${r1(ws.y + 18)}" width="${r1(ws.w)}" height="12" fill="${tBase.node}" fill-opacity="0.85"/>`);
+    out.push(`<line x1="${r1(ws.x)}" y1="${r1(ws.y + 30)}" x2="${r1(ws.x + ws.w)}" y2="${r1(ws.y + 30)}" stroke="${tBase.stroke}" stroke-opacity="0.32" stroke-width="1"/>`);
+    ['#ef4444', '#f59e0b', '#10b981'].forEach((c, idx) => {
+      out.push(`<circle cx="${r1(ws.x + 16 + idx * 14)}" cy="${r1(ws.y + 15)}" r="4.2" fill="${c}" fill-opacity="0.88"/>`);
+    });
+    out.push(`<text x="${r1(ws.x + ws.w / 2)}" y="${r1(ws.y + 15)}" font-size="12" font-weight="700" fill="${p.text}" text-anchor="middle" dominant-baseline="central">${esc(ws.app)}</text>`);
+    // Interactive regions
+    ws.regions.forEach((rg, rIdx) => {
+      const t = tn(rg.tone);
+      const isFocused = !!fk && rg.id.toLowerCase() === fk;
+      const cls = ['dg-part', 'dg-ws-region', isFocused ? 'ps-focus focus' : hasFocus ? 'ps-dim' : ''].filter(Boolean).join(' ');
+      const animAttr = anim ? ` style="animation-delay:${dly(0.08, rIdx, 0.08, 0.7)}s"` : '';
+      const compactBar = rg.rh <= 40;
+      const fill = isFocused ? t.node : t.soft;
+      const strokeW = isFocused ? 2.4 : 1.3;
+      const strokeOp = isFocused ? 1 : 0.65;
+      out.push(`<g class="${cls}"${animAttr} data-part="${esc(rg.id)}" tabindex="0" role="button" aria-label="${esc(rg.label)}">`);
+      out.push(`<rect x="${r1(rg.rx)}" y="${r1(rg.ry)}" width="${r1(rg.rw)}" height="${r1(rg.rh)}" rx="9" fill="${fill}" stroke="${isFocused ? t.accent : t.stroke}" stroke-opacity="${strokeOp}" stroke-width="${strokeW}"/>`);
+      if (compactBar) {
+        const pillText = rg.items?.length ? `${rg.label}: ${rg.items[0]}` : rg.label;
+        const maxCh = Math.max(10, Math.floor((rg.rw - 20) / 6.5));
+        const shown = pillText.length > maxCh ? pillText.slice(0, maxCh - 1) + '…' : pillText;
+        out.push(`<text x="${r1(rg.rx + 10)}" y="${r1(rg.ry + rg.rh / 2)}" font-size="11.5" font-weight="700" fill="${isFocused ? t.accent : p.text}" dominant-baseline="central">${esc(shown)}</text>`);
+      } else {
+        const headMaxCh = Math.max(8, Math.floor((rg.rw - 18) / 7.2));
+        const headLabel = rg.label.length > headMaxCh ? rg.label.slice(0, headMaxCh - 1) + '…' : rg.label;
+        out.push(`<rect x="${r1(rg.rx + 6)}" y="${r1(rg.ry + 6)}" width="${r1(Math.max(24, rg.rw - 12))}" height="21" rx="6" fill="${isFocused ? t.accent : t.node}"/>`);
+        out.push(`<text x="${r1(rg.rx + 13)}" y="${r1(rg.ry + 16.5)}" font-size="11.5" font-weight="700" fill="${isFocused ? p.onAccent : p.text}" dominant-baseline="central">${esc(headLabel)}</text>`);
+        const maxLines = Math.max(1, Math.floor((rg.rh - 38) / 16));
+        const items = (rg.items ?? []).slice(0, maxLines);
+        const lineMaxCh = Math.max(8, Math.floor((rg.rw - 20) / 6.4));
+        items.forEach((line, li) => {
+          const ly = rg.ry + 39 + li * 16;
+          const txt = line.length > lineMaxCh ? line.slice(0, lineMaxCh - 1) + '…' : line;
+          out.push(`<text x="${r1(rg.rx + 10)}" y="${r1(ly)}" font-size="11" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}">${esc(txt)}</text>`);
+        });
+      }
+      out.push(`</g>`);
+    });
+    out.push(`</g>`);
+  }
   if (L.rawSvg) {
     const scale = (L.width - 2 * PAD) / L.rawSvg.width;
     const themed = L.rawSvg.svg
@@ -3733,6 +3955,7 @@ export const DIAGRAM_KINDS: { id: Diagram['type']; label: string }[] = [
   { id: 'wave', label: 'Schwingung / Welle (live)' },
   { id: 'balance', label: 'Waage / Abwägung' },
   { id: 'zoom', label: 'Zoom-Stufen (Makro → Mikro)' },
+  { id: 'workspace', label: 'Software-Oberfläche (Arbeitsbereich)' },
   { id: 'flow', label: 'Bild-Ablauf (Schritte)' },
   { id: 'compare', label: 'Bild-Vergleich (Gegenüberstellung)' },
   { id: 'table', label: 'Tabelle (Spalten & Zeilen)' },

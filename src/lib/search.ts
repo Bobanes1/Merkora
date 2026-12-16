@@ -1,3 +1,4 @@
+import { collectSkillReferences, type Skill } from './skills';
 import { TOOL_CATALOG, TOOL_GROUPS, TOOL_SUB_SHORTCUTS } from './toolsCatalog';
 import { quickLinkSubtitle, type QuickLinkKind } from './quickLinks';
 
@@ -13,7 +14,14 @@ type SDeck = {
   cards: { id: string; front: string; back: string; hint?: string; tags?: string[] }[];
   files?: { id: string; name: string }[];
 };
-type SSkill = { id: string; title: string; topic: string; mini?: boolean };
+type SSkill = {
+  id: string;
+  title: string;
+  topic: string;
+  mini?: boolean;
+  stages?: Skill['stages'];
+  uiHotspots?: Skill['uiHotspots'];
+};
 type SExam = { id: string; title: string; date: string; note?: string };
 type STodo = { id: string; text: string; due?: string; doneAt?: number };
 type SHw = { id: string; title: string; notes?: string; courseId?: string; dueDate?: string; status: string };
@@ -37,6 +45,10 @@ const GROUP_NAME = Object.fromEntries(TOOL_GROUPS.map((g) => [g.id, g.label]));
 const PARENT_GROUP = Object.fromEntries(TOOL_CATALOG.map((t) => [t.id, t.group]));
 
 export const SEARCHABLE_TOOLS: SearchToolItem[] = [
+  { id: 'planner', title: 'Planer · Woche & Stundenplan', sub: 'Planer', keywords: 'planer woche stundenplan lernblock timeblocking vorlesung ics', route: '/planner?tab=week' },
+  { id: 'planner-semester', title: 'Planer · Semester & Prüfungen', sub: 'Planer', keywords: 'semester ects module prüfungen klausur kalender termin', route: '/planner?tab=semester' },
+  { id: 'planner-todos', title: 'Planer · Aufgaben & Abgaben', sub: 'Planer', keywords: 'aufgaben todos arbeitsplanung abgaben hausaufgaben', route: '/planner?tab=todos' },
+  { id: 'planner-grades', title: 'Planer · Noten & Prognose', sub: 'Planer', keywords: 'noten notenrechner ects schnitt pluspunkte was wäre wenn simulator', route: '/planner?tab=grades' },
   ...TOOL_CATALOG.map((t) => ({
     id: t.id,
     title: t.label,
@@ -60,6 +72,7 @@ export type SearchHit =
   | { kind: 'homework'; id: string; title: string; sub: string; courseId?: string }
   | { kind: 'note'; id: string; courseId: string; title: string; sub: string; snippet: string; term: string }
   | { kind: 'skill'; id: string; title: string; sub: string }
+  | { kind: 'shortcut'; id: string; skillId: string; title: string; value: string; refKind: 'shortcut' | 'command' | 'panel'; sub: string }
   | { kind: 'exam'; id: string; title: string; sub: string }
   | { kind: 'todo'; id: string; title: string; sub: string }
   | { kind: 'setting'; id: string; title: string; sub: string; route: string }
@@ -162,6 +175,26 @@ export function searchAll(
     .filter((s) => all(`${s.title} ${s.topic}`))
     .slice(0, max.other)
     .map((s) => ({ kind: 'skill', id: s.id, title: s.title, sub: s.mini ? 'Mini-Skill' : 'Skill' }));
+  const shortcuts: SearchHit[] = [];
+  for (const s of data.skills ?? []) {
+    if (!s.stages?.length && !s.uiHotspots?.length) continue;
+    const refs = collectSkillReferences(s as Skill);
+    for (let rIdx = 0; rIdx < refs.length; rIdx++) {
+      const r = refs[rIdx];
+      if (!all(`${r.label} ${r.value} ${r.macValue ?? ''} ${r.note ?? ''} ${s.title} ${r.lessonTitle}`)) continue;
+      shortcuts.push({
+        kind: 'shortcut',
+        id: `${s.id}::${r.kind}::${rIdx}`,
+        skillId: s.id,
+        title: r.label,
+        value: r.value,
+        refKind: r.kind,
+        sub: `${s.title} · ${r.lessonTitle}`,
+      });
+      if (shortcuts.length >= max.other) break;
+    }
+    if (shortcuts.length >= max.other) break;
+  }
   const exams: SearchHit[] = (data.exams ?? [])
     .filter((e) => all(`${e.title} ${e.note ?? ''} ${e.date}`))
     .slice(0, max.other)
@@ -192,5 +225,5 @@ export function searchAll(
       cards.push({ hit: { kind: 'card', id: c.id, deckId: d.id, title: f, sub: d.name, snippet: snippetAround(snippetSrc, term), term }, rank, i: i++ });
     }
   cards.sort((a, b) => a.rank - b.rank || a.i - b.i);
-  return [...courses, ...decks, ...links, ...notes, ...homework, ...skills, ...exams, ...todos, ...tools, ...settingsHits, ...files, ...cards.slice(0, max.cards).map((x) => x.hit)];
+  return [...courses, ...decks, ...links, ...notes, ...homework, ...skills, ...shortcuts, ...exams, ...todos, ...tools, ...settingsHits, ...files, ...cards.slice(0, max.cards).map((x) => x.hit)];
 }

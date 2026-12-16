@@ -4273,33 +4273,18 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const uniqueIds = new Set(TC.TOOL_CATALOG.map((t) => t.id));
   const validGroups = new Set(TC.TOOL_GROUPS.map((g) => g.id));
   ok(
-    TC.TOOL_CATALOG.length === 16 &&
-      uniqueIds.size === 16 &&
+    TC.TOOL_CATALOG.length === 13 &&
+      uniqueIds.size === 13 &&
       !uniqueIds.has('homework' as never) &&
       !uniqueIds.has('rsvp' as never) &&
       !uniqueIds.has('algo' as never) &&
-      uniqueIds.has('todos') &&
-      uniqueIds.has('exams') &&
-      uniqueIds.has('grades') &&
-      uniqueIds.has('pomodoro') &&
-      uniqueIds.has('sounds') &&
-      uniqueIds.has('notes') &&
-      uniqueIds.has('calc') &&
-      uniqueIds.has('code') &&
-      uniqueIds.has('network') &&
-      uniqueIds.has('science') &&
-      uniqueIds.has('trading') &&
-      uniqueIds.has('whiteboard') &&
-      uniqueIds.has('models3d') &&
-      uniqueIds.has('cases') &&
-      uniqueIds.has('languages') &&
-      uniqueIds.has('timeline') &&
+      !uniqueIds.has('todos' as never) &&
+      !uniqueIds.has('exams' as never) &&
+      !uniqueIds.has('grades' as never) &&
       TC.TOOL_CATALOG.every((t) => validGroups.has(t.group) && t.label.trim().length > 0 && t.desc.trim().length > 0),
-    'Tools-Katalog: alle 16 gebündelten Studios eindeutig mit gültiger Kategorie, Titel & Beschreibung',
+    'Tools-Katalog: alle 13 verbleibenden Studios eindeutig mit gültiger Kategorie, Titel & Beschreibung',
   );
   const rPeriodic = TC.resolveToolRoute('periodic');
-  const rPlan = TC.resolveToolRoute('plan');
-  const rTimetable = TC.resolveToolRoute('timetable');
   const rBreath = TC.resolveToolRoute('breath');
   const rFocus = TC.resolveToolRoute('focus');
   const rAlgo = TC.resolveToolRoute('algo');
@@ -4311,16 +4296,15 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   ok(
     TC.resolveToolTab(null) === 'hub' &&
       TC.resolveToolTab('unknown') === 'hub' &&
+      TC.resolveToolTab('todos') === 'hub' &&
+      TC.resolveToolTab('plan') === 'hub' &&
+      TC.resolveToolTab('timetable') === 'hub' &&
       TC.resolveToolTab('java') === 'code' &&
       TC.resolveToolTab('algo') === 'calc' &&
       TC.resolveToolTab('homework') === 'hub' &&
       TC.resolveToolTab('trading') === 'trading' &&
       rPeriodic.tab === 'science' &&
       rPeriodic.sub === 'periodic' &&
-      rPlan.tab === 'todos' &&
-      rPlan.sub === 'plan' &&
-      rTimetable.tab === 'exams' &&
-      rTimetable.sub === 'timetable' &&
       rBreath.tab === 'pomodoro' &&
       rBreath.sub === 'breath' &&
       rFocus.tab === 'pomodoro' &&
@@ -4337,7 +4321,7 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       rVis.sub === 'visuals' &&
       rMis.tab === 'cases' &&
       rMis.sub === 'missions',
-    'Tools-Routing: Standard ist hub & alle Legacy-IDs (periodic, plan, timetable, breath, focus, algo, linux, logic, diagrams, visuals, missions) landen exakt im Ziel-Studio',
+    'Tools-Routing: Standard ist hub, Planer-IDs sind ausgegliedert & alle Studio-Legacy-IDs landen exakt im Ziel-Studio',
   );
   const logiHits = TC.filterTools('logisim', 'all');
   const algoHits = TC.filterTools('dijkstra', 'all');
@@ -4354,9 +4338,9 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       stemHits.every((t) => t.group === 'stem'),
     'Tools-Filter: Suche nach Keywords (logisim -> network, dijkstra -> calc) und Kategorie-Filter (stem = 5) arbeiten exakt',
   );
-  const rec = TC.pushRecentTool(['code', 'todos', 'pomodoro', 'notes'], 'todos', 4);
+  const rec = TC.pushRecentTool(['code', 'calc', 'pomodoro', 'notes'], 'calc', 4);
   ok(
-    rec.join(',') === 'todos,code,pomodoro,notes' && TC.pushRecentTool(rec, 'logic', 4).join(',') === 'logic,todos,code,pomodoro',
+    rec.join(',') === 'calc,code,pomodoro,notes' && TC.pushRecentTool(rec, 'trading', 4).join(',') === 'trading,calc,code,pomodoro',
     'Tools-Verlauf: pushRecentTool dedupliziert und hält Reihenfolge + Limit ein',
   );
 
@@ -4670,7 +4654,7 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     'Strg+K findet offene Hausaufgaben (inkl. Notizen) und filtert erledigte heraus',
   );
   ok(
-    SR2.searchAll(searchCheckData, 'Notenrechner').some((h) => h.kind === 'tool' && h.id === 'grades') &&
+    SR2.searchAll(searchCheckData, 'Notenrechner').some((h) => h.kind === 'tool' && h.id === 'planner-grades' && h.route === '/planner?tab=grades') &&
       SR2.searchAll(searchCheckData, 'Whiteboard').some((h) => h.kind === 'tool' && h.id === 'whiteboard') &&
       SR2.searchAll(searchCheckData, 'Logik-Labor').some((h) => h.kind === 'tool' && h.id === 'logic' && h.route === '/tools?tab=network&sub=logic') &&
       SR2.searchAll(searchCheckData, 'Algo-Labor').some((h) => h.kind === 'tool' && h.id === 'algo' && h.route === '/tools?tab=calc&sub=algo') &&
@@ -4942,8 +4926,8 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const fullStarters = SS.STARTER_SKILLS.filter((x) => !x.mini);
   const miniStarters = SS.STARTER_SKILLS.filter((x) => x.mini);
   const starterIssues: string[] = [];
-  if (fullStarters.length !== 10 || miniStarters.length !== 5) {
-    starterIssues.push(`Erwartet 10+5 Starter, gefunden ${fullStarters.length}+${miniStarters.length}`);
+  if (fullStarters.length !== 12 || miniStarters.length !== 5) {
+    starterIssues.push(`Erwartet 12+5 Starter, gefunden ${fullStarters.length}+${miniStarters.length}`);
   }
   const validateTaskSet = (label: string, set: PR2.PracticeSet, isTest: boolean, isMini: boolean) => {
     const tasks = PR2.taskList(set);
@@ -5043,7 +5027,7 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   }
   ok(
     starterIssues.length === 0,
-    'StarterSkills: alle 10 Voll-Starter (inkl. 3 Sprachen) + 5 Mini-Starter komplett offline, ohne Spoiler und strukturell valide' +
+    'StarterSkills: alle 12 Voll-Starter (inkl. 3 Sprachen & 2 Software) + 5 Mini-Starter komplett offline, ohne Spoiler und strukturell valide' +
       (starterIssues.length ? ` (${starterIssues.slice(0, 3).join('; ')})` : ''),
   );
 
@@ -5725,7 +5709,7 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     ok(
       clamped.x === 0 && clamped.h === 0.5 &&
         px[0] === 255 && px[4] === 18 &&
-        minTools.length === 4 &&
+        minTools.length === 3 &&
         langTools.some((x) => x.id === 'languages') &&
         !FP.isToolVisible('network', 'languages') &&
         keysDe.length === keysEn.length && keysDe.length === keysFr.length &&
@@ -8287,10 +8271,10 @@ console.log('Farbwelten, Personalisierung, Verlauf & Mehrsprachigkeit');
   const TC = await import('../src/lib/toolsCatalog');
   const SY = await import('../src/lib/sync');
   const pHits = TC.filterSubShortcuts('Periodensystem');
-  const sHits = TC.filterSubShortcuts('Stundenplan');
+  const sHits = TC.filterSubShortcuts('Linux-Terminal');
   ok(
     pHits.some((h) => h.parentId === 'science' && h.sub === 'periodic') &&
-      sHits.some((h) => h.parentId === 'exams' && h.sub === 'timetable') &&
+      sHits.some((h) => h.parentId === 'code' && h.sub === 'linux') &&
       TC.filterSubShortcuts('').length === 0,
     'toolsCatalog: filterSubShortcuts findet Untermodule direkt & liefert [] bei leerer Suche',
   );
@@ -8544,6 +8528,544 @@ console.log('Farbwelten, Personalisierung, Verlauf & Mehrsprachigkeit');
       finished.busyId === null &&
       finished.progress === null,
     'LocalAiStore: Download-Fortschritt bleibt bei Navigation/Reload aktiv und endet sauber nach Abschluss',
+  );
+
+  // Unified Weekly & Semester Planner engine, Dashboard weekPlan widget & Sync merge
+  const PL = await import('../src/lib/planner');
+  const SY_PL = await import('../src/lib/sync');
+  const GR_PL = await import('../src/lib/grades');
+  const wDates = PL.weekDates('2026-12-16'); // Wednesday
+  const nextWeekMon = PL.shiftWeekYmd(wDates[0], 1);
+  ok(
+    wDates.length === 7 &&
+      wDates[0] === '2026-12-14' &&
+      wDates[2] === '2026-12-16' &&
+      wDates[6] === '2026-12-20' &&
+      nextWeekMon === '2026-12-21',
+    'Planner: weekDates & shiftWeekYmd berechnen lokale Mo–So-Woche stabil',
+  );
+
+  const ttSlots = [
+    { id: 'tt1', day: 2 as const, startMin: 10 * 60, endMin: 12 * 60, title: 'Vorlesung', kind: 'lecture' as const, updatedAt: 1 },
+  ];
+  const exBlocks = [
+    { id: 'sb0', date: '2026-12-16', startMin: 14 * 60, endMin: 15 * 60, title: 'Übung', kind: 'custom' as const, updatedAt: 1 },
+  ];
+  const free = PL.findFreeSlots(2, '2026-12-16', ttSlots, exBlocks);
+  ok(
+    free.length >= 3 &&
+      free[0].startMin === 8 * 60 &&
+      free[0].endMin === 9 * 60 + 45 &&
+      free.some((g) => g.startMin === 12 * 60 + 15 && g.endMin === 13 * 60 + 45) &&
+      free.every((g) => g.endMin - g.startMin >= 30),
+    'Planner: findFreeSlots respektiert Stundenplan, Blöcke und 15-Min.-Puffer ohne Überschneidung',
+  );
+
+  const testNow = new Date(2026, 11, 16, 8, 0, 0, 0).getTime();
+  const sampleCourses = [
+    { id: 'c1', workspaceId: 'w1', name: 'Analysis I', slug: 'analysis-i', ects: 9, semester: 'HS 2026', moduleStatus: 'active' as const },
+    { id: 'c2', workspaceId: 'w1', name: 'Statistik', slug: 'statistik', ects: 6, semester: 'HS 2026', moduleStatus: 'passed' as const },
+  ];
+  const sampleDecks = [
+    {
+      id: 'd1',
+      courseId: 'c1',
+      name: 'Integrale',
+      createdAt: 1,
+      cards: [{ id: 'k1', front: 'f', back: 'b', createdAt: 1, srs: { reps: 1, interval: 1, ease: 2.5, due: testNow - 1000, last: testNow - 10000, lapses: 0 } }],
+      chat: [],
+    },
+  ];
+  const sampleExams = [
+    { id: 'ex1', title: 'Analysis Klausur', date: '2026-12-22', deckIds: ['d1'], courseIds: ['c1'], grade: 5.5, createdAt: 1 },
+  ];
+  const autoBlocks = PL.autoScheduleWeek(
+    {
+      courses: sampleCourses,
+      decks: sampleDecks as any,
+      skills: [],
+      exams: sampleExams,
+      todos: [{ id: 'td1', text: 'Blatt 5 abgeben', createdAt: 1, due: '2026-12-18', priority: 'high' }],
+      timetable: ttSlots,
+      studyBlocks: exBlocks,
+      settings: { newPerDay: 20 } as any,
+    },
+    [],
+    '2026-12-16',
+    { now: testNow, maxBlocksPerDay: 2, blockMinutes: 45 },
+  );
+  const wedBlocks = autoBlocks.filter((b) => b.date === '2026-12-16');
+  const overlapHit = wedBlocks.some((b) => (b.startMin < 12 * 60 && b.endMin > 10 * 60) || (b.startMin < 15 * 60 && b.endMin > 14 * 60));
+  ok(
+    autoBlocks.length > 0 && !overlapHit && autoBlocks[0].kind === 'exam',
+    'Planner: autoScheduleWeek priorisiert anstehende Prüfung ohne Kollision mit Stundenplan/Bestandsblöcken',
+  );
+
+  const nxtEv = PL.nextPlannerEvent(
+    {
+      timetable: ttSlots,
+      studyBlocks: [{ id: 'sb_now', date: '2026-12-16', startMin: 8 * 60 + 30, endMin: 9 * 60 + 15, title: 'Morgensprint', kind: 'deck', updatedAt: 1 }],
+      courses: sampleCourses,
+    },
+    new Date(2026, 11, 16, 8, 10, 0, 0).getTime(),
+  );
+  ok(nxtEv !== null && nxtEv.kind === 'block' && nxtEv.title === 'Morgensprint' && !nxtEv.activeNow, 'Planner: nextPlannerEvent wählt zeitlich nächstes Ereignis');
+
+  const syncedGrades1 = PL.syncCoursesToGradeItems(sampleCourses, sampleExams, [
+    { id: 'g2', name: 'Statistik', grade: 5.25, weight: 6, semester: 'HS 2026', courseId: 'c2' },
+  ]);
+  const syncedGrades2 = PL.syncCoursesToGradeItems(sampleCourses, sampleExams, syncedGrades1);
+  ok(
+    syncedGrades1.length === 2 &&
+      syncedGrades2.length === 2 &&
+      syncedGrades1.find((x) => x.courseId === 'c1')?.weight === 9 &&
+      syncedGrades1.find((x) => x.courseId === 'c2')?.grade === 5.25,
+    'Planner: syncCoursesToGradeItems übernimmt ECTS/Kurse idempotent ohne bestehende Noten zu überschreiben',
+  );
+
+  const semSum = PL.summarizeSemester(sampleCourses, sampleExams, { ...GR_PL.DEFAULT_STORED_GRADES, items: syncedGrades1 }, 'HS 2026');
+  ok(
+    semSum.ectsTotal === 15 && semSum.ectsPassed === 6 && semSum.ectsActive === 9 && semSum.semesters.includes('HS 2026'),
+    'Planner: summarizeSemester berechnet ECTS-Bilanz & Semesterliste exakt',
+  );
+
+  const metaUni = GR_PL.resolveGradeMeta('ch-uni');
+  const simRes = PL.simulateWhatIfAverage(
+    [
+      { id: 'g1', name: 'A', grade: 5.0, weight: 5 },
+      { id: 'g2', name: 'B', grade: null, weight: 5 },
+    ],
+    { g2: 6.0 },
+    metaUni,
+    'exact',
+  );
+  ok(
+    simRes.currentAvg === 5.0 && simRes.simulatedAvg === 5.5 && simRes.delta === 0.5 && simRes.countSimulated === 1,
+    'Planner: simulateWhatIfAverage simuliert unbenotete Module korrekt ohne Echtnoten zu ändern',
+  );
+
+  const mergedSync = SY_PL.mergeData(
+    {
+      version: 2,
+      workspaces: [],
+      courses: [{ id: 'c1', workspaceId: 'w1', name: 'A', slug: 'a' }],
+      decks: [],
+      reviews: [],
+      settings: {} as any,
+      game: { xpByDay: {}, minutesByDay: {} } as any,
+      jobs: [],
+      exams: [],
+      studyBlocks: [{ id: 'sb1', date: '2026-12-16', startMin: 540, endMin: 585, title: 'Alt', kind: 'deck', updatedAt: 10 }],
+    },
+    {
+      version: 2,
+      workspaces: [],
+      courses: [{ id: 'c1', workspaceId: 'w1', name: 'A', slug: 'a', ects: 6, semester: 'HS 2026', moduleStatus: 'passed' }],
+      decks: [],
+      reviews: [],
+      settings: {} as any,
+      game: { xpByDay: {}, minutesByDay: {} } as any,
+      jobs: [],
+      exams: [],
+      studyBlocks: [
+        { id: 'sb1', date: '2026-12-16', startMin: 600, endMin: 645, title: 'Neu', kind: 'deck', updatedAt: 20 },
+        { id: 'sb2', date: '2026-12-17', startMin: 540, endMin: 585, title: 'Skill', kind: 'skill', updatedAt: 20 },
+      ],
+    },
+  );
+  ok(
+    mergedSync.courses[0].ects === 6 &&
+      mergedSync.courses[0].semester === 'HS 2026' &&
+      mergedSync.courses[0].moduleStatus === 'passed' &&
+      (mergedSync.studyBlocks?.length ?? 0) === 2 &&
+      mergedSync.studyBlocks?.find((b) => b.id === 'sb1')?.title === 'Neu' &&
+      HL.DEFAULT_HOME_ORDER.includes('weekPlan') &&
+      HL.homeWidgetCopy('weekPlan', 'en').label.length > 0 &&
+      HL.homeWidgetCopy('weekPlan', 'fr').label.length > 0,
+    'Sync & HomeLayout: Course-Metadaten, studyBlocks-Merge & Dashboard-Widget weekPlan (DE/EN/FR) integriert',
+  );
+
+  // Skill explanation-to-task coverage: unexplained commands & premature interleaving prevented
+  const TC_EX = await import('../src/lib/taskCheck');
+  const LT_EX = await import('../src/lib/lessonTimeline');
+  const SK_EX = await import('../src/lib/skills');
+  const PR_EX = await import('../src/lib/practice');
+
+  const partialBite0 = { title: 'Koordinaten', text: 'Jeder Punkt hat x und y. scene.fillRectangle(x, y, breite, hoehe) zeichnet ein Rechteck.' };
+  const partialBite1 = { title: 'Kanten', text: 'Die rechte Kante liegt bei x + breite.' };
+  const orderIipTask = {
+    type: 'order' as const,
+    afterBite: 1,
+    prompt: 'Bringe die Schritte für ein erstes Bild in die richtige Reihenfolge.',
+    items: [
+      'Fenster mit Studio.open(400, 300) öffnen',
+      'Farbe mit setColor(255, 0, 0) einstellen',
+      'Rechteck mit fillRectangle(40, 40, 120, 80) zeichnen',
+      'Werkzeugkasten mit import iip.* holen',
+    ],
+    hints: [],
+  };
+
+  const syms = TC_EX.extractTaskCodeSymbols(orderIipTask as any);
+  const partialSet = PR_EX.parsePractice(
+    {
+      kind: 'java',
+      topic: 'IIP Grundlagen',
+      bites: [partialBite0, partialBite1, { title: 'Praxis', text: 'Danach testest du die Ausgabe.' }],
+      example: { problem: 'Bsp', steps: ['x und y einsetzen'], answer: 'ok' },
+      problems: [
+        orderIipTask,
+        { type: 'calc', problem: 'Wo liegt die rechte Kante?', answer: { type: 'text', value: 'x + breite' }, hints: [], steps: [] },
+        { type: 'calc', problem: 'Was zählt nach rechts?', answer: { type: 'text', value: 'x' }, hints: [], steps: [] },
+      ],
+    },
+    'iip-partial',
+    Date.now(),
+  )!;
+  const flagMissing = TC_EX.unexplainedTaskTerms(orderIipTask as any, partialSet);
+  ok(
+    syms.includes('import iip.*') &&
+      syms.includes('Studio.open') &&
+      syms.includes('setColor') &&
+      syms.some((s) => s.toLowerCase() === 'fillrectangle') &&
+      flagMissing !== null &&
+      flagMissing.includes('Studio.open') &&
+      flagMissing.includes('setColor') &&
+      flagMissing.includes('import iip.*') &&
+      !flagMissing.toLowerCase().includes('fillrectangle'),
+    'taskCheck: unexplainedTaskTerms meldet exakt Studio.open, setColor & import iip.*, aber nicht das bereits erklärte fillRectangle',
+  );
+
+  // When later bites DO explain them, premature afterBite: 1 is still flagged by unexplainedTaskTerms & moved to end by buildLessonTimeline
+  const completeLaterSet = PR_EX.parsePractice(
+    {
+      kind: 'java',
+      topic: 'IIP Grundlagen',
+      bites: [
+        partialBite0,
+        partialBite1,
+        { title: 'Werkzeugkasten & Fenster', text: 'Hol zuerst import iip.*, öffne dann mit Studio.open(400, 300) das Fenster und wähle setColor(255, 0, 0).' },
+      ],
+      example: { problem: 'Bsp', steps: ['import iip.*, Studio.open, setColor, fillRectangle'], answer: 'ok' },
+      problems: [
+        orderIipTask,
+        { type: 'calc', problem: 'Was zählt nach rechts?', answer: { type: 'text', value: 'x' }, hints: [], steps: [] },
+        { type: 'calc', problem: 'Was zählt nach unten?', answer: { type: 'text', value: 'y' }, hints: [], steps: [] },
+      ],
+    },
+    'iip-later',
+    Date.now(),
+  )!;
+  const flagEarly = TC_EX.unexplainedTaskTerms(orderIipTask as any, completeLaterSet);
+  const fullOrderNoEarly = { ...orderIipTask, afterBite: undefined };
+  const flagOk = TC_EX.unexplainedTaskTerms(fullOrderNoEarly as any, completeLaterSet);
+  const tlExplicit = LT_EX.buildLessonTimeline(completeLaterSet, { hasExample: true, labCount: 0 });
+  const autoOrderSet = {
+    ...completeLaterSet,
+    tasks: [fullOrderNoEarly, ...(completeLaterSet.tasks?.slice(1) ?? [])],
+  };
+  const tlAuto = LT_EX.buildLessonTimeline(autoOrderSet, { hasExample: true, labCount: 0 });
+  const task0PosExplicit = tlExplicit.findIndex((s) => s.id === 'task-0');
+  const bite2PosExplicit = tlExplicit.findIndex((s) => s.id === 'bite-2');
+  const task0PosAuto = tlAuto.findIndex((s) => s.id === 'task-0');
+  const bite2PosAuto = tlAuto.findIndex((s) => s.id === 'bite-2');
+  const promptTxt = SK_EX.lessonPrompt(
+    {
+      id: 'sk_java',
+      topic: 'Java Grafik',
+      title: 'Java Grafik',
+      domain: 'java',
+      levels: ['Einstieg', 'Aufbau', 'Praxis'],
+      targetLevel: 1,
+      level: 'Uni',
+      status: 'active',
+      plan: {},
+      stages: [{ id: 'st1', name: 'Start', goal: 'g', lessons: [{ id: 'l1', title: 'Fenster', goal: 'g' }] }],
+      createdAt: 1,
+      updatedAt: 1,
+    } as any,
+    { id: 'st1', name: 'Start', goal: 'g', lessons: [{ id: 'l1', title: 'Fenster', goal: 'g' }] },
+    { id: 'l1', title: 'Fenster', goal: 'g' },
+  ).system;
+  ok(
+    flagEarly !== null &&
+      flagEarly.includes('Verfrühtes afterBite') &&
+      flagOk === null &&
+      task0PosExplicit > bite2PosExplicit &&
+      task0PosAuto > bite2PosAuto &&
+      promptTxt.includes('100%-Abdeckungspflicht') &&
+      SK_EX.BITE_RULE.includes('KEIN "afterBite" bei Reihenfolge'),
+    'lessonTimeline & Prompts: verfrühte order-/Befehl-Aufgaben wandern hinter alle Häppchen und Prompts erzwingen 100%-Abdeckung',
+  );
+}
+
+console.log('Komplexe Software- & IDE-Skills (domain software, workspace, hotspot, shortcut, terminal, compass)');
+{
+  const PR_SW = await import('../src/lib/practice');
+  const DG_SW = await import('../src/lib/diagram');
+  const TK_SW = await import('../src/lib/tasks');
+  const LX_SW = await import('../src/lib/linuxSim');
+  const SK_SW = await import('../src/lib/skills');
+  const TC_SW = await import('../src/lib/taskCheck');
+
+  ok(
+    PR_SW.toDomain('software') === 'software' &&
+      PR_SW.toDomain('VS Code') === 'software' &&
+      PR_SW.toDomain('Blender') === 'software' &&
+      PR_SW.toDomain('Git') === 'software' &&
+      PR_SW.toDomain('Programmieren') === 'java' &&
+      PR_SW.DOMAIN_LABEL.software === 'Software & Tools',
+    'toDomain unterscheidet Software/IDEs sauber von klassischem Programmieren',
+  );
+
+  const wsDiag = DG_SW.parseDiagram({
+    type: 'workspace',
+    title: 'VS Code Oberfläche',
+    app: 'VS Code',
+    regions: [
+      { id: 'explorer', area: 'left', label: 'Explorer', note: 'Projektdateien verwalten', items: ['src/', 'app.ts'] },
+      { id: 'editor', area: 'main', label: 'Editor', note: 'Code bearbeiten', items: ['const x = 42;'] },
+      { id: 'terminal', area: 'bottom', label: 'Terminal', note: 'Befehle ausführen', items: ['$ npm test'] },
+    ],
+    highlight: 'terminal',
+  });
+  ok(
+    !!wsDiag &&
+      wsDiag.type === 'workspace' &&
+      wsDiag.regions.length === 3 &&
+      DG_SW.diagramLabels(wsDiag).length === 3 &&
+      DG_SW.diagramBoxCount(wsDiag) === 3,
+    'workspace: Diagramm wird mit Regionen, Labels und BoxCount geparst',
+  );
+  const wsSvg = DG_SW.renderDiagram(wsDiag!, DG_SW.PALETTES.light);
+  ok(
+    wsSvg.includes('data-part="explorer"') &&
+      wsSvg.includes('data-part="editor"') &&
+      wsSvg.includes('data-part="terminal"') &&
+      wsSvg.includes('VS Code'),
+    'workspace: SVG rendert klickbare data-part Regionen ohne Absturz',
+  );
+
+  const hotspotTask = TK_SW.parseActive({
+    type: 'hotspot',
+    prompt: 'Klicke auf das integrierte Terminal.',
+    diagram: wsDiag,
+    targetId: 'Terminal',
+    hints: ['Unten'],
+    explain: 'Im Terminal laufen CLI-Befehle.',
+  });
+  ok(
+    !!hotspotTask &&
+      hotspotTask.type === 'hotspot' &&
+      hotspotTask.targetId === 'terminal' &&
+      TK_SW.checkHotspot(hotspotTask, 'terminal') &&
+      !TK_SW.checkHotspot(hotspotTask, 'explorer'),
+    'hotspot: parst Ziel per Label/ID und prüft Klick-Auswahl exakt',
+  );
+
+  ok(
+    TK_SW.normalizeShortcut(['Shift', 'strg', 'p']) === 'Ctrl+Shift+P' &&
+      TK_SW.formatShortcutKey('Ctrl', false) === 'Strg' &&
+      TK_SW.formatShortcutKey('Cmd', true) === '⌘',
+    'shortcut: normalizeShortcut & formatShortcutKey für Win/Mac korrekt',
+  );
+  const keyTask = TK_SW.parseActive({
+    type: 'shortcut',
+    mode: 'keys',
+    prompt: 'Command Palette öffnen',
+    keys: 'Ctrl+Shift+P',
+    context: 'VS Code',
+  });
+  ok(
+    !!keyTask &&
+      keyTask.type === 'shortcut' &&
+      TK_SW.checkShortcut(keyTask, ['Shift', 'Ctrl', 'P'], false) &&
+      TK_SW.checkShortcut(keyTask, ['Cmd', 'Shift', 'P'], true) &&
+      !TK_SW.checkShortcut(keyTask, ['Ctrl', 'S'], false),
+    'shortcut keys: prüft Kombi inkl. Win/Mac Ctrl↔Cmd Äquivalenz',
+  );
+
+  const palTask = TK_SW.parseActive({
+    type: 'shortcut',
+    mode: 'palette',
+    prompt: 'Datei formatieren',
+    command: 'Format Document',
+    paletteOptions: ['Format Document', 'Toggle Word Wrap', 'Open Settings'],
+  });
+  ok(
+    !!palTask &&
+      palTask.type === 'shortcut' &&
+      palTask.mode === 'palette' &&
+      TK_SW.checkShortcut(palTask, 'format document', false),
+    'shortcut palette: Command-Palette-Aufgabe parst und prüft case-insensitiv',
+  );
+
+  let st = LX_SW.createLinuxStateWithFiles({ 'README.md': '# Demo\n', 'src/app.ts': 'export const ok = true;\n' }, '/home/learner/repo');
+  st = LX_SW.execLinuxCommand(st, 'git init').state;
+  st = LX_SW.execLinuxCommand(st, 'git add README.md').state;
+  const commitRes = LX_SW.execLinuxCommand(st, 'git commit -m "first"');
+  st = commitRes.state;
+  const swRes = LX_SW.execLinuxCommand(st, 'git switch -c feat/ui');
+  st = swRes.state;
+  const checksRes = LX_SW.verifyTerminalChecks(
+    st,
+    [commitRes.output, swRes.output],
+    [
+      { kind: 'fileExists', path: 'README.md' },
+      { kind: 'dirExists', path: '.git' },
+      { kind: 'fileContains', path: 'src/app.ts', text: 'export const ok' },
+      { kind: 'cwdIs', path: '.' },
+      { kind: 'commandRan', pattern: 'git commit' },
+      { kind: 'outputContains', text: 'feat/ui' },
+    ],
+    '/home/learner/repo',
+  );
+  ok(
+    checksRes.ok && checksRes.passed === 6 && st.git?.branch === 'feat/ui' && st.git?.commits.length === 1,
+    'linuxSim: createLinuxStateWithFiles, stateful git init/add/commit/switch & verifyTerminalChecks bestehen alle 6 Kriterien',
+  );
+
+  const termTask = TK_SW.parseActive({
+    type: 'terminal',
+    prompt: 'Erstelle Ordner dist',
+    cwd: '/home/learner/app',
+    checks: [{ kind: 'dirExists', path: 'dist' }],
+    solution: 'mkdir dist',
+  });
+  const termLab = PR_SW.parseLab({ type: 'terminal', title: 'Git Labor', cwd: '/home/learner/repo', files: { 'a.txt': 'hi' }, starter: 'git status' });
+  ok(!!termTask && termTask.type === 'terminal' && !!termLab && termLab.type === 'terminal', 'terminal Task & terminal Lab werden geparst');
+
+  const swSet = PR_SW.parsePractice(
+    {
+      kind: 'software',
+      topic: 'VS Code Basics',
+      commands: [{ cmd: 'Command Palette', shortcut: 'Ctrl+Shift+P', where: 'Menü → View', desc: 'Alle Befehle schnell finden' }],
+      figures: [{ diagram: wsDiag }],
+      bites: [{ title: 'Oberfläche', text: 'Links liegt der Explorer, unten das Terminal. Mit Ctrl+Shift+P öffnest du die Command Palette.' }],
+      problems: [hotspotTask, keyTask, palTask, termTask],
+    },
+    'sw-set-1',
+    Date.now(),
+  )!;
+  ok(
+    swSet.kind === 'software' &&
+      (swSet.commands?.length ?? 0) === 1 &&
+      TC_SW.taskTexts(hotspotTask!).length >= 3 &&
+      TC_SW.explanationOf(swSet).includes('Command Palette') &&
+      TC_SW.unexplainedTaskTerms(keyTask! as any, swSet) === null,
+    'PracticeSet & taskCheck erfassen commands, workspace-Regionen und neue Aufgabentypen sauber',
+  );
+
+  const swSkill = {
+    id: 'sk_sw',
+    topic: 'VS Code',
+    title: 'VS Code',
+    domain: 'software',
+    levels: ['Basis', 'Workflows', 'Profi'],
+    targetLevel: 2,
+    level: 'Studium',
+    status: 'active',
+    plan: {},
+    stages: [{ id: 'st1', name: 'Orientierung', goal: 'g', lessons: [{ id: 'l1', title: 'UI & Palette', goal: 'g', set: swSet }] }],
+    createdAt: 1,
+    updatedAt: 1,
+  } as any;
+  const refs = SK_SW.collectSkillReferences(swSkill);
+  const cards = SK_SW.extractSkillFlashcards(swSkill);
+  ok(
+    refs.some((r) => r.kind === 'shortcut') &&
+      refs.some((r) => r.kind === 'panel' && r.label === 'Explorer') &&
+      refs.some((r) => r.kind === 'command') &&
+      cards.some((c) => c.front.includes('Shortcut')),
+    'collectSkillReferences & extractSkillFlashcards sammeln Shortcuts, Befehle und Panels dedupliziert',
+  );
+
+  console.log('Items 1-6: UI-Presets, Screenshot-Hotspots, Strg+K Shortcuts, Tipp-Diff & Deck-Check');
+  const VP_UI = await import('../src/lib/visualPresets');
+  const DG_UI = await import('../src/lib/diagram');
+  for (const presetId of ['vscode-ui', 'rstudio-ui', 'blender-ui', 'excel-ui'] as const) {
+    const pSpec = VP_UI.VISUAL_PRESETS.find((x) => x.id === presetId);
+    const svg = DG_UI.renderDiagram({ type: 'preset', preset: presetId } as any, DG_UI.PALETTES.light);
+    ok(
+      !!pSpec && svg.includes('<svg') && svg.includes('data-part='),
+      `UI-Preset „${presetId}“ rendert gültiges SVG mit interaktiven data-part Regionen`,
+    );
+  }
+
+  const { buildVsCodeGitSkill, buildRStudioSkill } = await import('../src/lib/starters/software');
+  const vsSkill = buildVsCodeGitSkill(1000);
+  const rsSkill = buildRStudioSkill(1000);
+  vsSkill.uiHotspots = [
+    {
+      id: 'tour1',
+      title: 'Blender Shading',
+      app: 'Blender 4.2',
+      mediaId: 'm-ss-1',
+      regions: [{ id: 'rg1', label: 'Node Editor', shortcut: 'Shift+A', note: 'Shader verbinden', x: 10, y: 20, w: 40, h: 40 }],
+      createdAt: 1000,
+    },
+  ];
+  const vsRefs = SK_SW.collectSkillReferences(vsSkill);
+  const rsRefs = SK_SW.collectSkillReferences(rsSkill);
+  ok(
+    vsRefs.some((r) => r.value.includes('Ctrl+Shift+P')) &&
+      vsRefs.some((r) => r.label === 'Node Editor' && r.value === 'Shift+A') &&
+      rsRefs.some((r) => r.label.toLowerCase().includes('console') || r.value.includes('Ctrl+Enter')),
+    'Software-Starters & Screenshot-Hotspots liefern vollständige Shortcuts/Panels an collectSkillReferences',
+  );
+
+  const SRCH_SW = await import('../src/lib/search');
+  const scHits = SRCH_SW.searchAll(
+    {
+      courses: [],
+      decks: [],
+      skills: [vsSkill],
+      exams: [],
+      todos: [],
+    },
+    'Shift+A Blender',
+  );
+  ok(
+    scHits.some((h) => h.kind === 'shortcut' && h.skillId === vsSkill.id && h.value === 'Shift+A'),
+    'searchAll (Strg+K) findet Shortcuts & Screenshot-Hotspots direkt als kind: shortcut',
+  );
+
+  const DT_SW = await import('../src/lib/deckTools');
+  const diff = DT_SW.typedAnswerDiff('Mitose trennt zwei Schwesterchromatiden sauber', 'Mitose trennt drei Schwesterchromatiden');
+  ok(
+    diff.tokens.some((t) => t.status === 'hit' && t.text === 'Mitose') &&
+      diff.tokens.some((t) => t.status === 'miss' && t.text === 'zwei') &&
+      diff.tokens.some((t) => t.status === 'extra' && t.text === 'drei') &&
+      diff.matchRatio > 0.5 &&
+      diff.matchRatio < 1,
+    'typedAnswerDiff erkennt Treffer, fehlende Wörter und Extra-Wörter exakt',
+  );
+
+  const longBack = Array.from({ length: 45 }, (_, i) => `wort${i}`).join(' ');
+  const mkCard = (id: string, front: string, back: string, lapses = 0) =>
+    ({
+      id,
+      front,
+      back,
+      srs: { due: 0, ivl: 1, ease: 2.5, reps: 3, lapses, last: 1 },
+      createdAt: 1,
+      updatedAt: 1,
+    }) as any;
+  const health = DT_SW.analyzeDeckHealth([
+    mkCard('c1', 'Was ist DNS?', 'Erbgut', 8),
+    mkCard('c2', 'Langer Absatz', longBack, 0),
+    mkCard('c3', 'Doppelte Frage', 'Antwort A', 0),
+    mkCard('c4', 'Doppelte Frage', 'Antwort B', 0),
+    mkCard('c5', '   ', 'Nur Rückseite', 0),
+  ]);
+  ok(
+    health.leeches.length === 1 &&
+      health.tooLong.length === 1 &&
+      health.duplicateGroups.length === 1 &&
+      health.empty.length === 1 &&
+      health.totalIssues === 4 &&
+      health.score < 100,
+    'analyzeDeckHealth meldet Leeches, überlange Karten (>40 Wörter), Duplikate und leere Karten exakt',
   );
 }
 

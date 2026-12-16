@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { closeDesktopToolWindow, inTauri, isAndroid, onDesktopToolWindowClosed, openDesktopToolWindow } from './desktop';
 
-export type ToolWindowId = 'pomodoro' | 'todos' | 'sounds' | 'notes' | 'calc';
+export type ToolWindowId = 'pomodoro' | 'todos' | 'sounds' | 'notes' | 'calc' | 'companion';
 
 export type ToolWindowState = {
   open: boolean;
@@ -22,17 +22,19 @@ export const TOOL_WINDOW_META: Record<ToolWindowId, { title: string; width: numb
   sounds: { title: 'Lern-Klänge', width: 280, height: 96 },
   notes: { title: 'Notizblock', width: 320, height: 360 },
   calc: { title: 'Rechner & Einheiten', width: 296, height: 390 },
+  companion: { title: 'Live-Begleiter', width: 360, height: 580 },
 };
 
 type WindowsMap = Record<ToolWindowId, ToolWindowState>;
 
-let zCounter = 45;
+let zCounter = 46;
 let state: WindowsMap = {
   pomodoro: { open: false, minimized: false, z: 40 },
   todos: { open: false, minimized: false, z: 41 },
   sounds: { open: false, minimized: false, z: 42 },
   notes: { open: false, minimized: false, z: 43 },
   calc: { open: false, minimized: false, z: 44 },
+  companion: { open: false, minimized: false, z: 45 },
 };
 
 const listeners = new Set<() => void>();

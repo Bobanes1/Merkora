@@ -43,6 +43,7 @@ const settings = () => {
 let pomo: Pomo = initialPomo(25);
 let initialised = false;
 let activeTodoId: string | null = null;
+let activeLabel: string | null = null;
 let customWorkMin: number | null = null;
 let creditedWorkMs = 0;
 // the end chime: on unless switched off in the settings
@@ -62,6 +63,7 @@ type SyncedPomoPayload = {
   sender?: string;
   pomo: Pomo;
   activeTodoId: string | null;
+  activeLabel?: string | null;
   customWorkMin: number | null;
   creditedWorkMs?: number;
   at: number;
@@ -69,7 +71,15 @@ type SyncedPomoPayload = {
 
 function persistPomo(broadcast = true) {
   if (typeof window === 'undefined') return;
-  const payload: SyncedPomoPayload = { sender: WIN_ID, pomo, activeTodoId, customWorkMin, creditedWorkMs, at: Date.now() };
+  const payload: SyncedPomoPayload = {
+    sender: WIN_ID,
+    pomo,
+    activeTodoId,
+    activeLabel,
+    customWorkMin,
+    creditedWorkMs,
+    at: Date.now(),
+  };
   try {
     localStorage.setItem(STATE_KEY, JSON.stringify(payload));
   } catch {
@@ -90,6 +100,7 @@ function applyRemotePomo(raw: unknown) {
   if (msg.sender === WIN_ID || !msg.pomo || typeof msg.pomo.running !== 'boolean' || typeof msg.pomo.phase !== 'string') return;
   pomo = msg.pomo;
   activeTodoId = msg.activeTodoId ?? null;
+  activeLabel = typeof msg.activeLabel === 'string' ? msg.activeLabel : null;
   customWorkMin = typeof msg.customWorkMin === 'number' ? msg.customWorkMin : null;
   if (typeof msg.creditedWorkMs === 'number' && Number.isFinite(msg.creditedWorkMs)) {
     creditedWorkMs = Math.max(0, msg.creditedWorkMs);
@@ -146,8 +157,8 @@ function currentWorkMin() {
   return customWorkMin ?? settings().work;
 }
 
-function syncAmbient(phase: Phase, running: boolean) {
-  if (!settings().autoSound) return;
+function syncAmbient(phase: Phase, running: boolean, forceSound = false) {
+  if (!forceSound && !settings().autoSound) return;
   const amb = ambientState();
   const hasAny = Object.keys(amb.playing).length > 0;
   if (running && phase === 'work') {
@@ -253,6 +264,7 @@ function ensureInit() {
       if (saved?.pomo && typeof saved.pomo.running === 'boolean' && typeof saved.pomo.phase === 'string') {
         pomo = saved.pomo;
         activeTodoId = saved.activeTodoId ?? null;
+        activeLabel = typeof saved.activeLabel === 'string' ? saved.activeLabel : null;
         customWorkMin = typeof saved.customWorkMin === 'number' ? saved.customWorkMin : null;
         creditedWorkMs = typeof saved.creditedWorkMs === 'number' && Number.isFinite(saved.creditedWorkMs) ? Math.max(0, saved.creditedWorkMs) : 0;
         if (pomo.running) ensureInterval();
@@ -308,6 +320,7 @@ export const pomodoro = {
     const work = currentWorkMin();
     flushWorkedTime(t, 1_000, false);
     creditedWorkMs = 0;
+    activeLabel = null;
     const dur = pomo.phase === 'work' ? work : pomo.longBreak ? settings().longBrk : settings().brk;
     set({ phase: pomo.phase, running: false, endsAt: 0, left: dur * MIN, rounds: pomo.rounds }, true);
     syncAmbient(pomo.phase, false);
@@ -354,9 +367,25 @@ export const pomodoro = {
   },
   setActiveTodo(todoId: string | null) {
     activeTodoId = todoId;
-    if (!todoId) customWorkMin = null;
+    if (!todoId) {
+      customWorkMin = null;
+      activeLabel = null;
+    }
     persistPomo(true);
     emit();
+  },
+  startDuration(minutes: number, label?: string | null, startSound?: boolean) {
+    ensureInit();
+    unlockAudio();
+    const t = Date.now();
+    flushWorkedTime(t, 1_000, false);
+    creditedWorkMs = 0;
+    const dur = Math.max(1, Math.min(180, Math.round(minutes || settings().work)));
+    customWorkMin = dur;
+    activeLabel = label?.trim() || null;
+    set({ phase: 'work', running: true, endsAt: t + dur * MIN, left: dur * MIN, rounds: pomo.rounds }, true);
+    syncAmbient('work', true, startSound === true);
+    ensureInterval();
   },
   startForTodo(todoId: string | null, minutes?: number) {
     ensureInit();
@@ -381,6 +410,7 @@ export const pomodoro = {
     const s = settings();
     return {
       activeTodoId,
+      activeLabel,
       soundOn: soundIsOn(),
       workMin: currentWorkMin(),
       breakMin: s.brk,
@@ -410,6 +440,7 @@ export function usePomodoro() {
 type PomoMeta = ReturnType<typeof pomodoro.getMeta>;
 let metaSnap: PomoMeta = {
   activeTodoId,
+  activeLabel,
   soundOn: true,
   workMin: 25,
   breakMin: 5,
@@ -431,6 +462,7 @@ export function usePomodoroMeta(): PomoMeta {
       const next = pomodoro.getMeta();
       if (
         metaSnap.activeTodoId !== next.activeTodoId ||
+        metaSnap.activeLabel !== next.activeLabel ||
         metaSnap.soundOn !== next.soundOn ||
         metaSnap.workMin !== next.workMin ||
         metaSnap.breakMin !== next.breakMin ||

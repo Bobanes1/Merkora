@@ -323,7 +323,7 @@ export default function Skills() {
           </span>
           <h2>{l('Eigenen Skill erstellen', 'Create custom skill', 'Créer une compétence')}</h2>
           <p className="muted small" style={{ margin: 0 }}>
-            {l('Gib ein Thema ein oder ziehe deine Vorlesungsfolien direkt hinein.', 'Enter a topic or drag and drop your lecture slides directly.', 'Entrez un sujet ou glissez vos supports de cours.')}
+            {l('Gib ein Thema oder eine Software (z. B. VS Code, RStudio, Blender) ein oder ziehe Folien, Handbücher & Screenshots direkt hinein.', 'Enter a topic or software (e.g. VS Code, Blender) or drag and drop slides, manuals, or UI screenshots directly.', 'Entrez un sujet ou logiciel ou glissez vos supports et captures d’écran.')}
           </p>
         </div>
         {!aiOk && (
@@ -378,7 +378,7 @@ export default function Skills() {
           {dropOver ? (
             <span className="sk-drop-active">{l('Dateien hier loslassen …', 'Drop files here …', 'Déposez ici …')}</span>
           ) : (
-            <span className="muted small sk-drop-hint">{l('PDF / Folien per Drag & Drop', 'Drag & drop PDF / slides', 'Glisser-déposer PDF')}</span>
+            <span className="muted small sk-drop-hint">{l('PDF, Handbücher & UI-Screenshots per Drag & Drop', 'Drag & drop PDF, manuals & UI screenshots', 'Glisser-déposer PDF & captures')}</span>
           )}
         </div>
       </div>

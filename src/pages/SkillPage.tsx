@@ -7,6 +7,7 @@ import { SkillCompetence } from '../components/SkillCompetence';
 import { playUi } from '../lib/uiSound';
 import { ProjectView, SheetView } from '../components/SkillStageExtras';
 import { SkillMaterial } from '../components/SkillMaterial';
+import { ScreenshotHotspotModal } from '../components/ScreenshotHotspotModal';
 import { buildSkillBundle } from '../lib/shareBundles';
 import { printSkillHandbook } from '../lib/skillPrint';
 import { notify, undoable } from '../lib/undo';
@@ -32,6 +33,7 @@ import {
   IconDownload,
   IconEdit,
   IconGrid,
+  IconImage,
   IconList,
   IconLock,
   IconMore,
@@ -56,6 +58,7 @@ import { recordRecentItem } from '../lib/recentActivity';
 import { pokeMove, type PokeMove } from '../lib/pipLines';
 import type { AiKind } from '../lib/aiTiming';
 import { PracticeSetView, type SetHost } from '../components/practice/PracticeSetView';
+import { formatShortcutKey } from '../lib/tasks';
 import { computeSessionStats } from '../lib/practiceFlow';
 import {
   checkKey,
@@ -88,6 +91,7 @@ import {
   buildSkillNotesMarkdown,
   canReview,
   collectSkillHandbook,
+  collectSkillReferences,
   collectWeakSkillTasks,
   effectiveStartLevel,
   effectiveTargetDate,
@@ -1419,7 +1423,7 @@ function Path({ skill }: { skill: Skill }) {
   const { canGoBack, previousPath } = useNavHistory();
   const aiOk = hasKey();
   const view: View = (() => {
-    const v = searchParams.get('v');
+    const v = searchParams.get('v') ?? searchParams.get('view');
     if (v === 'weakness') return { kind: 'weakness' };
     if (v === 'handbook') return { kind: 'handbook' };
     if (v === 'lesson') {
@@ -1445,7 +1449,7 @@ function Path({ skill }: { skill: Skill }) {
   const setView = useCallback(
     (next: View) => {
       if (next === null) {
-        if (!searchParams.has('v')) return;
+        if (!searchParams.has('v') && !searchParams.has('view')) return;
         if (canGoBackNow() && previousPathNow() === `/skills/${skill.id}`) {
           navigate(-1);
         } else {
@@ -1470,9 +1474,11 @@ function Path({ skill }: { skill: Skill }) {
   );
   const weakTasks = useMemo(() => collectWeakSkillTasks(skill), [skill]);
   const handbookEntries = useMemo(() => collectSkillHandbook(skill), [skill]);
+  const skillRefs = useMemo(() => collectSkillReferences(skill), [skill]);
   const [viewMode, setViewMode] = useState<SkillViewMode>(readSkillView);
   const [hideSkipped, setHideSkipped] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [hotspotOpen, setHotspotOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const emblem = resolveSkillEmblem(skill);
@@ -1795,9 +1801,15 @@ function Path({ skill }: { skill: Skill }) {
               {l(`Schwachstellen üben (${weakTasks.tasks.length})`, `Practice weak spots (${weakTasks.tasks.length})`, `Points faibles (${weakTasks.tasks.length})`)}
             </button>
           )}
-          {handbookEntries.length > 0 && (
+          {(handbookEntries.length > 0 || skillRefs.length > 0) && (
             <button type="button" className="btn ghost sm" onClick={() => setView({ kind: 'handbook' })}>
               <IconNote size={14} /> {l('Gesamt-Spickzettel', 'Full cheat sheet', 'Mémo complet')}
+            </button>
+          )}
+          {(skill.domain === 'software' || (skill.uiHotspots?.length ?? 0) > 0) && (
+            <button type="button" className="btn ghost sm" onClick={() => setHotspotOpen(true)}>
+              <IconImage size={14} /> {l('Screenshot-Hotspots', 'Screenshot hotspots', 'Zones capture')}
+              {(skill.uiHotspots?.length ?? 0) > 0 ? ` (${skill.uiHotspots!.length})` : ''}
             </button>
           )}
           <div ref={moreRef} className="sk-more-wrap">
@@ -2241,6 +2253,14 @@ function Path({ skill }: { skill: Skill }) {
             }}
           />
         </Modal>
+      )}
+      {hotspotOpen && (
+        <ScreenshotHotspotModal
+          skill={skill}
+          tour={skill.uiHotspots?.[0]}
+          initialMode={(skill.uiHotspots?.length ?? 0) > 0 ? 'play' : 'edit'}
+          onClose={() => setHotspotOpen(false)}
+        />
       )}
       {confirm && (
         <ConfirmModal
@@ -2892,11 +2912,27 @@ function WeaknessView({ skill, onBack }: { skill: Skill; onBack: () => void }) {
 }
 
 /** Searchable consolidated cheat sheet across all unlocked lessons, notes, and stage sheets of a skill. */
+const IS_MAC_HB = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
 function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: () => void; onExportCards: () => void }) {
   const { l } = useT();
   const [query, setQuery] = useState('');
+  const [refFilter, setRefFilter] = useState<'all' | 'shortcut' | 'command' | 'panel'>('all');
+  const [mac, setMac] = useState(IS_MAC_HB);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const entries = useMemo(() => collectSkillHandbook(skill), [skill]);
+  const refs = useMemo(() => collectSkillReferences(skill), [skill]);
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+  const filteredRefs = useMemo(() => {
+    return refs.filter((r) => {
+      if (refFilter !== 'all' && r.kind !== refFilter) return false;
+      if (!words.length) return true;
+      const hay = `${r.label} ${r.value} ${r.macValue ?? ''} ${r.note ?? ''} ${r.lessonTitle} ${r.stageName}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [refs, refFilter, words]);
+
   const filtered = useMemo(() => {
     if (!words.length) return entries;
     return entries.filter((e) => {
@@ -2904,6 +2940,22 @@ function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: 
       return words.every((w) => hay.includes(w));
     });
   }, [entries, words]);
+
+  const formatKeysForDisplay = (raw: string) =>
+    raw
+      .split(/\s*\+\s*/)
+      .map((tok) => formatShortcutKey(tok, mac))
+      .join(' + ');
+
+  const copyRef = (text: string, idx: number) => {
+    try {
+      void navigator.clipboard?.writeText(text);
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx((cur) => (cur === idx ? null : cur)), 1400);
+    } catch {
+      /* ignore */
+    }
+  };
 
   return (
     <div className="practice">
@@ -2920,7 +2972,7 @@ function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: 
           <div>
             <h2>{l('Gesamt-Spickzettel', 'Full Cheat Sheet', 'Mémo complet')} · {skill.title}</h2>
             <small className="muted">
-              {entries.length} {l('Einträge aus deinen freigeschalteten Lektionen & Stufen', 'entries from your unlocked lessons & stages', 'entrées débloquées')}
+              {entries.length + refs.length} {l('Einträge aus deinen freigeschalteten Lektionen & Stufen', 'entries from your unlocked lessons & stages', 'entrées débloquées')}
             </small>
           </div>
           <input
@@ -2929,11 +2981,82 @@ function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: 
             style={{ maxWidth: 260 }}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={l('Spickzettel durchsuchen …', 'Search cheat sheet …', 'Rechercher …')}
+            placeholder={l('Spickzettel & Shortcuts suchen …', 'Search cheat sheet & shortcuts …', 'Rechercher …')}
             aria-label={l('Spickzettel durchsuchen', 'Search cheat sheet', 'Rechercher')}
           />
         </div>
-        {filtered.length === 0 ? (
+
+        {refs.length > 0 && (
+          <div className="sk-ref-section">
+            <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Shortcut- &amp; Befehls-Kompass</h3>
+                <small className="muted">Kürzel, Menüpfade, Terminal-Befehle &amp; Bereiche aus deinen Lektionen</small>
+              </div>
+              <div className="row-gap" style={{ gap: 6, flexWrap: 'wrap' }}>
+                {(
+                  [
+                    ['all', `Alle (${refs.length})`],
+                    ['shortcut', `Shortcuts (${refs.filter((r) => r.kind === 'shortcut').length})`],
+                    ['command', `Befehle (${refs.filter((r) => r.kind === 'command').length})`],
+                    ['panel', `Oberfläche (${refs.filter((r) => r.kind === 'panel').length})`],
+                  ] as const
+                )
+                  .filter(([, lbl]) => !lbl.endsWith('(0)'))
+                  .map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`btn sm ${refFilter === k ? 'primary' : 'ghost'}`}
+                      onClick={() => setRefFilter(k)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  className="btn outline sm"
+                  onClick={() => setMac((m) => !m)}
+                  title="Tastaturlayout für Shortcuts umschalten"
+                >
+                  {mac ? 'macOS (⌘)' : 'Win/Linux (Strg)'}
+                </button>
+              </div>
+            </div>
+            {filteredRefs.length === 0 ? (
+              <p className="muted small">Keine passenden Shortcuts oder Befehle gefunden.</p>
+            ) : (
+              <div className="sk-ref-grid">
+                {filteredRefs.map((r, idx) => {
+                  const rawVal = r.kind === 'shortcut' ? (mac && r.macValue ? r.macValue : r.value) : r.value;
+                  const displayVal = r.kind === 'shortcut' ? formatKeysForDisplay(rawVal) : rawVal;
+                  return (
+                    <article key={`${r.kind}-${r.label}-${idx}`} className="sk-ref-card">
+                      <div className="sk-ref-top">
+                        <span className={`sk-ref-kind ${r.kind}`}>
+                          {r.kind === 'shortcut' ? 'Shortcut' : r.kind === 'panel' ? 'Oberfläche' : 'Befehl'}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn ghost sm sk-ref-copy"
+                          onClick={() => copyRef(displayVal, idx)}
+                          title="Kopieren"
+                        >
+                          {copiedIdx === idx ? 'Kopiert!' : 'Kopieren'}
+                        </button>
+                      </div>
+                      <b className="sk-ref-label">{r.label}</b>
+                      <code className="sk-ref-val">{displayVal}</code>
+                      {r.note && <small className="muted">{r.note}</small>}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {filtered.length === 0 && filteredRefs.length === 0 ? (
           <p className="muted">{l('Keine passenden Einträge gefunden.', 'No matching entries found.', 'Aucun résultat.')}</p>
         ) : (
           <div className="sk-handbook-list">

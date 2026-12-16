@@ -63,11 +63,11 @@ export const EXTRA_APPS: ExtraAppMeta[] = [
 const EXTRA_APP_IDS = new Set<string>(EXTRA_APPS.map((a) => a.id));
 
 const DOMAIN_PRESETS: Record<LearnerDomain, string[]> = {
-  school: ['tool:grades', 'tool:exams', 'tool:languages', 'tool:science', 'tool:calc', 'tool:pomodoro'],
-  cs: ['tool:code', 'tool:network', 'tool:whiteboard', 'tool:calc', 'tool:cases', 'tool:todos'],
-  med_bio: ['tool:models3d', 'tool:cases', 'tool:science', 'tool:notes', 'tool:todos', 'tool:exams'],
-  law_soc: ['tool:cases', 'tool:timeline', 'tool:notes', 'tool:whiteboard', 'tool:exams', 'tool:todos'],
-  econ: ['tool:trading', 'tool:cases', 'tool:calc', 'tool:whiteboard', 'tool:notes', 'tool:exams'],
+  school: ['tool:languages', 'tool:science', 'tool:calc', 'tool:pomodoro', 'tool:notes', 'tool:cases'],
+  cs: ['tool:code', 'tool:network', 'tool:whiteboard', 'tool:calc', 'tool:cases', 'tool:pomodoro'],
+  med_bio: ['tool:models3d', 'tool:cases', 'tool:science', 'tool:notes', 'tool:pomodoro', 'tool:whiteboard'],
+  law_soc: ['tool:cases', 'tool:timeline', 'tool:notes', 'tool:whiteboard', 'tool:pomodoro', 'tool:sounds'],
+  econ: ['tool:trading', 'tool:cases', 'tool:calc', 'tool:whiteboard', 'tool:notes', 'tool:pomodoro'],
   lang: ['tool:languages', 'tool:notes', 'tool:pomodoro', 'tool:sounds', 'tool:timeline', 'tool:cases'],
   stem_nat: ['tool:calc', 'tool:science', 'tool:cases', 'tool:models3d', 'tool:code', 'tool:network'],
   music_art: ['app:clavea', 'app:sketchcraft', 'tool:sounds', 'tool:whiteboard', 'tool:models3d', 'tool:cases'],

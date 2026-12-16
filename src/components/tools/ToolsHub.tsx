@@ -56,7 +56,6 @@ const KEYFLOW_KEYWORDS = 'keyflow tippen zehnfinger 10-finger tastatur qwertz qw
 const CHESSLAB_KEYWORDS = 'chesslab schach chess taktik eröffnung puzzle endspiel matt ki extra app';
 
 const GROUP_STYLE: Record<ToolGroupId, { icon: typeof IconGrid; color: string }> = {
-  plan: { icon: IconCalendar, color: 'nav-c4' },
   focus: { icon: IconTimer, color: 'nav-c5' },
   stem: { icon: IconCode, color: 'nav-c3' },
   creative: { icon: IconMusic, color: 'nav-c6' },
@@ -222,7 +221,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
 
           {openTodayCount > 0 && (
             <div className="tools-status-pill mode-todos">
-              <button type="button" className="tools-status-main" onClick={() => onSelect('todos')}>
+              <button type="button" className="tools-status-main" onClick={() => nav('/planner?tab=todos')}>
                 <IconChecklist size={14} />
                 <span className="tools-status-val">
                   {openTodayCount} {openTodayCount === 1 ? 'To-do' : 'To-dos'} heute
@@ -233,7 +232,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
 
           {upcomingExam && (
             <div className="tools-status-pill mode-exams">
-              <button type="button" className="tools-status-main" onClick={() => onSelect('exams')}>
+              <button type="button" className="tools-status-main" onClick={() => nav('/planner?tab=semester')}>
                 <IconCalendar size={14} />
                 <span className="tools-status-val">{upcomingExam.exam.title}</span>
                 <span className="tools-status-sub">

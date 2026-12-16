@@ -215,7 +215,7 @@ export function HomeTodos() {
                   {doneIds.has(t.id) && <IconCheck size={12} />}
                 </button>
                 <div className="ht-main">
-                  <Link to={`/tools?tab=todos&todo=${t.id}`} className="ht-text">
+                  <Link to={`/planner?tab=todos&todo=${t.id}`} className="ht-text">
                     {t.text}
                   </Link>
                   {hasMeta && (
@@ -256,7 +256,7 @@ export function HomeTodos() {
       )}
 
       {remaining > 0 && (
-        <Link to={`/tools?tab=todos&view=${scope === 'all' ? 'all' : 'today'}`} className="small-link ht-more">
+        <Link to={`/planner?tab=todos&view=${scope === 'all' ? 'all' : 'today'}`} className="small-link ht-more">
           {l(`+ ${remaining} weitere To-dos anzeigen`, `+ ${remaining} more to-dos`, `+ ${remaining} autres tâches`)} <IconChevron size={12} />
         </Link>
       )}

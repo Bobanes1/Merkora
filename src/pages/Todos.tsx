@@ -307,7 +307,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
     <div className={embedded ? 'todos-page td embedded' : 'page todos-page td'}>
       <header className="td-head">
         <div className="td-title">
-          <h1>{title}</h1>
+          {!embedded && <h1>{title}</h1>}
           <span className="muted">
             {view === 'today' ? new Date(now).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' : ''}
             {view === 'done' ? `${counts.done} ${l('erledigt', 'done', 'terminées')}` : `${flat.length} ${flat.length === 1 ? 'To-do' : 'To-dos'}`}
@@ -323,7 +323,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
             </button>
           )}
           {counts.all > 0 && (
-            <Link to="/tools?tab=plan&from=today" className="btn ghost sm" title={l('Die To-dos von heute in der Arbeitsplanung zu einem Ablauf mit Pausen ordnen', 'Schedule today’s to-dos in Work Planner', 'Planifier la journée')}>
+            <Link to="/planner?tab=todos&sub=plan&from=today" className="btn ghost sm" title={l('Die To-dos von heute in der Arbeitsplanung zu einem Ablauf mit Pausen ordnen', 'Schedule today’s to-dos in Work Planner', 'Planifier la journée')}>
               <IconSparkle size={14} /> {l('Tag planen', 'Plan day', 'Planifier')}
             </Link>
           )}

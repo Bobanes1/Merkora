@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { setCompanionSession } from '../lib/companion';
 import { cancelSkillTask, gradeStageProject, makeStageProject, makeStageSheet, useSkillTask } from '../lib/skillRun';
-import { projectPassed, type Skill } from '../lib/skills';
+import { collectSkillReferences, projectPassed, type Skill } from '../lib/skills';
+import { toolWindows } from '../lib/toolWindows';
 import { useTrackStudyTime } from '../lib/studyTime';
 import { CodeEditor } from './CodeEditor';
-import { IconCheck, IconSparkle } from './Icons';
+import { IconCheck, IconPopout, IconSparkle } from './Icons';
 import { Markdown } from './Markdown';
 import { AiProgress } from './AiProgress';
 
@@ -53,7 +55,32 @@ export function ProjectView({ skill, stageId, onBack }: { skill: Skill; stageId:
       {project && (
         <>
           <section className="panel">
-            <span className="badge">Mini-Projekt · {stage.name}</span>
+            <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <span className="badge">Mini-Projekt · {stage.name}</span>
+              <button
+                type="button"
+                className="btn outline sm"
+                onClick={() => {
+                  const refs = collectSkillReferences(skill)
+                    .filter((r) => r.kind !== 'panel')
+                    .slice(0, 10)
+                    .map((r) => ({ label: r.label, keys: r.value }));
+                  setCompanionSession({
+                    id: `project-${skill.id}-${stageId}`,
+                    skillId: skill.id,
+                    skillTitle: skill.title,
+                    title: project.title,
+                    brief: project.brief,
+                    steps: (project.steps.length ? project.steps : [project.title]).map((text) => ({ text, done: false })),
+                    ...(refs.length ? { shortcuts: refs } : {}),
+                  });
+                  toolWindows.open('companion');
+                }}
+                title="Öffnet den Live-Begleiter mit Checkliste neben deinem Programm"
+              >
+                <IconPopout size={13} /> Live-Begleiter öffnen
+              </button>
+            </div>
             <h2>{project.title}</h2>
             <Markdown text={project.brief} />
             {project.steps.length > 0 && (

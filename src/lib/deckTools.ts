@@ -9,6 +9,7 @@
  *
  * Pure – tested in scripts/test-srs.mts.
  */
+import { isLeech } from './cardLinks';
 import { cardBackText, cardFrontText, escapeHtml, sideText } from './content';
 import { levelOf } from './srs';
 import type { Card, Deck, Review } from './store';
@@ -325,4 +326,101 @@ export function buildPrintHtml(deck: Pick<Deck, 'name' | 'cards'>, layout: Print
     .cut-card small{display:block;font-size:8pt;text-transform:uppercase;color:#09817e;margin-bottom:4px;font-weight:700}
     @media print{body{margin:12mm}}
   </style></head><body><h1>${title}</h1><p class="meta">${active.length} Karteikarten · Merkora</p>${body}</body></html>`;
+}
+
+// ---------- 7. Typed answer visual token diff & Deck health check ----------
+
+export type TypedDiffToken = {
+  text: string;
+  status: 'hit' | 'miss' | 'extra';
+};
+
+export type TypedDiffResult = {
+  tokens: TypedDiffToken[];
+  matchRatio: number;
+  missing: string[];
+  extra: string[];
+};
+
+const normToken = (raw: string) =>
+  raw
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ß/g, 'ss')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** Compares expected answer against typed user answer word-by-word for visual diff feedback. Pure – tested. */
+export function typedAnswerDiff(expected: string, actual: string): TypedDiffResult {
+  const expRaw = expected.trim().split(/\s+/).filter(Boolean);
+  const actRaw = actual.trim().split(/\s+/).filter(Boolean);
+
+  const actCounts = new Map<string, number>();
+  for (const w of actRaw) {
+    const n = normToken(w);
+    if (n) actCounts.set(n, (actCounts.get(n) ?? 0) + 1);
+  }
+
+  const expUsed = new Map<string, number>();
+  const tokens: TypedDiffToken[] = [];
+  const missing: string[] = [];
+  let hits = 0;
+  let totalValid = 0;
+
+  for (const w of expRaw) {
+    const n = normToken(w);
+    if (!n) continue;
+    totalValid++;
+    const avail = actCounts.get(n) ?? 0;
+    if (avail > 0) {
+      actCounts.set(n, avail - 1);
+      expUsed.set(n, (expUsed.get(n) ?? 0) + 1);
+      tokens.push({ text: w, status: 'hit' });
+      hits++;
+    } else {
+      tokens.push({ text: w, status: 'miss' });
+      missing.push(w);
+    }
+  }
+
+  // Remaining unmatched tokens from actual answer
+  const extra: string[] = [];
+  const remCounts = new Map(actCounts);
+  for (const w of actRaw) {
+    const n = normToken(w);
+    if (!n) continue;
+    if ((expUsed.get(n) ?? 0) > 0) {
+      expUsed.set(n, (expUsed.get(n) ?? 0) - 1);
+    } else if ((remCounts.get(n) ?? 0) > 0) {
+      remCounts.set(n, (remCounts.get(n) ?? 0) - 1);
+      tokens.push({ text: w, status: 'extra' });
+      extra.push(w);
+    }
+  }
+
+  const matchRatio = totalValid > 0 ? Math.round((hits / totalValid) * 100) / 100 : actRaw.length === 0 ? 1 : 0;
+  return { tokens, matchRatio, missing, extra };
+}
+
+export type DeckHealthReport = {
+  leeches: Card[];
+  tooLong: Card[];
+  duplicateGroups: Card[][];
+  empty: Card[];
+  totalIssues: number;
+  score: number;
+};
+
+const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+
+/** Summarizes deck hygiene across leeches, oversized >40-word cards, duplicates, and empty cards. Pure – tested. */
+export function analyzeDeckHealth(cards: Card[]): DeckHealthReport {
+  const leeches = cards.filter((c) => !c.suspended && isLeech(c));
+  const tooLong = cards.filter((c) => !c.suspended && (wordCount(cardFrontText(c)) > 40 || wordCount(cardBackText(c)) > 40));
+  const duplicateGroups = findDuplicateGroups(cards);
+  const dupExtra = duplicateGroups.reduce((sum, grp) => sum + Math.max(0, grp.length - 1), 0);
+  const empty = cards.filter((c) => !cardFrontText(c).trim() || !cardBackText(c).trim());
+  const totalIssues = leeches.length + tooLong.length + dupExtra + empty.length;
+  const score = cards.length === 0 ? 100 : Math.max(0, Math.min(100, Math.round(100 - (totalIssues / cards.length) * 100)));
+  return { leeches, tooLong, duplicateGroups, empty, totalIssues, score };
 }

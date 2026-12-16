@@ -18,6 +18,7 @@ import {
   IconGrid,
   IconHeadphones,
   IconMoon,
+  IconPlanner,
   IconPlay,
   IconPlus,
   IconPopout,
@@ -54,6 +55,9 @@ import { CockpitLauncher } from '../components/CockpitLauncher';
 import { HomeQuickLinksWidget } from '../components/QuickLinks';
 import { HomeCustomizeModal } from '../components/HomeCustomizeModal';
 import { resolveHomeLayout, type HomeWidgetId } from '../lib/homeLayout';
+import { nextPlannerEvent } from '../lib/planner';
+import { fmtMin } from '../lib/timetable';
+import { pomodoro } from '../lib/pomodoro';
 import { toolWindows, useToolWindows } from '../lib/toolWindows';
 import { useCountUp } from '../lib/useCountUp';
 import { emitBurst } from '../lib/sparks';
@@ -358,7 +362,7 @@ export default function Dashboard() {
                         >
                           <IconPopout size={14} />
                         </button>
-                        <Link to="/tools?tab=todos&view=all" className="small-link">
+                        <Link to="/planner?tab=todos&view=all" className="small-link">
                           {l('Alle To-dos', 'All to-dos', 'Toutes les tâches')} <IconChevron size={12} />
                         </Link>
                       </div>
@@ -477,7 +481,7 @@ export default function Dashboard() {
                         </Link>
                       )}
                       {phone && isVisible('todos') && (
-                        <Link to="/tools?tab=todos" className="home-tile t-todo">
+                        <Link to="/planner?tab=todos" className="home-tile t-todo">
                           <span className="home-tile-icon">
                             <IconChecklist size={18} />
                           </span>
@@ -511,7 +515,7 @@ export default function Dashboard() {
                           const f = examForecast(examCards(data, e), data.reviews, examAt(e));
                           const hasScope = r.total > 0 || ap.skillLessonsTotal > 0;
                           return (
-                            <Link to="/tools?tab=exams" className="home-tile t-exam" title={r.total && (f.kind === 'ok' || f.kind === 'late') ? forecastText(f) : e.title}>
+                            <Link to="/planner?tab=semester" className="home-tile t-exam" title={r.total && (f.kind === 'ok' || f.kind === 'late') ? forecastText(f) : e.title}>
                               <span className="home-tile-icon">
                                 <IconCalendar size={18} />
                               </span>
@@ -564,6 +568,90 @@ export default function Dashboard() {
                       </div>,
                     );
                   }
+                  continue;
+                }
+                if (id === 'weekPlan') {
+                  const nextEv = nextPlannerEvent(data, now);
+                  nodes.push(
+                    <section key="weekPlan" className="home-widget home-weekplan">
+                      <div className="home-widget-head">
+                        <div className="home-widget-title">
+                          <span className="home-widget-ico" aria-hidden="true">
+                            <IconPlanner size={15} />
+                          </span>
+                          <h2>{l('Nächster Termin & Lernblock', 'Next Slot & Study Block', 'Prochain créneau')}</h2>
+                        </div>
+                        <div className="home-widget-acts">
+                          <Link to="/planner" className="small-link">
+                            {l('Planer öffnen', 'Open Planner', 'Ouvrir l’agenda')} <IconChevron size={12} />
+                          </Link>
+                        </div>
+                      </div>
+                      {nextEv ? (
+                        <div className="home-weekplan-body">
+                          <div className="grow">
+                            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                              <span className={`pill${nextEv.activeNow ? ' on' : ''}`}>
+                                {nextEv.activeNow
+                                  ? l('Läuft gerade', 'In progress', 'En cours')
+                                  : nextEv.dateYmd === today
+                                    ? l('Heute', 'Today', 'Aujourd’hui')
+                                    : nextEv.dateYmd}
+                              </span>
+                              <span className="small muted">{nextEv.subtitle}</span>
+                            </div>
+                            <b className="home-weekplan-title">{nextEv.title}</b>
+                          </div>
+                          {nextEv.kind === 'block' && nextEv.block && (() => {
+                            const blk = nextEv.block!;
+                            const dur = Math.max(15, blk.endMin - blk.startMin);
+                            return (
+                              <button
+                                type="button"
+                                className="btn primary sm"
+                                onClick={() => {
+                                  pomodoro.setActiveTodo(blk.todoId ?? null);
+                                  pomodoro.startDuration(dur, blk.title);
+                                  if (blk.deckId) {
+                                    const dk = data.decks.find((x) => x.id === blk.deckId);
+                                    if (dk) {
+                                      navigate(deckUrl(data, dk));
+                                      return;
+                                    }
+                                  }
+                                  if (blk.skillId) {
+                                    navigate(`/skills/${blk.skillId}`);
+                                    return;
+                                  }
+                                  navigate('/planner');
+                                }}
+                              >
+                                <IconPlay size={13} /> {l(`Starten · ${dur} Min.`, `Start · ${dur} min`, `Démarrer · ${dur} min`)}
+                              </button>
+                            );
+                          })()}
+                          {nextEv.kind === 'timetable' && (
+                            <span className="pill">
+                              {fmtMin(nextEv.startMin)}–{fmtMin(nextEv.endMin)}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="home-weekplan-empty">
+                          <span className="small muted">
+                            {l(
+                              'Noch kein Stundenplan-Slot oder Lernblock für heute/morgen geplant.',
+                              'No timetable slot or study block scheduled yet.',
+                              'Aucun créneau planifié pour aujourd’hui/demain.',
+                            )}
+                          </span>
+                          <Link to="/planner" className="btn outline sm">
+                            {l('Woche & Stundenplan einrichten', 'Set up week & timetable', 'Configurer la semaine')}
+                          </Link>
+                        </div>
+                      )}
+                    </section>,
+                  );
                   continue;
                 }
                 if (id === 'sounds') {

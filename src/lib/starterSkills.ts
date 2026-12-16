@@ -14,6 +14,7 @@ import { buildPythonSkill } from './starters/python';
 import { buildStatsSkill } from './starters/stats';
 import { buildBiologySkill, buildChemistrySkill, buildPhysicsSkill } from './starters/stem';
 import { buildEnglishSkill, buildFrenchSkill, buildSpanishSkill } from './starters/language';
+import { buildRStudioSkill, buildVsCodeGitSkill } from './starters/software';
 
 export type { StarterSkillMeta };
 export { STARTER_VERSION };
@@ -173,6 +174,26 @@ export const STARTER_SKILLS: StarterSkillMeta[] = [
     desc: 'Violinschlüssel lesen, Intervalle anhören & erkennen, Dur- & Moll-Dreiklänge am Klavier bauen.',
     highlights: ['3 Lektionen · 9 Aufgaben', 'Echte Noten & Gehörtraining'],
     build: (now = Date.now()) => buildMusicMini(now),
+  },
+  {
+    id: 'starter-vscode-git',
+    title: 'VS Code, Debugger & Git',
+    domain: 'software',
+    minutes: 'ca. 2–3 Std.',
+    badge: 'Software & IDE',
+    desc: 'VS-Code-Oberfläche sicher beherrschen, Shortcuts & Terminal nutzen, Breakpoints im Debugger setzen und Git-Branches ohne Konflikt-Chaos führen.',
+    highlights: ['2 Stufen · 4 Lektionen · Stufen-Tests', 'VS-Code-Hotspots, Debugger & Git-Graph'],
+    build: (now = Date.now()) => buildVsCodeGitSkill(now),
+  },
+  {
+    id: 'starter-rstudio',
+    title: 'RStudio & Statistik-Workflow',
+    domain: 'software',
+    minutes: 'ca. 2–3 Std.',
+    badge: 'Data & R',
+    desc: 'Die 4 RStudio-Fenster verstehen, sauber mit Projekten und Scripts arbeiten, Data Frames inspizieren und Pipelines mit dplyr & ggplot2 bauen.',
+    highlights: ['2 Stufen · 4 Lektionen · Stufen-Tests', 'RStudio-Hotspots, Pipes & Workshop'],
+    build: (now = Date.now()) => buildRStudioSkill(now),
   },
 ];
 

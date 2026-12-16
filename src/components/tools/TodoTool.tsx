@@ -189,7 +189,7 @@ export function TodoTool({ compact = false }: { compact?: boolean }) {
                 </Link>
               )}
               {exam && !deck && (
-                <Link to="/tools?tab=exams" className="todo-tag">
+                <Link to="/planner?tab=semester" className="todo-tag">
                   {exam.title}
                 </Link>
               )}
@@ -309,7 +309,7 @@ export function TodoTool({ compact = false }: { compact?: boolean }) {
       {groups.filter((g) => g.id !== 'done').length === 0 && (
         <div className="tool-empty">
           <p className="muted small">Keine offenen To-dos.</p>
-          <Link to="/tools?tab=plan" className="btn outline sm">
+          <Link to="/planner?tab=todos&sub=plan" className="btn outline sm">
             <IconSparkle size={14} /> Arbeitsplanung starten
           </Link>
         </div>

@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { kindOfKey, recordAiTime } from './aiTiming';
 import { completeJson, completeJsonInfo, type Prompt } from './ai';
 import { parsePractice, taskList, toDomain, type PracticeSet, type Task } from './practice';
-import { applyVerify, codeSelfCheck, parseVerify, plausibility, verifyPrompt } from './taskCheck';
+import { applyVerify, codeSelfCheck, parseVerify, plausibility, unexplainedTaskTerms, verifyPrompt } from './taskCheck';
 import {
   detectTargetLang,
   effectiveStartLevel,
@@ -307,7 +307,9 @@ function checkSet(id: string, setId: string, spot: SetSpot) {
       const notes: Record<number, string> = {};
       const tasks = taskList(set);
       for (let k = 0; k < tasks.length; k++) {
-        const note = plausibility(tasks[k]) ?? (await codeSelfCheck(tasks[k]));
+        const note = [plausibility(tasks[k]), unexplainedTaskTerms(tasks[k], set), await codeSelfCheck(tasks[k])]
+          .filter(Boolean)
+          .join(' ');
         if (note) notes[k + 1] = note;
       }
       const extra = s.domain === 'law' && s.jurisdiction ? JURISDICTION_RULE[s.jurisdiction] : '';

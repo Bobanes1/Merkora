@@ -27,6 +27,7 @@ import { withParams, type LabSpec } from '../../lib/practice';
 import { formulaCurve, formulaValue, type FormulaLab as FormulaSpec } from '../../lib/visuals';
 import { LogicSimTool } from '../tools/LogicSimTool';
 import { Model3DLab } from './Model3DLab';
+import { TerminalLabView } from './TerminalLabView';
 
 const PhysicsLabTool = lazy(() => import('../tools/PhysicsLabTool').then((m) => ({ default: m.PhysicsLabTool })));
 const ChemistryLabTool = lazy(() => import('../tools/ChemistryLabTool').then((m) => ({ default: m.ChemistryLabTool })));
@@ -55,6 +56,7 @@ export const LAB_TITLES: Record<LabSpec['type'], string> = {
   physics: 'Physik-Labor',
   chemistry: 'Chemie-Labor',
   timeline: 'Zeitleisten-Labor',
+  terminal: 'Terminal- & Git-Labor',
 };
 
 /** Default starting values for every lab (for „Labore“ without an AI set). */
@@ -641,6 +643,8 @@ export function Lab({ spec }: { spec: LabSpec }) {
             />
           </Suspense>
         );
+      case 'terminal':
+        return <TerminalLabView spec={spec} />;
     }
   })();
   const heading =

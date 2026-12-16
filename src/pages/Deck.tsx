@@ -186,7 +186,7 @@ export default function DeckPage() {
           </nav>
           <div className="deck-actions">
             {exam && (
-              <Link to="/tools?tab=exams" className="exam-chip" title={`${exam.title} · zu den Prüfungen`}>
+              <Link to="/planner?tab=semester" className="exam-chip" title={`${exam.title} · zu den Prüfungen`}>
                 <IconCalendar size={14} /> {countdownText(exam)}
               </Link>
             )}
@@ -466,7 +466,7 @@ export default function DeckPage() {
               <DeckCoverTile cover={coverOf(deck)} size={22} /> Cover ändern
             </button>
             {exam ? (
-              <Link to="/tools?tab=exams" onClick={() => setMenu(false)}>
+              <Link to="/planner?tab=semester" onClick={() => setMenu(false)}>
                 <IconCalendar size={20} /> {exam.title} · {countdownText(exam)}
               </Link>
             ) : (

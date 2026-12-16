@@ -669,7 +669,7 @@ static SERVER_PORT: AtomicU16 = AtomicU16::new(0);
 
 #[cfg(desktop)]
 fn is_valid_tool_id(tool_id: &str) -> bool {
-    matches!(tool_id, "pomodoro" | "todos" | "sounds" | "notes" | "calc")
+    matches!(tool_id, "pomodoro" | "todos" | "sounds" | "notes" | "calc" | "companion")
 }
 
 #[cfg(desktop)]
@@ -728,11 +728,19 @@ async fn open_tool_window(
         } else {
             tauri::Theme::Light
         };
-        let min_w: f64 = if tool_id == "pomodoro" { 216.0 } else { 260.0 };
+        let min_w: f64 = if tool_id == "pomodoro" {
+            216.0
+        } else if tool_id == "companion" {
+            300.0
+        } else {
+            260.0
+        };
         let min_h: f64 = if tool_id == "sounds" {
             92.0
         } else if tool_id == "pomodoro" {
             196.0
+        } else if tool_id == "companion" {
+            360.0
         } else {
             220.0
         };
@@ -812,11 +820,19 @@ async fn resize_tool_window(app: AppHandle, tool_id: String, width: f64, height:
             return Ok(());
         }
         let label = format!("tool-{tool_id}");
-        let min_w: f64 = if tool_id == "pomodoro" { 216.0 } else { 260.0 };
+        let min_w: f64 = if tool_id == "pomodoro" {
+            216.0
+        } else if tool_id == "companion" {
+            300.0
+        } else {
+            260.0
+        };
         let min_h: f64 = if tool_id == "sounds" {
             92.0
         } else if tool_id == "pomodoro" {
             196.0
+        } else if tool_id == "companion" {
+            360.0
         } else {
             220.0
         };

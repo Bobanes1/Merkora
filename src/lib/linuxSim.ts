@@ -14,13 +14,29 @@ export type VfsNode = {
   children?: Record<string, VfsNode>;
 };
 
+export type GitRepoState = {
+  branch: string;
+  branches: string[];
+  staged: string[];
+  commits: { id: string; msg: string; files: string[] }[];
+};
+
 export type LinuxState = {
   cwd: string;
   user: string;
   host: string;
   root: VfsNode;
   history: string[];
+  git?: GitRepoState;
 };
+
+export type TerminalCheck =
+  | { kind: 'fileExists'; path: string; label?: string }
+  | { kind: 'dirExists'; path: string; label?: string }
+  | { kind: 'fileContains'; path: string; text: string; label?: string }
+  | { kind: 'cwdIs'; path: string; label?: string }
+  | { kind: 'commandRan'; pattern: string; label?: string }
+  | { kind: 'outputContains'; text: string; label?: string };
 
 export type LinuxCommandResult = {
   state: LinuxState;
@@ -107,6 +123,145 @@ export function createInitialLinuxState(): LinuxState {
     root,
     history: [],
   };
+}
+
+function cloneGit(g?: GitRepoState): GitRepoState | undefined {
+  if (!g) return undefined;
+  return {
+    branch: g.branch,
+    branches: [...g.branches],
+    staged: [...g.staged],
+    commits: g.commits.map((c) => ({ ...c, files: [...c.files] })),
+  };
+}
+
+function ensureDirPath(root: VfsNode, absPath: string) {
+  const parts = absPath.split('/').filter(Boolean);
+  let cur = root;
+  for (const seg of parts) {
+    if (cur.type !== 'dir') return null;
+    if (!cur.children) cur.children = {};
+    if (!cur.children[seg]) cur.children[seg] = dir({});
+    cur = cur.children[seg];
+  }
+  return cur;
+}
+
+/**
+ * Builds an isolated virtual filesystem for skill terminal tasks & embedded labs,
+ * populating custom starter files and starting working directory. Pure – tested.
+ */
+export function createLinuxStateWithFiles(files?: Record<string, string>, cwd = HOME_PATH): LinuxState {
+  const root = dir({
+    etc: dir({
+      hosts: file('127.0.0.1 localhost\n'),
+    }),
+    home: dir({
+      learner: dir({}),
+    }),
+    var: dir({
+      tmp: dir({}),
+    }),
+  });
+  const startCwd = cwd.startsWith('/') || cwd.startsWith('~') ? resolvePath(HOME_PATH, cwd) : resolvePath(HOME_PATH, cwd);
+  ensureDirPath(root, startCwd);
+
+  if (files) {
+    for (const [rawPath, content] of Object.entries(files)) {
+      const abs = resolvePath(startCwd, rawPath);
+      const { parentPath, name } = splitParent(abs);
+      if (!name) continue;
+      ensureDirPath(root, parentPath);
+      writeVfsFile(root, abs, String(content ?? ''), false);
+    }
+  }
+
+  return {
+    cwd: startCwd,
+    user: 'learner',
+    host: 'merkora',
+    root,
+    history: [],
+    git: files && Object.keys(files).some((k) => k.startsWith('.git/') || k === '.git')
+      ? { branch: 'main', branches: ['main'], staged: [], commits: [{ id: '82b1e04', msg: 'init: project start', files: [] }] }
+      : undefined,
+  };
+}
+
+/** Checks a terminal state and command/output history against `TerminalCheck` criteria. Pure – tested. */
+export function verifyTerminalChecks(
+  state: LinuxState,
+  outputs: string[],
+  checks: TerminalCheck[],
+  baseCwd = HOME_PATH,
+): { ok: boolean; passed: number; total: number; details: { label: string; ok: boolean }[] } {
+  const base = resolvePath(HOME_PATH, baseCwd);
+  const defaultLabel = (c: TerminalCheck): string => {
+    switch (c.kind) {
+      case 'fileExists':
+        return `Datei ${c.path} vorhanden`;
+      case 'dirExists':
+        return `Ordner ${c.path} vorhanden`;
+      case 'fileContains':
+        return `${c.path} enthält „${c.text}“`;
+      case 'cwdIs':
+        return `Aktuelles Verzeichnis ist ${c.path}`;
+      case 'commandRan':
+        return `Befehl „${c.pattern}“ ausgeführt`;
+      case 'outputContains':
+        return `Ausgabe enthält „${c.text}“`;
+    }
+  };
+
+  const details = checks.map((c) => {
+    const label = c.label || defaultLabel(c);
+    let ok = false;
+    switch (c.kind) {
+      case 'fileExists': {
+        const abs = resolvePath(base, c.path);
+        const n = getVfsNode(state.root, abs);
+        ok = !!n && n.type === 'file';
+        break;
+      }
+      case 'dirExists': {
+        const abs = resolvePath(base, c.path);
+        const n = getVfsNode(state.root, abs);
+        ok = !!n && n.type === 'dir';
+        break;
+      }
+      case 'fileContains': {
+        const abs = resolvePath(base, c.path);
+        const n = getVfsNode(state.root, abs);
+        ok = !!n && n.type === 'file' && (n.content ?? '').toLowerCase().includes(c.text.toLowerCase());
+        break;
+      }
+      case 'cwdIs': {
+        ok = state.cwd === resolvePath(base, c.path);
+        break;
+      }
+      case 'commandRan': {
+        const pat = c.pattern.trim();
+        ok = state.history.some((cmd) => {
+          if (cmd.toLowerCase().includes(pat.toLowerCase())) return true;
+          try {
+            return new RegExp(pat, 'i').test(cmd);
+          } catch {
+            return false;
+          }
+        });
+        break;
+      }
+      case 'outputContains': {
+        const needle = c.text.toLowerCase();
+        ok = outputs.some((o) => o.toLowerCase().includes(needle));
+        break;
+      }
+    }
+    return { label, ok };
+  });
+
+  const passed = details.filter((d) => d.ok).length;
+  return { ok: details.length > 0 && passed === details.length, passed, total: details.length, details };
 }
 
 function cloneNode(n: VfsNode): VfsNode {
@@ -556,10 +711,87 @@ function runSingleCommand(state: LinuxState, tokens: string[], stdin: string | n
     }
     case 'git': {
       const sub = args[0] ?? 'status';
+      if (sub === 'init') {
+        if (!state.git) {
+          state.git = { branch: 'main', branches: ['main'], staged: [], commits: [] };
+        }
+        ensureDirPath(state.root, `${state.cwd}/.git`);
+        return { exitCode: 0, output: `Leeres Git-Repository in ${state.cwd}/.git/ initialisiert (Branch: ${state.git.branch}).` };
+      }
+      if (!state.git && ['add', 'commit', 'branch', 'switch', 'checkout'].includes(sub)) {
+        state.git = { branch: 'main', branches: ['main'], staged: [], commits: [] };
+      }
+      const g = state.git;
       if (sub === 'status') {
-        return { exitCode: 0, output: 'On branch main\nYour branch is up to date with origin/main.\nnothing to commit, working tree clean' };
+        if (!g) {
+          return { exitCode: 0, output: 'On branch main\nYour branch is up to date with origin/main.\nnothing to commit, working tree clean' };
+        }
+        const cwdNode = getVfsNode(state.root, state.cwd);
+        const untracked = Object.keys(cwdNode?.children ?? {}).filter((name) => name !== '.git' && !g.staged.includes(name) && !g.commits.some((c) => c.files.includes(name)));
+        const lines = [`On branch ${g.branch}`];
+        if (g.staged.length) lines.push(`Changes to be committed:\n  staged: ${g.staged.join(', ')}`);
+        if (untracked.length) lines.push(`Untracked files:\n  ${untracked.join(', ')}`);
+        if (!g.staged.length && !untracked.length) lines.push('nothing to commit, working tree clean');
+        return { exitCode: 0, output: lines.join('\n') };
+      }
+      if (sub === 'add' && g) {
+        const targets = args.slice(1).filter(Boolean);
+        if (!targets.length) return { exitCode: 1, output: 'Nichts angegeben (z. B. git add . oder git add datei).' };
+        const cwdNode = getVfsNode(state.root, state.cwd);
+        if (targets.includes('.') || targets.includes('-A') || targets.includes('--all')) {
+          const all = Object.keys(cwdNode?.children ?? {}).filter((name) => name !== '.git');
+          for (const f of all) if (!g.staged.includes(f)) g.staged.push(f);
+        } else {
+          for (const t of targets) {
+            const resolved = resolvePath(state.cwd, t);
+            if (!getVfsNode(state.root, resolved)) return { exitCode: 128, output: `fatal: Pfad '${t}' stimmt mit keiner Datei überein.` };
+            if (!g.staged.includes(t)) g.staged.push(t);
+          }
+        }
+        return { exitCode: 0, output: g.staged.length ? `Vorgemerkt (staged): ${g.staged.join(', ')}` : 'Arbeitsverzeichnis vorgemerkt.' };
+      }
+      if (sub === 'commit' && g) {
+        const mIdx = args.indexOf('-m');
+        const msg = mIdx >= 0 ? args.slice(mIdx + 1).join(' ').trim() : args.slice(1).join(' ').trim();
+        if (!msg) return { exitCode: 1, output: 'Bitte Commit-Nachricht angeben: git commit -m "Nachricht".' };
+        if (!g.staged.length) return { exitCode: 1, output: 'Nichts zum Committen vorgemerkt (erst git add … ausführen).' };
+        const hash = Math.abs(g.commits.length * 7919 + msg.length * 131 + 0x1a2b3c)
+          .toString(16)
+          .slice(0, 7)
+          .padEnd(7, '0');
+        g.commits.unshift({ id: hash, msg, files: [...g.staged] });
+        const committedCount = g.staged.length;
+        g.staged = [];
+        return { exitCode: 0, output: `[${g.branch} ${hash}] ${msg}\n ${committedCount} Datei(en) übernommen` };
+      }
+      if (sub === 'branch' && g) {
+        const name = args.find((a, idx) => idx > 0 && !a.startsWith('-'));
+        if (!name) {
+          return { exitCode: 0, output: g.branches.map((b) => (b === g.branch ? `* ${b}` : `  ${b}`)).join('\n') };
+        }
+        if (!g.branches.includes(name)) g.branches.push(name);
+        return { exitCode: 0, output: `Branch '${name}' angelegt.` };
+      }
+      if ((sub === 'checkout' || sub === 'switch') && g) {
+        const create = args.includes('-b') || args.includes('-c');
+        const target = args.find((a, idx) => idx > 0 && !a.startsWith('-'));
+        if (!target) return { exitCode: 1, output: `git ${sub}: Bitte Branch-Namen angeben.` };
+        if (create) {
+          if (!g.branches.includes(target)) g.branches.push(target);
+          g.branch = target;
+          return { exitCode: 0, output: `Switched to a new branch '${target}'` };
+        }
+        if (!g.branches.includes(target)) return { exitCode: 1, output: `error: Branch '${target}' nicht gefunden (nutze -b bzw. -c zum Anlegen).` };
+        g.branch = target;
+        return { exitCode: 0, output: `Switched to branch '${target}'` };
       }
       if (sub === 'log') {
+        if (g && g.commits.length) {
+          return {
+            exitCode: 0,
+            output: g.commits.map((c, idx) => `${c.id}${idx === 0 ? ` (HEAD -> ${g.branch})` : ''} ${c.msg}`).join('\n'),
+          };
+        }
         return {
           exitCode: 0,
           output: 'a4f9c21 (HEAD -> main) feat: harden sshd firewall config\n82b1e04 init: bootstrap merkora linux sandbox',
@@ -568,7 +800,7 @@ function runSingleCommand(state: LinuxState, tokens: string[], stdin: string | n
       if (sub === 'diff') {
         return { exitCode: 0, output: 'Keine ungestagten Änderungen im Arbeitsverzeichnis.' };
       }
-      return { exitCode: 1, output: `git: '${sub}' ist in der Sandbox nicht unterstützt (status, log, diff).` };
+      return { exitCode: 1, output: `git: '${sub}' ist in der Sandbox nicht unterstützt (init, status, add, commit, branch, switch, checkout, log, diff).` };
     }
     default:
       return { output: `bash: ${cmd}: Befehl nicht gefunden (gib 'help' ein)`, exitCode: 127 };
@@ -582,6 +814,7 @@ export function execLinuxCommand(prev: LinuxState, rawLine: string): LinuxComman
     ...prev,
     root: cloneNode(prev.root),
     history: trimmed ? [...prev.history, trimmed].slice(-50) : [...prev.history],
+    ...(prev.git ? { git: cloneGit(prev.git) } : {}),
   };
   if (!trimmed) return { state: next, output: '', exitCode: 0 };
 

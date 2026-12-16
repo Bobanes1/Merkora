@@ -19,6 +19,8 @@ import {
   IconCards,
   IconChart,
   IconChecklist,
+  IconCode,
+  IconCopy,
   IconDoc,
   IconDownload,
   IconFolder,
@@ -49,6 +51,7 @@ const KIND_COLOR: Record<SearchHit['kind'], string> = {
   homework: 'nav-c4',
   note: 'nav-c5',
   skill: 'nav-c3',
+  shortcut: 'nav-c3',
   exam: 'nav-c1',
   todo: 'nav-c5',
   setting: 'nav-c6',
@@ -115,6 +118,7 @@ export function SearchPalette({
     homework: l('Hausaufgaben', 'Homework', 'Devoirs'),
     note: l('Kurs-Notizen', 'Course notes', 'Notes de cours'),
     skill: l('Skills', 'Skills', 'Compétences'),
+    shortcut: l('Shortcuts & Befehle', 'Shortcuts & Commands', 'Raccourcis & Commandes'),
     exam: l('Prüfungen', 'Exams', 'Examens'),
     todo: l('To-dos', 'To-dos', 'Tâches'),
     setting: l('Einstellungen', 'Settings', 'Paramètres'),
@@ -395,14 +399,24 @@ export function SearchPalette({
         run: () => navigate('/skills'),
       },
       {
+        id: 'act-planner',
+        group: gNav,
+        title: l('Planer (Woche, Semester & Noten)', 'Planner (Week, Semester & Grades)', 'Agenda (Semaine & Notes)'),
+        sub: l('Stundenplan, Timeblocking, Prüfungen, Todos & ECTS', 'Timetable, timeblocking, exams, to-dos & credits', 'Emploi du temps, examens & notes'),
+        keywords: 'planer woche stundenplan semester ects noten prüfungen todos planner',
+        color: 'nav-c4',
+        icon: <IconCalendar size={16} />,
+        run: () => navigate('/planner'),
+      },
+      {
         id: 'act-exams',
         group: gNav,
         title: l('Prüfungen & Kalender', 'Exams & Calendar', 'Examens & Calendrier'),
-        sub: l('Termine, Tagesplan und Probeprüfungen', 'Dates, daily schedule & mock exams', 'Dates et examens blancs'),
-        keywords: 'prüfungen kalender klausur exams',
+        sub: l('Termine, Semester-ECTS und Probeprüfungen', 'Dates, semester credits & mock exams', 'Dates et examens blancs'),
+        keywords: 'prüfungen kalender klausur exams semester',
         color: 'nav-c1',
         icon: <IconCalendar size={16} />,
-        run: () => navigate('/tools?tab=exams'),
+        run: () => navigate('/planner?tab=semester'),
       },
       {
         id: 'act-stats',
@@ -493,10 +507,18 @@ export function SearchPalette({
       navigate(h.route);
     } else if (h.kind === 'skill') {
       navigate(`/skills/${h.id}`);
+    } else if (h.kind === 'shortcut') {
+      try {
+        void navigator.clipboard?.writeText(h.value);
+        notify(`Kopiert: ${h.value}`);
+      } catch {
+        /* ignore */
+      }
+      navigate(`/skills/${h.skillId}?v=handbook`);
     } else if (h.kind === 'exam') {
-      navigate('/tools?tab=exams');
+      navigate('/planner?tab=semester');
     } else if (h.kind === 'todo') {
-      navigate('/tools?tab=todos');
+      navigate('/planner?tab=todos');
     } else if (h.kind === 'tool') {
       navigate(h.route);
     } else {
@@ -519,6 +541,8 @@ export function SearchPalette({
         return <IconGlobe size={16} />;
       case 'skill':
         return <IconSparkle size={16} />;
+      case 'shortcut':
+        return <IconCode size={16} />;
       case 'exam':
         return <IconCalendar size={16} />;
       case 'todo':
@@ -580,7 +604,12 @@ export function SearchPalette({
           </li>,
         );
       rows.push(
-        <li key={h.kind + h.id} role="option" aria-selected={idx === active}>
+        <li
+          key={h.kind + h.id}
+          role="option"
+          aria-selected={idx === active}
+          className={h.kind === 'shortcut' ? 'search-hit-row' : undefined}
+        >
           <button
             type="button"
             className={`search-hit ${KIND_COLOR[h.kind]}${idx === active ? ' on' : ''}`}
@@ -598,7 +627,27 @@ export function SearchPalette({
                 {(h.kind === 'card' || h.kind === 'note') && <Mark text={h.snippet} term={h.term} />}
               </small>
             </span>
+            {h.kind === 'shortcut' && <code className="search-shortcut-code">{h.value}</code>}
           </button>
+          {h.kind === 'shortcut' && (
+            <button
+              type="button"
+              className="btn ghost sm search-shortcut-copy"
+              title="Kürzel / Befehl kopieren"
+              aria-label={`${h.value} kopieren`}
+              onClick={(e) => {
+                e.stopPropagation();
+                try {
+                  void navigator.clipboard?.writeText(h.value);
+                  notify(`Kopiert: ${h.value}`);
+                } catch {
+                  /* ignore */
+                }
+              }}
+            >
+              <IconCopy size={13} />
+            </button>
+          )}
         </li>,
       );
     });

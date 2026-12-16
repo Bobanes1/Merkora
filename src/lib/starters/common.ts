@@ -3,7 +3,7 @@ import { taskList, type Domain, type PracticeSet, type Task } from '../practice'
 import type { Skill } from '../skills';
 import type { LabelTask } from '../tasks';
 
-export const STARTER_VERSION = 7;
+export const STARTER_VERSION = 8;
 
 export const LEVELS_STD = ['Einsteiger', 'Grundlagen sicher', 'Anwender', 'Vertieft'];
 export const LEVELS_CEFR = ['A1 Einstieg', 'A2 Alltag', 'B1 Sicher sprechen', 'B2 Fließend', 'C1 Nuancen'];
@@ -20,19 +20,25 @@ export type StarterSkillMeta = {
   build: (now?: number) => Skill;
 };
 
-export type SetSpec = Omit<PracticeSet, 'id' | 'createdAt' | 'progress' | 'checked'> & { tasks: Task[] };
+export type SetSpec = Omit<PracticeSet, 'id' | 'createdAt' | 'progress' | 'checked' | 'labs'> & {
+  tasks: Task[];
+  labs?: PracticeSet['labs'];
+};
 
 export function makeSet(id: string, now: number, spec: SetSpec): PracticeSet {
+  const labs = spec.labs ?? [];
   const count = taskList({
     id,
     createdAt: now,
     ...spec,
+    labs,
     progress: [],
   }).length;
   return {
     id,
     createdAt: now,
     ...spec,
+    labs,
     checked: { at: now, fixed: 0, dropped: 0 },
     progress: Array.from({ length: count }, () => ({ tries: 0, hints: 0 })),
   };

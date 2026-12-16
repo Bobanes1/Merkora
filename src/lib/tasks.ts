@@ -8,6 +8,8 @@ import { parseMusic } from './music';
 import { diagramLabels, parseDiagram, type Diagram } from './diagram';
 import { cellPos, evalSheet, isErr, type CellValue } from './sheet';
 import type { SpeechLang } from './speechLang';
+import { resolveVisualPreset } from './visualPresets';
+import type { TerminalCheck } from './linuxSim';
 
 export type OrderTask = { type: 'order'; prompt: string; items: string[]; hints: string[]; explain?: string };
 export type ClassifyTask = { type: 'classify'; prompt: string; groups: string[]; items: { text: string; group: number }[]; hints: string[]; explain?: string };
@@ -79,8 +81,43 @@ export type LangTask = {
   hints: string[];
   explain?: string;
 };
-export type ActiveTask = OrderTask | ClassifyTask | ClozeTask | MultiTask | CaseTask | MusicTask | EstimateTask | LabelTask | SheetTask | ScenarioTask | RoleplayTask | ExplainTask | SpotErrorTask | LangTask;
-export const ACTIVE_TYPES = ['order', 'classify', 'cloze', 'multi', 'case', 'music', 'estimate', 'label', 'sheet', 'scenario', 'roleplay', 'explain', 'spoterror', 'spotError', 'lang'];
+/** Click the matching panel/part directly inside a `workspace`, `preset`, or `illustration` SVG. */
+export type HotspotTask = {
+  type: 'hotspot';
+  prompt: string;
+  diagram: Diagram;
+  targetId: string;
+  acceptIds?: string[];
+  hints: string[];
+  explain?: string;
+};
+/** Press a real keyboard shortcut (with OS adaptation) or pick a command in a Command Palette. */
+export type ShortcutTask = {
+  type: 'shortcut';
+  mode: 'keys' | 'palette';
+  prompt: string;
+  keys?: string[];
+  macKeys?: string[];
+  altKeys?: string[][];
+  command?: string;
+  paletteOptions?: string[];
+  context?: string;
+  hints: string[];
+  explain?: string;
+};
+/** Solve a task inside the offline Linux/Git sandbox and verify against terminal state checks. */
+export type TerminalTask = {
+  type: 'terminal';
+  prompt: string;
+  cwd?: string;
+  files?: Record<string, string>;
+  checks: TerminalCheck[];
+  solution: string;
+  hints: string[];
+  explain?: string;
+};
+export type ActiveTask = OrderTask | ClassifyTask | ClozeTask | MultiTask | CaseTask | MusicTask | EstimateTask | LabelTask | SheetTask | ScenarioTask | RoleplayTask | ExplainTask | SpotErrorTask | LangTask | HotspotTask | ShortcutTask | TerminalTask;
+export const ACTIVE_TYPES = ['order', 'classify', 'cloze', 'multi', 'case', 'music', 'estimate', 'label', 'sheet', 'scenario', 'roleplay', 'explain', 'spoterror', 'spotError', 'lang', 'hotspot', 'shortcut', 'terminal'];
 
 const s = (v: unknown, max = 4000) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
 const arr = (v: unknown, max = 12, len = 2000) => (Array.isArray(v) ? v : []).map((x) => s(x, len)).filter(Boolean).slice(0, max);
@@ -350,6 +387,115 @@ export function parseActive(raw: unknown): ActiveTask | null {
         explain,
       };
     }
+    case 'hotspot':
+    case 'clickspot': {
+      const diagram = parseDiagram(r.diagram);
+      if (!diagram) return null;
+      const parts = diagramClickableParts(diagram);
+      if (parts.length < 2) return null;
+      const rawTarget = s(r.targetId ?? r.target ?? r.answer, 80);
+      const matchPart = (v: string) => {
+        const needle = v.trim().toLowerCase();
+        if (!needle) return undefined;
+        return parts.find((pt) => pt.id.toLowerCase() === needle || pt.label.toLowerCase() === needle);
+      };
+      const target = matchPart(rawTarget);
+      if (!target) return null;
+      const acceptIds = (Array.isArray(r.acceptIds ?? r.accept) ? ((r.acceptIds ?? r.accept) as unknown[]) : [])
+        .map((x) => matchPart(s(x, 80))?.id)
+        .filter((x): x is string => !!x && x !== target.id);
+      return {
+        type: 'hotspot',
+        prompt: prompt || 'Klicke auf den passenden Bereich in der Oberfläche.',
+        diagram,
+        targetId: target.id,
+        ...(acceptIds.length ? { acceptIds: [...new Set(acceptIds)] } : {}),
+        hints,
+        explain,
+      };
+    }
+    case 'shortcut':
+    case 'hotkey':
+    case 'palette': {
+      const rawMode = String(r.mode ?? (r.type === 'palette' || r.command ? 'palette' : 'keys')).toLowerCase();
+      const mode: 'keys' | 'palette' = rawMode === 'palette' || rawMode === 'command' ? 'palette' : 'keys';
+      const context = s(r.context ?? r.app, 120) || undefined;
+      if (mode === 'palette') {
+        const command = s(r.command ?? r.answer, 140);
+        if (!command) return null;
+        const opts = arr(r.paletteOptions ?? r.options, 8, 140);
+        if (!opts.some((o) => o.toLowerCase() === command.toLowerCase())) opts.unshift(command);
+        const paletteOptions = [...new Set(opts)].slice(0, 8);
+        if (paletteOptions.length < 2) return null;
+        return {
+          type: 'shortcut',
+          mode: 'palette',
+          prompt: prompt || 'Führe den passenden Befehl in der Command Palette aus.',
+          command,
+          paletteOptions,
+          ...(context ? { context } : {}),
+          hints,
+          explain,
+        };
+      }
+      const parseKeyList = (v: unknown): string[] => {
+        if (Array.isArray(v)) return v.map((x) => s(x, 24)).filter(Boolean).slice(0, 5);
+        if (typeof v === 'string') return v.split('+').map((x) => x.trim()).filter(Boolean).slice(0, 5);
+        return [];
+      };
+      const keys = parseKeyList(r.keys ?? r.shortcut ?? r.answer);
+      const macKeys = parseKeyList(r.macKeys);
+      const altKeys = (Array.isArray(r.altKeys) ? r.altKeys : []).map(parseKeyList).filter((k) => k.length > 0).slice(0, 4);
+      if (!keys.length) return null;
+      return {
+        type: 'shortcut',
+        mode: 'keys',
+        prompt: prompt || 'Drücke das passende Tastenkürzel.',
+        keys,
+        ...(macKeys.length ? { macKeys } : {}),
+        ...(altKeys.length ? { altKeys } : {}),
+        ...(context ? { context } : {}),
+        hints,
+        explain,
+      };
+    }
+    case 'terminal':
+    case 'shell':
+    case 'cli': {
+      const cwd = s(r.cwd, 120) || undefined;
+      const files: Record<string, string> = {};
+      if (r.files && typeof r.files === 'object' && !Array.isArray(r.files)) {
+        for (const [k, v] of Object.entries(r.files as Record<string, unknown>).slice(0, 12)) {
+          const fk = s(k, 120);
+          if (fk) files[fk] = typeof v === 'string' ? v.slice(0, 4000) : String(v ?? '').slice(0, 4000);
+        }
+      }
+      const checks: TerminalCheck[] = [];
+      for (const rawC of Array.isArray(r.checks) ? (r.checks as unknown[]) : []) {
+        const o = (rawC ?? {}) as Record<string, unknown>;
+        const kind = String(o.kind ?? o.type ?? '').trim();
+        const label = s(o.label, 120) || undefined;
+        if (kind === 'fileExists' && s(o.path, 120)) checks.push({ kind: 'fileExists', path: s(o.path, 120), ...(label ? { label } : {}) });
+        else if (kind === 'dirExists' && s(o.path, 120)) checks.push({ kind: 'dirExists', path: s(o.path, 120), ...(label ? { label } : {}) });
+        else if (kind === 'fileContains' && s(o.path, 120) && s(o.text, 200)) checks.push({ kind: 'fileContains', path: s(o.path, 120), text: s(o.text, 200), ...(label ? { label } : {}) });
+        else if (kind === 'cwdIs' && s(o.path, 120)) checks.push({ kind: 'cwdIs', path: s(o.path, 120), ...(label ? { label } : {}) });
+        else if (kind === 'commandRan' && s(o.pattern ?? o.command, 120)) checks.push({ kind: 'commandRan', pattern: s(o.pattern ?? o.command, 120), ...(label ? { label } : {}) });
+        else if (kind === 'outputContains' && s(o.text, 200)) checks.push({ kind: 'outputContains', text: s(o.text, 200), ...(label ? { label } : {}) });
+      }
+      const solution = s(r.solution ?? r.command ?? r.answer, 300);
+      if (!checks.length && solution) checks.push({ kind: 'commandRan', pattern: solution });
+      if (!prompt || !checks.length || !solution) return null;
+      return {
+        type: 'terminal',
+        prompt,
+        ...(cwd ? { cwd } : {}),
+        ...(Object.keys(files).length ? { files } : {}),
+        checks,
+        solution,
+        hints,
+        explain,
+      };
+    }
   }
   return null;
 }
@@ -361,6 +507,104 @@ export function niceStep(span: number): number {
   const pow = Math.pow(10, Math.floor(Math.log10(raw)));
   for (const m of [1, 2, 5, 10]) if (raw <= m * pow) return m * pow;
   return 10 * pow;
+}
+
+// ---------- hotspot & diagram parts ----------
+/** Extracts clickable parts from interactive diagrams (`workspace`, `preset`, `illustration`). Pure – tested. */
+export function diagramClickableParts(d: Diagram): { id: string; label: string; note?: string }[] {
+  if (d.type === 'workspace') {
+    return d.regions.map((rg) => ({ id: rg.id, label: rg.label, ...(rg.note ? { note: rg.note } : {}) }));
+  }
+  if (d.type === 'preset') {
+    const pr = resolveVisualPreset(d.preset);
+    return pr ? pr.parts.map((pt) => ({ id: pt.id, label: pt.label, ...(pt.note ? { note: d.notes?.[pt.id] ?? pt.note } : {}) })) : [];
+  }
+  if (d.type === 'illustration') {
+    return (d.parts ?? []).map((pt) => ({ id: pt.id, label: pt.label, ...(pt.note ? { note: pt.note } : {}) }));
+  }
+  return [];
+}
+
+/** Checks whether the picked diagram region id matches `targetId` or `acceptIds`. Pure – tested. */
+export function checkHotspot(task: HotspotTask, pickedId: string): boolean {
+  const clean = pickedId.trim().toLowerCase();
+  if (!clean) return false;
+  if (clean === task.targetId.toLowerCase()) return true;
+  return (task.acceptIds ?? []).some((id) => id.toLowerCase() === clean);
+}
+
+// ---------- shortcuts & command palette ----------
+const MOD_ORDER = ['Ctrl', 'Cmd', 'Alt', 'Shift'] as const;
+
+export function normalizeKeyToken(raw: string): string {
+  const t = raw.trim();
+  if (!t) return '';
+  const low = t.toLowerCase();
+  if (['ctrl', 'control', 'strg', '⌃'].includes(low)) return 'Ctrl';
+  if (['cmd', 'meta', 'command', 'super', 'win', '⌘'].includes(low)) return 'Cmd';
+  if (['alt', 'option', 'opt', '⌥'].includes(low)) return 'Alt';
+  if (['shift', 'umschalt', '⇧'].includes(low)) return 'Shift';
+  if (['enter', 'return', '↵'].includes(low)) return 'Enter';
+  if (['escape', 'esc'].includes(low)) return 'Esc';
+  if ([' ', 'space', 'leertaste', 'spacebar'].includes(low)) return 'Space';
+  if (['tab', '⇥'].includes(low)) return 'Tab';
+  if (['backspace', 'rueck', '⌫'].includes(low)) return 'Backspace';
+  if (['delete', 'del', 'entf'].includes(low)) return 'Del';
+  if (['arrowup', 'up', 'hoch'].includes(low)) return '↑';
+  if (['arrowdown', 'down', 'runter'].includes(low)) return '↓';
+  if (['arrowleft', 'left', 'links'].includes(low)) return '←';
+  if (['arrowright', 'right', 'rechts'].includes(low)) return '→';
+  if (/^f\d{1,2}$/i.test(t)) return t.toUpperCase();
+  if (t.length === 1) return t.toUpperCase();
+  return t[0].toUpperCase() + t.slice(1);
+}
+
+/** Canonicalizes a key combination (`Ctrl + Alt + Shift + Key`) so order and casing never matter. Pure – tested. */
+export function normalizeShortcut(keys: string[]): string {
+  const normList = [...new Set(keys.map(normalizeKeyToken).filter(Boolean))];
+  const mods = MOD_ORDER.filter((m) => normList.includes(m));
+  const rest = normList.filter((k) => !(MOD_ORDER as readonly string[]).includes(k));
+  return [...mods, ...rest].join('+');
+}
+
+/** Formats a normalized key token for Windows/Linux (`Strg`) vs macOS (`⌘`). Pure – tested. */
+export function formatShortcutKey(token: string, mac: boolean): string {
+  const k = normalizeKeyToken(token);
+  if (k === 'Ctrl') return mac ? '⌃' : 'Strg';
+  if (k === 'Cmd') return mac ? '⌘' : 'Win';
+  if (k === 'Alt') return mac ? '⌥' : 'Alt';
+  if (k === 'Shift') return mac ? '⇧' : 'Shift';
+  if (k === 'Space') return mac ? 'Space' : 'Leertaste';
+  return k;
+}
+
+/** Checks a `ShortcutTask` answer (Win/Linux vs macOS equivalence when `macKeys` is omitted). Pure – tested. */
+export function checkShortcut(task: ShortcutTask, input: string[] | string, mac: boolean): boolean {
+  if (task.mode === 'palette') {
+    const given = (Array.isArray(input) ? input.join(' ') : input).trim().toLowerCase();
+    return !!given && given === (task.command ?? '').trim().toLowerCase();
+  }
+  const givenArr = Array.isArray(input) ? input : String(input).split('+');
+  const givenNorm = normalizeShortcut(givenArr);
+  if (!givenNorm) return false;
+  const targets: string[][] = [
+    ...(task.keys?.length ? [task.keys] : []),
+    ...(task.macKeys?.length ? [task.macKeys] : []),
+    ...(task.altKeys ?? []),
+  ];
+  for (const tgt of targets) {
+    if (normalizeShortcut(tgt) === givenNorm) return true;
+    // Allow Ctrl ↔ Cmd equivalence when OS-specific macKeys aren't explicitly provided (or on Mac)
+    if (mac && !task.macKeys?.length) {
+      const swapped = tgt.map((k) => (normalizeKeyToken(k) === 'Ctrl' ? 'Cmd' : k));
+      if (normalizeShortcut(swapped) === givenNorm) return true;
+    }
+    if (!mac && !task.macKeys?.length) {
+      const swapped = tgt.map((k) => (normalizeKeyToken(k) === 'Cmd' ? 'Ctrl' : k));
+      if (normalizeShortcut(swapped) === givenNorm) return true;
+    }
+  }
+  return false;
 }
 
 // ---------- estimate ----------

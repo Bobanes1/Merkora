@@ -1226,7 +1226,7 @@ function CourseView({
             </span>
             <span className="course-meta-dot" aria-hidden="true">·</span>
             {exam ? (
-              <Link to="/tools?tab=exams" className="course-meta-exam">
+              <Link to="/planner?tab=semester" className="course-meta-exam">
                 <IconCalendar size={13} /> {exam.title} · {countdownText(exam)}
               </Link>
             ) : (

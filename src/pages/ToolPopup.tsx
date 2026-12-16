@@ -6,8 +6,9 @@ import { fmtClock, usePomodoro } from '../lib/pomodoro';
 import { remaining } from '../lib/pomodoroRule';
 import { useStore } from '../lib/store';
 import { TOOL_WINDOW_META, type ToolWindowId } from '../lib/toolWindows';
-import { IconChecklist, IconHeadphones, IconLock, IconNote, IconTarget, IconTimer } from '../components/Icons';
+import { IconChecklist, IconHeadphones, IconLock, IconNote, IconSparkle, IconTarget, IconTimer } from '../components/Icons';
 import { CalculatorTool } from '../components/tools/CalculatorTool';
+import { CompanionTool } from '../components/tools/CompanionTool';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
 import { ScratchpadTool } from '../components/tools/ScratchpadTool';
 import { SoundsTool } from '../components/tools/SoundsTool';
@@ -19,6 +20,7 @@ const TOOL_ICONS: Record<ToolWindowId, ReactNode> = {
   sounds: <IconHeadphones size={15} />,
   notes: <IconNote size={15} />,
   calc: <IconTarget size={15} />,
+  companion: <IconSparkle size={15} />,
 };
 
 /**
@@ -31,7 +33,7 @@ export default function ToolPopup() {
     toolId && toolId in TOOL_WINDOW_META ? (toolId as ToolWindowId) : 'pomodoro';
   const meta = TOOL_WINDOW_META[id];
 
-  const [pinned, setPinned] = useState(false);
+  const [pinned, setPinned] = useState(() => id === 'companion' && inTauri && !isAndroid);
   const p = usePomodoro();
   const amb = useAmbient();
   const openTodos = useStore((s) => (s.data.todos ?? []).filter((t) => !t.doneAt).length);
@@ -58,6 +60,12 @@ export default function ToolPopup() {
 
   const isDesktopWin = inTauri && !isAndroid;
   const isChromeless = id === 'sounds' || id === 'pomodoro';
+
+  useEffect(() => {
+    if (id === 'companion' && isDesktopWin) {
+      void setDesktopToolWindowPin('companion', true);
+    }
+  }, [id, isDesktopWin]);
   const fitWrapRef = useRef<HTMLDivElement>(null);
   const lastSizedHeightRef = useRef<number>(0);
 
@@ -155,6 +163,7 @@ export default function ToolPopup() {
         )}
         {id === 'notes' && <ScratchpadTool compact />}
         {id === 'calc' && <CalculatorTool compact />}
+        {id === 'companion' && <CompanionTool />}
       </div>
     </div>
   );

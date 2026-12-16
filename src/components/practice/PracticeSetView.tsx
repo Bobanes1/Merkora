@@ -9,7 +9,9 @@ import { CodeEditor } from '../CodeEditor';
 import { Confetti, Mascot } from '../Mascot';
 import { Markdown } from '../Markdown';
 import { JavaSetup } from '../JavaSetup';
-import { IconBulb, IconChat, IconCheck, IconChevron, IconClose, IconHelp, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconSpeakerOff, IconStar, IconTarget } from '../Icons';
+import { IconBulb, IconChat, IconCheck, IconChevron, IconClose, IconHelp, IconPlay, IconPlus, IconPopout, IconSparkle, IconSpeaker, IconSpeakerOff, IconStar, IconTarget } from '../Icons';
+import { buildLessonCompanionSession, setCompanionSession } from '../../lib/companion';
+import { toolWindows } from '../../lib/toolWindows';
 import type { LessonTutorFocus } from '../../lib/lessonTutor';
 import { LessonTutorDrawer } from './LessonTutorDrawer';
 import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
@@ -34,6 +36,7 @@ import { MusicTaskView } from './MusicTask';
 import { WebCodeTask } from './WebCodeTask';
 import { BuildFigure, ProgramView, ScoreView, SketchView, SyntaxView, TablesView } from './Visuals';
 import { EstimateTaskView, LabelTaskView, RoleplayTaskView, ExplainTaskView, ScenarioTaskView, SheetTaskView, SpotErrorTaskView } from './MoreTasks';
+import { HotspotTaskView, ShortcutTaskView, TerminalTaskView } from './SoftwareTasks';
 import { BrilliantLessonView } from './BrilliantLessonView';
 
 const LazyLabMissionRunner = lazy(() => import('../LabMissionRunner').then((m) => ({ default: m.LabMissionRunner })));
@@ -56,6 +59,9 @@ const TASK_ARCHETYPE: Record<string, TaskArchetypeMeta> = {
   classify: { badge: 'Zuordnung', hint: 'Sortiere die Beispiele sauber nach Kategorien', colorVar: 'var(--c3)' },
   multi: { badge: 'Mehrfach-Check', hint: 'Prüfe jede Aussage genau auf Stimmigkeit', colorVar: 'var(--c3)' },
   calc: { badge: 'Anwendungs-Aufgabe', hint: 'Wende das Gelernte konkret Schritt für Schritt an', colorVar: 'var(--c3)' },
+  hotspot: { badge: 'UI-Explorer', hint: 'Klicke direkt auf den passenden Bereich der Oberfläche', colorVar: 'var(--c5)' },
+  shortcut: { badge: 'Shortcut-Trainer', hint: 'Drücke das Tastenkürzel oder wähle den Befehl', colorVar: 'var(--c4)' },
+  terminal: { badge: 'Terminal-Labor', hint: 'Führe die passenden Befehle direkt in der Sandbox aus', colorVar: 'var(--c6)' },
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -319,6 +325,12 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         return <SpotErrorTaskView key={key} ctx={taskCtx} task={task} />;
       case 'lang':
         return <LanguageTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'hotspot':
+        return <HotspotTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'shortcut':
+        return <ShortcutTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'terminal':
+        return <TerminalTaskView key={key} ctx={taskCtx} task={task} />;
     }
   };
 
@@ -616,6 +628,13 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
     );
   };
 
+  const showCompanionBtn =
+    set.kind === 'software' || Boolean(set.commands?.length) || Boolean(set.example?.steps?.length);
+  const openLessonCompanion = () => {
+    setCompanionSession(buildLessonCompanionSession(set, host.skillTitle, lessonTitle));
+    toolWindows.open('companion');
+  };
+
   const steps = buildLessonTimeline(set, {
     hasExample: hasWorkedExample,
     labCount: effectiveLabs.length + (matchedMission ? 1 : 0),
@@ -637,6 +656,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         onDone={onDone}
         onBack={onBack}
         backLabel={backLabel}
+        onOpenCompanion={showCompanionBtn ? openLessonCompanion : undefined}
         lessonTitle={lessonTitle}
         lessonNote={lessonNote}
         onLessonNote={onLessonNote}

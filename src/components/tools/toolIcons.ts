@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react';
 import {
-  IconCalendar,
   IconChat,
   IconChecklist,
   IconCode,
@@ -13,16 +12,12 @@ import {
   IconTarget,
   IconTimer,
   IconTrend,
-  IconTrophy,
 } from '../Icons';
 import type { ToolId } from '../../lib/toolsCatalog';
 
 export type ToolIconComponent = (props: { size?: number }) => ReactElement;
 
 export const TOOL_ICONS: Record<ToolId, ToolIconComponent> = {
-  todos: IconChecklist,
-  exams: IconCalendar,
-  grades: IconTrophy,
   pomodoro: IconTimer,
   sounds: IconHeadphones,
   notes: IconNote,

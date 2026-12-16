@@ -176,9 +176,33 @@ export function ProgramView({ program }: { program: Program }) {
   const [auto, setAuto] = useState(false);
   const [out, setOut] = useState<{ text: string; error?: string; note?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [breakpoints, setBreakpoints] = useState<Set<number>>(() => new Set());
   const lines = program.code.split('\n');
   const cur = step !== null ? program.trace[step] : null;
   const changed = step !== null ? changedVars(program.trace, step) : [];
+  const toggleBreakpoint = (ln: number) => {
+    setBreakpoints((prev) => {
+      const next = new Set(prev);
+      if (next.has(ln)) next.delete(ln);
+      else next.add(ln);
+      return next;
+    });
+  };
+  const runToBreakpoint = () => {
+    if (!program.trace.length) return;
+    setAuto(false);
+    const startAt = step === null ? 0 : step + 1;
+    const hitIdx = program.trace.findIndex((tr, idx) => idx >= startAt && breakpoints.has(tr.line));
+    if (hitIdx >= 0) {
+      setStep(hitIdx);
+    } else if (breakpoints.size === 0) {
+      const firstLine = program.trace[0]?.line;
+      if (firstLine) setBreakpoints(new Set([firstLine]));
+      setStep(0);
+    } else {
+      setStep(program.trace.length - 1);
+    }
+  };
   useEffect(() => {
     if (!auto || !program.trace.length) return;
     if (step !== null && step >= program.trace.length - 1) {
@@ -251,15 +275,33 @@ export function ProgramView({ program }: { program: Program }) {
   return (
     <div className="program">
       <div className="program-head">
-        <b>Beispielprogramm</b> <span className="badge">{CODE_LANG_LABEL[program.lang]}</span>
+        <b>Beispielprogramm &amp; Mini-Debugger</b>
+        <span className="row-gap" style={{ gap: 6 }}>
+          {program.trace.length > 0 && (
+            <small className="muted">Klick auf Zeilennummer = Breakpoint</small>
+          )}
+          <span className="badge">{CODE_LANG_LABEL[program.lang]}</span>
+        </span>
       </div>
       <pre className="program-code">
-        {lines.map((l, k) => (
-          <div key={k} className={'program-line' + (cur?.line === k + 1 ? ' now' : '')}>
-            <span className="ln">{k + 1}</span>
-            <code dangerouslySetInnerHTML={{ __html: highlightCode(l, program.lang) || ' ' }} />
-          </div>
-        ))}
+        {lines.map((l, k) => {
+          const ln = k + 1;
+          const hasBp = breakpoints.has(ln);
+          return (
+            <div key={k} className={'program-line' + (cur?.line === ln ? ' now' : '') + (hasBp ? ' has-bp' : '')}>
+              <button
+                type="button"
+                className={`ln${program.trace.length ? ' bp-able' : ''}${hasBp ? ' bp-on' : ''}`}
+                title={program.trace.length ? (hasBp ? 'Breakpoint entfernen' : 'Breakpoint setzen') : undefined}
+                disabled={!program.trace.length}
+                onClick={() => toggleBreakpoint(ln)}
+              >
+                {hasBp ? <span className="program-bp-dot" aria-label="Breakpoint" /> : ln}
+              </button>
+              <code dangerouslySetInnerHTML={{ __html: highlightCode(l, program.lang) || ' ' }} />
+            </div>
+          );
+        })}
       </pre>
       <div className="row-gap program-actions">
         <button type="button" className="btn primary sm" onClick={() => void run()} disabled={busy}>
@@ -269,6 +311,14 @@ export function ProgramView({ program }: { program: Program }) {
           <>
             <button type="button" className={'btn sm ' + (auto ? 'primary' : 'outline')} onClick={toggleAuto}>
               {auto ? <IconPause size={14} /> : <IconPlay size={14} />} {auto ? 'Pause' : 'Ablauf abspielen'}
+            </button>
+            <button
+              type="button"
+              className="btn outline sm"
+              onClick={runToBreakpoint}
+              title={breakpoints.size ? 'Bis zum nächsten gesetzten Breakpoint springen' : 'Setzt Breakpoint auf erste ausgeführte Zeile und springt hin'}
+            >
+              Bis Breakpoint {breakpoints.size > 0 ? `(${breakpoints.size})` : ''}
             </button>
             {step === null ? (
               <button type="button" className="btn ghost sm" onClick={() => (setAuto(false), setStep(0))}>
@@ -297,10 +347,13 @@ export function ProgramView({ program }: { program: Program }) {
         )}
       </div>
       {cur && (
-        <div key={step} className="program-trace">
-          <p>
-            <b>Zeile {cur.line}:</b> {cur.note}
-          </p>
+        <div key={step} className="program-trace program-inspector">
+          <div className="program-inspector-head">
+            <span className="badge">Zeile {cur.line}</span>
+            {breakpoints.has(cur.line) && <span className="badge err">Breakpoint aktiv</span>}
+            <small className="muted">Step {step! + 1}/{program.trace.length}</small>
+          </div>
+          <p>{cur.note}</p>
           {Object.keys(cur.vars).length > 0 && (
             <table className="trace-vars">
               <tbody>
@@ -531,6 +584,7 @@ export function BuildFigure({
   const parts: { id: string; label: string; note?: string }[] = useMemo(() => {
     if (preset?.parts.length) return preset.parts;
     if (diagram.type === 'illustration' && diagram.parts?.length) return diagram.parts;
+    if (diagram.type === 'workspace') return diagram.regions.map((rg) => ({ id: rg.id, label: rg.label, note: rg.note }));
     return [];
   }, [preset, diagram]);
   const states: { name: string; note?: string }[] | undefined =
@@ -547,7 +601,7 @@ export function BuildFigure({
   const [stateIdx, setStateIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [playKey, setPlayKey] = useState(0);
-  const initialFocus = diagram.type === 'preset' || diagram.type === 'illustration' ? diagram.highlight : undefined;
+  const initialFocus = diagram.type === 'preset' || diagram.type === 'illustration' || diagram.type === 'workspace' ? diagram.highlight : undefined;
   const [focus, setFocus] = useState<string | undefined>(initialFocus);
   const [touring, setTouring] = useState(false);
   const [storyStep, setStoryStep] = useState<number | null>(null);

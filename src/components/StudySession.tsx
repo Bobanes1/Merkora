@@ -20,7 +20,7 @@ import { WeaknessRecap } from './WeaknessRecap';
 import { explainCard, gradeAnswer, hasKey, quickAnalogy } from '../lib/ai';
 import { becomesLeech, isLeech } from '../lib/cardLinks';
 import { capForExam, nextExamAt } from '../lib/exams';
-import { hasCloze, renderClozeAnswer, renderClozeQuestion } from '../lib/deckTools';
+import { hasCloze, renderClozeAnswer, renderClozeQuestion, typedAnswerDiff } from '../lib/deckTools';
 import { RATINGS, formatDelay, schedule, type Rating } from '../lib/srs';
 import { emitBurst, type BurstOrigin } from '../lib/sparks';
 import { skillProgress } from '../lib/skills';
@@ -740,6 +740,18 @@ export function StudySession({
             <button type="button" className="btn primary" onClick={() => void checkTyped()} disabled={busy === 'grade'}>
               {hasKey('chat') ? <IconSparkle size={15} /> : null} {busy === 'grade' ? 'Wird bewertet …' : 'Antwort prüfen'}
             </button>
+            {hasKey('chat') && (
+              <button
+                type="button"
+                className="btn outline"
+                onClick={() => {
+                  setGrade(compareTypedOffline(plain(qa.answer), typed));
+                  setFlipped(true);
+                }}
+              >
+                Schnell-Diff (offline)
+              </button>
+            )}
             <button type="button" className="btn ghost" onClick={() => setFlipped(true)}>
               Nur zeigen
             </button>
@@ -751,6 +763,29 @@ export function StudySession({
         <div className={`grade g${grade.score}`}>
           <b>{grade.verdict}</b>
           <p>{grade.feedback}</p>
+          {typed.trim() && (() => {
+            const diff = typedAnswerDiff(plain(qa.answer), typed);
+            if (!diff.tokens.length) return null;
+            return (
+              <div className="typed-diff" aria-label="Wort-für-Wort-Vergleich">
+                {diff.tokens.map((tk, idx) => (
+                  <span
+                    key={idx}
+                    className={`diff-tok ${tk.status}`}
+                    title={
+                      tk.status === 'hit'
+                        ? 'Treffer'
+                        : tk.status === 'miss'
+                          ? 'Fehlt in deiner Antwort'
+                          : 'Zusätzlich eingetippt'
+                    }
+                  >
+                    {tk.status === 'extra' ? `+${tk.text}` : tk.text}
+                  </span>
+                ))}
+              </div>
+            );
+          })()}
         </div>
       )}
       {analogy && (

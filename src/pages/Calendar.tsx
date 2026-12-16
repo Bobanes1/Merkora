@@ -211,8 +211,8 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
   const [practice, setPractice] = useState<{ title: string; items: SessionItem[] } | null>(null);
   const [showPast, setShowPast] = useState(false);
   useEffect(() => {
-    document.title = 'Prüfungen – Merkora';
-  }, []);
+    if (!embedded) document.title = 'Prüfungen – Merkora';
+  }, [embedded]);
 
   const upcoming = upcomingExams(data);
   const past = pastExams(data);

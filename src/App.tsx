@@ -23,6 +23,7 @@ const Stats = lazy(() => import('./pages/Stats'));
 const Skills = lazy(() => import('./pages/Skills'));
 const SkillPage = lazy(() => import('./pages/SkillPage'));
 const Tools = lazy(() => import('./pages/Tools'));
+const Planner = lazy(() => import('./pages/Planner'));
 const ToolPopup = lazy(() => import('./pages/ToolPopup'));
 const SyncCallback = lazy(() => import('./pages/SyncCallback'));
 const HomeworkStudio = lazy(() => import('./components/tools/HomeworkStudio').then((m) => ({ default: m.HomeworkStudio })));
@@ -49,12 +50,12 @@ function useMotionSetting() {
   }, [on]);
 }
 
-/** The to-do list lives in Merkora Tools now; old links (also with ?deck= or ?plan=) land in that tab. */
+/** The to-do list lives in Planner now; old links (also with ?view= or ?todo=) land in that tab. */
 function TodosRedirect() {
   const { search } = useLocation();
   const q = new URLSearchParams(search);
   q.set('tab', 'todos');
-  return <Navigate to={'/tools?' + q.toString()} replace />;
+  return <Navigate to={'/planner?' + q.toString()} replace />;
 }
 
 export default function App() {
@@ -101,7 +102,8 @@ export default function App() {
           <Route path="/library/:ws/:course" element={<AppLayout><Library /></AppLayout>} />
           <Route path="/library/:ws/:course/:deck" element={<AppLayout><DeckPage /></AppLayout>} />
           <Route path="/settings" element={<AppLayout><Settings /></AppLayout>} />
-          <Route path="/calendar" element={<Navigate to="/tools?tab=exams" replace />} />
+          <Route path="/calendar" element={<Navigate to="/planner?tab=semester" replace />} />
+          <Route path="/planner" element={<AppLayout><Planner /></AppLayout>} />
           <Route path="/stats" element={<AppLayout><Stats /></AppLayout>} />
           <Route path="/skills" element={<AppLayout><Skills /></AppLayout>} />
           <Route path="/todos" element={<TodosRedirect />} />

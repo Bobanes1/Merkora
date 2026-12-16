@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Mascot } from '../../components/Mascot';
 import { undoable } from '../../lib/undo';
 import { useSearchParams } from 'react-router-dom';
@@ -8,6 +8,7 @@ import { swapSides } from '../../lib/askSide';
 import { MoveCardsDialog } from '../../components/MoveCardsDialog';
 import { RegenerateCardDialog } from '../../components/RegenerateCardDialog';
 import { DuplicatesModal } from '../../components/DuplicatesModal';
+import { DeckHealthModal } from '../../components/DeckHealthModal';
 import { QuickCardsTable } from '../../components/QuickCardsModal';
 import { TextImportModal } from '../../components/TextImportModal';
 import { createPortal } from 'react-dom';
@@ -24,6 +25,7 @@ import { PortalMenu } from '../../components/PortalMenu';
 import {
   IconBulb,
   IconCheck,
+  IconChecklist,
   IconChevronDown,
   IconEdit,
   IconPause,
@@ -44,6 +46,7 @@ import { ConfirmModal, Modal } from '../../components/Modal';
 import { RichField } from '../../components/RichField';
 import { cardBackText, cardFrontText, htmlToText, textToHtml } from '../../lib/content';
 import {
+  analyzeDeckHealth,
   findDuplicateGroups,
   matchesCardStatus,
   sortCardList,
@@ -362,6 +365,7 @@ export default function CardsTab({
   const [anki, setAnki] = useState(false);
   const [textImport, setTextImport] = useState(false);
   const [showDups, setShowDups] = useState(false);
+  const [showHealth, setShowHealth] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [limit, setLimit] = useState(100);
   const [tag, setTag] = useState('');
@@ -401,6 +405,7 @@ export default function CardsTab({
   const leechCount = deck.cards.filter(isLeech).length;
   const suspendedCount = deck.cards.filter((c) => c.suspended).length;
   const dupGroups = findDuplicateGroups(deck.cards);
+  const health = useMemo(() => analyzeDeckHealth(deck.cards), [deck.cards]);
   const tags = allTags(deck.cards);
   const now = Date.now();
   const filtered = sortCardList(
@@ -468,7 +473,7 @@ export default function CardsTab({
         onClick={() => setToolsMenu((v) => !v)}
       >
         ⋯
-        {dupGroups.length > 0 && <span className="cards-more-dot" aria-hidden="true" />}
+        {(dupGroups.length > 0 || health.totalIssues > 0) && <span className="cards-more-dot" aria-hidden="true" />}
       </button>
       {toolsMenu && (
         <PortalMenu className="cards-popover-menu" align="right" onClose={() => setToolsMenu(false)}>
@@ -483,6 +488,18 @@ export default function CardsTab({
           >
             <IconStar size={14} /> {sel ? 'Auswahl abbrechen' : 'Karten auswählen'}
           </button>
+          {deck.cards.length > 0 && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setToolsMenu(false);
+                setShowHealth(true);
+              }}
+            >
+              <IconChecklist size={14} /> Deck-Check{health.totalIssues ? ` (${health.totalIssues})` : ''}
+            </button>
+          )}
           {deck.cards.length > 1 && (
             <button
               type="button"
@@ -972,6 +989,14 @@ export default function CardsTab({
       {anki && <AnkiImport onClose={() => setAnki(false)} targetDeckId={deck.id} />}
       {textImport && <TextImportModal deck={deck} onClose={() => setTextImport(false)} />}
       {showDups && <DuplicatesModal deck={deck} onClose={() => setShowDups(false)} />}
+      {showHealth && (
+        <DeckHealthModal
+          deck={deck}
+          onClose={() => setShowHealth(false)}
+          onOpenDuplicates={() => setShowDups(true)}
+          onEditCard={(c) => setEdit(c)}
+        />
+      )}
       {exporting && <ExportDialog deck={deck} onClose={() => setExporting(false)} />}
     </div>
   );

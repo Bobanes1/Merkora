@@ -525,6 +525,10 @@ export function mergeData(local: Data, remote: Data): Data {
     workspaces: unionById(local.workspaces, remote.workspaces ?? [], isDel),
     courses: unionById(local.courses, remote.courses ?? [], isDel, (x, y) => ({
       ...x,
+      ects: x.ects ?? y.ects,
+      semester: x.semester ?? y.semester,
+      moduleStatus: x.moduleStatus ?? y.moduleStatus,
+      targetGrade: x.targetGrade ?? y.targetGrade,
       folders: unionById(x.folders ?? [], y.folders ?? [], isDel),
       materials: unionById(x.materials ?? [], y.materials ?? [], isDel),
     })),
@@ -534,6 +538,7 @@ export function mergeData(local: Data, remote: Data): Data {
     ...(grades ? { grades } : {}),
     ...(trading ? { trading } : {}),
     timetable: unionById(local.timetable ?? [], remote.timetable ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
+    studyBlocks: unionById(local.studyBlocks ?? [], remote.studyBlocks ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
     timelines: unionById(local.timelines ?? [], remote.timelines ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
     pdfAnnotations: unionById(local.pdfAnnotations ?? [], remote.pdfAnnotations ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
     courseNotes: unionById(local.courseNotes ?? [], remote.courseNotes ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),

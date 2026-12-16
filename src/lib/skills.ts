@@ -81,6 +81,27 @@ export const JURISDICTION_RULE: Record<Jurisdiction, string> = {
   de: 'RECHTSORDNUNG: Deutschland – nur deutsches Recht (BGB, StGB, HGB, GG …), Normen als "§ … BGB". "law": "Deutsches Recht".',
   at: 'RECHTSORDNUNG: Österreich – nur österreichisches Recht (ABGB, StGB, UGB, B-VG …), Normen als "§ … ABGB". "law": "Österreichisches Recht".',
 };
+export type ScreenshotRegion = {
+  id: string;
+  label: string;
+  note?: string;
+  shortcut?: string;
+  /** Normalized percentages (0–100) relative to screenshot dimensions. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+export type SkillScreenshotTour = {
+  id: string;
+  title: string;
+  app?: string;
+  mediaId: string;
+  regions: ScreenshotRegion[];
+  createdAt: number;
+};
+
 export type CachedProposal = {
   title?: string;
   stages: Stage[];
@@ -156,6 +177,8 @@ export type Skill = {
   reviewFocus?: string[];
   /** Completed deep lab challenges (StageChallenge.id). */
   completedChallenges?: string[];
+  /** Real UI screenshots with annotated clickable hotspot regions for software/app learning. */
+  uiHotspots?: SkillScreenshotTour[];
   createdAt: number;
   updatedAt: number;
 };
@@ -175,7 +198,8 @@ export function questionsPrompt(topic: string, level: string, material?: string)
 Bevor du einen Lernpfad planst, stellst du 2–4 kurze, gezielte Fragen mit antippbaren Antworten (je 3–5 Optionen) zu konkreten Schwerpunkten, Teilgebieten, Anwendungsziel (Prüfung, Beruf, Projekt, Vertiefung) oder gewünschtem Praxis-Kontext. Frag NICHT nach dem aktuellen Niveau oder dem Zielniveau (beides wählt man über "levels") und NICHT nach dem Zeitaufwand pro Woche oder Lernzeiten.
 Setze "multi": true bei Fragen, bei denen mehrere Antworten sinnvoll sein können (z. B. Teilgebiete/Interessen oder mehrere Lernziele), und "multi": false bei eindeutigen Fragen (z. B. Hauptziel oder bevorzugter Fokus).
 "levels": 4–5 Niveaustufen dieses Skills vom Einstieg bis zur Meisterschaft, mit kurzen, konkreten Namen (z. B. "Einsteiger", "Grundlagen sicher", "Fortgeschritten", "Prüfungsniveau", "Experte"; bei einer Fremdsprache immer die GER-Stufen: ["A1 Einstieg","A2 Alltag","B1 Sicher sprechen","B2 Fließend","C1 Nuancen"]).
-"domain": math | java | law | music | language | general (Programmieren = java).
+"domain": math | java | law | music | language | software | general (Programmieren = java; konkrete Programme/IDEs/Editoren/Tools wie VS Code, IntelliJ, RStudio, Blender, Figma, Git, Terminal, Excel, DAW = software).
+Wenn "domain" = "software", frage unbedingt kurz nach Betriebssystem (Windows / macOS / Linux) und bevorzugtem Einsatzbereich bzw. Programmversion, damit Shortcuts und Menünamen exakt passen.
 Format: {"title":"kurzer Name des Skills","domain":"…","levels":["…"],"questions":[{"q":"…","options":["…","…"],"multi":false}]}
 Antworte ausschließlich mit gültigem JSON.`,
     user: `Skill: ${topic}\nBildungsniveau: ${level || 'unbekannt'}${material ? `\n\nMaterial, das die Person mitgebracht hat:\n${spreadClip(material, 6000)}` : ''}`,
@@ -407,7 +431,7 @@ export function proposalPrompt(skill: Skill): Prompt {
   return {
     system: `Du planst einen ausführlichen, vollständigen Lernpfad, mit dem man einen Skill durch eigenes Tun meistert (learning by doing: jede Lektion besteht vor allem aus Aufgaben, die man selbst löst). ${LANG_RULE}
 Ohne Material nutzt du dein Fachwissen – fachlich korrekt und passend zum Einstiegs- und Bildungsniveau.
-${levelProgressionRule(skill)}
+${skill.domain === 'software' ? SOFTWARE_PEDAGOGY_RULE + '\n' : ''}${levelProgressionRule(skill)}
 ${PROPOSAL_FORMAT}
 ${JSON_ONLY}`,
     user: context(skill),
@@ -714,6 +738,7 @@ const DOMAIN_DEPTH_HINT: Record<Domain, string> = {
   math: 'MINT-TIEFE: Zeige Herleitungen, formale Struktur, Beweisideen, Modellannahmen und kritische Grenzfälle statt reiner Routine-Rechnerei.',
   language: 'SPRACH-TIEFE (B2/C1): Register, feine Bedeutungsnuancen, Idiomatik, Konnektoren, komplexe Satzgefüge und pragmatische Stil-Abwägungen.',
   music: 'MUSIK-TIEFE: Funktions-/Stufentheorie, Stimmführung, Modulationen, Rhythmus-Komplexität und analytisches Hören.',
+  software: 'SOFTWARE- & TOOL-TIEFE: Produktive Workflows, Tastenkürzel, Command Palette, Konfigurationsdateien, Debugging/Inspektoren, Automatisierung und saubere Projektstruktur statt Oberflächen-Klickerei.',
   general: 'FACH-TIEFE: Theoretische Modelle, Methodik & Methodenkritik, Kausalmechanik, Trade-offs zwischen Ansätzen, Ausnahmen und Evidenzbewertung.',
 };
 
@@ -802,14 +827,14 @@ export function suggestsPlacement(skill: Pick<Skill, 'plan'>): boolean {
 /** Skill lessons explain in structured, memorable bites (Goldilocks length) with varied mini-checks. */
 export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (echter Brilliant-Stil: ultrakompakt, visuell zuerst, direkt aktiv!) – niemals eine Textwand!
 - Optionales Pflicht-Einstiegsrätsel "hook" (empfohlen vor Häppchen 1): {"title":"Erst mal tippen","text":"Alltagssituation oder kleine Knobelfrage OHNE unerklärten Fachbegriff","check":{…}} – weckt Neugier („Discover by Doing“) bevor die Erklärung beginnt.
-- Feld "bites": 3–4 ultraklare, knackige Häppchen (je nur ca. 35–65 Wörter, gesamt ~150–230 Wörter – jeder Satz zählt!):
-[{"title":"kurzer, themenspezifischer Titel","text":"Markdown, ~35–65 Wörter, ein klarer Gedanke","analogy":"(optional, 1 Satz) anschauliches Alltagsbild („Stell dir vor …“)","takeaway":"(empfohlen, 1 knackiger Satz) der Merksatz zum Behalten","pitfall":"(optional, 1 Satz) typische Falle","figure":0,"check":{…}}]
+- Feld "bites": 3–4 ultraklare, knackige Häppchen (je ca. 45–85 Wörter, gesamt ~180–280 Wörter – jeder Satz zählt!):
+[{"title":"kurzer, themenspezifischer Titel","text":"Markdown, ~45–85 Wörter, ein klarer Gedanke (alle Befehle/Regeln für spätere Aufgaben vollständig einführen!)","analogy":"(optional, 1 Satz) anschauliches Alltagsbild („Stell dir vor …“)","takeaway":"(empfohlen, 1 knackiger Satz) der Merksatz zum Behalten","pitfall":"(optional, 1 Satz) typische Falle","figure":0,"check":{…}}]
 - Klarer 3–4-Schritte-Bogen:
   1. Häppchen 1 (Ankommen & Grundidee): wozu man das Thema braucht und der erste Kernbegriff verständlich erklärt + starkes "analogy" + "takeaway" (wenn kein "hook" existiert, darf Häppchen 1 bereits einen leichten "check" haben).
   2. Häppchen 2 (So funktioniert es, MIT bildhafter Grafik "figure": 0): der Kernmechanismus Schritt für Schritt, jeder neue Begriff sofort erklärt + "takeaway" – hier passt 1 kurzer aktiver "check" zum gerade Gelesenen.
   3. Häppchen 3 (Vertiefung, Abgrenzung oder typische Stolperfalle, gern mit 2. Grafik "figure": 1): Unterschiede, Regeln, Grenzen + "pitfall" + "takeaway" – optional mit 2. kurzem "check".
   4. Optional Häppchen 4 (Kurz-Merksatz „Auf einen Blick“, OHNE "check"): nur wenn das Thema es braucht, 2–3 knackige Merkpunkte.
-- VERZAHNUNG VON THEORIE & PRAXIS ("afterBite"): Merkora verzahnt Theorie und Übung direkt Schritt für Schritt! Gib den ersten 1–2 schnellen Einstiegsaufgaben im Array "problems" optional "afterBite": 0 (direkt nach Häppchen 1) bzw. "afterBite": 1 (direkt nach Häppchen 2), damit direkt nach jedem Baustein aktiv geübt wird! WICHTIG: Eine Aufgabe mit "afterBite": k darf AUSSCHLIESSLICH Begriffe & Regeln nutzen, die bis einschließlich Häppchen k schon erklärt wurden.
+- VERZAHNUNG VON THEORIE & PRAXIS ("afterBite"): Merkora verzahnt Theorie und Übung direkt Schritt für Schritt! Gib den ersten 1–2 schnellen Einstiegsaufgaben im Array "problems" optional "afterBite": 0 (direkt nach Häppchen 1) bzw. "afterBite": 1 (direkt nach Häppchen 2), damit direkt nach jedem Baustein aktiv geübt wird! WICHTIG: Eine Aufgabe mit "afterBite": k darf AUSSCHLIESSLICH Begriffe, Befehle & Regeln nutzen, die bis einschließlich Häppchen k schon ausdrücklich erklärt wurden. KEIN "afterBite" bei Reihenfolge- ("order"), Fall- ("case") oder Erklär-Aufgaben ("explain") – die gehören immer erst ans Ende nach allen Häppchen und dem Beispiel!
 - Keine Doppelung: Was du in "analogy", "takeaway" oder "pitfall" schreibst, wiederholst du nicht nochmal wörtlich im "text".
 - Höchstens 2 Häppchen pro Lektion bekommen einen "check" (wenn es einen "hook" gibt, bekommt Häppchen 1 keinen "check"; KEIN "check", wenn auf das Häppchen direkt eine Übung via "afterBite" folgt, und KEIN "type":"tf"/„Stimmt oder Irrtum?“ auf Theorie-Häppchen) – "check" Formate abwechslungsreich mischen (höchstens 1× "choice"):
   • Mini-Lücke: {"type":"gap","prompt":"Merksatz mit ___ für das Schlüsselwort","answer":["Wort","Synonym"],"options":["Wort","Ablenker 1","Ablenker 2"],"why":"ein Satz"}
@@ -826,6 +851,7 @@ const BITE_DOMAIN_HINT: Record<Domain, string> = {
   law: 'Bei Recht passen als Häppchen-Checks besonders "choice", "reveal" (kurze Fallfrage) und "gap" (Tatbestandsmerkmal).',
   language: 'Bei Sprachen passen als Häppchen-Checks besonders "gap" (Wort/Endung mit Wort-Chips) und "reveal" (Bedeutung testen) – kein "tf".',
   music: 'Bei Musik passen als Häppchen-Checks besonders "reveal", "choice" und "gap" (Intervall/Notenname); Häppchen mit Notenblatt brauchen keinen Check.',
+  software: 'Bei Software & Tools passen als Häppchen-Checks besonders "gap" (Befehl/Menüpfad/Tastenkürzel tippen), "reveal" (Was passiert nach diesem Klick/Befehl?) und "choice" – immer nur zu im Häppchen gezeigten Elementen.',
   general: 'Wähle die Häppchen-Checks passend zum Thema: bei Begriffen und Abläufen "gap", "choice" oder "reveal" – kein blindes Zahlen-Raten und kein "tf" auf Theorie-Häppchen.',
 };
 
@@ -835,6 +861,7 @@ const OPENERS: Record<Domain, string[]> = {
   law: ['scenario', 'spotError', 'order', 'cloze', 'case', 'multi'],
   music: ['music', 'order', 'label', 'cloze'],
   language: ['lang', 'spotError', 'cloze', 'roleplay', 'scenario'],
+  software: ['hotspot', 'shortcut', 'terminal', 'spotError', 'order', 'scenario'],
   general: ['order', 'spotError', 'cloze', 'scenario', 'label', 'calc', 'case', 'roleplay', 'sheet'],
 };
 
@@ -844,8 +871,14 @@ const TOPIC_FIT_HINT: Record<Domain, string> = {
   law: 'Rechts-Mix: echte Fallarbeit ("case"), fehlerhafte Gutachten prüfen ("spotError"), Entscheidungs-Szenarien ("scenario"), Prüfungsschemata ("order"), Tatbestands-Lücken ("cloze") und Beratungs-Rollenspiel ("roleplay") sowie einen Begriff in eigenen Worten erklären ("explain").',
   music: 'Musik-Mix: Schwerpunkt auf interaktiven "music"-Aufgaben (Hören, Klavier, Rhythmus, Noten), ergänzt durch "order", "label" und "cloze".',
   language: 'Sprach-Mix: KEIN "calc"! Nutze vor allem aktive "lang"-Aufgaben in verschiedenen Modi ("sentence" Wortbank, "listen" Hörverstehen, "speak" Nachsprechen, "conjugate" Grammatik im Satz, "dialog" Mini-Gespräch) plus "spotError" (Falscher Freund / Satzfehler) und "roleplay".',
+  software: 'Software-Mix: Zeige die Programmoberfläche mit "workspace"-Diagramm und prüfe Panels direkt per Klick ("hotspot"), trainiere Tasten/Befehle ("shortcut" Keys & Command Palette), nutze für CLI/Git das echte "terminal", prüfe Abläufe ("order") und Fehlersuche ("spotError"/"scenario").',
   general: 'Themen-Mix: wähle die Typen passend zum konkreten Thema – Fehlersuche/Fehlannahmen → "spotError"; Zahlen/Wirtschaft/Tabellen → "sheet", "calc"; Abläufe/Praxis/Erste Hilfe/Kochen → "order", "scenario", "label"; Kommunikation/Psychologie/Verhandeln → "roleplay", "scenario", "case"; Naturwissenschaft/Technik/Geschichte → "label", "order", "cloze"; Theorie-Begriffe → einmal "explain" (in eigenen Worten erklären).',
 };
+
+const SOFTWARE_PEDAGOGY_RULE = `SOFTWARE- & TOOL-DIDAKTIK (komplexe Programme wie IDEs, RStudio, Blender, Figma, Git/CLI verständlich meistern!):
+- Baue komplexe Werkzeuge in 4 klaren Stufen auf: 1. Orientierung (Oberfläche, Panels, Arbeitsbereiche mit "workspace"-Schema & "hotspot"), 2. Kern-Workflows (Datei/Projekt öffnen, bearbeiten, ausführen/exportieren), 3. Tempo & Fehlersuche (Shortcuts, Command Palette, Debugger/Konsole, typische Fehler), 4. Praxis-Projekt.
+- JEDES Panel, JEDES Tastenkürzel, JEDER Menüpfad und JEDER Terminalbefehl, der in "hotspot", "shortcut", "terminal" oder "order" geprüft wird, MUSS zuvor ausdrücklich in "bites", den "workspace"-Regionen oder in "commands" erklärt worden sein!
+- Berücksichtige das in den Antworten gewählte Betriebssystem (Windows Strg vs. macOS ⌘) bei Shortcuts.`;
 
 const LANGUAGE_PEDAGOGY_RULE = `SPRACHLERN-KONZEPT (PPP: Alltagskontext → Muster → aktiv sprechen & hören!):
 - Jede Lektion spielt in EINER konkreten Alltagssituation (Café, Bahnhof, Meeting, Wohnungssuche) — keine trockene Grammatik-Vorlesung!
@@ -1061,14 +1094,14 @@ export function lessonPrompt(skill: Skill, stage: Stage, lesson: Lesson, count =
     system: `Du bist ein geduldiger Tutor. Du erstellst eine Lektion mit idealer Balance aus klarer Theorie und eigenem Tun: zuerst eine gut merkbare, bildhafte Erklärung (genug Substanz zum echten Verstehen, aber nie überladen), dann ein konkretes durchgespieltes Beispiel, dann ${count} Aufgaben, die man selbst löst (${taskArc}). ${kindRule(skill, depth)}
 ${BITE_RULE}
 ${BITE_DOMAIN_HINT[skill.domain]}
-${skill.domain === 'language' ? LANGUAGE_PEDAGOGY_RULE + '\n' : ''}${variety.formatRule}
+${skill.domain === 'language' ? LANGUAGE_PEDAGOGY_RULE + '\n' : ''}${skill.domain === 'software' ? SOFTWARE_PEDAGOGY_RULE + '\n' : ''}${variety.formatRule}
 ${variety.styleRule}
 ${variety.taskRule}
 ${skill.mini ? miniLessonRule(variety.style) : depthLessonRule(skill, stageIndex, Math.max(0, i))}
 ${FIGURE_RULE}
 ${presetPromptHint(skill.domain, `${skill.title} ${stage.name} ${lesson.title} ${lesson.goal}`)}
 BOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} und gestalte die letzte Aufgabe als spannendes Synthese-Finale ("level": 3), das genau das Ziel aus "mission.goal" abschließt.
-NUR ERKLÄRTES ABFRAGEN (streng!): Jede einzelne Aufgabe darf AUSSCHLIESSLICH Begriffe, Abkürzungen (z. B. IPv4, DNS, Fachkürzel), Zahlen, Regeln und Zusammenhänge abfragen, die vorher ausdrücklich in deinen "bites" oder im "example" erklärt wurden (oder nachweislich aus einer früheren Lektion bekannt sind). Keine Fakten- oder Schätzfragen zu Zahlen oder Begriffen, die nicht im Text standen – die Person soll Gelerntes anwenden, niemals blind raten!
+NUR ERKLÄRTES ABFRAGEN (streng!): Jede einzelne Aufgabe darf AUSSCHLIESSLICH Begriffe, Befehle/Methoden/Imports (z. B. import …, Klassen.methode(), Parameter), Abkürzungen (z. B. IPv4, DNS, Fachkürzel), Zahlen, Regeln und Zusammenhänge abfragen, die vorher ausdrücklich in deinen "bites" oder im "example" erklärt wurden (oder nachweislich aus einer früheren Lektion bekannt sind). Besonders bei Reihenfolge-Aufgaben ("order"), Lücken ("cloze"), Fehlersuche ("spotError") und "code" gilt 100%-Abdeckungspflicht: JEDER Schritt und JEDER Befehl samt Begründung der Reihenfolge muss vorher in "bites" erklärt worden sein! Keine Fakten-, Syntax- oder Schätzfragen zu Dingen, die nicht im Text standen – die Person soll Gelerntes anwenden, niemals blind raten!
 REIHENFOLGE IM JSON: zuerst "kind", "topic", "style", "format", "mission", "bossIndex", "intro", "figures" (und ggf. Fach-Visuals/"labs"), danach "bites" (die vollständige Erklärung) mit passendem "figure": 0/1 auf die fertigen Grafiken, "example", und ERST DANACH "problems" – schreibe die Aufgaben erst, wenn deine gesamte Erklärung feststeht, und prüfe bei jeder Aufgabe, ob wirklich jeder abgefragte Begriff vorher in "bites" erklärt wurde. Halte Texte knapp und klar.
 ${JSON_ONLY}`,
     user: `${context(skill)}\n\nSTUFE: ${stage.name} – ${stage.goal}\nLEKTION ${i + 1} von ${all.length}: ${lesson.title} – Ziel: ${lesson.goal}${before.length ? `\nVorher gelernt: ${before.slice(-8).join('; ')}` : ''}`,
@@ -1684,7 +1717,129 @@ export function extractSkillFlashcards(skill: Skill): { front: string; back: str
       }
     }
   }
+  for (const r of collectSkillReferences(skill)) {
+    if (r.kind === 'shortcut') {
+      push(`Shortcut (${skill.title}): ${r.label}`, `${r.value}${r.note ? `\n\n${r.note}` : ''}`, `${r.kind}:${r.label}:${r.value}`);
+    } else if (r.kind === 'command') {
+      push(`Befehl / Aktion (${r.lessonTitle}): ${r.label}`, `${r.value}${r.note ? `\n\n${r.note}` : ''}`, `${r.kind}:${r.label}:${r.value}`);
+    } else if (r.kind === 'panel' && r.note) {
+      push(`Oberfläche (${skill.title}): Wofür ist „${r.label}“?`, r.note, `${r.kind}:${r.label}`);
+    }
+  }
   return cards;
+}
+
+export type SkillReferenceItem = {
+  kind: 'shortcut' | 'command' | 'panel';
+  label: string;
+  value: string;
+  macValue?: string;
+  note?: string;
+  lessonTitle: string;
+  stageName: string;
+};
+
+/**
+ * Extracts deduplicated shortcuts, commands, terminal solutions, and UI panel descriptions
+ * across all unlocked lessons of a skill (Powers the Cheat-Sheet Compass). Pure – tested.
+ */
+export function collectSkillReferences(skill: Skill): SkillReferenceItem[] {
+  const out: SkillReferenceItem[] = [];
+  const seen = new Set<string>();
+  const add = (item: SkillReferenceItem) => {
+    const key = `${item.kind}|${item.label.trim().toLowerCase()}|${item.value.trim().toLowerCase()}`;
+    if (!item.label.trim() || !item.value.trim() || seen.has(key)) return;
+    seen.add(key);
+    out.push(item);
+  };
+
+  for (const st of skill.stages) {
+    for (const l of st.lessons) {
+      const set = l.set;
+      if (!set) continue;
+      for (const cmd of set.commands ?? []) {
+        add({
+          kind: cmd.shortcut ? 'shortcut' : 'command',
+          label: cmd.cmd,
+          value: cmd.shortcut || cmd.where || cmd.cmd,
+          note: [cmd.where && cmd.shortcut ? cmd.where : '', cmd.desc].filter(Boolean).join(' · ') || undefined,
+          lessonTitle: l.title,
+          stageName: st.name,
+        });
+      }
+      for (const fig of set.figures ?? []) {
+        if (fig.diagram.type === 'workspace') {
+          for (const rg of fig.diagram.regions) {
+            add({
+              kind: 'panel',
+              label: rg.label,
+              value: fig.diagram.app || rg.area,
+              note: rg.note || (rg.items?.length ? rg.items.join(', ') : undefined),
+              lessonTitle: l.title,
+              stageName: st.name,
+            });
+          }
+        }
+      }
+      for (const t of taskList(set)) {
+        if (t.type === 'shortcut') {
+          if (t.mode === 'keys' && t.keys?.length) {
+            add({
+              kind: 'shortcut',
+              label: t.prompt,
+              value: t.keys.join(' + '),
+              ...(t.macKeys?.length ? { macValue: t.macKeys.join(' + ') } : {}),
+              note: t.context || t.explain,
+              lessonTitle: l.title,
+              stageName: st.name,
+            });
+          } else if (t.mode === 'palette' && t.command) {
+            add({
+              kind: 'command',
+              label: t.prompt,
+              value: `> ${t.command}`,
+              note: t.context || t.explain,
+              lessonTitle: l.title,
+              stageName: st.name,
+            });
+          }
+        } else if (t.type === 'terminal') {
+          add({
+            kind: 'command',
+            label: t.prompt,
+            value: t.solution,
+            note: t.explain,
+            lessonTitle: l.title,
+            stageName: st.name,
+          });
+        } else if (t.type === 'hotspot' && t.diagram.type === 'workspace') {
+          for (const rg of t.diagram.regions) {
+            add({
+              kind: 'panel',
+              label: rg.label,
+              value: t.diagram.app || rg.area,
+              note: rg.note || (rg.items?.length ? rg.items.join(', ') : undefined),
+              lessonTitle: l.title,
+              stageName: st.name,
+            });
+          }
+        }
+      }
+    }
+  }
+  for (const tour of skill.uiHotspots ?? []) {
+    for (const rg of tour.regions ?? []) {
+      add({
+        kind: rg.shortcut ? 'shortcut' : 'panel',
+        label: rg.label,
+        value: rg.shortcut || tour.app || tour.title,
+        note: rg.note,
+        lessonTitle: tour.title,
+        stageName: tour.app || 'Screenshot-Hotspots',
+      });
+    }
+  }
+  return out;
 }
 
 /** Builds clean structured Markdown from stage cheat sheets, lesson takeaways and personal notes. Pure – tested. */

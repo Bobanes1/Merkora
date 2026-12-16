@@ -48,6 +48,14 @@ export const IconCards = mk(
     <rect className="ico-cards-front" x="3" y="6" width="14" height="14" rx="2" />
   </>,
 );
+export const IconPlanner = mk(
+  <>
+    <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+    <path className="ico-plan-top" d="M3 9.5h18M8 2.5v4M16 2.5v4" />
+    <rect className="ico-plan-b1" x="6.5" y="12" width="4.5" height="3" rx="0.8" />
+    <rect className="ico-plan-b2" x="13" y="14.5" width="4.5" height="3.5" rx="0.8" />
+  </>,
+);
 /** Practice tasks: a pencil over lines. */
 export const IconPractice = mk(
   <>

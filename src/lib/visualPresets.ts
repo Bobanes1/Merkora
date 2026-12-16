@@ -43,7 +43,7 @@ export type VisualPreset = {
   summary: string;
   aliases: string[];
   tags: string[];
-  domains: ('math' | 'java' | 'law' | 'music' | 'language' | 'general')[];
+  domains: ('math' | 'java' | 'law' | 'music' | 'language' | 'software' | 'general')[];
   width: number;
   height: number;
   parts: PresetPart[];
@@ -2713,6 +2713,249 @@ export const VISUAL_PRESETS: VisualPreset[] = [
       <g ${partAttrs('abruf', o.highlight)}>
         <path class="ps-flow" d="M504 218 C470 272 340 272 300 218" fill="none" stroke="${p.violet}" stroke-width="2.8" stroke-dasharray="7 5"/>
         ${pill(174, 276, 252, 'Aktiver Abruf festigt die Speicher-Spur!', p.violet, p.bg, p.text)}
+      </g>
+    `,
+  },
+  // ==================== UI PRESET: VS CODE ====================
+  {
+    id: 'vscode-ui',
+    title: 'VS Code Workbench',
+    summary: 'Activity Bar, Explorer, Editor, Terminal & Statusleiste',
+    aliases: ['vscode', 'vs code', 'visual studio code', 'vscode-oberflaeche'],
+    tags: ['vscode', 'editor', 'ide', 'explorer', 'terminal', 'command palette', 'git'],
+    domains: ['software', 'java'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'activity', label: 'Activity Bar', note: 'Schaltet links zwischen Explorer (Strg+Shift+E), Suche, Source Control (Git) und Extensions um.' },
+      { id: 'explorer', label: 'Explorer (Sidebar)', note: 'Zeigt die Ordnerstruktur, geöffnete Dateien und neue Datei-/Ordner-Symbole.' },
+      { id: 'editor', label: 'Editor & Gutter', note: 'Tabs oben, Quellcode in der Mitte und der Klick-Rand links neben den Zeilennummern für Breakpoints (F9).' },
+      { id: 'terminal', label: 'Integriertes Terminal', note: 'Eingebaute Shell für git-Befehle, npm oder Python (öffnen/schließen mit Strg+` oder Strg+J).' },
+      { id: 'palette', label: 'Command Palette', note: 'Zentrale Befehlszeile für ALLE Aktionen in VS Code: Strg+Shift+P (macOS: ⌘+Shift+P).' },
+      { id: 'status', label: 'Statusleiste', note: 'Zeigt unten den aktuellen Git-Branch, Fehler/Warnungen, Cursorzeile und Dateikodierung.' },
+    ],
+    render: (p, o) => `
+      <rect x="6" y="6" width="588" height="328" rx="14" fill="${p.bg}" stroke="${p.blue}" stroke-opacity="0.28" stroke-width="1.6"/>
+      <rect x="6" y="6" width="588" height="30" rx="14" fill="${p.blueSoft}"/>
+      <rect x="6" y="24" width="588" height="12" fill="${p.blueSoft}"/>
+      <circle cx="22" cy="21" r="4.2" fill="#ef4444"/><circle cx="36" cy="21" r="4.2" fill="#f59e0b"/><circle cx="50" cy="21" r="4.2" fill="#10b981"/>
+      <g ${partAttrs('palette', o.highlight)}>
+        <rect x="175" y="11" width="250" height="20" rx="6" fill="${p.bg}" stroke="${p.violet}" stroke-width="1.6"/>
+        <text x="300" y="21" font-size="10.5" font-weight="700" fill="${p.violet}" text-anchor="middle" dominant-baseline="central">&gt; Command Palette (Strg+Shift+P)</text>
+      </g>
+      <g ${partAttrs('activity', o.highlight)}>
+        <rect x="12" y="42" width="38" height="262" rx="8" fill="${p.blueNode}" stroke="${p.blue}" stroke-width="1.4"/>
+        <rect x="20" y="54" width="22" height="18" rx="4" fill="${p.blue}" fill-opacity="0.25" stroke="${p.blue}" stroke-width="1.2"/>
+        <circle cx="31" cy="92" r="7" fill="none" stroke="${p.teal}" stroke-width="1.6"/>
+        <path d="M25 122 L31 116 L37 122 M31 116 L31 130" stroke="${p.berry}" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+        <rect x="21" y="144" width="20" height="16" rx="3" fill="none" stroke="${p.amber}" stroke-width="1.5"/>
+        <text x="31" y="294" font-size="8.5" font-weight="700" fill="${p.blue}" text-anchor="middle">Bar</text>
+      </g>
+      <g ${partAttrs('explorer', o.highlight)}>
+        <rect x="56" y="42" width="128" height="262" rx="8" fill="${p.tealSoft}" stroke="${p.teal}" stroke-width="1.4"/>
+        <text x="66" y="60" font-size="10.5" font-weight="800" fill="${p.teal}">EXPLORER</text>
+        <text x="66" y="84" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.text}">▼ mein-projekt</text>
+        <text x="74" y="104" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}">  ▼ src/</text>
+        <rect x="64" y="114" width="112" height="20" rx="5" fill="${p.tealNode}"/>
+        <text x="80" y="127" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="${p.text}">app.ts</text>
+        <text x="74" y="148" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}">  README.md</text>
+        <text x="74" y="168" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}">  package.json</text>
+      </g>
+      <g ${partAttrs('editor', o.highlight)}>
+        <rect x="190" y="42" width="398" height="164" rx="8" fill="${p.bg}" stroke="${p.teal}" stroke-width="1.4"/>
+        <rect x="190" y="42" width="398" height="24" rx="8" fill="${p.tealNode}"/>
+        <text x="206" y="54" font-size="10.5" font-weight="700" fill="${p.text}" dominant-baseline="central">app.ts  ·  Editor</text>
+        <text x="202" y="88" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}">1  function greet(name: string) {</text>
+        <circle cx="198" cy="107" r="4" fill="#ef4444"/>
+        <text x="206" y="110" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.text}">2    const msg = "Hallo " + name;</text>
+        <text x="202" y="132" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}">3    return msg;</text>
+        <text x="202" y="154" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}">4  }</text>
+      </g>
+      <g ${partAttrs('terminal', o.highlight)}>
+        <rect x="190" y="212" width="398" height="92" rx="8" fill="${p.amberSoft}" stroke="${p.amber}" stroke-width="1.4"/>
+        <text x="202" y="230" font-size="10" font-weight="800" fill="${p.amber}">TERMINAL  ·  PROBLEME  ·  AUSGABE</text>
+        <text x="202" y="254" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.text}">$ git status</text>
+        <text x="202" y="274" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}">On branch main · modified: app.ts</text>
+      </g>
+      <g ${partAttrs('status', o.highlight)}>
+        <rect x="12" y="310" width="576" height="20" rx="6" fill="${p.berrySoft}" stroke="${p.berry}" stroke-width="1.2"/>
+        <text x="24" y="320" font-size="10" font-weight="700" fill="${p.berry}" dominant-baseline="central">⎇ main*   ⚠ 0 Probleme</text>
+        <text x="576" y="320" font-size="10" font-weight="600" fill="${p.muted}" text-anchor="end" dominant-baseline="central">Zeile 2, Sp 14 · UTF-8 · TypeScript</text>
+      </g>
+    `,
+  },
+  // ==================== UI PRESET: RSTUDIO ====================
+  {
+    id: 'rstudio-ui',
+    title: 'RStudio 4-Quadranten-Ansicht',
+    summary: 'Source-Skript, Konsole, Environment & Plots/Help',
+    aliases: ['rstudio', 'r studio', 'r-studio', 'posit'],
+    tags: ['rstudio', 'r', 'statistik', 'skript', 'console', 'environment', 'plots'],
+    domains: ['software', 'math'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'source', label: 'Source (Skript-Editor)', note: 'Oben links schreibst du reproduzierbare .R-Skripte. Mit Strg+Enter (⌘+Enter) läuft die aktuelle Zeile.' },
+      { id: 'console', label: 'Console (R-Konsole)', note: 'Unten links führt R Befehle live aus und zeigt Ergebnisse sowie Fehlermeldungen.' },
+      { id: 'environment', label: 'Environment & History', note: 'Oben rechts siehst du alle geladenen Datensätze (Data Frames), Vektoren und Werte live.' },
+      { id: 'plots', label: 'Files / Plots / Help', note: 'Unten rechts verwaltest du das Working Directory, siehst Grafiken (Plots) und Paket-Hilfe (?mean).' },
+    ],
+    render: (p, o) => `
+      <rect x="6" y="6" width="588" height="328" rx="14" fill="${p.bg}" stroke="${p.blue}" stroke-opacity="0.28" stroke-width="1.6"/>
+      <rect x="6" y="6" width="588" height="28" rx="14" fill="${p.blueSoft}"/>
+      <rect x="6" y="22" width="588" height="12" fill="${p.blueSoft}"/>
+      <circle cx="22" cy="20" r="4" fill="#ef4444"/><circle cx="35" cy="20" r="4" fill="#f59e0b"/><circle cx="48" cy="20" r="4" fill="#10b981"/>
+      <text x="300" y="20" font-size="11.5" font-weight="800" fill="${p.blue}" text-anchor="middle" dominant-baseline="central">RStudio — 4 Arbeitsbereiche</text>
+      <g ${partAttrs('source', o.highlight)}>
+        <rect x="14" y="42" width="282" height="142" rx="10" fill="${p.tealSoft}" stroke="${p.teal}" stroke-width="1.6"/>
+        <rect x="14" y="42" width="282" height="24" rx="10" fill="${p.tealNode}"/>
+        <text x="26" y="54" font-size="11" font-weight="800" fill="${p.teal}" dominant-baseline="central">1. Source  ·  analyse.R</text>
+        <text x="24" y="86" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}"># Skript (Strg+Enter = ausführen)</text>
+        <text x="24" y="108" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.text}">noten &lt;- c(5.5, 4.5, 6.0)</text>
+        <text x="24" y="128" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.text}">mean(noten)</text>
+        <text x="24" y="148" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.text}">hist(noten)</text>
+      </g>
+      <g ${partAttrs('console', o.highlight)}>
+        <rect x="14" y="190" width="282" height="136" rx="10" fill="${p.amberSoft}" stroke="${p.amber}" stroke-width="1.6"/>
+        <rect x="14" y="190" width="282" height="24" rx="10" fill="${p.amberNode}"/>
+        <text x="26" y="202" font-size="11" font-weight="800" fill="${p.amber}" dominant-baseline="central">2. Console</text>
+        <text x="24" y="234" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.text}">&gt; mean(noten)</text>
+        <text x="24" y="254" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="${p.amber}">[1] 5.333333</text>
+        <text x="24" y="278" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}">&gt; _</text>
+      </g>
+      <g ${partAttrs('environment', o.highlight)}>
+        <rect x="304" y="42" width="282" height="142" rx="10" fill="${p.violetSoft}" stroke="${p.violet}" stroke-width="1.6"/>
+        <rect x="304" y="42" width="282" height="24" rx="10" fill="${p.violetNode}"/>
+        <text x="316" y="54" font-size="11" font-weight="800" fill="${p.violet}" dominant-baseline="central">3. Environment  ·  History</text>
+        <text x="316" y="84" font-size="10.5" font-weight="700" fill="${p.muted}">Data</text>
+        <text x="316" y="104" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.text}">grades   120 obs. of 6 var.</text>
+        <text x="316" y="128" font-size="10.5" font-weight="700" fill="${p.muted}">Values</text>
+        <text x="316" y="148" font-size="10.5" font-family="ui-monospace, Consolas, monospace" fill="${p.text}">noten    num [1:3] 5.5 4.5 6</text>
+      </g>
+      <g ${partAttrs('plots', o.highlight)}>
+        <rect x="304" y="190" width="282" height="136" rx="10" fill="${p.berrySoft}" stroke="${p.berry}" stroke-width="1.6"/>
+        <rect x="304" y="190" width="282" height="24" rx="10" fill="${p.berryNode}"/>
+        <text x="316" y="202" font-size="11" font-weight="800" fill="${p.berry}" dominant-baseline="central">4. Files  ·  Plots  ·  Help</text>
+        <rect x="328" y="226" width="234" height="84" rx="6" fill="${p.bg}" stroke="${p.berry}" stroke-opacity="0.35"/>
+        <rect x="352" y="266" width="26" height="32" rx="3" fill="${p.berry}"/>
+        <rect x="388" y="242" width="26" height="56" rx="3" fill="${p.teal}"/>
+        <rect x="424" y="254" width="26" height="44" rx="3" fill="${p.blue}"/>
+        <rect x="460" y="276" width="26" height="22" rx="3" fill="${p.amber}"/>
+        <text x="498" y="294" font-size="9.5" font-weight="700" fill="${p.muted}">Plot</text>
+      </g>
+    `,
+  },
+  // ==================== UI PRESET: BLENDER ====================
+  {
+    id: 'blender-ui',
+    title: 'Blender 3D-Arbeitsbereich',
+    summary: '3D Viewport, Werkzeuge, Outliner, Properties & Timeline',
+    aliases: ['blender', 'blender 3d', 'blender3d'],
+    tags: ['blender', '3d', 'modeling', 'viewport', 'outliner', 'properties', 'timeline'],
+    domains: ['software'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'toolbar', label: 'Werkzeugleiste (T)', note: 'Auswählen, Verschieben (G), Rotieren (R) und Skalieren (S) links im Viewport.' },
+      { id: 'viewport', label: '3D Viewport', note: 'Zentrale 3D-Bühne. Mittlere Maustaste dreht die Ansicht, Tab wechselt Object ↔ Edit Mode.' },
+      { id: 'outliner', label: 'Outliner', note: 'Hierarchie aller Objekte, Lichter und Kameras in Collections (Auge = Sichtbarkeit).' },
+      { id: 'properties', label: 'Properties Inspector', note: 'Modifier (Schraubenschlüssel), Materialien, Render-Engine (Cycles/Eevee) & Objekt-Daten.' },
+      { id: 'timeline', label: 'Timeline', note: 'Keyframes (Taste I) abspielen und Animationen zeitlich steuern.' },
+    ],
+    render: (p, o) => `
+      <rect x="6" y="6" width="588" height="328" rx="14" fill="${p.bg}" stroke="${p.amber}" stroke-opacity="0.3" stroke-width="1.6"/>
+      <rect x="6" y="6" width="588" height="26" rx="14" fill="${p.amberSoft}"/>
+      <text x="24" y="19" font-size="10.5" font-weight="800" fill="${p.amber}" dominant-baseline="central">Blender · Layout · Object Mode</text>
+      <g ${partAttrs('toolbar', o.highlight)}>
+        <rect x="12" y="38" width="46" height="222" rx="8" fill="${p.blueSoft}" stroke="${p.blue}" stroke-width="1.4"/>
+        <text x="35" y="58" font-size="9.5" font-weight="800" fill="${p.blue}" text-anchor="middle">Tools</text>
+        <rect x="20" y="70" width="30" height="24" rx="5" fill="${p.blueNode}"/><text x="35" y="85" font-size="10" font-weight="700" fill="${p.text}" text-anchor="middle">Select</text>
+        <rect x="20" y="102" width="30" height="24" rx="5" fill="${p.blueNode}"/><text x="35" y="117" font-size="10" font-weight="700" fill="${p.text}" text-anchor="middle">G</text>
+        <rect x="20" y="134" width="30" height="24" rx="5" fill="${p.blueNode}"/><text x="35" y="149" font-size="10" font-weight="700" fill="${p.text}" text-anchor="middle">R</text>
+        <rect x="20" y="166" width="30" height="24" rx="5" fill="${p.blueNode}"/><text x="35" y="181" font-size="10" font-weight="700" fill="${p.text}" text-anchor="middle">S</text>
+      </g>
+      <g ${partAttrs('viewport', o.highlight)}>
+        <rect x="64" y="38" width="348" height="222" rx="10" fill="${p.tealSoft}" stroke="${p.teal}" stroke-width="1.6"/>
+        <text x="76" y="56" font-size="10.5" font-weight="800" fill="${p.teal}">3D Viewport</text>
+        <line x1="120" y1="210" x2="360" y2="210" stroke="${p.berry}" stroke-opacity="0.55" stroke-width="1.6"/>
+        <line x1="238" y1="145" x2="238" y2="235" stroke="${p.teal}" stroke-opacity="0.55" stroke-width="1.6"/>
+        <polygon points="238,108 292,135 238,162 184,135" fill="${p.amberNode}" stroke="${p.amber}" stroke-width="2"/>
+        <polygon points="184,135 238,162 238,208 184,181" fill="${p.tealNode}" stroke="${p.teal}" stroke-width="2"/>
+        <polygon points="292,135 238,162 238,208 292,181" fill="${p.blueNode}" stroke="${p.blue}" stroke-width="2"/>
+      </g>
+      <g ${partAttrs('outliner', o.highlight)}>
+        <rect x="418" y="38" width="170" height="104" rx="8" fill="${p.violetSoft}" stroke="${p.violet}" stroke-width="1.4"/>
+        <text x="428" y="56" font-size="10.5" font-weight="800" fill="${p.violet}">Outliner</text>
+        <text x="428" y="78" font-size="10.5" fill="${p.text}">▼ Scene Collection</text>
+        <text x="438" y="96" font-size="10.5" fill="${p.muted}">  Camera · Light</text>
+        <text x="438" y="114" font-size="10.5" font-weight="700" fill="${p.amber}">  Cube (aktiv)</text>
+      </g>
+      <g ${partAttrs('properties', o.highlight)}>
+        <rect x="418" y="148" width="170" height="112" rx="8" fill="${p.berrySoft}" stroke="${p.berry}" stroke-width="1.4"/>
+        <text x="428" y="166" font-size="10.5" font-weight="800" fill="${p.berry}">Properties Inspector</text>
+        <text x="428" y="188" font-size="10" fill="${p.text}">• Render (Cycles / Eevee)</text>
+        <text x="428" y="206" font-size="10" fill="${p.text}">• Modifiers (Bevel, Subdiv)</text>
+        <text x="428" y="224" font-size="10" fill="${p.text}">• Material &amp; Shading</text>
+      </g>
+      <g ${partAttrs('timeline', o.highlight)}>
+        <rect x="12" y="266" width="576" height="60" rx="8" fill="${p.amberSoft}" stroke="${p.amber}" stroke-width="1.4"/>
+        <text x="24" y="284" font-size="10.5" font-weight="800" fill="${p.amber}">Timeline  ·  Frame 24 / 250</text>
+        <line x1="24" y1="306" x2="572" y2="306" stroke="${p.muted}" stroke-width="1.5"/>
+        <circle cx="84" cy="306" r="5" fill="${p.amber}"/><line x1="170" y1="292" x2="170" y2="320" stroke="${p.blue}" stroke-width="2.4"/><circle cx="310" cy="306" r="5" fill="${p.amber}"/>
+      </g>
+    `,
+  },
+  // ==================== UI PRESET: EXCEL / SPREADSHEET ====================
+  {
+    id: 'excel-ui',
+    title: 'Tabellenkalkulation (Excel)',
+    summary: 'Menüband, Formelleiste, Zellraster & Blattregister',
+    aliases: ['excel', 'tabellenkalkulation', 'calc', 'google sheets'],
+    tags: ['excel', 'tabelle', 'formel', 'summe', 'menüband', 'zellen', 'sheet'],
+    domains: ['software', 'math'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'ribbon', label: 'Menüband (Ribbon)', note: 'Registerkarten (Start, Einfügen, Formeln, Daten) mit Schaltflächen für Formatierung & Diagramme.' },
+      { id: 'formulabar', label: 'Namenfeld & Bearbeitungsleiste', note: 'Links steht die Zelladresse (z. B. D2), rechts die echte Formel (=SUMME(B2:C2)).' },
+      { id: 'grid', label: 'Zellraster (Spalten & Zeilen)', note: 'Spaltenbuchstaben (A, B, C …) und Zeilennummern (1, 2, 3 …) bilden eindeutige Zellbezüge.' },
+      { id: 'sheets', label: 'Blattregister (Tabs)', note: 'Wechselt unten zwischen mehreren Tabellenblättern innerhalb derselben Arbeitsmappe.' },
+    ],
+    render: (p, o) => `
+      <rect x="6" y="6" width="588" height="328" rx="14" fill="${p.bg}" stroke="${p.teal}" stroke-opacity="0.3" stroke-width="1.6"/>
+      <g ${partAttrs('ribbon', o.highlight)}>
+        <rect x="14" y="14" width="572" height="58" rx="10" fill="${p.tealSoft}" stroke="${p.teal}" stroke-width="1.5"/>
+        <text x="26" y="31" font-size="10.5" font-weight="800" fill="${p.teal}">Start  ·  Einfügen  ·  Formeln  ·  Daten  ·  Ansicht</text>
+        <rect x="26" y="42" width="70" height="20" rx="5" fill="${p.tealNode}"/><text x="61" y="52" font-size="9.5" font-weight="700" fill="${p.text}" text-anchor="middle" dominant-baseline="central">Schrift</text>
+        <rect x="104" y="42" width="84" height="20" rx="5" fill="${p.tealNode}"/><text x="146" y="52" font-size="9.5" font-weight="700" fill="${p.text}" text-anchor="middle" dominant-baseline="central">Zahl / € / %</text>
+        <rect x="196" y="42" width="96" height="20" rx="5" fill="${p.tealNode}"/><text x="244" y="52" font-size="9.5" font-weight="700" fill="${p.text}" text-anchor="middle" dominant-baseline="central">Σ AutoSumme</text>
+      </g>
+      <g ${partAttrs('formulabar', o.highlight)}>
+        <rect x="14" y="78" width="82" height="30" rx="7" fill="${p.blueSoft}" stroke="${p.blue}" stroke-width="1.5"/>
+        <text x="55" y="93" font-size="11.5" font-weight="800" fill="${p.blue}" text-anchor="middle" dominant-baseline="central">D2</text>
+        <rect x="102" y="78" width="484" height="30" rx="7" fill="${p.violetSoft}" stroke="${p.violet}" stroke-width="1.5"/>
+        <text x="114" y="93" font-size="11" font-family="ui-monospace, Consolas, monospace" font-weight="700" fill="${p.violet}" dominant-baseline="central">fx   =B2*C2</text>
+      </g>
+      <g ${partAttrs('grid', o.highlight)}>
+        <rect x="14" y="114" width="572" height="176" rx="10" fill="${p.bg}" stroke="${p.amber}" stroke-width="1.5"/>
+        <rect x="14" y="114" width="572" height="26" rx="10" fill="${p.amberSoft}"/>
+        <text x="90" y="127" font-size="11" font-weight="800" fill="${p.muted}" text-anchor="middle" dominant-baseline="central">A</text>
+        <text x="230" y="127" font-size="11" font-weight="800" fill="${p.muted}" text-anchor="middle" dominant-baseline="central">B</text>
+        <text x="370" y="127" font-size="11" font-weight="800" fill="${p.muted}" text-anchor="middle" dominant-baseline="central">C</text>
+        <text x="510" y="127" font-size="11" font-weight="800" fill="${p.blue}" text-anchor="middle" dominant-baseline="central">D</text>
+        <line x1="160" y1="114" x2="160" y2="290" stroke="${p.muted}" stroke-opacity="0.25"/>
+        <line x1="300" y1="114" x2="300" y2="290" stroke="${p.muted}" stroke-opacity="0.25"/>
+        <line x1="440" y1="114" x2="440" y2="290" stroke="${p.muted}" stroke-opacity="0.25"/>
+        <text x="26" y="158" font-size="11" fill="${p.text}">1  Artikel</text><text x="210" y="158" font-size="11" fill="${p.text}">Menge</text><text x="350" y="158" font-size="11" fill="${p.text}">Preis</text><text x="490" y="158" font-size="11" font-weight="700" fill="${p.text}">Summe</text>
+        <text x="26" y="192" font-size="11" fill="${p.text}">2  Heft</text><text x="218" y="192" font-size="11" fill="${p.text}">3</text><text x="354" y="192" font-size="11" fill="${p.text}">2,50 €</text>
+        <rect x="444" y="174" width="134" height="28" rx="5" fill="${p.tealSoft}" stroke="${p.teal}" stroke-width="2"/>
+        <text x="492" y="192" font-size="11" font-weight="800" fill="${p.teal}">7,50 €</text>
+      </g>
+      <g ${partAttrs('sheets', o.highlight)}>
+        <rect x="14" y="296" width="572" height="30" rx="8" fill="${p.berrySoft}" stroke="${p.berry}" stroke-width="1.3"/>
+        <rect x="24" y="301" width="94" height="20" rx="5" fill="${p.bg}" stroke="${p.berry}"/><text x="71" y="311" font-size="10" font-weight="700" fill="${p.berry}" text-anchor="middle" dominant-baseline="central">Ausgaben</text>
+        <rect x="124" y="301" width="94" height="20" rx="5" fill="${p.berryNode}"/><text x="171" y="311" font-size="10" font-weight="600" fill="${p.text}" text-anchor="middle" dominant-baseline="central">Jahresplan</text>
+        <text x="234" y="311" font-size="12" font-weight="800" fill="${p.berry}" dominant-baseline="central">+</text>
       </g>
     `,
   },

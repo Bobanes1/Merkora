@@ -18,7 +18,7 @@ import { noteStudyActivity, recordAnswerStudyTime, useTrackStudyTime } from '../
 import { compareCards, explainCard, gradeAnswer, hasKey, quickAnalogy, transferQuestionsBatch } from '../../lib/ai';
 import { cardFrontText, htmlToText } from '../../lib/content';
 import { pdfFiles } from '../../lib/deckFiles';
-import { estimateStudyMinutes, formatEstMinutes, renderClozeAnswer, renderClozeQuestion } from '../../lib/deckTools';
+import { estimateStudyMinutes, formatEstMinutes, renderClozeAnswer, renderClozeQuestion, typedAnswerDiff } from '../../lib/deckTools';
 import { cleanCardText, findConfusableCards, resolveCardPage } from '../../lib/interference';
 import { useT } from '../../lib/i18n';
 import { RATINGS, formatDelay, schedule, type Rating, type Srs } from '../../lib/srs';
@@ -65,6 +65,33 @@ const explainMemo = new Map<string, string>();
 const seedOf = (id: string) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
 type Grade = { score: number; verdict: string; feedback: string };
+
+function offlineGradeFromDiff(expected: string, actual: string): Grade {
+  const diff = typedAnswerDiff(expected, actual);
+  const pct = Math.round(diff.matchRatio * 100);
+  if (diff.matchRatio >= 0.9 && diff.extra.length === 0) {
+    return { score: 4, verdict: 'Passt genau', feedback: `Offline-Diff: ${pct}% Wortabgleich.` };
+  }
+  if (diff.matchRatio >= 0.7) {
+    return {
+      score: 3,
+      verdict: 'Größtenteils richtig',
+      feedback: diff.missing.length ? `Offline-Diff (${pct}%): Fehlt u. a. ${diff.missing.slice(0, 4).join(', ')}` : `Offline-Diff: ${pct}% Treffer.`,
+    };
+  }
+  if (diff.matchRatio >= 0.4) {
+    return {
+      score: 2,
+      verdict: 'Teilweise richtig',
+      feedback: `Offline-Diff (${pct}%): Vergleiche die markierten Begriffe mit der Musterlösung.`,
+    };
+  }
+  return {
+    score: 1,
+    verdict: 'Noch nicht ganz',
+    feedback: `Offline-Diff (${pct}%): Wichtige Schlüsselwörter fehlen – unten grün/rot hervorgehoben.`,
+  };
+}
 type RoundFilter = 'due' | 'new' | 'leech' | 'marked' | 'cram' | 'all';
 
 export default function LearnTab({
@@ -429,6 +456,15 @@ export default function LearnTab({
 
   const check = async () => {
     if (!card) return;
+    if (!typed.trim()) {
+      setFlipped(true);
+      return;
+    }
+    if (!hasKey('chat')) {
+      setGrade(offlineGradeFromDiff(plain(qa.answer), typed));
+      setFlipped(true);
+      return;
+    }
     setBusy('grade');
     setError('');
     try {
@@ -1042,11 +1078,36 @@ export default function LearnTab({
 
       {typeMode && !flipped && (
         <div className="type-answer">
-          <textarea className="input" rows={3} placeholder="Schreib deine Antwort …" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <textarea
+            className="input"
+            rows={3}
+            placeholder="Schreib deine Antwort …"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void check();
+              }
+            }}
+          />
           <div className="row-gap">
             <button type="button" className="btn primary" onClick={check} disabled={busy === 'grade'}>
-              <IconSparkle size={16} /> {busy === 'grade' ? 'Wird bewertet …' : 'Von KI bewerten lassen'}
+              {hasKey('chat') ? <IconSparkle size={16} /> : null}{' '}
+              {busy === 'grade' ? 'Wird bewertet …' : hasKey('chat') ? 'Von KI bewerten lassen' : 'Antwort prüfen'}
             </button>
+            {hasKey('chat') && (
+              <button
+                type="button"
+                className="btn outline"
+                onClick={() => {
+                  setGrade(offlineGradeFromDiff(plain(qa.answer), typed));
+                  setFlipped(true);
+                }}
+              >
+                Schnell-Diff (offline)
+              </button>
+            )}
             <button type="button" className="btn ghost" onClick={() => setFlipped(true)}>
               Antwort zeigen
             </button>
@@ -1054,12 +1115,35 @@ export default function LearnTab({
         </div>
       )}
 
-      {grade && (
-        <div className={`grade g${grade.score}`}>
-          <b>{grade.verdict}</b>
-          <p>{grade.feedback}</p>
-        </div>
-      )}
+      {(grade || (flipped && typeMode && typed.trim())) && (() => {
+        const activeGrade = grade ?? offlineGradeFromDiff(plain(qa.answer), typed);
+        const diff = typed.trim() ? typedAnswerDiff(plain(qa.answer), typed) : null;
+        return (
+          <div className={`grade g${activeGrade.score}`}>
+            <b>{activeGrade.verdict}</b>
+            <p>{activeGrade.feedback}</p>
+            {diff && diff.tokens.length > 0 && (
+              <div className="typed-diff" aria-label="Wort-für-Wort-Vergleich">
+                {diff.tokens.map((tk, idx) => (
+                  <span
+                    key={idx}
+                    className={`diff-tok ${tk.status}`}
+                    title={
+                      tk.status === 'hit'
+                        ? 'Treffer'
+                        : tk.status === 'miss'
+                          ? 'Fehlt in deiner Antwort'
+                          : 'Zusätzlich eingetippt'
+                    }
+                  >
+                    {tk.status === 'extra' ? `+${tk.text}` : tk.text}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
       {analogy && (
         <div className="explain analogy-box">
           <b className="small">Pip-Alltagsanalogie</b>

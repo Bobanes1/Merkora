@@ -41,14 +41,12 @@ type ResolvedTile = {
 };
 
 const TOOL_GROUP_COLOR: Record<ToolGroupId, string> = {
-  plan: 'var(--c4)',
   focus: 'var(--c1)',
   stem: 'var(--c3)',
   creative: 'var(--c6)',
 };
 
 const TOOL_GROUP_SHORT: Record<ToolGroupId, string> = {
-  plan: 'Planung',
   focus: 'Fokus',
   stem: 'MINT',
   creative: 'Kreativ',
@@ -157,7 +155,6 @@ export function CockpitLauncher() {
       if (!meta) return null;
       const Ico = (TOOL_ICONS as Record<string, typeof IconSparkle>)[meta.id] ?? IconSparkle;
       const groupLabels: Record<ToolGroupId, string> = {
-        plan: l('Planung', 'Planning', 'Planif.'),
         focus: l('Fokus', 'Focus', 'Focus'),
         stem: l('MINT', 'STEM', 'Sciences'),
         creative: l('Kreativ', 'Creative', 'Créatif'),

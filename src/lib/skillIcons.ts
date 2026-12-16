@@ -84,6 +84,8 @@ export const STARTER_EMBLEM_MAP: Record<string, SkillEmblemId> = {
   'mini-network': 'network',
   'mini-history': 'history',
   'mini-music': 'music',
+  'starter-vscode-git': 'engineering',
+  'starter-rstudio': 'ai',
 };
 
 const KEYWORD_RULES: [RegExp, SkillEmblemId][] = [
@@ -116,6 +118,7 @@ const DOMAIN_FALLBACK: Record<string, SkillEmblemId> = {
   law: 'law',
   music: 'music',
   language: 'language',
+  software: 'python',
   general: 'compass',
 };
 
@@ -169,6 +172,8 @@ const STARTER_CATEGORY_MAP: Record<string, StarterCategory> = {
   'mini-learning': 'knowledge',
   'mini-history': 'knowledge',
   'mini-music': 'knowledge',
+  'starter-vscode-git': 'tech',
+  'starter-rstudio': 'mint',
 };
 
 /** Groups offline starter & mini-starter IDs cleanly for discovery filtering. Pure – tested. */

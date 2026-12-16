@@ -8,6 +8,7 @@ const routes = [
   'dashboard',
   'forgot-password',
   'settings',
+  'planner',
   'tools',
   'popup/pomodoro',
   'popup/todos',

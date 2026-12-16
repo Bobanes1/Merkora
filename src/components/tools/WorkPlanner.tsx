@@ -324,7 +324,7 @@ export function WorkPlanner() {
       pomodoro.startForTodo(ids[0].id, Math.min(ids[0].minutes, taskSteps[0]?.minutes ?? ids[0].minutes));
       toolWindows.open('pomodoro');
     }
-    navigate(`/tools?tab=todos&plan=${ids.length}`);
+    navigate(`/planner?tab=todos&plan=${ids.length}`);
   };
 
   const activeStep = sessionIdx !== null ? taskSteps[sessionIdx] : undefined;
@@ -348,7 +348,7 @@ export function WorkPlanner() {
               Neu planen
             </button>
           )}
-          <button type="button" className="btn outline sm" onClick={() => navigate('/tools?tab=todos')}>
+          <button type="button" className="btn outline sm" onClick={() => navigate('/planner?tab=todos')}>
             <IconChecklist size={14} /> Zur To-do-Liste
           </button>
         </div>

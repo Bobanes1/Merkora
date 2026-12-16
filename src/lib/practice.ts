@@ -46,7 +46,10 @@ export type LabSpec =
   | { type: 'physics'; tab?: PhysicsLabTab; ask?: string }
   | { type: 'chemistry'; tab?: ChemistryLabTab; equation?: string; formula?: string; ask?: string }
   | { type: 'timeline'; presetId?: string; mode?: 'view' | 'quiz'; title?: string; events?: { year: number; title: string; summary?: string }[]; ask?: string }
+  | { type: 'terminal'; title?: string; cwd?: string; files?: Record<string, string>; starter?: string; ask?: string }
   | FormulaLab;
+
+export type CommandItem = { cmd: string; shortcut?: string; where?: string; desc: string };
 
 export type PracticeFigure = {
   id?: string;
@@ -182,6 +185,8 @@ export type PracticeSet = {
   syntax?: Sentence[];
   tables?: Table[];
   vocab?: VocabItem[];
+  /** Software & Tools: key commands, menu paths & keyboard shortcuts introduced in this lesson. */
+  commands?: CommandItem[];
   /** The explanation in small bites, each with an optional quick check (skill lessons). */
   bites?: Bite[];
   /** Lesson flow style for guided skill lessons (default: classic). */
@@ -326,6 +331,29 @@ export function parseLab(raw: unknown): LabSpec | null {
         ask,
       };
     }
+    case 'terminal':
+    case 'shell':
+    case 'bash':
+    case 'git': {
+      const title = s(r.title, 80) || undefined;
+      const cwd = s(r.cwd, 120) || undefined;
+      const starter = s(r.starter, 200) || undefined;
+      const files: Record<string, string> = {};
+      if (r.files && typeof r.files === 'object' && !Array.isArray(r.files)) {
+        for (const [k, v] of Object.entries(r.files as Record<string, unknown>).slice(0, 12)) {
+          const fk = s(k, 120);
+          if (fk) files[fk] = typeof v === 'string' ? v.slice(0, 4000) : String(v ?? '').slice(0, 4000);
+        }
+      }
+      return {
+        type: 'terminal',
+        ...(title ? { title } : {}),
+        ...(cwd ? { cwd } : {}),
+        ...(Object.keys(files).length ? { files } : {}),
+        ...(starter ? { starter } : {}),
+        ask,
+      };
+    }
   }
   return null;
 }
@@ -354,10 +382,11 @@ function parseAnswer(raw: unknown): AnswerSpec | null {
 }
 
 /** Subjects of practice sets and skills. */
-export type Domain = 'math' | 'java' | 'law' | 'music' | 'language' | 'general';
-export const DOMAIN_LABEL: Record<Domain, string> = { math: 'Mathe', java: 'Programmieren', law: 'Recht', music: 'Musik', language: 'Sprache', general: 'Allgemein' };
+export type Domain = 'math' | 'java' | 'law' | 'music' | 'language' | 'software' | 'general';
+export const DOMAIN_LABEL: Record<Domain, string> = { math: 'Mathe', java: 'Programmieren', law: 'Recht', music: 'Musik', language: 'Sprache', software: 'Software & Tools', general: 'Allgemein' };
 export const toDomain = (v: unknown): Domain => {
   const k = String(v ?? '').toLowerCase();
+  if (/software|tool|umgebung|programmierumgebung|\bide\b|editor|terminal|linux|bash|\bcli\b|\bgit\b|docker|vs\s*code|intellij|rstudio|blender|figma|photoshop|excel|latex|\bcad\b|\bdaw\b|ableton|davinci|obsidian|notion/.test(k)) return 'software';
   if (/java|program|code|informatik/.test(k)) return 'java';
   if (/law|recht|jura/.test(k)) return 'law';
   if (/music|musik/.test(k)) return 'music';
@@ -492,7 +521,19 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
     })
     .filter((v): v is VocabItem => !!v)
     .slice(0, 16);
-  const visuals = { ...(targetLang ? { targetLang } : {}), ...(score ? { score } : {}), ...(program ? { program } : {}), ...(sketch ? { sketch } : {}), ...(syntax.length ? { syntax } : {}), ...(tables.length ? { tables } : {}), ...(vocab.length ? { vocab } : {}) };
+  const commands: CommandItem[] = (Array.isArray(r.commands) ? r.commands : [])
+    .map((c) => {
+      const o = (c ?? {}) as Record<string, unknown>;
+      const cmd = s(o.cmd ?? o.command ?? o.name, 120);
+      const desc = s(o.desc ?? o.description ?? o.meaning, 220);
+      if (!cmd || !desc) return null;
+      const shortcut = s(o.shortcut ?? o.keys, 60) || undefined;
+      const where = s(o.where ?? o.menu ?? o.panel, 100) || undefined;
+      return { cmd, ...(shortcut ? { shortcut } : {}), ...(where ? { where } : {}), desc } satisfies CommandItem;
+    })
+    .filter((c): c is CommandItem => !!c)
+    .slice(0, 16);
+  const visuals = { ...(targetLang ? { targetLang } : {}), ...(score ? { score } : {}), ...(program ? { program } : {}), ...(sketch ? { sketch } : {}), ...(syntax.length ? { syntax } : {}), ...(tables.length ? { tables } : {}), ...(vocab.length ? { vocab } : {}), ...(commands.length ? { commands } : {}) };
   const topic = s(r.topic, 80) || 'Übung';
   // Auto-Fallback: attach a matching animated Studyflix preset when the AI omitted usable figures
   if (figures.length === 0) {
@@ -781,8 +822,11 @@ const TASK_TYPES = {
   explain: `{"type":"explain","prompt":"Erkläre einem Freund ohne Vorwissen, was … ist und warum es wichtig ist.","concept":"Begriff","audience":"ein Freund ohne Vorwissen","keyPoints":[{"criterion":"Kernpunkt 1 (was es ist)","points":2},{"criterion":"Kernpunkt 2 (wozu/warum)","points":2},{"criterion":"ein passendes Beispiel","points":1}],"solution":"Mustererklärung in 3–6 einfachen Sätzen","hints":["…"]} – „Erklär es mir“: die Person erklärt einen zentralen Begriff der Lektion in eigenen Worten (Feynman-Methode); 2–4 Kernpunkte, die eine gute Erklärung enthalten muss; höchstens EINE solche Aufgabe pro Lektion, am besten gegen Ende`,
   spotError: `{"type":"spotError","prompt":"Finde den Fehler in diesem Lösungsweg / Code","context":"optionaler kurzer Kontext","steps":["Schritt 1 …","Schritt 2 (enthält den Fehler) …","Schritt 3 …"],"errorIndex":1,"fixes":["Korrekte Korrektur/Begründung","Plausible falsche Option 1","Plausible falsche Option 2"],"correctFix":0,"explain":"…"} – Error Analysis: 3–6 Schritte oder Codezeilen; genau EIN Schritt (errorIndex ab 0) enthält einen klaren fachlichen Fehler; optional 2–4 Begründungen ("fixes" + "correctFix")`,
   lang: `{"type":"lang","mode":"sentence|listen|speak|conjugate|dialog","lang":"es|fr|en|it|de","prompt":"…","sentence":"…","translation":"…","words":["…"],"distractors":["…"],"cloze":"… ___ …","options":["…"],"accept":["…"],"grammarNote":"…","turns":[{"speaker":"Kellner","line":"…","translation":"…","options":["…"],"correct":0,"replyHint":"…"}],"glossary":{"Wort":"Übersetzung"},"explain":"…"} – Sprach-Aufgabe mit Audio & Wortbank: "sentence" (Wort-Chips ordnen + 1–2 distractors), "listen" (Satz hören & bauen/schreiben), "speak" (laut nachsprechen mit Fallback), "conjugate" (Verb/Artikel/Präposition im Satz mit ___), "dialog" (2–3 Runden Mini-Gespräch mit Optionen oder freier Antwort).`,
+  hotspot: `{"type":"hotspot","prompt":"Klicke im Fenster auf den Bereich, in dem …","diagram":{"type":"workspace","app":"VS Code","regions":[{"id":"explorer","area":"left","label":"Explorer","items":["src/","app.ts"]},{"id":"editor","area":"main","label":"Editor","items":["const x = 1;"]},{"id":"terminal","area":"bottom","label":"Terminal","items":["$ npm test"]}]},"targetId":"terminal","explain":"…"} – Interaktive Klick-Aufgabe direkt auf einem "workspace"-Fenster (oder "preset"/"illustration"); "targetId" ist die id eines Bereichs in "diagram"`,
+  shortcut: `{"type":"shortcut","mode":"keys","prompt":"Welches Kürzel öffnet …?","keys":["Ctrl","Shift","P"],"macKeys":["Cmd","Shift","P"],"context":"VS Code","explain":"…"} ODER Command Palette {"type":"shortcut","mode":"palette","prompt":"Wähle den passenden Befehl","command":"Format Document","paletteOptions":["Format Document","Toggle Word Wrap","Change Language Mode","Open Settings"],"explain":"…"} – Tastenkürzel direkt drücken (Windows/Mac) oder Befehl aus der Command Palette wählen`,
+  terminal: `{"type":"terminal","prompt":"Lege den Branch feature/login an und committe index.ts.","cwd":"/home/learner/repo","files":{"index.ts":"console.log('hi');",".git/HEAD":"main"},"checks":[{"kind":"commandRan","pattern":"git add","label":"Datei gestaged"},{"kind":"commandRan","pattern":"git commit","label":"Commit erstellt"}],"solution":"git add . && git commit -m 'init'","explain":"…"} – Echtes Offline-Terminal (Linux-Befehle & git init/status/add/commit/branch/switch/checkout/log); check kinds: fileExists, dirExists, fileContains, cwdIs, commandRan, outputContains`,
 };
-const LABS_RULE = `"labs" (0–2, nur wenn sie zum Thema passen): {"type":"coin","p":0.5} · {"type":"dice","dice":2} · {"type":"binomial","n":10,"p":0.3} · {"type":"normal","mu":100,"sigma":15,"a":85,"b":115} · {"type":"tree","pA":0.3,"pBA":0.8,"pBnA":0.1,"a":"krank","b":"positiv"} · {"type":"bayes","prevalence":0.01,"sensitivity":0.95,"specificity":0.9} · {"type":"urn","N":10,"K":3,"n":4} · {"type":"function","expr":"a*x^2+b","params":{"a":1,"b":0},"min":-5,"max":5} · {"type":"vectors","matrix":[[1,1],[0,1]]} · {"type":"physics","tab":"projectile|pendulum|waves|optics|formulas"} · {"type":"chemistry","tab":"balance|molar|stoich|titration","equation":"…","formula":"…"} · {"type":"timeline","mode":"view|quiz","title":"…","events":[{"year":1789,"title":"…"}]}; jeweils mit "ask": eine Frage zum Ausprobieren.`;
+const LABS_RULE = `"labs" (0–2, nur wenn sie zum Thema passen): {"type":"coin","p":0.5} · {"type":"dice","dice":2} · {"type":"binomial","n":10,"p":0.3} · {"type":"normal","mu":100,"sigma":15,"a":85,"b":115} · {"type":"tree","pA":0.3,"pBA":0.8,"pBnA":0.1,"a":"krank","b":"positiv"} · {"type":"bayes","prevalence":0.01,"sensitivity":0.95,"specificity":0.9} · {"type":"urn","N":10,"K":3,"n":4} · {"type":"function","expr":"a*x^2+b","params":{"a":1,"b":0},"min":-5,"max":5} · {"type":"vectors","matrix":[[1,1],[0,1]]} · {"type":"physics","tab":"projectile|pendulum|waves|optics|formulas"} · {"type":"chemistry","tab":"balance|molar|stoich|titration","equation":"…","formula":"…"} · {"type":"timeline","mode":"view|quiz","title":"…","events":[{"year":1789,"title":"…"}]} · {"type":"terminal","title":"…","cwd":"/home/learner/repo","files":{"README.md":"…"},"starter":"git status"}; jeweils mit "ask": eine Frage zum Ausprobieren.`;
 
 /** Which task types fit which subject (most active ones first; classify last so it is not the default opener). */
 export const DOMAIN_TASKS: Record<Domain, (keyof typeof TASK_TYPES)[]> = {
@@ -791,6 +835,7 @@ export const DOMAIN_TASKS: Record<Domain, (keyof typeof TASK_TYPES)[]> = {
   law: ['case', 'spotError', 'scenario', 'order', 'cloze', 'explain', 'roleplay', 'multi', 'classify'],
   music: ['music', 'order', 'label', 'cloze', 'calc', 'multi', 'classify'],
   language: ['lang', 'spotError', 'roleplay', 'cloze', 'order', 'scenario'],
+  software: ['hotspot', 'shortcut', 'terminal', 'spotError', 'order', 'scenario', 'cloze', 'explain', 'multi'],
   general: ['scenario', 'spotError', 'order', 'cloze', 'label', 'calc', 'case', 'explain', 'roleplay', 'sheet', 'multi', 'estimate', 'classify'],
 };
 
@@ -833,6 +878,10 @@ export const VISUAL_RULES: Record<Domain, string> = {
   law: `Fallskizze: Zeig, wer beteiligt ist und wer was von wem will – Feld "sketch":{"parties":[{"id":"k","name":"K","role":"Käufer"},{"id":"v","name":"V","role":"Verkäufer"}],"links":[{"from":"k","to":"v","label":"Kaufvertrag § 433","kind":"vertrag"},{"from":"v","to":"k","label":"Zahlung 300 €?","kind":"anspruch"}],"question":"…"} (kind: vertrag | anspruch | uebereignung | sonstiges; 2–5 Personen). Das Prüfungsschema als "figures" (flow).`,
   language: `Sprache hör- & sichtbar machen: Felder "targetLang":"es|fr|en|it|de", "vocab":[{"term":"Quiero un café, por favor.","translation":"Ich möchte bitte einen Kaffee.","example":"…","note":"höflich"}], "syntax":[{"sentence":"…","parts":[{"text":"Der Hund","role":"subjekt"},{"text":"beißt","role":"praedikat"},{"text":"den Mann","role":"akkobjekt"}],"translation":"…"}] (role: subjekt | praedikat | akkobjekt | datobjekt | adverbial | attribut | konjunktion | sonstiges) und "tables":[{"title":"Präsens von gehen","head":["Person","Form"],"rows":[["ich","geh[[e]]"],["du","geh[[st]]"]]}] – Endungen in [[…]] werden farbig.`,
   math: `Formel-Spielwiese: Wo eine Formel mehrere Größen verbindet, gib in "labs" {"type":"formula","title":"…","expr":"K*(1+p/100)^n","vars":[{"name":"K","label":"Startkapital","min":100,"max":10000,"step":100,"value":1000,"unit":"€"},{"name":"p","label":"Zins","min":0,"max":10,"step":0.5,"value":3,"unit":"%"},{"name":"n","label":"Jahre","min":0,"max":30,"step":1,"value":10}],"result":{"label":"Endkapital","unit":"€"},"plot":"n","ask":"Frage zum Ausprobieren"} (Namen 1–3 Buchstaben; Rechenzeichen + - * / ^, sqrt, exp, ln).\n${MODEL3D_PROMPT_HINT}`,
+  software: `Software-Oberfläche & Werkzeuge:
+- Zeige den Programmaufbau in "figures" als klickbares Fenster-Schema: {"type":"workspace","title":"…","app":"Programmname","regions":[{"id":"explorer","area":"left","label":"Explorer","note":"Was hier liegt","items":["Zeile 1","Zeile 2"]}],"highlight":"explorer"} (area: topbar|left|main|right|bottom|status; 2–6 Panels).
+- Sammle die wichtigsten Befehle/Menüs/Shortcuts der Lektion zusätzlich in "commands": [{"cmd":"Befehlsname","shortcut":"Strg+Shift+P","where":"Menü / Bereich","desc":"Was es bewirkt"}].
+- Wenn CLI/Git/Terminal vorkommt, füge ein {"type":"terminal","title":"…","cwd":"/home/learner/repo","files":{…},"starter":"…","ask":"…"} unter "labs" hinzu; wenn Debugging vorkommt, gib "program" mit "trace" an.`,
   general: '',
 };
 VISUAL_RULES.general = VISUAL_RULES.math.replace('Wo eine Formel', 'Wo eine Formel (Physik, Wirtschaft, Alltag)');
@@ -840,7 +889,7 @@ VISUAL_RULES.general = VISUAL_RULES.math.replace('Wo eine Formel', 'Wo eine Form
 export const CREATIVE_TASK_RULE = `KREATIVITÄT & ANTI-LANGEWEILE (Pflicht für jede Aufgabe!):
 - KEINE trockenen Lehrbuch- oder Definitionsfragen („Was ist X?“, „Welche Aussage zu Y stimmt?“, „Nenne Vorteile“)!
 - Konkrete Mini-Szenarien: Jede Aufgabe spielt in einer ANDEREN greifbaren Praxis-Situation (z. B. Bug im Logfile/Code, Notfall/Befund, Streitfall im Alltag, Kunden-Einwand, Fehlrechnung eines Kollegen, Labor-Messung, Entscheidung unter Zeitdruck) mit wechselnden Rollen/Namen/Zahlen.
-- Echte Format-Abwechslung: Nutze bei 4–5 Aufgaben mindestens 4 VERSCHIEDENE aktive Aufgabentypen und niemals denselben Typ zweimal direkt hintereinander. Höchstens 1× klassische Mehrfachauswahl ("multi") oder reines "choice" im gesamten Set – bevorzuge "scenario", "spotError", "order", "label", "roleplay", "explain", "case", "sheet", "code", "music" und "cloze".`;
+- Echte Format-Abwechslung: Nutze bei 4–5 Aufgaben mindestens 4 VERSCHIEDENE aktive Aufgabentypen und niemals denselben Typ zweimal direkt hintereinander. Höchstens 1× klassische Mehrfachauswahl ("multi") oder reines "choice" im gesamten Set – bevorzuge "scenario", "spotError", "order", "label", "hotspot", "shortcut", "terminal", "roleplay", "explain", "case", "sheet", "code", "music" und "cloze".`;
 
 export function setFrame(kind: PracticeKind, exclude: string[] = [], depth: SkillDepth = 'beginner') {
   const toneRule = depth === 'advanced' ? ADVANCED_RULE : depth === 'intermediate' ? INTERMEDIATE_RULE : PLAIN_RULE;
@@ -853,7 +902,7 @@ export function setFrame(kind: PracticeKind, exclude: string[] = [], depth: Skil
   return `${toneRule}
 ${CREATIVE_TASK_RULE}
 ${kind === 'auto' ? '' : VISUAL_RULES[kind]}
-Format: {"kind":"${kind === 'auto' ? 'math|java|law|music|language|general' : kind}","topic":"…","intro":"- Stichpunkt 1\\n- Stichpunkt 2 …","example":{"problem":"…","steps":["Schritt 1 …","Schritt 2 …"],"answer":"…","code":"(nur bei Programmieren)"},"problems":[…],"labs":[…]}
+Format: {"kind":"${kind === 'auto' ? 'math|java|law|music|language|software|general' : kind}","topic":"…","intro":"- Stichpunkt 1\\n- Stichpunkt 2 …","example":{"problem":"…","steps":["Schritt 1 …","Schritt 2 …"],"answer":"…","code":"(nur bei Programmieren)"},"problems":[…],"labs":[…]}
 ${taskRules(kind, exclude)}
 ${rampRule}`;
 }

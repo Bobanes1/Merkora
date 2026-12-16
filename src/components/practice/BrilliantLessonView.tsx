@@ -39,6 +39,7 @@ import {
   IconChevron,
   IconClose,
   IconNote,
+  IconPopout,
   IconSidebar,
   IconSparkle,
   IconSpeaker,
@@ -71,6 +72,7 @@ export type BrilliantLessonViewProps = {
   onDone?: ReactNode;
   onBack?: () => void;
   backLabel?: string;
+  onOpenCompanion?: () => void;
   lessonTitle?: string;
   lessonNote?: string;
   onLessonNote?: (val: string) => void;
@@ -111,6 +113,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     onDone,
     onBack,
     backLabel,
+    onOpenCompanion,
     lessonTitle,
     lessonNote,
     onLessonNote,
@@ -989,6 +992,18 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
             >
               <IconBulb size={15} />
               <span className="br-tool-text">Spicken</span>
+            </button>
+          )}
+          {onOpenCompanion && (
+            <button
+              type="button"
+              className="btn ghost sm br-icon-tool"
+              onClick={onOpenCompanion}
+              title="Live-Begleiter als eigenes Fenster neben deinem Programm öffnen"
+              aria-label="Live-Begleiter öffnen"
+            >
+              <IconPopout size={15} />
+              <span className="br-tool-text">Begleiter</span>
             </button>
           )}
           <button

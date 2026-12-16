@@ -3,9 +3,9 @@
  * Pure & Node-safe – tested in scripts/test-srs.mts.
  */
 
-export type HomeWidgetId = 'weekReview' | 'cockpit' | 'dailyPlan' | 'tiles' | 'pomodoro' | 'todos' | 'sounds' | 'quickLinks';
+export type HomeWidgetId = 'weekReview' | 'cockpit' | 'dailyPlan' | 'tiles' | 'pomodoro' | 'todos' | 'weekPlan' | 'sounds' | 'quickLinks';
 
-export const DEFAULT_HOME_ORDER: HomeWidgetId[] = ['weekReview', 'cockpit', 'dailyPlan', 'tiles', 'pomodoro', 'todos', 'sounds', 'quickLinks'];
+export const DEFAULT_HOME_ORDER: HomeWidgetId[] = ['weekReview', 'cockpit', 'dailyPlan', 'tiles', 'pomodoro', 'todos', 'weekPlan', 'sounds', 'quickLinks'];
 
 const VALID_IDS = new Set<string>(DEFAULT_HOME_ORDER);
 
@@ -15,6 +15,7 @@ export const HOME_WIDGETS: { id: HomeWidgetId; label: string; desc: string }[] =
   { id: 'tiles', label: 'Lernpfad, Skill & Prüfung', desc: 'Schnellzugriff-Kacheln zum Weitermachen' },
   { id: 'pomodoro', label: 'Fokus-Timer (Pomodoro)', desc: 'Kompakter Timer direkt auf der Startseite' },
   { id: 'todos', label: 'To-dos', desc: 'Aufgaben direkt auf der Startseite abhaken & ergänzen' },
+  { id: 'weekPlan', label: 'Nächster Termin & Lernblock', desc: 'Zeigt deinen nächsten Stundenplan-Slot oder Lernblock aus dem Planer' },
   { id: 'sounds', label: 'Lern-Klänge (Soundplayer)', desc: 'Kompakter Audio-Player für Fokus-Geräusche & Musik' },
   { id: 'quickLinks', label: 'Quicklinks (Websites)', desc: 'Direktzugriff auf deine gespeicherten Lernportale & Websites' },
   { id: 'weekReview', label: 'Wochenrückblick', desc: 'Wöchentliche Lernbilanz am Sonntag & Montag' },
@@ -26,6 +27,7 @@ const HOME_WIDGET_EN: Record<HomeWidgetId, { label: string; desc: string }> = {
   tiles: { label: 'Path, Skill & Exam', desc: 'Quick-access tiles to keep going' },
   pomodoro: { label: 'Focus Timer (Pomodoro)', desc: 'Compact timer directly on your home page' },
   todos: { label: 'To-dos', desc: 'Check off and add tasks right on Home' },
+  weekPlan: { label: 'Next Schedule Slot', desc: 'Live preview of your next timetable class or study block from Planner' },
   sounds: { label: 'Study Sounds (Player)', desc: 'Compact sound player for ambient focus audio & music' },
   quickLinks: { label: 'Quicklinks (Websites)', desc: 'One-click access to your saved study portals & websites' },
   weekReview: { label: 'Weekly Review', desc: 'Weekly study summary on Sunday & Monday' },
@@ -37,6 +39,7 @@ const HOME_WIDGET_FR: Record<HomeWidgetId, { label: string; desc: string }> = {
   tiles: { label: 'Parcours, Skill & Examen', desc: 'Tuiles d’accès rapide pour continuer' },
   pomodoro: { label: 'Minuteur Focus (Pomodoro)', desc: 'Minuteur compact sur l’accueil' },
   todos: { label: 'Tâches', desc: 'Cocher et ajouter des tâches sur l’accueil' },
+  weekPlan: { label: 'Prochain créneau', desc: 'Aperçu du prochain cours ou bloc d’étude depuis l’agenda' },
   sounds: { label: 'Sons d’étude (Lecteur)', desc: 'Lecteur compact pour bruits ambiants et musique' },
   quickLinks: { label: 'Liens rapides (Sites)', desc: 'Accès direct à vos portails et sites d’étude' },
   weekReview: { label: 'Bilan hebdomadaire', desc: 'Résumé hebdomadaire dimanche & lundi' },
@@ -68,12 +71,12 @@ export const HOME_PRESETS: HomePreset[] = [
     id: 'focus',
     label: 'Fokus & Planung',
     hidden: ['cockpit', 'quickLinks', 'weekReview'],
-    order: ['dailyPlan', 'pomodoro', 'todos', 'sounds', 'tiles', 'cockpit', 'quickLinks', 'weekReview'],
+    order: ['dailyPlan', 'weekPlan', 'pomodoro', 'todos', 'sounds', 'tiles', 'cockpit', 'quickLinks', 'weekReview'],
   },
   {
     id: 'minimal',
     label: 'Minimalistisch',
-    hidden: ['cockpit', 'pomodoro', 'todos', 'sounds', 'quickLinks', 'weekReview'],
+    hidden: ['cockpit', 'weekPlan', 'pomodoro', 'todos', 'sounds', 'quickLinks', 'weekReview'],
     order: [...DEFAULT_HOME_ORDER],
   },
 ];
