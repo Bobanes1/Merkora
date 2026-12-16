@@ -275,8 +275,8 @@ class MainActivity : TauriActivity() {
         val uri = FileProvider.getUriForFile(this, packageName + ".merkora.updates", file)
         val intent = Intent(Intent.ACTION_VIEW)
           .setDataAndType(uri, "application/vnd.android.package-archive")
-          .setClipData(ClipData.newRawUri("update", uri))
           .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+          .apply { clipData = ClipData.newRawUri("update", uri) }
         startActivity(intent)
         handleInstallResult("prompt")
       } catch (e: Exception) {
