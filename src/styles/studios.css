@@ -3367,6 +3367,9 @@
   gap: 12px;
   align-items: start;
 }
+.pdf-studio-grid.no-side {
+  grid-template-columns: 112px minmax(0, 1fr);
+}
 .pdf-heat-rail {
   display: flex;
   flex-direction: column;

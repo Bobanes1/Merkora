@@ -62,6 +62,7 @@ import {
   cancelSkillTask,
   clearSkillTaskError,
   buildMini,
+  completeProposal,
   makeNextIdeas,
   preloadNextLesson,
   startMiniSkill,
@@ -101,6 +102,7 @@ import {
   openLessons,
   planLessons,
   proposalCacheKey,
+  proposalGaps,
   proposalSummary,
   reachedStage,
   recordSolved,
@@ -761,6 +763,7 @@ function Proposal({ skill }: { skill: Skill }) {
   const setStages = (stages: Stage[]) => updateSkill(skill.id, { stages });
 
   const summary = proposalSummary(skill.stages, minutesPerLesson(skill));
+  const gaps = skill.mini ? null : proposalGaps({ stages: skill.stages }, skill);
   const activeFilter: ProposalFilter = summary.known === 0 ? 'all' : filter;
   const emblem = resolveSkillEmblem(skill);
 
@@ -944,6 +947,18 @@ function Proposal({ skill }: { skill: Skill }) {
           </div>
         )}
       </div>
+
+      {gaps?.incomplete && !pr.busy && (
+        <div className="sk-prop-incomplete" role="status">
+          <span className="small muted">
+            Lernpfad noch unvollständig ({skill.stages.length} von {gaps.bounds.targetStageCount} Stufen · {gaps.totalLessons}{' '}
+            {gaps.totalLessons === 1 ? 'Lektion' : 'Lektionen'}). Fehlende Stufen und Lektionen lassen sich direkt ergänzen.
+          </span>
+          <button type="button" className="btn outline sm" onClick={() => void completeProposal(skill.id)}>
+            <IconSparkle size={13} /> Fehlende Stufen ergänzen
+          </button>
+        </div>
+      )}
 
       <div className="sk-prop-stages">
         {skill.stages.map((st, si) => {

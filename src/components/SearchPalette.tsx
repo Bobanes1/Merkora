@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { isPackInstalled } from '../lib/addons';
 import { useT } from '../lib/i18n';
 import { EXPERIENCE_MODES, experienceSettingsPatch } from '../lib/learnerProfile';
+import { openQuickLink } from './QuickLinks';
 import { getRecentItems, pruneRecentItems } from '../lib/recentActivity';
 import { PALETTES } from '../lib/theme';
 import { pomodoro, usePomodoro } from '../lib/pomodoro';
@@ -21,6 +22,7 @@ import {
   IconDoc,
   IconDownload,
   IconFolder,
+  IconGlobe,
   IconHelp,
   IconHome,
   IconLibrary,
@@ -43,6 +45,7 @@ import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './Studio
 const KIND_COLOR: Record<SearchHit['kind'], string> = {
   course: 'nav-c5',
   deck: 'nav-c2',
+  link: 'nav-c1',
   homework: 'nav-c4',
   note: 'nav-c5',
   skill: 'nav-c3',
@@ -108,6 +111,7 @@ export function SearchPalette({
   const groupLabels: Record<SearchHit['kind'], string> = {
     course: l('Fächer / Module', 'Courses / Modules', 'Cours / Modules'),
     deck: l('Decks', 'Decks', 'Paquets'),
+    link: l('Websites / Quicklinks', 'Websites / Quicklinks', 'Sites / Liens rapides'),
     homework: l('Hausaufgaben', 'Homework', 'Devoirs'),
     note: l('Kurs-Notizen', 'Course notes', 'Notes de cours'),
     skill: l('Skills', 'Skills', 'Compétences'),
@@ -466,6 +470,11 @@ export function SearchPalette({
       if (d && f) setViewing({ deck: d, file: f });
       return;
     }
+    if (h.kind === 'link') {
+      void openQuickLink({ kind: h.linkKind, url: h.url, title: h.title });
+      onClose();
+      return;
+    }
     if (h.kind === 'course') {
       const c = data.courses.find((x) => x.id === h.id);
       const w = c && data.workspaces.find((x) => x.id === c.workspaceId);
@@ -506,6 +515,8 @@ export function SearchPalette({
         return <IconFolder size={16} />;
       case 'deck':
         return <IconCards size={16} />;
+      case 'link':
+        return <IconGlobe size={16} />;
       case 'skill':
         return <IconSparkle size={16} />;
       case 'exam':

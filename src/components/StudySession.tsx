@@ -244,7 +244,7 @@ export function StudySession({
         remaining,
         total: done + queue.length,
       });
-      setMood(r === 1 ? 'sad' : r >= 3 ? (runStats.current.streak >= 5 ? 'cheer' : 'happy') : 'idle');
+      setMood(r === 1 ? 'wave' : r >= 3 ? (runStats.current.streak >= 5 ? 'cheer' : 'happy') : 'idle');
       if (say) setMoodSay(say);
       else if (r >= 3) setMoodSay(praise(nextDone));
       else setMoodSay('');

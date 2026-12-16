@@ -1415,6 +1415,8 @@ console.log('Abgeschnittene Antworten und Fortsetzung');
   const bigSys = 'Regel '.repeat(2600);
   const fitSys = fitMessagesToContext(bigSys, [{ role: 'user', content: 'Kurze Frage' }], 6000, 8192, 12834);
   ok(fitSys.trimmed && (fitSys.system?.length ?? 0) < bigSys.length && fitSys.messages[0].content === 'Kurze Frage', 'Kontext-Fit: System-Fallback wird gekürzt, wenn User-Text klein ist');
+  const fitBigLocal = fitMessagesToContext('Kurz', [{ role: 'user', content: 'x'.repeat(18000) }], 6000, 16384);
+  ok(fitBigLocal.maxTokens >= 5000, 'Kontext-Fit bei 16k lokalem Kontext lässt großes Output-Budget (6000er Lernpfad) übrig');
   const more = cardsPrompt('Material', 0, '', true, { i: 1, n: 1, more: true, avoid: ['Was ist A?', 'Was ist B?'] });
   ok(more.user.includes('abgeschnitten') && more.user.includes('- Was ist A?') && !more.user.includes('Dies ist Teil'), 'Fortsetzung nennt die schon vorhandenen Fragen');
   const few = cardsPrompt('Material', 0, '', true, { i: 2, n: 3, few: true, avoid: ['X?'] });
@@ -1913,6 +1915,97 @@ console.log('Skills: Lernpfad planen und lernen');
   );
   ok(S.placementNote(set(1, 2), [{ label: 'Noten' }, { label: 'Akkorde' }]) === 'Noten: gekonnt; Akkorde: nicht gekonnt', 'Einstufungsergebnis als Notiz');
 
+  // Expected breadth, gap detection & stage-by-stage completion for truncated local-AI skill plans
+  const frLevels = ['A2 Alltag', 'B1 Sicher sprechen', 'B2 Fließend', 'C1 Nuancen', 'C2 Pseudo-Verständnis'];
+  const b5 = S.expectedProposalBounds({ levels: frLevels, startLevel: 0, targetLevel: 4 });
+  ok(
+    b5.targetStageCount === 5 &&
+      b5.minStages === 5 &&
+      b5.minLessonsPerStage === 3 &&
+      b5.minTotalLessons === 15 &&
+      b5.stageLabels.length === 5 &&
+      b5.stageLabels[4] === 'C2 Pseudo-Verständnis',
+    'expectedProposalBounds: 5-Stufen-Spanne A2–C2 verlangt alle 5 Stufen und >= 15 Lektionen',
+  );
+  const b2 = S.expectedProposalBounds({ levels: frLevels, startLevel: 0, targetLevel: 1 });
+  ok(b2.targetStageCount === 3 && b2.stageLabels[1].includes('Vertiefung'), 'expectedProposalBounds: 2-Stufen-Spanne erweitert sinnvoll auf 3 Stufen');
+  const bSame = S.expectedProposalBounds({ levels: frLevels, startLevel: 2, targetLevel: 2 });
+  ok(bSame.targetStageCount === 3 && bSame.stageLabels[0].includes('Kernmodelle'), 'expectedProposalBounds: gleiche Start/Ziel-Stufe plant 3 Vertiefungsstufen');
+  const bMini = S.expectedProposalBounds({ levels: ['Mini'], startLevel: 0, targetLevel: 0, mini: true });
+  ok(bMini.targetStageCount === 1 && bMini.minTotalLessons === 2, 'expectedProposalBounds: Mini-Skill bleibt bei 1 Stufe');
+
+  const truncatedProp = {
+    stages: [
+      { id: 's1', name: 'A2: Der erste Schritt im Alltag', goal: 'g', lessons: [{ id: 'l1', title: 'Der erste Greeting: Bonjour', goal: 'g' }] },
+    ],
+  };
+  const gTrunc = S.proposalGaps(truncatedProp, { levels: frLevels, startLevel: 0, targetLevel: 4 });
+  ok(
+    gTrunc.incomplete &&
+      gTrunc.missingStageCount === 4 &&
+      gTrunc.thinStageIndices.length === 1 &&
+      gTrunc.thinStageIndices[0] === 0 &&
+      gTrunc.totalLessons === 1,
+    'proposalGaps erkennt abgebrochenen 1-Stufe/1-Lektion-Lernpfad präzise',
+  );
+  const full5x3 = {
+    stages: frLevels.map((nm, si) => ({
+      id: 'st' + si,
+      name: nm,
+      goal: 'g',
+      lessons: [1, 2, 3].map((li) => ({ id: `l_${si}_${li}`, title: `${nm} L${li}`, goal: 'g' })),
+    })),
+  };
+  const gFull = S.proposalGaps(full5x3, { levels: frLevels, startLevel: 0, targetLevel: 4 });
+  ok(!gFull.incomplete && gFull.missingStageCount === 0 && gFull.thinStageIndices.length === 0 && gFull.totalLessons === 15, 'proposalGaps gibt vollständigen 5x3-Pfad frei');
+
+  const frPropPrompt = S.proposalPrompt({ ...base, title: 'Französisch', levels: frLevels, startLevel: 0, targetLevel: 4 });
+  ok(
+    frPropPrompt.system.includes('C2 Pseudo-Verständnis') &&
+      frPropPrompt.system.includes('Stufe 2:') &&
+      frPropPrompt.maxTokens >= 6000,
+    'proposalPrompt listet alle Zielstufen explizit auf und gibt mehrstufiges Format vor',
+  );
+
+  const existingThin = truncatedProp.stages[0];
+  const expPrompt = S.stageExpansionPrompt(
+    { ...base, title: 'Französisch', levels: frLevels, startLevel: 0, targetLevel: 4 },
+    { stageIndex: 0, totalStages: 5, stageLabel: frLevels[0], existingStages: truncatedProp.stages, existingStage: existingThin },
+  );
+  ok(
+    expPrompt.system.includes('Stufe 1 von 5') &&
+      expPrompt.system.includes('Der erste Greeting: Bonjour') &&
+      expPrompt.maxTokens >= 1500,
+    'stageExpansionPrompt referenziert Stufe, Kontext und vermeidet Duplikate',
+  );
+  const parsedDirect = S.parseExpandedStage(
+    {
+      name: 'Ignoriert wenn existingStage da',
+      goal: 'Alltag',
+      lessons: [
+        { title: 'der erste greeting: bonjour', goal: '' },
+        { title: 'Zahlen 1-20 & Uhrzeit', goal: 'Uhrzeiten verstehen' },
+        { title: 'Im Café bestellen', goal: 'Bestellungen aufgeben' },
+        { title: 'Nach dem Weg fragen', goal: 'Richtungen verstehen' },
+      ],
+    },
+    frLevels[0],
+    truncatedProp.stages,
+    existingThin,
+  )!;
+  ok(
+    parsedDirect.id === existingThin.id &&
+      parsedDirect.lessons.length === 4 &&
+      parsedDirect.lessons[0].id === 'l1' &&
+      parsedDirect.lessons[1].title === 'Zahlen 1-20 & Uhrzeit',
+    'parseExpandedStage behält bestehende Lektion ohne Duplikate und ergänzt fehlende',
+  );
+  const parsedWrapped = S.parseExpandedStage(
+    { stages: [{ name: 'B1 Sicher sprechen', goal: 'Flüssiger sprechen', lessons: [{ title: 'Vergangenheit', goal: 'g' }, { title: 'Meinungen', goal: 'g' }] }] },
+    'B1 Sicher sprechen',
+  )!;
+  ok(parsedWrapped.name === 'B1 Sicher sprechen' && parsedWrapped.lessons.length === 2, 'parseExpandedStage akzeptiert auch { stages: [...] }');
+
   const { mergeSkill } = await import('../src/lib/sync');
   const a = { ...skill, updatedAt: 5, stages: [{ ...skill.stages[0], lessons: [{ id: 'l1', title: 'A', goal: '', set: set(1, 5) }] }] };
   const b = { ...skill, updatedAt: 9, stages: [{ ...skill.stages[0], passed: undefined, lessons: [{ id: 'l1', title: 'A', goal: '', set: { ...set(0, 5), id: 's1', progress: set(0, 5).progress.map((p: any, k: number) => ({ ...p, solved: k === 3, tries: 3 })) } }] }] };
@@ -1984,6 +2077,8 @@ console.log('To-do-Seite: Schnelleingabe, Wiederholen, Unteraufgaben');
   ok(setFrame('java', [], 'advanced').startsWith(ADVANCED_RULE) && !setFrame('java', [], 'advanced').includes(PLAIN_RULE), 'setFrame bei advanced nutzt tiefes Fachniveau');
   const sp = simplerPrompt({ topic: 'Varianz', intro: 'x', example: { problem: 'p', steps: ['s'] } } as any, 'Gymnasium');
   ok(sp.user.includes('THEMA: Varianz') && sp.system.includes('Gymnasium') && parseSimpler({ intro: '- einfach' })!.intro === '- einfach' && parseSimpler({}) === null, '„Einfacher erklären“: Anfrage und Antwort');
+  const SE = await import('../src/lib/storyExplain');
+  ok(SE.matchCalloutLine('Beispiel: Ein Brief.')?.kind === 'example' && SE.matchCalloutLine('📌 Merke: Kurz.')?.kind === 'merke', 'Callout-Erkennung funktioniert auch mit/ohne Emoji');
 
   // In-lesson AI Tutor context & Socratic anti-spoiler guard
   const LT = await import('../src/lib/lessonTutor');
@@ -7142,7 +7237,23 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
   const logicMatch = VP.matchVisualPresetForTopic('math', 'Aussagenlogik und Wahrheitstafel');
   const normMatch = VP.matchVisualPresetForTopic('math', 'Normalverteilung & Sigma-Regeln');
   const gitMatch = VP.matchVisualPresetForTopic('java', 'Git Branching und Merge');
+  const osiMatch = VP.matchVisualPresetForTopic('general', 'Computernetzwerke: OSI-Modell und TCP/IP Schichten');
+  const dnaMatch = VP.matchVisualPresetForTopic('general', 'DNA Aufbau und Replikation');
+  const sqlMatch = VP.matchVisualPresetForTopic('java', 'SQL Datenbank Abfragen');
   const unrelatedMatch = VP.matchVisualPresetForTopic('general', 'Kaffee kochen am Morgen');
+  const internetPreset = VP.resolveVisualPreset('internet');
+  const internetFailoverOk =
+    !!internetPreset &&
+    (internetPreset.states?.length ?? 0) === 3 &&
+    [0, 1, 2].every((stIdx) => {
+      const sL = DG.renderDiagram({ type: 'preset', preset: 'internet' }, DG.PALETTES.light, { state: stIdx });
+      const sD = DG.renderDiagram({ type: 'preset', preset: 'internet' }, DG.PALETTES.dark, { state: stIdx });
+      return sL.includes('<svg') && sD.includes('<svg') && !sL.includes('undefined') && !sD.includes('undefined');
+    }) &&
+    DG.renderDiagram({ type: 'preset', preset: 'internet' }, DG.PALETTES.dark, { state: 1 }).includes('Ausfall R2');
+  const osiCompareOk =
+    DG.renderDiagram({ type: 'preset', preset: 'osi_paket' }, DG.PALETTES.dark, { state: 0 }).includes('OSI-Modell (7 Schichten)') &&
+    DG.renderDiagram({ type: 'preset', preset: 'osi_paket' }, DG.PALETTES.dark, { state: 0 }).includes('TCP/IP-Modell (4 Schichten)');
 
   // Auto-Fallback attaches preset when AI omitted figures; index mapping survives dropped invalid figure
   const autoFallbackSet = PR.parsePractice(
@@ -7200,6 +7311,11 @@ console.log('Tools 2.0: Rechner, Periodensystem, Diagramme, Netzwerk-Lab & Topol
       logicMatch?.id === 'aussagenlogik' &&
       normMatch?.id === 'normalverteilung' &&
       gitMatch?.id === 'git_branching' &&
+      osiMatch?.id === 'osi_paket' &&
+      dnaMatch?.id === 'dna' &&
+      sqlMatch?.id === 'datenbank' &&
+      internetFailoverOk &&
+      osiCompareOk &&
       unrelatedMatch === null &&
       autoFallbackSet?.figures?.length === 1 &&
       autoFallbackSet.bites?.[1]?.figure === 0 &&
@@ -8318,6 +8434,116 @@ console.log('Farbwelten, Personalisierung, Verlauf & Mehrsprachigkeit');
     srHits.some((h) => h.kind === 'note' && h.id === 'cn1' && h.courseId === 'c1') &&
       setHits.some((h) => h.kind === 'setting' && h.id === 'lernen'),
     'Search: searchAll findet Kurs-Notizen und Einstellungs-Bereiche (FSRS)',
+  );
+
+  // Quicklinks: URL normalization, host/favicon/initials, sync merge, cockpit pruning, search & homeLayout
+  const QL = await import('../src/lib/quickLinks');
+  ok(
+    QL.normalizeQuickLinkUrl('moodle.uni.de') === 'https://moodle.uni.de/' &&
+      QL.normalizeQuickLinkUrl('https://ilias.uni.de/login') === 'https://ilias.uni.de/login' &&
+      QL.normalizeQuickLinkUrl('http://localhost:8080/portal') === 'http://localhost:8080/portal' &&
+      QL.normalizeQuickLinkUrl('javascript:alert(1)') === null &&
+      QL.normalizeQuickLinkUrl('data:text/html,<script>') === null &&
+      QL.normalizeQuickLinkUrl('file:///etc/passwd') === null &&
+      QL.normalizeQuickLinkUrl('notadomain') === null &&
+      QL.normalizeQuickLinkUrl('   ') === null &&
+      QL.quickLinkHost('https://www.moodle.uni.de/course') === 'moodle.uni.de' &&
+      QL.quickLinkFaviconUrl('https://www.notion.so')?.includes('notion.so') === true &&
+      QL.quickLinkFaviconUrl('http://localhost:3000') === null &&
+      QL.quickLinkFaviconUrl('http://192.168.1.50') === null &&
+      QL.quickLinkInitials('Google Drive', 'https://drive.google.com') === 'GD' &&
+      QL.quickLinkInitials('Moodle', 'https://moodle.uni.de') === 'MO' &&
+      QL.normalizeQuickLinkAppTarget('"C:\\Program Files\\Obsidian\\Obsidian.exe"') === 'C:\\Program Files\\Obsidian\\Obsidian.exe' &&
+      QL.normalizeQuickLinkAppTarget('obsidian:') === 'obsidian:' &&
+      QL.normalizeQuickLinkAppTarget('/Applications/Notes.app') === '/Applications/Notes.app' &&
+      QL.normalizeQuickLinkAppTarget('https://evil.de') === null &&
+      QL.normalizeQuickLinkAppTarget('javascript:alert(1)') === null &&
+      QL.normalizeQuickLinkTarget('spotify:', 'app') === 'spotify:' &&
+      QL.quickLinkSubtitle({ kind: 'app', url: 'obsidian:' }) === 'Laptop-App' &&
+      QL.normalizeQuickLinks([{ id: 'a1', kind: 'app', title: 'Obsidian', url: 'obsidian:' }])[0]?.kind === 'app',
+    'Quicklinks: URL- & App-Pfad-Normalisierung, Sicherheits-Filter, Host, Favicon & Monogramm korrekt',
+  );
+
+  const qlMerged = QL.mergeQuickLinks(
+    [
+      { id: 'q1', title: 'Moodle Alt', url: 'https://m1.de/', color: 4, createdAt: 10, updatedAt: 10 },
+      { id: 'q2', title: 'Weg', url: 'https://del.de/', color: 1, createdAt: 20, updatedAt: 20 },
+    ],
+    [
+      { id: 'q1', title: 'Moodle Neu', url: 'https://m2.de/', color: 4, createdAt: 10, updatedAt: 50 },
+      { id: 'q3', title: 'DeepL', url: 'https://www.deepl.com/', color: 6, createdAt: 30, updatedAt: 30 },
+    ],
+    (id) => id === 'q2',
+  );
+  ok(
+    qlMerged.length === 2 &&
+      qlMerged.find((x) => x.id === 'q1')?.title === 'Moodle Neu' &&
+      !qlMerged.some((x) => x.id === 'q2') &&
+      qlMerged.some((x) => x.id === 'q3'),
+    'Quicklinks: mergeQuickLinks behält neuere Versionen und respektiert Tombstone-Löschungen',
+  );
+
+  const CK = await import('../src/lib/cockpit');
+  const parsedLink = CK.parseCockpitId('link:q1');
+  const prunedWithLinks = CK.pruneCockpitItems(
+    ['link:q1', 'link:gone', 'tool:calc'],
+    new Set(),
+    new Set(),
+    undefined,
+    new Set(['q1']),
+  );
+  const prunedLegacyLinks = CK.pruneCockpitItems(
+    ['link:q1', 'tool:calc'],
+    new Set(),
+    new Set(),
+  );
+  const qlSearchHits = SR.searchAll(
+    {
+      courses: [{ id: 'c1', name: 'Informatik', workspaceId: 'w1' }],
+      decks: [],
+      quickLinks: [{ id: 'q1', title: 'Moodle', url: 'https://moodle.uni-beispiel.de/', courseId: 'c1' }],
+    },
+    'moodle informatik',
+  );
+  ok(
+    parsedLink?.kind === 'link' &&
+      parsedLink.key === 'q1' &&
+      prunedWithLinks.join(',') === 'link:q1,tool:calc' &&
+      prunedLegacyLinks.join(',') === 'tool:calc' &&
+      qlSearchHits.some((h) => h.kind === 'link' && h.id === 'q1' && h.url === 'https://moodle.uni-beispiel.de/') &&
+      HL.DEFAULT_HOME_ORDER.includes('quickLinks') &&
+      HL.homeWidgetCopy('quickLinks', 'de').label.length > 0 &&
+      HL.homeWidgetCopy('quickLinks', 'en').label.length > 0 &&
+      HL.homeWidgetCopy('quickLinks', 'fr').label.length > 0,
+    'Quicklinks: Cockpit-ID/Pruning, Strg+K-Suche & HomeLayout-Integration korrekt',
+  );
+
+  // Local AI download store reconciliation across navigation / reload
+  const LA = await import('../src/lib/localAiStore');
+  const baseStatus = {
+    supported: true,
+    engineInstalled: true,
+    running: false,
+    hardware: { ramGb: 16, cpuCores: 8, gpuBackend: 'cpu' },
+    catalog: [],
+    diskUsedMb: 0,
+  };
+  const liveProg = { modelId: 'qwen3.5-4b-q4', stage: 'model', progress: 0.42, mbDone: 1098, mbTotal: 2614 };
+  const restored = LA.reconcileLocalAiStatus(
+    { status: null, busyId: null, progress: null, message: null },
+    { ...baseStatus, downloadingModelId: 'qwen3.5-4b-q4', downloadProgress: liveProg },
+    false,
+  );
+  const keptInFlight = LA.reconcileLocalAiStatus(restored, baseStatus, true);
+  const finished = LA.reconcileLocalAiStatus(keptInFlight, baseStatus, false);
+  ok(
+    restored.busyId === 'qwen3.5-4b-q4' &&
+      restored.progress?.mbDone === 1098 &&
+      keptInFlight.busyId === 'qwen3.5-4b-q4' &&
+      keptInFlight.progress?.progress === 0.42 &&
+      finished.busyId === null &&
+      finished.progress === null,
+    'LocalAiStore: Download-Fortschritt bleibt bei Navigation/Reload aktiv und endet sauber nach Abschluss',
   );
 }
 

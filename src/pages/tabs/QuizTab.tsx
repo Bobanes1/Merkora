@@ -132,7 +132,7 @@ export default function QuizTab({ deck }: { deck: Deck }) {
           {right / activeQuiz.length >= 0.8 && <Confetti />}
           <Mascot
             who="pip"
-            mood={right / activeQuiz.length >= 0.8 ? 'cheer' : right / activeQuiz.length >= 0.5 ? 'happy' : 'sad'}
+            mood={right / activeQuiz.length >= 0.8 ? 'cheer' : right / activeQuiz.length >= 0.5 ? 'happy' : 'wave'}
             size={96}
             side="top"
           />

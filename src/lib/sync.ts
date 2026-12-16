@@ -8,6 +8,7 @@ import type { PracticeSet } from './practice';
 import { useSyncExternalStore } from 'react';
 import { mediaGet, mediaKeys, mediaPutMany } from './db';
 import { applySynced, getState, subscribe, type Card, type Data, type Deck } from './store';
+import { mergeQuickLinks } from './quickLinks';
 import { mergeTodos } from './todos';
 import { dropboxCodeBody, dropboxCodeUrl } from './dropboxAuth';
 import { createSnapshot } from './snapshots';
@@ -537,6 +538,7 @@ export function mergeData(local: Data, remote: Data): Data {
     pdfAnnotations: unionById(local.pdfAnnotations ?? [], remote.pdfAnnotations ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
     courseNotes: unionById(local.courseNotes ?? [], remote.courseNotes ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
     scratchNotes: unionById(local.scratchNotes ?? [], remote.scratchNotes ?? [], isDel, (x, y) => ((y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x)),
+    quickLinks: mergeQuickLinks(local.quickLinks ?? [], remote.quickLinks ?? [], isDel),
     reviews: reviews.sort((x, y) => x.at - y.at),
     exams: unionById(local.exams ?? [], remote.exams ?? [], isDel, (x, y) => ((y.updatedAt ?? y.createdAt) > (x.updatedAt ?? x.createdAt) ? y : x)),
     todos: mergeTodos(local.todos ?? [], remote.todos ?? [], isDel),

@@ -10,18 +10,23 @@ import { deckUrl, dueCards, newCardsLeft, useData, type Course, type Deck } from
 import { masteryPercent } from '../lib/stats';
 import { useHomeworkDocs } from '../lib/useHomework';
 import { dayKey } from '../lib/util';
+import { type QuickLink } from '../lib/quickLinks';
 import { DatePicker } from './DatePicker';
 import {
   IconCards,
   IconChevron,
   IconDoc,
+  IconEdit,
   IconFolder,
+  IconGlobe,
   IconNote,
   IconPlay,
   IconPlus,
+  IconPopout,
   IconPractice,
   IconSparkle,
 } from './Icons';
+import { openQuickLink, QuickLinkDialog, QuickLinkIcon } from './QuickLinks';
 import type { SessionItem } from './StudySession';
 
 export type CourseTab = 'overview' | 'cards' | 'notes' | 'homework' | 'skills' | 'docs' | 'graph';
@@ -54,6 +59,8 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
   const { docs: hwDocs, persist: persistHw } = useHomeworkDocs();
   const [hwTitle, setHwTitle] = useState('');
   const [hwDue, setHwDue] = useState('');
+  const [linkDialog, setLinkDialog] = useState<null | { link?: QuickLink }>(null);
+  const courseLinks = (data.quickLinks ?? []).filter((ql) => ql.courseId === course.id);
 
   const today = dayKey(Date.now());
   const courseHw = sortHomeworkDocs(
@@ -348,6 +355,59 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
           )}
         </section>
       </div>
+
+      {courseLinks.length > 0 ? (
+        <div className="course-links-bar" aria-label={l('Kurs-Links', 'Course links', 'Liens du cours')}>
+          <span className="course-links-label">
+            <IconGlobe size={14} /> {l('Kurs-Links', 'Course links', 'Liens du cours')}
+          </span>
+          {courseLinks.map((ql) => (
+            <div key={ql.id} className="course-link-chip" style={{ '--ql-c': `var(--c${ql.color ?? 1})` } as React.CSSProperties}>
+              <button
+                type="button"
+                className="course-link-open"
+                title={ql.url}
+                onClick={() => void openQuickLink(ql)}
+              >
+                <QuickLinkIcon link={ql} size={16} />
+                <span>{ql.title}</span>
+                <IconPopout size={11} className="course-link-ext" />
+              </button>
+              <button
+                type="button"
+                className="course-link-edit"
+                aria-label={l(`${ql.title} bearbeiten`, `Edit ${ql.title}`, `Modifier ${ql.title}`)}
+                onClick={() => setLinkDialog({ link: ql })}
+              >
+                <IconEdit size={12} />
+              </button>
+            </div>
+          ))}
+          <button type="button" className="btn ghost sm" onClick={() => setLinkDialog({})}>
+            <IconPlus size={13} /> {l('Link', 'Link', 'Lien')}
+          </button>
+        </div>
+      ) : (
+        <div className="course-links-bar is-empty">
+          <button type="button" className="btn ghost sm" onClick={() => setLinkDialog({})}>
+            <IconGlobe size={14} />{' '}
+            {l(
+              'Website für dieses Fach verknüpfen (z. B. Moodle, Skript-Portal)',
+              'Link a website to this course (e.g. Moodle, portal)',
+              'Associer un site à ce cours (ex. Moodle)',
+            )}
+          </button>
+        </div>
+      )}
+
+      {linkDialog && (
+        <QuickLinkDialog
+          initial={linkDialog.link}
+          defaultCourseId={course.id}
+          defaultPin={false}
+          onClose={() => setLinkDialog(null)}
+        />
+      )}
     </div>
   );
 }

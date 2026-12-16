@@ -593,7 +593,12 @@ export function fitMessagesToContext(
   knownRequestTokens?: number,
 ): { system?: string; messages: ChatMsg[]; maxTokens: number; trimmed: boolean } {
   const ctx = Math.max(2048, Math.floor(contextSize));
-  const reserveOut = ctx <= 4096 ? Math.max(1024, Math.floor(ctx * 0.3)) : Math.min(4096, Math.max(1536, Math.floor(ctx * 0.3)));
+  const reserveOut =
+    ctx <= 4096
+      ? Math.max(1024, Math.floor(ctx * 0.3))
+      : ctx >= 12288
+        ? Math.min(6144, Math.max(2048, Math.floor(ctx * 0.4)))
+        : Math.min(4096, Math.max(1536, Math.floor(ctx * 0.3)));
   const targetPromptTokens = Math.max(1024, ctx - reserveOut - 128);
   const totalChars = (system?.length ?? 0) + messages.reduce((n, m) => n + m.content.length, 0);
   const charsPerToken = knownRequestTokens && knownRequestTokens > 0 ? Math.max(1.8, Math.min(4.5, totalChars / knownRequestTokens)) : 3.0;
@@ -900,15 +905,15 @@ export function parseJsonInfo<T>(text: string, key?: string): { value: T; cut: b
   throw new AiFormatError('Die Antwort der KI war nicht im erwarteten Format. Bitte versuche es noch einmal.');
 }
 
-export async function completeJson<T>(
+export async function completeJsonInfo<T>(
   system: string,
   user: string,
   maxTokens = 6000,
   purpose: Purpose = 'gen',
   extra?: { signal?: AbortSignal; onStatus?: (msg: string) => void },
-): Promise<T> {
+): Promise<{ value: T; cut: boolean }> {
   const ask = (tokens: number, suffix = '') =>
-    complete([{ role: 'user', content: user }], {
+    completeInfo([{ role: 'user', content: user }], {
       purpose,
       system: system + '\nAntworte ausschließlich mit gültigem JSON, ohne Erklärtext und ohne Markdown-Codeblock.' + suffix,
       json: true,
@@ -917,13 +922,30 @@ export async function completeJson<T>(
       onStatus: extra?.onStatus,
     });
   try {
-    return parseJson<T>(await ask(maxTokens));
+    const reply = await ask(maxTokens);
+    const parsed = parseJsonInfo<T>(reply.text);
+    return { value: parsed.value, cut: reply.cut || parsed.cut };
   } catch (e) {
     if (!(e instanceof AiFormatError) || extra?.signal?.aborted) throw e;
     extra?.onStatus?.('Antwort wird neu angefordert (Format-Korrektur) …');
     // one more try with more room and a clear reminder
-    return parseJson<T>(await ask(Math.round(maxTokens * 1.5), '\nWICHTIG: Deine letzte Antwort war kein vollständiges, gültiges JSON. Antworte jetzt nur mit dem JSON-Objekt; halte die Antworttexte kürzer, damit es vollständig ist (Grafiken behalten).'));
+    const reply = await ask(
+      Math.round(maxTokens * 1.5),
+      '\nWICHTIG: Deine letzte Antwort war kein vollständiges, gültiges JSON. Antworte jetzt nur mit dem JSON-Objekt; halte die Antworttexte kürzer, damit es vollständig ist (Grafiken behalten).',
+    );
+    const parsed = parseJsonInfo<T>(reply.text);
+    return { value: parsed.value, cut: reply.cut || parsed.cut };
   }
+}
+
+export async function completeJson<T>(
+  system: string,
+  user: string,
+  maxTokens = 6000,
+  purpose: Purpose = 'gen',
+  extra?: { signal?: AbortSignal; onStatus?: (msg: string) => void },
+): Promise<T> {
+  return (await completeJsonInfo<T>(system, user, maxTokens, purpose, extra)).value;
 }
 
 export const currentLangRule = () => langRuleFor(getState().data.settings.uiLang ?? 'de');

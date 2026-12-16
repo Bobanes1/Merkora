@@ -338,7 +338,7 @@ function Lesson({ deck, node, onExit }: { deck: Deck; node: PathNode; onExit: ()
         {end.win && <Confetti />}
         <Mascot
           who="pip"
-          mood={end.win ? 'cheer' : 'sad'}
+          mood={end.win ? 'cheer' : 'wave'}
           size={110}
           side="top"
           say={end.win ? (end.stars === 3 ? 'Wahnsinn, alles richtig!' : 'Geschafft – ich bin stolz auf dich!') : 'Kopf hoch, gleich nochmal!'}
@@ -430,7 +430,7 @@ function Lesson({ deck, node, onExit }: { deck: Deck; node: PathNode; onExit: ()
       </div>
       <Mascot
         className="lesson-mascot"
-        mood={!result ? (ex.type === 'flip' && shown ? 'think' : 'idle') : result.correct ? (combo >= 3 ? 'cheer' : 'happy') : 'sad'}
+        mood={!result ? (ex.type === 'flip' && shown ? 'think' : 'idle') : result.correct ? (combo >= 3 ? 'cheer' : 'happy') : 'wave'}
         pulse={reacts}
         size={72}
         say={!result ? (doneCount === 0 ? 'Los geht’s! Du schaffst das.' : undefined) : result.correct ? praise(reacts) : comfort(reacts)}

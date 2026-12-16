@@ -863,8 +863,12 @@ export function simplerPrompt(set: PracticeSet, level = ''): Prompt {
   return {
     system: `Du erklärst ein Thema noch einmal VIEL einfacher – für jemanden, dem die erste Erklärung zu schwer war${level ? ` (Niveau: ${level})` : ''}. ${LANG_RULE}
 ${PLAIN_RULE}
-Nutze ein anderes, sehr anschauliches Alltagsbeispiel und einen Bild-Vergleich ("Stell dir vor …"). Dann ein ganz einfaches Beispiel mit kleinen Schritten.
-Format: {"intro":"- …\\n- …","example":{"problem":"…","steps":["…"],"answer":"…"}}
+Strukturiere "intro" sauber in 3 kurzen Teilen (Markdown):
+1. Ein kurzer Kernsatz mit **Fettdruck** der zentralen Idee.
+2. 3–4 prägnante Stichpunkte im Format "- **Begriff:** kurze Erklärung".
+3. Eine Zeile "Beispiel: Stell dir vor …" (Alltagsanalogie) und darunter "Merke: …" (1 Satz).
+Dann ein ganz einfaches Beispiel ("example") mit kleinen Schritten.
+Format: {"intro":"…","example":{"problem":"…","steps":["…"],"answer":"…"}}
 Antworte ausschließlich mit gültigem JSON.`,
     user: `THEMA: ${set.topic}\n\nBISHERIGE ERKLÄRUNG:\n${set.intro}${set.example ? `\n\nBISHERIGES BEISPIEL:\n${set.example.problem}\n${set.example.steps.join('\n')}` : ''}`,
     maxTokens: 1800,

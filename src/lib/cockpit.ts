@@ -8,7 +8,7 @@ import type { FocusProfileId } from './focusProfiles';
 import { composeBlueprint, type LearnerDomain } from './learnerBlueprints';
 import { normalizeToolId, TOOL_CATALOG, type ToolId } from './toolsCatalog';
 
-export type CockpitItemKind = 'app' | 'tool' | 'course' | 'skill';
+export type CockpitItemKind = 'app' | 'tool' | 'course' | 'skill' | 'link';
 export type CockpitItemId = string;
 
 export type ExtraAppMeta = {
@@ -73,13 +73,13 @@ const DOMAIN_PRESETS: Record<LearnerDomain, string[]> = {
   music_art: ['app:clavea', 'app:sketchcraft', 'tool:sounds', 'tool:whiteboard', 'tool:models3d', 'tool:cases'],
 };
 
-/** Parses a cockpit ID (`app:*`, `tool:*`, `course:*`, `skill:*`) safely. */
+/** Parses a cockpit ID (`app:*`, `tool:*`, `course:*`, `skill:*`, `link:*`) safely. */
 export function parseCockpitId(raw: string): { kind: CockpitItemKind; key: string } | null {
   const idx = raw.indexOf(':');
   if (idx <= 0 || idx === raw.length - 1) return null;
   const kind = raw.slice(0, idx) as CockpitItemKind;
   const key = raw.slice(idx + 1);
-  if (kind !== 'app' && kind !== 'tool' && kind !== 'course' && kind !== 'skill') return null;
+  if (kind !== 'app' && kind !== 'tool' && kind !== 'course' && kind !== 'skill' && kind !== 'link') return null;
   return { kind, key };
 }
 
@@ -101,12 +101,13 @@ export function moveCockpitItem(list: string[], id: string, dir: -1 | 1): string
   return next;
 }
 
-/** Filters stale courses/skills or unknown tools/apps while keeping user order intact. */
+/** Filters stale courses/skills/links or unknown tools/apps while keeping user order intact. */
 export function pruneCockpitItems(
   list: string[],
   validCourseIds: Set<string>,
   validSkillIds: Set<string>,
   validToolIds: Set<string> = new Set(TOOL_CATALOG.map((t) => t.id)),
+  validLinkIds: Set<string> = new Set(),
 ): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -127,6 +128,8 @@ export function pruneCockpitItems(
       ok = validCourseIds.has(parsed.key);
     } else if (parsed.kind === 'skill') {
       ok = validSkillIds.has(parsed.key);
+    } else if (parsed.kind === 'link') {
+      ok = validLinkIds.has(parsed.key);
     }
     if (ok && !seen.has(normalizedRaw)) {
       seen.add(normalizedRaw);

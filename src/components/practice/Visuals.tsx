@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { CardContent } from '../CardContent';
-import { IconCards, IconChevron, IconClose, IconPause, IconPlay, IconPopout, IconRefresh, IconSpeaker, IconStop } from '../Icons';
-import { speak } from '../../lib/speech';
+import { IconCards, IconChevron, IconClose, IconPause, IconPlay, IconPopout, IconRefresh, IconSpeaker, IconSpeakerOff, IconStop } from '../Icons';
+import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
 import { detectSpeechLang, type SpeechLang } from '../../lib/speechLang';
 import { highlightCode } from '../../lib/javaHighlight';
 import { playNote } from '../../lib/musicAudio';
@@ -554,6 +554,14 @@ export function BuildFigure({
   const [storyPlaying, setStoryPlaying] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
+  const [speakingPart, setSpeakingPart] = useState(false);
+  const canSpeak = useCanSpeak();
+
+  useEffect(() => () => stopSpeaking(), []);
+  useEffect(() => {
+    setSpeakingPart(false);
+    stopSpeaking();
+  }, [focus]);
 
   useEffect(() => {
     setFocus(initialFocus);
@@ -563,6 +571,8 @@ export function BuildFigure({
     setStoryStep(null);
     setStoryPlaying(false);
     setSavedMsg('');
+    setSpeakingPart(false);
+    stopSpeaking();
   }, [diagram, initialFocus]);
 
   useEffect(() => {
@@ -633,9 +643,27 @@ export function BuildFigure({
     const fk = norm(focus);
     return parts.find((pt) => norm(pt.id) === fk || norm(pt.label) === fk);
   }, [parts, focus]);
+  const activeIdx = activePart ? parts.findIndex((pt) => pt.id === activePart.id) : -1;
   const focusNote = activePart
     ? (diagram.type === 'preset' ? (diagram.notes?.[activePart.id] ?? diagram.notes?.[activePart.label]) : undefined) ?? activePart.note
     : undefined;
+  const stepPart = (delta: number) => {
+    if (!parts.length) return;
+    setTouring(false);
+    const cur = activeIdx >= 0 ? activeIdx : 0;
+    const nextIdx = (cur + delta + parts.length) % parts.length;
+    setFocus(parts[nextIdx].id);
+  };
+  const toggleSpeakPart = () => {
+    if (!activePart || !focusNote) return;
+    if (speakingPart) {
+      stopSpeaking();
+      setSpeakingPart(false);
+      return;
+    }
+    setSpeakingPart(true);
+    speak(`${activePart.label}: ${focusNote}`, () => setSpeakingPart(false), { scope: `fig-${activePart.id}` });
+  };
   const onDiagramClick = (e: MouseEvent<HTMLDivElement>) => {
     if (!parts.length) return;
     const hit = (e.target as Element | null)?.closest?.('[data-part]')?.getAttribute('data-part');
@@ -701,18 +729,18 @@ export function BuildFigure({
           {!inLightbox && (
             <button
               type="button"
-              className="icon-btn figure-action-btn"
+              className="figure-action-pill"
               title="Grafik groß anzeigen"
               aria-label="Grafik groß anzeigen"
               onClick={() => setZoomed(true)}
             >
-              <IconPopout size={14} />
+              <IconPopout size={13} /> <span className="figure-action-lbl">Groß</span>
             </button>
           )}
           {onSaveCard && (
             <button
               type="button"
-              className="icon-btn figure-action-btn"
+              className="figure-action-pill"
               title={savedMsg || 'Grafik als Karteikarte speichern'}
               aria-label="Grafik als Karteikarte speichern"
               onClick={() => {
@@ -721,17 +749,17 @@ export function BuildFigure({
                 window.setTimeout(() => setSavedMsg(''), 2200);
               }}
             >
-              <IconCards size={14} />
+              <IconCards size={13} /> <span className="figure-action-lbl">Als Karte</span>
             </button>
           )}
           <button
             type="button"
-            className="icon-btn figure-replay"
+            className="figure-action-pill figure-replay-pill"
             title="Animation nochmal abspielen"
             aria-label="Animation nochmal abspielen"
             onClick={replay}
           >
-            <IconRefresh size={14} />
+            <IconRefresh size={13} /> <span className="figure-action-lbl">Neu</span>
           </button>
         </div>
       </div>
@@ -810,10 +838,76 @@ export function BuildFigure({
           <strong>Schritt {storyStep + 1}:</strong> <CardContent text={storySteps[storyStep]} className="inline" />
         </p>
       )}
-      {focusNote && activePart && (
-        <p key={`part-${activePart.id}`} className="figure-state-note figure-part-note">
-          <strong>{activePart.label}:</strong> <CardContent text={focusNote} className="inline" />
-        </p>
+      {focusNote && activePart ? (
+        <div key={`part-${activePart.id}`} className="figure-inspector">
+          <div className="figure-inspector-head">
+            <div className="figure-inspector-title">
+              <span className="figure-inspector-dot" aria-hidden="true" />
+              <strong>{activePart.label}</strong>
+              <span className="figure-inspector-count">
+                {activeIdx + 1} / {parts.length}
+              </span>
+            </div>
+            <div className="figure-inspector-nav">
+              {parts.length >= 2 && (
+                <>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    aria-label="Vorheriger Bestandteil"
+                    title="Vorheriger Bestandteil"
+                    onClick={() => stepPart(-1)}
+                  >
+                    ←
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    aria-label="Nächster Bestandteil"
+                    title="Nächster Bestandteil"
+                    onClick={() => stepPart(1)}
+                  >
+                    →
+                  </button>
+                </>
+              )}
+              {canSpeak && (
+                <button
+                  type="button"
+                  className={'btn sm ' + (speakingPart ? 'primary' : 'ghost')}
+                  aria-label={speakingPart ? 'Vorlesen stoppen' : 'Erklärung vorlesen'}
+                  title={speakingPart ? 'Stopp' : 'Anhören'}
+                  onClick={toggleSpeakPart}
+                >
+                  {speakingPart ? <IconSpeakerOff size={13} /> : <IconSpeaker size={13} />}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn ghost sm"
+                aria-label="Auswahl schließen"
+                title="Schließen"
+                onClick={() => (setTouring(false), setFocus(undefined))}
+              >
+                <IconClose size={13} />
+              </button>
+            </div>
+          </div>
+          <p className="figure-inspector-body">
+            <CardContent text={focusNote} className="inline" />
+          </p>
+          {touring && (
+            <div className="figure-tour-bar" aria-hidden="true">
+              <i key={`bar-${activePart.id}`} />
+            </div>
+          )}
+        </div>
+      ) : (
+        parts.length > 0 && (
+          <p className="figure-interact-hint">
+            Tipp: Klicke direkt auf ein Element in der Grafik oder starte den Rundgang.
+          </p>
+        )
       )}
       {stateNote && (
         <p key={`state-${active}`} className="figure-state-note">

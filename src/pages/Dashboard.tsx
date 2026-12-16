@@ -15,6 +15,7 @@ import {
   IconChecklist,
   IconDoc,
   IconFlame,
+  IconGrid,
   IconHeadphones,
   IconMoon,
   IconPlay,
@@ -50,6 +51,7 @@ import { useHomeworkDocs } from '../lib/useHomework';
 import { PomodoroTool } from '../components/tools/PomodoroTool';
 import { SoundsTool } from '../components/tools/SoundsTool';
 import { CockpitLauncher } from '../components/CockpitLauncher';
+import { HomeQuickLinksWidget } from '../components/QuickLinks';
 import { HomeCustomizeModal } from '../components/HomeCustomizeModal';
 import { resolveHomeLayout, type HomeWidgetId } from '../lib/homeLayout';
 import { toolWindows, useToolWindows } from '../lib/toolWindows';
@@ -286,6 +288,16 @@ export default function Dashboard() {
         </section>
 
         {!apiKey && data.settings.provider !== 'custom' && data.settings.provider !== 'local' && !data.settings.noKeyHintClosed && <NoKeyHint />}
+
+        <div className="home-customize-bar">
+          <button
+            type="button"
+            className="home-customize-btn"
+            onClick={() => setHomeCustOpen(true)}
+          >
+            <IconGrid size={13} /> {l('Startseite anpassen', 'Customize Home', 'Personnaliser l’accueil')}
+          </button>
+        </div>
 
         <div className="home-panel">
             {(() => {
@@ -582,6 +594,12 @@ export default function Dashboard() {
                       <SoundsTool home />
                     </section>,
                   );
+                  continue;
+                }
+                if (id === 'quickLinks') {
+                  if ((data.quickLinks ?? []).length > 0) {
+                    nodes.push(<HomeQuickLinksWidget key="quickLinks" />);
+                  }
                 }
               }
 
@@ -612,11 +630,6 @@ export default function Dashboard() {
                 </div>
               </FoldPanel>
             )}
-            <div className="home-customize-bar">
-              <button type="button" className="btn ghost sm" onClick={() => setHomeCustOpen(true)}>
-                {l('Startseite anpassen', 'Customize Home', 'Personnaliser l’accueil')}
-              </button>
-            </div>
         </div>
       </div>
 

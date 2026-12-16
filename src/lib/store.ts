@@ -24,6 +24,15 @@ import type { UiLang } from './i18n';
 import type { CoverIcon } from './look';
 import type { LearnerDomain } from './learnerBlueprints';
 import type { HomeWidgetId } from './homeLayout';
+import {
+  normalizeQuickLinks,
+  normalizeQuickLinkTarget,
+  quickLinkDefaultTitle,
+  type QuickLink,
+  type QuickLinkKind,
+} from './quickLinks';
+
+export type { QuickLink, QuickLinkKind };
 
 export type Provider = 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom' | 'local';
 
@@ -507,6 +516,8 @@ export type Data = {
   courseNotes?: CourseNote[];
   /** Scratchpad notes (Tools › Notizblock), synced & backed up across devices. */
   scratchNotes?: ScratchNote[];
+  /** Custom user Quicklinks to external websites / study portals (lib/quickLinks.ts). */
+  quickLinks?: QuickLink[];
   /** Deleted ids with time – so a sync doesn't bring them back. */
   deleted?: Record<string, number>;
   /** When this copy was last saved (to pick the newest copy on start). */
@@ -670,6 +681,7 @@ export function normalize(raw: unknown): Data | null {
     homework: Array.isArray(d.homework) ? d.homework : [],
     ...(normalizeStoredGrades(d.grades) ? { grades: normalizeStoredGrades(d.grades)! } : {}),
     ...(d.trading ? { trading: normalizeTradingState(d.trading) } : {}),
+    quickLinks: normalizeQuickLinks(d.quickLinks),
     deleted,
     savedAt: d.savedAt,
   };
@@ -1158,6 +1170,7 @@ export function deleteCourse(id: string) {
     courses: d.courses.filter((c) => c.id !== id),
     decks: d.decks.filter((x) => x.courseId !== id),
     skills: (d.skills ?? []).map((s) => (s.courseId === id ? { ...s, courseId: undefined } : s)),
+    quickLinks: (d.quickLinks ?? []).map((q) => (q.courseId === id ? { ...q, courseId: undefined, updatedAt: Date.now() } : q)),
     deleted: tomb(d, [id, ...deckIds, ...matIds]),
   }));
   void collectMediaGarbage();
@@ -1600,6 +1613,85 @@ export function setScratchNotes(
       ...(deletedIds?.length ? { deleted: tomb(d, deletedIds) } : {}),
     };
   });
+}
+
+// ---------- quicklinks ----------
+export function addQuickLink(input: {
+  kind?: QuickLinkKind;
+  title: string;
+  url: string;
+  color?: number;
+  courseId?: string;
+}): QuickLink | null {
+  const kind: QuickLinkKind = input.kind === 'app' ? 'app' : 'web';
+  const url = normalizeQuickLinkTarget(input.url, kind);
+  if (!url) return null;
+  const now = Date.now();
+  const title = input.title.trim() || quickLinkDefaultTitle(url, kind);
+  const rawColor = input.color !== undefined && Number.isFinite(input.color) ? Math.round(input.color) : 1;
+  const color = Math.max(1, Math.min(6, rawColor));
+  const courseId = input.courseId?.trim() || undefined;
+  const link: QuickLink = {
+    id: uid(),
+    ...(kind === 'app' ? { kind: 'app' } : {}),
+    title,
+    url,
+    color,
+    ...(courseId ? { courseId } : {}),
+    createdAt: now,
+    updatedAt: now,
+  };
+  update((d) => ({ ...d, quickLinks: [...(d.quickLinks ?? []), link] }));
+  return link;
+}
+
+export function updateQuickLink(
+  id: string,
+  patch: Partial<Pick<QuickLink, 'kind' | 'title' | 'url' | 'color' | 'courseId'>>,
+): boolean {
+  const existing = data.quickLinks?.find((q) => q.id === id);
+  const nextKind: QuickLinkKind =
+    patch.kind !== undefined ? (patch.kind === 'app' ? 'app' : 'web') : existing?.kind === 'app' ? 'app' : 'web';
+  const rawTarget = patch.url ?? existing?.url;
+  const validatedTarget = rawTarget !== undefined ? normalizeQuickLinkTarget(rawTarget, nextKind) : undefined;
+  if (patch.url !== undefined || (patch.kind !== undefined && existing)) {
+    if (!validatedTarget) return false;
+  }
+  update((d) => ({
+    ...d,
+    quickLinks: (d.quickLinks ?? []).map((q) => {
+      if (q.id !== id) return q;
+      const url = validatedTarget ?? q.url;
+      const title = patch.title !== undefined ? patch.title.trim() || quickLinkDefaultTitle(url, nextKind) : q.title;
+      const color =
+        patch.color !== undefined && Number.isFinite(patch.color)
+          ? Math.max(1, Math.min(6, Math.round(patch.color)))
+          : q.color;
+      const courseId = 'courseId' in patch ? patch.courseId?.trim() || undefined : q.courseId;
+      return {
+        ...q,
+        ...(nextKind === 'app' ? { kind: 'app' as const } : { kind: undefined }),
+        title,
+        url,
+        color,
+        courseId,
+        updatedAt: Date.now(),
+      };
+    }),
+  }));
+  return true;
+}
+
+export function deleteQuickLink(id: string) {
+  const cockpitKey = `link:${id}`;
+  update((d) => ({
+    ...d,
+    quickLinks: (d.quickLinks ?? []).filter((q) => q.id !== id),
+    deleted: tomb(d, [id]),
+    ...(d.settings.cockpitItems?.includes(cockpitKey)
+      ? { settings: { ...d.settings, cockpitItems: d.settings.cockpitItems.filter((x) => x !== cockpitKey) } }
+      : {}),
+  }));
 }
 
 // ---------- gamification ----------

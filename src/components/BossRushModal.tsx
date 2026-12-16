@@ -80,7 +80,7 @@ export function BossRushModal({
     state.status === 'won'
       ? 'cheer'
       : state.status === 'lost'
-        ? 'sad'
+        ? 'wave'
         : state.lastEvent?.kind === 'crit'
           ? 'cheer'
           : state.lastEvent?.kind === 'miss'

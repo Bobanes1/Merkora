@@ -52,14 +52,15 @@ export type VisualPreset = {
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const norm = (s?: string) =>
+const normAscii = (s?: string) =>
   String(s ?? '')
     .toLowerCase()
     .replace(/ä/g, 'ae')
     .replace(/ö/g, 'oe')
     .replace(/ü/g, 'ue')
-    .replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9]/g, '');
+    .replace(/ß/g, 'ss');
+const norm = (s?: string) => normAscii(s).replace(/[^a-z0-9]/g, '');
+const tokenize = (s?: string) => new Set(normAscii(s).split(/[^a-z0-9]+/).filter(Boolean));
 
 /** Helper: marks an interactive SVG group for a preset part (highlights active part, dims others slightly). */
 function partAttrs(id: string, highlight?: string, extraClass = ''): string {
@@ -1056,7 +1057,7 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'internet',
     title: 'Internet & Paket-Routing',
     summary: 'Datenpakete finden verschiedene Wege durch Router',
-    aliases: ['paketvermittlung', 'routing', 'tcpip', 'netzwerk', 'router'],
+    aliases: ['paketvermittlung', 'routing', 'netzwerk', 'router'],
     tags: ['internet', 'netzwerk', 'paket', 'router', 'tcp', 'ip', 'informatik', 'server', 'daten'],
     domains: ['java', 'general'],
     width: 600,
@@ -1067,25 +1068,44 @@ export const VISUAL_PRESETS: VisualPreset[] = [
       { id: 'pakete', label: 'Datenpakete', note: 'Pakete 1, 2 und 3 können völlig unterschiedliche Routen nehmen – fällt ein Knoten aus, weichen sie aus.' },
       { id: 'empfaenger', label: 'Empfänger', note: 'Sortiert die eintreffenden Pakete wieder in die richtige Reihenfolge (TCP) und prüft Vollständigkeit.' },
     ],
-    render: (p, o) => `
+    states: [
+      { id: 'normal', name: '1. Normalbetrieb', note: 'Pakete #1, #2 und #3 reisen parallel über verschiedene Router-Pfade zum Ziel.' },
+      { id: 'failover', name: '2. Router R2 fällt aus', note: 'Fällt R2 aus, leiten die Nachbar-Router Paket #2 automatisch über die obere Route (R1 → R4) um.' },
+      { id: 'reassemble', name: '3. Sortierung (TCP)', note: 'Pakete treffen oft unsortiert ein (#3, #1, #2) – TCP setzt sie beim Empfänger wieder zu #1–#3 zusammen.' },
+    ],
+    render: (p, o) => {
+      const st = o.state ?? 0;
+      const outage = st === 1;
+      const reassemble = st === 2;
+      const routers: [number, number, string, boolean][] = [
+        [300, 78, 'R1', false],
+        [254, 172, 'R2', outage],
+        [300, 266, 'R3', false],
+        [396, 118, 'R4', false],
+      ];
+      return `
       <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.blueSoft}" stroke="${p.blue}" stroke-opacity="0.22"/>
-      <!-- Routes -->
+      <!-- Routes & Packets -->
       <g ${partAttrs('pakete', o.highlight)}>
         <path d="M 124 166 Q 214 68 300 78 Q 390 88 476 166" fill="none" stroke="${p.teal}" stroke-width="3.6"/>
-        <path class="ps-flow" d="M 124 166 Q 214 68 300 78 Q 390 88 476 166" fill="none" stroke="${p.onAccent}" stroke-width="2.4" stroke-dasharray="8 16"/>
-        <path d="M 124 172 L 476 172" fill="none" stroke="${p.amber}" stroke-width="3.6"/>
-        <path class="ps-flow" d="M 124 172 L 476 172" fill="none" stroke="${p.onAccent}" stroke-width="2.4" stroke-dasharray="8 16"/>
+        <path class="${outage ? 'ps-flow-fast' : 'ps-flow'}" d="M 124 166 Q 214 68 300 78 Q 390 88 476 166" fill="none" stroke="${p.onAccent}" stroke-width="2.4" stroke-dasharray="8 16"/>
+        <path d="M 124 172 L 476 172" fill="none" stroke="${outage ? p.muted : p.amber}" stroke-width="${outage ? '2' : '3.6'}" stroke-opacity="${outage ? '0.28' : '1'}" stroke-dasharray="${outage ? '6 6' : ''}"/>
+        ${outage ? '' : `<path class="ps-flow" d="M 124 172 L 476 172" fill="none" stroke="${p.onAccent}" stroke-width="2.4" stroke-dasharray="8 16"/>`}
         <path d="M 124 178 Q 214 276 300 266 Q 390 256 476 178" fill="none" stroke="${p.berry}" stroke-width="3.6"/>
         <path class="ps-flow" d="M 124 178 Q 214 276 300 266 Q 390 256 476 178" fill="none" stroke="${p.onAccent}" stroke-width="2.4" stroke-dasharray="8 16"/>
         <!-- Packet badges -->
-        <g class="ps-float"><rect x="192" y="96" width="32" height="22" rx="6" fill="${p.teal}"/><text x="208" y="111" font-size="11" font-weight="800" fill="${p.onAccent}" text-anchor="middle">#1</text></g>
-        <g class="ps-float" style="animation-delay:0.4s"><rect x="342" y="160" width="32" height="22" rx="6" fill="${p.amber}"/><text x="358" y="175" font-size="11" font-weight="800" fill="${p.onAccent}" text-anchor="middle">#2</text></g>
-        <g class="ps-float" style="animation-delay:0.8s"><rect x="206" y="226" width="32" height="22" rx="6" fill="${p.berry}"/><text x="222" y="241" font-size="11" font-weight="800" fill="${p.onAccent}" text-anchor="middle">#3</text></g>
+        <g class="ps-float"><rect x="${reassemble ? 426 : 192}" y="${reassemble ? 116 : 96}" width="32" height="22" rx="6" fill="${p.teal}"/><text x="${reassemble ? 442 : 208}" y="${reassemble ? 131 : 111}" font-size="11" font-weight="800" fill="${p.onAccent}" text-anchor="middle">#1</text></g>
+        <g class="ps-float" style="animation-delay:0.4s"><rect x="${outage ? 344 : reassemble ? 420 : 342}" y="${outage ? 72 : reassemble ? 161 : 160}" width="32" height="22" rx="6" fill="${p.amber}"/><text x="${outage ? 360 : reassemble ? 436 : 358}" y="${outage ? 87 : reassemble ? 176 : 175}" font-size="11" font-weight="800" fill="${p.onAccent}" text-anchor="middle">#2</text></g>
+        <g class="ps-float" style="animation-delay:0.8s"><rect x="${reassemble ? 416 : 206}" y="${reassemble ? 204 : 226}" width="32" height="22" rx="6" fill="${p.berry}"/><text x="${reassemble ? 432 : 222}" y="${reassemble ? 219 : 241}" font-size="11" font-weight="800" fill="${p.onAccent}" text-anchor="middle">#3</text></g>
       </g>
       <!-- Routers -->
       <g ${partAttrs('router', o.highlight)}>
-        ${[[300, 78, 'R1'], [254, 172, 'R2'], [300, 266, 'R3'], [396, 118, 'R4']]
-          .map(([x, y, lbl]) => `<circle class="ps-pulse" cx="${x}" cy="${y}" r="22" fill="${p.bg}" stroke="${p.blue}" stroke-width="2.4"/><text x="${x}" y="${y}" font-size="12" font-weight="800" fill="${p.blue}" text-anchor="middle" dominant-baseline="central">${lbl}</text>`)
+        ${routers
+          .map(([x, y, lbl, dead]) =>
+            dead
+              ? `<circle cx="${x}" cy="${y}" r="22" fill="${p.berrySoft}" stroke="${p.berry}" stroke-width="2.4" stroke-dasharray="4 3"/><text x="${x}" y="${y - 4}" font-size="11" font-weight="800" fill="${p.berry}" text-anchor="middle" dominant-baseline="central">${lbl} ✕</text><text x="${x}" y="${y + 11}" font-size="8.5" font-weight="700" fill="${p.berry}" text-anchor="middle">offline</text>`
+              : `<circle class="ps-pulse" cx="${x}" cy="${y}" r="22" fill="${p.bg}" stroke="${p.blue}" stroke-width="2.4"/><text x="${x}" y="${y}" font-size="12" font-weight="800" fill="${p.blue}" text-anchor="middle" dominant-baseline="central">${lbl}</text>`,
+          )
           .join('')}
       </g>
       <!-- Sender -->
@@ -1098,9 +1118,12 @@ export const VISUAL_PRESETS: VisualPreset[] = [
       <g ${partAttrs('empfaenger', o.highlight)}>
         <rect x="476" y="128" width="106" height="88" rx="16" fill="${p.violetNode}" stroke="${p.violet}" stroke-width="2.2"/>
         <text x="529" y="164" font-size="13.5" font-weight="800" fill="${p.text}" text-anchor="middle">Empfänger</text>
-        <text x="529" y="184" font-size="11" fill="${p.muted}" text-anchor="middle">setzt #1–#3</text>
+        <text x="529" y="184" font-size="11" fill="${p.muted}" text-anchor="middle">${reassemble ? '#1 → #2 → #3 ok' : 'setzt #1–#3'}</text>
       </g>
-    `,
+      ${outage ? pill(150, 298, 300, 'Ausfall R2 → Paket #2 weicht über R1 / R4 aus', p.berry, p.bg, p.text, 11) : ''}
+      ${reassemble ? pill(154, 298, 292, 'Ankunft z. B. #3, #1, #2 → TCP sortiert #1–#3', p.violet, p.bg, p.text, 11) : ''}
+    `;
+    },
   },
 
   // ==================== 18. WIRTSCHAFTSKREISLAUF ====================
@@ -2270,25 +2293,61 @@ export const VISUAL_PRESETS: VisualPreset[] = [
   {
     id: 'osi_paket',
     title: 'OSI-Schichten & Datenpaket-Reise',
-    summary: 'Wie Daten schichtweise verpackt (Kapselung) und versendet werden',
-    aliases: ['osi', 'tcpip', 'kapselung', 'datenpaket', 'netzwerkschichten'],
+    summary: 'OSI (7 Schichten) vs. TCP/IP (4 Schichten) & schichtweise Kapselung',
+    aliases: ['osi', 'tcpip', 'kapselung', 'datenpaket', 'netzwerkschichten', 'schichtenmodell'],
     tags: ['osi', 'tcp', 'ip', 'netzwerk', 'protokoll', 'kapselung', 'paket', 'header', 'ethernet', 'routing'],
     domains: ['java', 'general'],
     width: 600,
     height: 340,
     parts: [
-      { id: 'anwendung', label: 'Anwendung (HTTP/DNS)', note: 'Erzeugt die eigentlichen Nutzdaten (z. B. Webseiten-Anfrage oder E-Mail).' },
-      { id: 'transport', label: 'Transport (TCP/UDP)', note: 'Zerlegt Daten in Segmente und versieht sie mit Quell-/Ziel-Portnummer.' },
-      { id: 'netzwerk', label: 'Netzwerk (IP-Paket)', note: 'Fügt Quell- und Ziel-IP hinzu, damit Router den Weg durch das Netz finden.' },
-      { id: 'bituebertragung', label: 'Leitung (Frame & Bits)', note: 'MAC-Adresse + Prüfsumme für die physische Übertragung per Kabel oder WLAN.' },
+      { id: 'anwendung', label: 'Anwendung (HTTP/DNS)', note: 'Fasst im TCP/IP-Modell die OSI-Schichten 5–7 (Anwendung, Darstellung, Sitzung) zusammen.' },
+      { id: 'transport', label: 'Transport (TCP/UDP)', note: 'Entspricht OSI-Schicht 4: zerlegt Daten in Segmente und ergänzt Quell- und Ziel-Port.' },
+      { id: 'netzwerk', label: 'Vermittlung / Internet (IP)', note: 'Entspricht OSI-Schicht 3: vergibt Quell- und Ziel-IP, damit Router den Weg finden.' },
+      { id: 'bituebertragung', label: 'Netzzugang (MAC & Bits)', note: 'Fasst OSI-Schicht 1–2 (Sicherung & Bitübertragung) für Kabel und WLAN zusammen.' },
     ],
     states: [
-      { id: 'encap', name: '1. Kapselung', note: 'Beim Sender erhält jede Schicht abwärts einen eigenen Header um die Daten.' },
-      { id: 'wire', name: '2. Übertragung', note: 'Das fertig gepackte Frame reist über Router & Leitung zum Ziel.' },
-      { id: 'decap', name: '3. Entpacken', note: 'Beim Empfänger liest jede Schicht ihren Header und gibt den Rest nach oben.' },
+      { id: 'compare', name: '1. OSI (7) ↔ TCP/IP (4)', note: 'OSI hat 7 Lehrbuch-Schichten; TCP/IP bündelt sie für das echte Internet in 4 Schichten.' },
+      { id: 'encap', name: '2. Kapselung', note: 'Beim Sender erhält jede Schicht abwärts einen eigenen Header um die Daten.' },
+      { id: 'wire', name: '3. Übertragung', note: 'Das fertig gepackte Frame reist über Router & Leitung zum Ziel.' },
+      { id: 'decap', name: '4. Entpacken', note: 'Beim Empfänger liest jede Schicht ihren Header und gibt den Rest nach oben.' },
     ],
     render: (p, o) => {
       const st = o.state ?? 0;
+      if (st === 0) {
+        const osiRows = [
+          { n: 7, lbl: '7 Anwendung', id: 'anwendung', col: p.violet, soft: p.violetSoft },
+          { n: 6, lbl: '6 Darstellung', id: 'anwendung', col: p.violet, soft: p.violetSoft },
+          { n: 5, lbl: '5 Sitzung', id: 'anwendung', col: p.violet, soft: p.violetSoft },
+          { n: 4, lbl: '4 Transport', id: 'transport', col: p.blue, soft: p.blueSoft },
+          { n: 3, lbl: '3 Vermittlung', id: 'netzwerk', col: p.teal, soft: p.tealSoft },
+          { n: 2, lbl: '2 Sicherung', id: 'bituebertragung', col: p.amber, soft: p.amberSoft },
+          { n: 1, lbl: '1 Bitübertragung', id: 'bituebertragung', col: p.amber, soft: p.amberSoft },
+        ];
+        const tcpRows = [
+          { y: 52, h: 102, title: 'Anwendung (7–5)', sub: 'HTTP · DNS · TLS', id: 'anwendung', col: p.violet, fill: p.violetNode },
+          { y: 162, h: 36, title: 'Transport (4)', sub: 'TCP / UDP + Port', id: 'transport', col: p.blue, fill: p.blueNode },
+          { y: 206, h: 36, title: 'Internet (3)', sub: 'IP-Adresse & Routing', id: 'netzwerk', col: p.teal, fill: p.tealNode },
+          { y: 250, h: 68, title: 'Netzzugang (2–1)', sub: 'MAC · Kabel & WLAN', id: 'bituebertragung', col: p.amber, fill: p.amberNode },
+        ];
+        return `
+        <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.blueSoft}" stroke="${p.blue}" stroke-opacity="0.22"/>
+        <text x="142" y="34" font-size="13" font-weight="800" fill="${p.text}" text-anchor="middle">OSI-Modell (7 Schichten)</text>
+        <text x="448" y="34" font-size="13" font-weight="800" fill="${p.text}" text-anchor="middle">TCP/IP-Modell (4 Schichten)</text>
+        ${osiRows
+          .map((r, k) => {
+            const y = 52 + k * 38;
+            return `<g ${partAttrs(r.id, o.highlight)}><rect x="28" y="${y}" width="228" height="32" rx="8" fill="${r.soft}" stroke="${r.col}" stroke-width="1.8"/><text x="142" y="${y + 16}" font-size="11.5" font-weight="700" fill="${p.text}" text-anchor="middle" dominant-baseline="central">${r.lbl}</text></g>`;
+          })
+          .join('')}
+        <path class="ps-flow" d="M262 103 L322 103 M262 180 L322 180 M262 224 L322 224 M262 284 L322 284" fill="none" stroke="${p.muted}" stroke-width="1.8" stroke-dasharray="4 4"/>
+        ${tcpRows
+          .map(
+            (r) =>
+              `<g ${partAttrs(r.id, o.highlight)}><rect x="328" y="${r.y}" width="244" height="${r.h}" rx="11" fill="${r.fill}" stroke="${r.col}" stroke-width="2"/><text x="450" y="${r.y + r.h / 2 - 7}" font-size="12" font-weight="800" fill="${p.text}" text-anchor="middle">${r.title}</text><text x="450" y="${r.y + r.h / 2 + 10}" font-size="10.5" fill="${p.muted}" text-anchor="middle">${r.sub}</text></g>`,
+          )
+          .join('')}
+        `;
+      }
       const stack = (x: number, title: string, activeIdx: number) => {
         const layers = [
           { id: 'anwendung', lbl: 'Anwendung (Daten)', col: p.violet },
@@ -2307,10 +2366,10 @@ export const VISUAL_PRESETS: VisualPreset[] = [
       };
       return `
       <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.blueSoft}" stroke="${p.blue}" stroke-opacity="0.22"/>
-      ${stack(24, 'Sender', st === 0 ? 1 : -1)}
-      ${stack(412, 'Empfänger', st === 2 ? 0 : -1)}
+      ${stack(24, 'Sender', st === 1 ? 1 : -1)}
+      ${stack(412, 'Empfänger', st === 3 ? 0 : -1)}
       <!-- Center packet visualization -->
-      <path class="${st === 1 ? 'ps-flow-fast' : 'ps-flow'}" d="M192 232 C240 280 360 280 408 232" fill="none" stroke="${p.teal}" stroke-width="3" stroke-dasharray="7 5"/>
+      <path class="${st === 2 ? 'ps-flow-fast' : 'ps-flow'}" d="M192 232 C240 280 360 280 408 232" fill="none" stroke="${p.teal}" stroke-width="3" stroke-dasharray="7 5"/>
       <g class="ps-bob">
         <rect x="210" y="132" width="180" height="72" rx="12" fill="${p.bg}" stroke="${p.teal}" stroke-width="2.4"/>
         <text x="300" y="152" font-size="11.5" font-weight="800" fill="${p.text}" text-anchor="middle">Versand-Paket</text>
@@ -2319,7 +2378,7 @@ export const VISUAL_PRESETS: VisualPreset[] = [
         <rect x="286" y="164" width="34" height="28" rx="5" fill="${p.blueSoft}" stroke="${p.blue}"/><text x="303" y="182" font-size="10" font-weight="800" fill="${p.text}" text-anchor="middle">TCP</text>
         <rect x="322" y="164" width="58" height="28" rx="5" fill="${p.violetSoft}" stroke="${p.violet}"/><text x="351" y="182" font-size="10" font-weight="800" fill="${p.text}" text-anchor="middle">Daten</text>
       </g>
-      ${pill(178, 286, 244, st === 0 ? 'Abwärts: Header hinzufügen' : st === 1 ? 'Unterwegs: Router lesen nur IP' : 'Aufwärts: Header auspacken', p.teal, p.bg, p.text)}
+      ${pill(178, 286, 244, st === 1 ? 'Abwärts: Header hinzufügen' : st === 2 ? 'Unterwegs: Router lesen nur IP' : 'Aufwärts: Header auspacken', p.teal, p.bg, p.text)}
     `;
     },
   },
@@ -2680,19 +2739,33 @@ export function resolveVisualPreset(raw?: string): VisualPreset | null {
   return null;
 }
 
+/** Scores how specifically a topic/title matches a preset's id, aliases (including 2-3 char acronyms via word boundaries), and tags. */
+function presetKeywordScore(pr: VisualPreset, topic: string): number {
+  const words = norm(topic);
+  if (!words) return 0;
+  const tokens = tokenize(topic);
+  let kwScore = 0;
+  if (words.includes(norm(pr.id))) kwScore += 12;
+  for (const a of pr.aliases) {
+    const na = norm(a);
+    if (na.length >= 4 && words.includes(na)) kwScore += 8;
+    else if (na.length >= 2 && tokens.has(na)) kwScore += 9;
+  }
+  for (const t of pr.tags) {
+    const nt = norm(t);
+    if (nt.length >= 4 && words.includes(nt)) kwScore += 5;
+    else if (nt.length >= 2 && tokens.has(nt)) kwScore += 5;
+  }
+  return kwScore;
+}
+
 /**
  * Picks the most relevant 8–10 visual presets for a given subject/topic so the AI prompt stays compact
  * while always offering the best animated scenes for the current lesson. Pure – tested.
  */
 export function relevantPresetsFor(domain: string, topic = '', limit = 9): VisualPreset[] {
-  const words = norm(topic);
   const scored = VISUAL_PRESETS.map((pr, idx) => {
-    let score = pr.domains.includes(domain as VisualPreset['domains'][number]) ? 2 : 0;
-    if (words) {
-      if (words.includes(norm(pr.id))) score += 12;
-      for (const a of pr.aliases) if (a.length >= 4 && words.includes(norm(a))) score += 8;
-      for (const t of pr.tags) if (t.length >= 4 && words.includes(norm(t))) score += 5;
-    }
+    const score = (pr.domains.includes(domain as VisualPreset['domains'][number]) ? 2 : 0) + presetKeywordScore(pr, topic);
     return { pr, score, idx };
   });
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
@@ -2705,10 +2778,7 @@ export function matchVisualPresetForTopic(domain: string, topic: string): Visual
   if (!words) return null;
   let best: { pr: VisualPreset; score: number } | null = null;
   for (const pr of VISUAL_PRESETS) {
-    let kwScore = 0;
-    if (words.includes(norm(pr.id))) kwScore += 12;
-    for (const a of pr.aliases) if (a.length >= 4 && words.includes(norm(a))) kwScore += 8;
-    for (const t of pr.tags) if (t.length >= 4 && words.includes(norm(t))) kwScore += 5;
+    const kwScore = presetKeywordScore(pr, topic);
     if (kwScore < 8) continue;
     const total = kwScore + (pr.domains.includes(domain as VisualPreset['domains'][number]) ? 1 : 0);
     if (!best || total > best.score) best = { pr, score: total };

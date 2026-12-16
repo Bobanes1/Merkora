@@ -38,7 +38,7 @@ const CALLOUT_PATTERNS: { kind: CalloutKind; label: string; re: RegExp }[] = [
 ];
 
 export function matchCalloutLine(line: string): StoryCallout | null {
-  const trimmed = line.trim();
+  const trimmed = line.trim().replace(/^(?:📌|💡|⚠️|🧠|✨)\s*/, '');
   if (!trimmed) return null;
   for (const p of CALLOUT_PATTERNS) {
     const m = p.re.exec(trimmed);

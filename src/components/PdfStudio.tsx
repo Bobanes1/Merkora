@@ -1,7 +1,8 @@
 /**
- * Living Script Studio: Interactive PDF reader with selectable text layer, rectangular diagram snipping
- * (direct to Image Occlusion or flashcard), bidirectional source anchors (`Card.sourceRef`),
- * saved highlights, and a live 0-token FSRS mastery heatmap per page.
+ * Living Script Studio: Continuous-scroll interactive PDF reader with selectable text layer,
+ * rectangular diagram snipping (direct to Image Occlusion or flashcard), bidirectional source
+ * anchors (`Card.sourceRef`), saved highlights, zoom & side-panel controls, and a live 0-token
+ * FSRS mastery heatmap per page.
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { explainTerm, hasKey } from '../lib/ai';
@@ -15,7 +16,7 @@ import {
   type CardSourceRef,
   type Deck,
 } from '../lib/store';
-import { IconBulb, IconChevron, IconClose, IconDoc, IconPlus, IconSparkle, IconTrash } from './Icons';
+import { IconBulb, IconChevron, IconClose, IconDoc, IconPlus, IconSidebar, IconSparkle, IconTrash } from './Icons';
 import { Markdown } from './Markdown';
 import { Modal } from './Modal';
 import { OcclusionEditor } from './OcclusionEditor';
@@ -36,52 +37,80 @@ export function PdfStudio({
   initialFileId,
   initialPage = 1,
   onStudyCards,
+  onBack,
 }: {
   deck: Deck;
   initialFileId?: string;
   initialPage?: number;
   onStudyCards?: (ids: string[], label: string) => void;
+  onBack?: () => void;
 }) {
   const files = pdfFiles(deck.files);
   const [curId, setCurId] = useState(initialFileId ?? files[0]?.id);
   const file = files.find((f) => f.id === curId) ?? files[0];
 
+  useEffect(() => {
+    if (initialFileId) setCurId(initialFileId);
+  }, [initialFileId]);
+
   const [pdf, setPdf] = useState<OpenedPdf | null>(null);
   const [status, setStatus] = useState<'loading' | 'ok' | 'missing' | 'error'>('loading');
   const [page, setPage] = useState(initialPage);
-  const [pageUrl, setPageUrl] = useState<string | null>(null);
-  const [spans, setSpans] = useState<PdfTextSpan[]>([]);
+  const [zoom, setZoom] = useState(100);
+  const [sideOpen, setSideOpen] = useState(true);
+  const [sideScope, setSideScope] = useState<'page' | 'all'>('page');
+  const [pageUrls, setPageUrls] = useState<Record<number, string>>({});
+  const [pageSpans, setPageSpans] = useState<Record<number, PdfTextSpan[]>>({});
   const [tool, setTool] = useState<'select' | 'snip'>('select');
   const [onlyWeak, setOnlyWeak] = useState(false);
 
-  // Selection & quick actions
-  const [selectedText, setSelectedText] = useState('');
-  const [quickCard, setQuickCard] = useState<{ front: string; back: string; excerpt: string; imageId?: string; imageUrl?: string } | null>(null);
-  const [occlusionImg, setOcclusionImg] = useState<{ id: string; url: string } | null>(null);
-  const [pipNote, setPipNote] = useState<{ excerpt: string; text: string; busy: boolean; error: string } | null>(null);
+  // Multi-page selection & quick actions
+  const [selected, setSelected] = useState<{ text: string; page: number } | null>(null);
+  const [quickCard, setQuickCard] = useState<{
+    page: number;
+    front: string;
+    back: string;
+    excerpt: string;
+    imageId?: string;
+    imageUrl?: string;
+  } | null>(null);
+  const [occlusionImg, setOcclusionImg] = useState<{ id: string; url: string; page: number } | null>(null);
+  const [pipNote, setPipNote] = useState<{ excerpt: string; page: number; text: string; busy: boolean; error: string } | null>(null);
   const [askRemove, setAskRemove] = useState(false);
 
-  // Snip drag state
-  const stageRef = useRef<HTMLDivElement>(null);
-  const snipStart = useRef<{ x: number; y: number } | null>(null);
-  const [snipDraft, setSnipDraft] = useState<Rect | null>(null);
-  const [snipReady, setSnipReady] = useState<{ img: { id: string; url: string }; rect: Rect } | null>(null);
+  // Snip drag state scoped to a page
+  const snipStart = useRef<{ page: number; x: number; y: number; el: HTMLElement } | null>(null);
+  const [snipDraft, setSnipDraft] = useState<{ page: number; rect: Rect } | null>(null);
+  const [snipReady, setSnipReady] = useState<{ img: { id: string; url: string }; rect: Rect; page: number } | null>(null);
   const [snipBusy, setSnipBusy] = useState(false);
 
-  // Image URL cache per file:page
-  const imgCache = useRef(new Map<string, string>());
-  const spanCache = useRef(new Map<string, PdfTextSpan[]>());
+  // Scroll & render orchestration
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pendingRef = useRef(new Set<string>());
+  const renderQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const urlsRef = useRef<Record<number, string>>({});
+  const scrollRafRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    urlsRef.current = pageUrls;
+  }, [pageUrls]);
+
+  // Open selected PDF and reset caches cleanly
   useEffect(() => {
     if (!file) return;
     let alive = true;
     let opened: OpenedPdf | null = null;
+    pendingRef.current.clear();
+    Object.values(urlsRef.current).forEach((u) => URL.revokeObjectURL(u));
+    urlsRef.current = {};
+    setPageUrls({});
+    setPageSpans({});
     setStatus('loading');
     setPdf(null);
-    setPageUrl(null);
-    setSpans([]);
-    setSelectedText('');
+    setSelected(null);
     setSnipReady(null);
+    setSnipDraft(null);
+    setPipNote(null);
     setAskRemove(false);
     setPage(initialFileId === file.id ? initialPage : 1);
 
@@ -112,42 +141,78 @@ export function PdfStudio({
   }, [file?.id, initialFileId, initialPage]);
 
   useEffect(() => {
-    const cache = imgCache.current;
-    return () => cache.forEach((u) => URL.revokeObjectURL(u));
+    return () => {
+      Object.values(urlsRef.current).forEach((u) => URL.revokeObjectURL(u));
+    };
   }, []);
 
+  const totalPages = pdf?.pages ?? 0;
+
+  // Lazy-render visible & nearby pages cleanly through a serialized queue so fast scrolling never races pdf.js
   useEffect(() => {
-    if (!pdf || !file) return;
+    const root = scrollRef.current;
+    if (!pdf || !file || !root || totalPages <= 0) return;
     let alive = true;
-    const key = `${file.id}:${page}`;
-    setSelectedText('');
-    setSnipReady(null);
+    const renderWidth = zoom > 115 ? 1800 : 1400;
 
-    const loadPage = async () => {
-      let url = imgCache.current.get(key);
-      if (!url) {
-        const blob = await pdf.render(page, 1400);
-        url = URL.createObjectURL(blob);
-        imgCache.current.set(key, url);
-      }
-      if (!alive) return;
-      setPageUrl(url);
+    const enqueuePage = (n: number) => {
+      const key = `${file.id}:${n}:${renderWidth}`;
+      if (pendingRef.current.has(key)) return;
+      pendingRef.current.add(key);
 
-      let items = spanCache.current.get(key);
-      if (!items) {
-        items = await pdf.getPageTextItems(page).catch(() => []);
-        spanCache.current.set(key, items);
-      }
-      if (alive) setSpans(items);
+      renderQueueRef.current = renderQueueRef.current.then(async () => {
+        if (!alive) return;
+        try {
+          if (!urlsRef.current[n] || renderWidth > 1400) {
+            const blob = await pdf.render(n, renderWidth);
+            if (!alive) return;
+            const nextUrl = URL.createObjectURL(blob);
+            setPageUrls((prev) => {
+              if (prev[n]) URL.revokeObjectURL(prev[n]);
+              return { ...prev, [n]: nextUrl };
+            });
+          }
+          const spans = await pdf.getPageTextItems(n).catch(() => []);
+          if (alive) {
+            setPageSpans((prev) => (prev[n] ? prev : { ...prev, [n]: spans }));
+          }
+        } catch {
+          pendingRef.current.delete(key);
+        }
+      });
     };
 
-    void loadPage().catch(() => alive && setStatus('error'));
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const n = Number((entry.target as HTMLElement).dataset.page);
+          if (n >= 1 && n <= totalPages) enqueuePage(n);
+        }
+      },
+      { root, rootMargin: '700px 0px', threshold: 0.01 },
+    );
+
+    root.querySelectorAll<HTMLElement>('[data-page]').forEach((el) => io.observe(el));
+    enqueuePage(Math.max(1, Math.min(totalPages, initialFileId === file.id ? initialPage : 1)));
+
     return () => {
       alive = false;
+      io.disconnect();
     };
-  }, [pdf, page, file?.id]);
+  }, [pdf, file?.id, totalPages, zoom, initialFileId, initialPage]);
 
-  const totalPages = pdf?.pages ?? 0;
+  // Scroll to initialPage once when opening a specific source page
+  useEffect(() => {
+    if (!pdf || !scrollRef.current || initialPage <= 1) return;
+    const root = scrollRef.current;
+    const target = root.querySelector<HTMLElement>(`[data-page="${Math.min(pdf.pages, initialPage)}"]`);
+    if (target) {
+      const top = target.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+      root.scrollTop = Math.max(0, top - 10);
+    }
+  }, [pdf, initialPage]);
+
   const heatmap = useMemo(
     () => (totalPages ? pageMasteryHeatmap(deck.cards, totalPages, deck.source, file?.id) : []),
     [deck.cards, deck.source, totalPages, file?.id],
@@ -155,90 +220,143 @@ export function PdfStudio({
   const weakPages = useMemo(() => heatmap.filter((h) => h.level === 'weak'), [heatmap]);
   const weakCardIds = useMemo(() => [...new Set(weakPages.flatMap((h) => h.cardIds))], [weakPages]);
   const currentHeat = heatmap[page - 1];
+
+  const allFileCards = useMemo(
+    () => deck.cards.filter((c) => c.sourceRef?.fileId === file?.id),
+    [deck.cards, file?.id],
+  );
   const pageCards = useMemo(() => {
     if (!currentHeat?.cardIds.length) return [];
     const set = new Set(currentHeat.cardIds);
     return deck.cards.filter((c) => set.has(c.id));
   }, [currentHeat, deck.cards]);
+  const shownCards = sideScope === 'all' ? allFileCards : pageCards;
+
   const pageHighlights = useMemo(
-    () => (deck.highlights ?? []).filter((h) => h.fileId === file?.id && h.page === page),
-    [deck.highlights, file?.id, page],
+    () => (deck.highlights ?? []).filter((h) => h.fileId === file?.id && (sideScope === 'all' || h.page === page)),
+    [deck.highlights, file?.id, page, sideScope],
   );
 
   if (!file) return null;
 
-  const go = (n: number) => totalPages && setPage(Math.max(1, Math.min(totalPages, n)));
-  const currentSourceRef = (excerpt?: string): CardSourceRef => ({
+  const scrollToPage = (n: number) => {
+    if (!totalPages) return;
+    const clamped = Math.max(1, Math.min(totalPages, n));
+    setPage(clamped);
+    const root = scrollRef.current;
+    const target = root?.querySelector<HTMLElement>(`[data-page="${clamped}"]`);
+    if (root && target) {
+      const top = target.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+      root.scrollTo({ top: Math.max(0, top - 10), behavior: 'smooth' });
+    }
+  };
+
+  const handleStreamScroll = () => {
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const root = scrollRef.current;
+      if (!root) return;
+      const rootRect = root.getBoundingClientRect();
+      const focusY = root.scrollTop + root.clientHeight * 0.28;
+      let bestPage = page;
+      let bestDist = Infinity;
+      root.querySelectorAll<HTMLElement>('[data-page]').forEach((el) => {
+        const n = Number(el.dataset.page);
+        const top = el.getBoundingClientRect().top - rootRect.top + root.scrollTop;
+        const bottom = top + el.offsetHeight;
+        const dist = focusY >= top && focusY <= bottom ? 0 : Math.min(Math.abs(focusY - top), Math.abs(focusY - bottom));
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestPage = n;
+        }
+      });
+      if (bestPage !== page) setPage(bestPage);
+    });
+  };
+
+  const sourceRefFor = (p: number, excerpt?: string): CardSourceRef => ({
     fileId: file.id,
     fileName: file.name,
-    page,
+    page: p,
     ...(excerpt ? { excerpt: excerpt.slice(0, 220) } : {}),
   });
 
-  const readSelection = () => {
+  const readSelection = (p: number) => {
     const sel = window.getSelection()?.toString().replace(/\s+/g, ' ').trim() ?? '';
-    if (sel.length >= 3) setSelectedText(sel);
+    if (sel.length >= 3) {
+      setPage(p);
+      setSelected({ text: sel, page: p });
+    }
   };
 
-  // Snip pointer handlers
-  const stagePos = (e: PointerEvent) => {
-    const b = stageRef.current!.getBoundingClientRect();
+  const relPos = (e: PointerEvent<HTMLElement>, el: HTMLElement) => {
+    const b = el.getBoundingClientRect();
     return {
       x: Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)),
       y: Math.max(0, Math.min(1, (e.clientY - b.top) / b.height)),
     };
   };
 
-  const onSnipDown = (e: PointerEvent) => {
+  const onSnipDown = (e: PointerEvent<HTMLDivElement>, p: number) => {
     if (tool !== 'snip') return;
     e.preventDefault();
+    const el = e.currentTarget;
     try {
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      el.setPointerCapture(e.pointerId);
     } catch {
       /* ignore */
     }
-    const p = stagePos(e);
-    snipStart.current = p;
+    const pos = relPos(e, el);
+    snipStart.current = { page: p, x: pos.x, y: pos.y, el };
+    setPage(p);
     setSnipReady(null);
-    setSnipDraft({ x: p.x, y: p.y, w: 0, h: 0 });
+    setSnipDraft({ page: p, rect: { x: pos.x, y: pos.y, w: 0, h: 0 } });
   };
 
-  const onSnipMove = (e: PointerEvent) => {
-    if (!snipStart.current) return;
-    const p = stagePos(e);
+  const onSnipMove = (e: PointerEvent<HTMLDivElement>) => {
     const s = snipStart.current;
+    if (!s) return;
+    const pos = relPos(e, s.el);
     setSnipDraft({
-      x: Math.min(s.x, p.x),
-      y: Math.min(s.y, p.y),
-      w: Math.abs(p.x - s.x),
-      h: Math.abs(p.y - s.y),
+      page: s.page,
+      rect: {
+        x: Math.min(s.x, pos.x),
+        y: Math.min(s.y, pos.y),
+        w: Math.abs(pos.x - s.x),
+        h: Math.abs(pos.y - s.y),
+      },
     });
   };
 
   const onSnipUp = async () => {
-    const d = snipDraft;
+    const draft = snipDraft;
     snipStart.current = null;
     setSnipDraft(null);
-    if (!d || d.w < 0.03 || d.h < 0.03 || !pdf) return;
+    if (!draft || draft.rect.w < 0.03 || draft.rect.h < 0.03 || !pdf) return;
     setSnipBusy(true);
     try {
-      const blob = await pdf.cropPageRect(page, d, 1600);
-      const stored = await storeImage(new File([blob], `folie-${page}.jpg`, { type: 'image/jpeg' }));
-      setSnipReady({ img: stored, rect: d });
+      const blob = await pdf.cropPageRect(draft.page, draft.rect, 1600);
+      const stored = await storeImage(new File([blob], `folie-${draft.page}.jpg`, { type: 'image/jpeg' }));
+      setSnipReady({ img: stored, rect: draft.rect, page: draft.page });
     } finally {
       setSnipBusy(false);
     }
   };
 
   const openQuickCardFromSelection = (asCloze: boolean) => {
-    const txt = selectedText.trim();
+    if (!selected) return;
+    const txt = selected.text.trim();
     if (!txt) return;
     if (asCloze) {
       const words = txt.split(/\s+/);
-      const mid = words.length > 4 ? `${words.slice(0, 2).join(' ')} {{c1::${words.slice(2, Math.min(words.length, 6)).join(' ')}}} ${words.slice(6).join(' ')}`.trim() : `{{c1::${txt}}}`;
-      setQuickCard({ front: mid, back: txt, excerpt: txt });
+      const mid =
+        words.length > 4
+          ? `${words.slice(0, 2).join(' ')} {{c1::${words.slice(2, Math.min(words.length, 6)).join(' ')}}} ${words.slice(6).join(' ')}`.trim()
+          : `{{c1::${txt}}}`;
+      setQuickCard({ page: selected.page, front: mid, back: txt, excerpt: txt });
     } else {
-      setQuickCard({ front: '', back: txt, excerpt: txt });
+      setQuickCard({ page: selected.page, front: '', back: txt, excerpt: txt });
     }
   };
 
@@ -247,35 +365,43 @@ export function PdfStudio({
     const front = quickCard.front.trim();
     const back = quickCard.back.trim();
     if (!front || !back) return;
+    const sRef = sourceRefFor(quickCard.page, quickCard.excerpt);
     if (quickCard.imageId) {
       const htmlFront = `${front}<div class="card-img"><img data-media="${quickCard.imageId}"></div>`;
-      addCards(deck.id, [{ front: htmlFront, back, html: true, sourceRef: currentSourceRef(quickCard.excerpt) }]);
+      addCards(deck.id, [{ front: htmlFront, back, html: true, sourceRef: sRef }]);
     } else {
-      addCards(deck.id, [{ front, back, sourceRef: currentSourceRef(quickCard.excerpt) }]);
+      addCards(deck.id, [{ front, back, sourceRef: sRef }]);
     }
     setQuickCard(null);
-    setSelectedText('');
+    setSelected(null);
     setSnipReady(null);
   };
 
   const askPipSelection = async () => {
-    const excerpt = selectedText.trim();
-    if (!excerpt || !hasKey('chat')) return;
-    setPipNote({ excerpt, text: '', busy: true, error: '' });
+    if (!selected || !hasKey('chat')) return;
+    const { text: excerpt, page: selPage } = selected;
+    setPipNote({ excerpt, page: selPage, text: '', busy: true, error: '' });
     try {
-      const text = await explainTerm(excerpt.slice(0, 120), `Seite ${page} (${file.name})`, deck.name, excerpt);
-      setPipNote({ excerpt, text, busy: false, error: '' });
+      const text = await explainTerm(excerpt.slice(0, 120), `Seite ${selPage} (${file.name})`, deck.name, excerpt);
+      setPipNote({ excerpt, page: selPage, text, busy: false, error: '' });
     } catch (e) {
-      setPipNote({ excerpt, text: '', busy: false, error: (e as Error).message });
+      setPipNote({ excerpt, page: selPage, text: '', busy: false, error: (e as Error).message });
     }
   };
 
   const visibleRail = onlyWeak ? heatmap.filter((h) => h.level === 'weak') : heatmap;
+  const pageNumbers = useMemo(() => Array.from({ length: totalPages }, (_, i) => i + 1), [totalPages]);
 
   return (
     <div className="pdf-studio">
-      {/* Compact studio bar */}
+      {/* Compact Studio Control Bar */}
       <div className="pdf-studio-bar">
+        {onBack && (
+          <button type="button" className="btn ghost sm" onClick={onBack}>
+            ← Alle Dateien
+          </button>
+        )}
+
         {files.length > 1 ? (
           <select className="input sm pdf-file-select" value={file.id} onChange={(e) => setCurId(e.target.value)} aria-label="PDF wählen">
             {files.map((f) => (
@@ -308,25 +434,68 @@ export function PdfStudio({
             onClick={() => onStudyCards(weakCardIds, `Schwache Seiten · ${file.name}`)}
             title={`${weakPages.length} Seiten mit niedrigem FSRS-Stand`}
           >
-            Schwache Seiten lernen ({weakCardIds.length})
+            Schwache Seiten ({weakCardIds.length})
           </button>
         )}
 
+        <div className="pdf-zoom" aria-label="Zoom">
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label="Verkleinern"
+            disabled={zoom <= 70}
+            onClick={() => setZoom((z) => Math.max(70, z - 15))}
+          >
+            −
+          </button>
+          <button type="button" className="btn ghost sm" onClick={() => setZoom(100)} title="Zurück auf 100 %">
+            {zoom} %
+          </button>
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label="Vergrößern"
+            disabled={zoom >= 160}
+            onClick={() => setZoom((z) => Math.min(160, z + 15))}
+          >
+            +
+          </button>
+        </div>
+
         <div className="pdf-pager">
-          <button type="button" className="icon-btn sm" aria-label="Vorherige Seite" disabled={page <= 1} onClick={() => go(page - 1)}>
+          <button type="button" className="icon-btn sm" aria-label="Vorherige Seite" disabled={page <= 1} onClick={() => scrollToPage(page - 1)}>
             <IconChevron size={14} style={{ transform: 'rotate(180deg)' }} />
           </button>
           <span className="small muted">
             S. {page} / {totalPages || '…'}
           </span>
-          <button type="button" className="icon-btn sm" aria-label="Nächste Seite" disabled={page >= totalPages} onClick={() => go(page + 1)}>
+          <button type="button" className="icon-btn sm" aria-label="Nächste Seite" disabled={page >= totalPages} onClick={() => scrollToPage(page + 1)}>
             <IconChevron size={14} />
           </button>
         </div>
 
+        <button
+          type="button"
+          className={`icon-btn sm${sideOpen ? ' on' : ''}`}
+          title={sideOpen ? 'Karten-Leiste ausblenden' : 'Karten-Leiste einblenden'}
+          aria-label="Karten-Leiste umschalten"
+          onClick={() => setSideOpen((v) => !v)}
+        >
+          <IconSidebar size={15} />
+        </button>
+
         {askRemove ? (
           <span className="row-gap">
-            <button type="button" className="btn danger sm" onClick={() => void removeDeckFile(deck.id, file.id)}>
+            <button
+              type="button"
+              className="btn danger sm"
+              onClick={() => {
+                const nextOther = files.find((x) => x.id !== file.id);
+                void removeDeckFile(deck.id, file.id);
+                if (nextOther) setCurId(nextOther.id);
+                else onBack?.();
+              }}
+            >
               Entfernen
             </button>
             <button type="button" className="btn ghost sm" onClick={() => setAskRemove(false)}>
@@ -341,10 +510,10 @@ export function PdfStudio({
       </div>
 
       {/* Floating selection / snip action bar */}
-      {selectedText && tool === 'select' && (
+      {selected && tool === 'select' && (
         <div className="pdf-action-bar" role="region" aria-label="Aktionen für markierten Text">
-          <span className="pdf-action-quote" title={selectedText}>
-            „{selectedText.slice(0, 72)}{selectedText.length > 72 ? '…' : ''}“
+          <span className="pdf-action-quote" title={selected.text}>
+            S. {selected.page} · „{selected.text.slice(0, 72)}{selected.text.length > 72 ? '…' : ''}“
           </span>
           <div className="row-gap">
             <button type="button" className="btn primary sm" onClick={() => openQuickCardFromSelection(false)}>
@@ -357,8 +526,8 @@ export function PdfStudio({
               type="button"
               className="btn outline sm"
               onClick={() => {
-                addDeckHighlight(deck.id, { fileId: file.id, page, text: selectedText, color: 'yellow' });
-                setSelectedText('');
+                addDeckHighlight(deck.id, { fileId: file.id, page: selected.page, text: selected.text, color: 'yellow' });
+                setSelected(null);
               }}
             >
               Markieren
@@ -368,7 +537,7 @@ export function PdfStudio({
                 <IconSparkle size={13} /> Pip fragen
               </button>
             )}
-            <button type="button" className="icon-btn sm" aria-label="Auswahl schließen" onClick={() => setSelectedText('')}>
+            <button type="button" className="icon-btn sm" aria-label="Auswahl schließen" onClick={() => setSelected(null)}>
               <IconClose size={13} />
             </button>
           </div>
@@ -378,15 +547,24 @@ export function PdfStudio({
       {snipReady && (
         <div className="pdf-action-bar" role="region" aria-label="Aktionen für Bildausschnitt">
           <img src={snipReady.img.url} alt="Ausschnitt" className="pdf-snip-thumb" />
-          <span className="small">Ausschnitt von Seite {page} bereit</span>
+          <span className="small">Ausschnitt von Seite {snipReady.page} bereit</span>
           <span className="grow" />
-          <button type="button" className="btn primary sm" onClick={() => setOcclusionImg(snipReady.img)}>
+          <button type="button" className="btn primary sm" onClick={() => setOcclusionImg({ ...snipReady.img, page: snipReady.page })}>
             Bildverdeckung erstellen
           </button>
           <button
             type="button"
             className="btn outline sm"
-            onClick={() => setQuickCard({ front: `Beschreibe diese Abbildung (S. ${page}):`, back: '', excerpt: `Abbildung S. ${page}`, imageId: snipReady.img.id, imageUrl: snipReady.img.url })}
+            onClick={() =>
+              setQuickCard({
+                page: snipReady.page,
+                front: `Beschreibe diese Abbildung (S. ${snipReady.page}):`,
+                back: '',
+                excerpt: `Abbildung S. ${snipReady.page}`,
+                imageId: snipReady.img.id,
+                imageUrl: snipReady.img.url,
+              })
+            }
           >
             Als Bild-Karte
           </button>
@@ -400,12 +578,16 @@ export function PdfStudio({
         <p className="muted small">Die PDF-Datei liegt nicht lokal auf diesem Gerät (nur der Text wurde synchronisiert).</p>
       ) : status === 'error' ? (
         <p className="form-error">Das PDF konnte nicht gerendert werden.</p>
+      ) : status === 'loading' ? (
+        <div className="pdf-stage-loading">
+          <span className="spinner" />
+        </div>
       ) : (
-        <div className="pdf-studio-grid">
-          {/* Left Heatmap Rail */}
+        <div className={`pdf-studio-grid${sideOpen ? '' : ' no-side'}`}>
+          {/* Left Heatmap Page Rail */}
           <aside className="pdf-heat-rail" aria-label="Seiten-Heatmap">
             <div className="pdf-rail-head">
-              <span className="small muted">Seiten</span>
+              <span className="small muted">Seiten ({totalPages})</span>
               {weakPages.length > 0 && (
                 <button
                   type="button"
@@ -423,7 +605,7 @@ export function PdfStudio({
                   key={h.page}
                   type="button"
                   className={`pdf-rail-item heat-${h.level}${h.page === page ? ' active' : ''}`}
-                  onClick={() => go(h.page)}
+                  onClick={() => scrollToPage(h.page)}
                   title={`Seite ${h.page}: ${HEAT_LABEL[h.level]}${h.avgRetention !== null ? ` (${h.avgRetention} %)` : ''}`}
                 >
                   <i className={`heat-dot heat-${h.level}`} />
@@ -434,142 +616,195 @@ export function PdfStudio({
             </div>
           </aside>
 
-          {/* Interactive PDF Canvas */}
+          {/* Center Continuous-Scroll Full-Document PDF Stream */}
           <div className="pdf-stage-wrap">
             {tool === 'snip' && (
               <p className="pdf-tool-hint small muted">
-                {snipBusy ? 'Ausschnitt wird erstellt …' : 'Ziehe ein Rechteck über ein Diagramm, eine Formel oder Abbildung.'}
+                {snipBusy ? 'Ausschnitt wird erstellt …' : 'Ziehe ein Rechteck über ein Diagramm, eine Formel oder Abbildung auf beliebiger Seite.'}
               </p>
             )}
-            <div
-              ref={stageRef}
-              className={`pdf-stage${tool === 'snip' ? ' snip-mode' : ''}`}
-              onMouseUp={tool === 'select' ? readSelection : undefined}
-              onPointerDown={onSnipDown}
-              onPointerMove={onSnipMove}
-              onPointerUp={() => void onSnipUp()}
-            >
-              {pageUrl ? (
-                <img src={pageUrl} alt={`Seite ${page} · ${file.name}`} className="pdf-stage-img" draggable={false} />
-              ) : (
-                <div className="pdf-stage-loading">
-                  <span className="spinner" />
-                </div>
-              )}
+            <div ref={scrollRef} className="pdf-scroll-stream" onScroll={handleStreamScroll}>
+              <div className="pdf-pages-inner" style={{ width: `${zoom}%` }}>
+                {pageNumbers.map((p) => {
+                  const pUrl = pageUrls[p];
+                  const pSpans = pageSpans[p] ?? [];
+                  const pDraft = snipDraft?.page === p ? snipDraft.rect : null;
+                  return (
+                    <div key={p} data-page={p} className="pdf-page-slot">
+                      <span className="pdf-page-badge">Seite {p} / {totalPages}</span>
+                      <div
+                        className={`pdf-stage${tool === 'snip' ? ' snip-mode' : ''}`}
+                        onMouseUp={tool === 'select' ? () => readSelection(p) : undefined}
+                        onPointerDown={(e) => onSnipDown(e, p)}
+                        onPointerMove={onSnipMove}
+                        onPointerUp={() => void onSnipUp()}
+                      >
+                        {pUrl ? (
+                          <img src={pUrl} alt={`Seite ${p} · ${file.name}`} className="pdf-stage-img" draggable={false} />
+                        ) : (
+                          <div className="pdf-stage-loading pdf-page-placeholder">
+                            <span className="spinner" />
+                          </div>
+                        )}
 
-              {/* Selectable text overlay */}
-              {tool === 'select' && spans.length > 0 && (
-                <div className="pdf-text-layer">
-                  {spans.map((sp, i) => (
-                    <span
-                      key={i}
-                      style={{
-                        left: `${sp.x * 100}%`,
-                        top: `${sp.y * 100}%`,
-                        width: `${sp.w * 100}%`,
-                        height: `${sp.h * 100}%`,
-                      }}
-                    >
-                      {sp.str}{' '}
-                    </span>
-                  ))}
-                </div>
-              )}
+                        {tool === 'select' && pSpans.length > 0 && (
+                          <div className="pdf-text-layer">
+                            {pSpans.map((sp, i) => (
+                              <span
+                                key={i}
+                                style={{
+                                  left: `${sp.x * 100}%`,
+                                  top: `${sp.y * 100}%`,
+                                  width: `${sp.w * 100}%`,
+                                  height: `${sp.h * 100}%`,
+                                }}
+                              >
+                                {sp.str}{' '}
+                              </span>
+                            ))}
+                          </div>
+                        )}
 
-              {/* Snip selection box */}
-              {snipDraft && (
-                <div
-                  className="pdf-snip-box"
-                  style={{
-                    left: `${snipDraft.x * 100}%`,
-                    top: `${snipDraft.y * 100}%`,
-                    width: `${snipDraft.w * 100}%`,
-                    height: `${snipDraft.h * 100}%`,
-                  }}
-                />
-              )}
+                        {pDraft && (
+                          <div
+                            className="pdf-snip-box"
+                            style={{
+                              left: `${pDraft.x * 100}%`,
+                              top: `${pDraft.y * 100}%`,
+                              width: `${pDraft.w * 100}%`,
+                              height: `${pDraft.h * 100}%`,
+                            }}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* Right Context Panel: Cards & Highlights on this page */}
-          <aside className="pdf-side-panel">
-            <div className="pdf-side-section">
-              <div className="row-gap between">
-                <b className="small">Karten zu Seite {page}</b>
-                {currentHeat?.avgRetention !== null && currentHeat?.avgRetention !== undefined && (
-                  <span className={`heat-pill heat-${currentHeat.level}`}>{currentHeat.avgRetention} %</span>
-                )}
-              </div>
-              {pageCards.length ? (
-                <ul className="pdf-card-list">
-                  {pageCards.slice(0, 8).map((c) => (
-                    <li key={c.id} className="pdf-card-item">
-                      <span>{cleanCardText(c.front).slice(0, 72)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="muted small">Markiere Text auf dieser Seite oder ziehe einen Ausschnitt, um direkt verknüpfte Karten zu erstellen.</p>
-              )}
-              <button
-                type="button"
-                className="btn outline sm"
-                onClick={() => setQuickCard({ front: '', back: '', excerpt: `Seite ${page}` })}
-              >
-                <IconPlus size={13} /> Karte für S. {page}
-              </button>
-            </div>
-
-            {pageHighlights.length > 0 && (
+          {/* Collapsible Right Context Panel: Cards & Highlights */}
+          {sideOpen && (
+            <aside className="pdf-side-panel">
               <div className="pdf-side-section">
-                <b className="small">Markierungen (S. {page})</b>
-                <ul className="pdf-hl-list">
-                  {pageHighlights.map((h) => (
-                    <li key={h.id} className="pdf-hl-item">
-                      <span>„{h.text.slice(0, 120)}{h.text.length > 120 ? '…' : ''}“</span>
-                      <button
-                        type="button"
-                        className="icon-btn sm"
-                        aria-label="Markierung löschen"
-                        onClick={() => removeDeckHighlight(deck.id, h.id)}
-                      >
-                        <IconClose size={12} />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {pipNote && (
-              <div className="pdf-side-section pdf-pip-box">
                 <div className="row-gap between">
                   <b className="small">
-                    <IconBulb size={13} /> Pip erklärt
+                    {sideScope === 'all' ? `Alle Karten (${allFileCards.length})` : `Karten zu S. ${page}`}
                   </b>
-                  <button type="button" className="icon-btn sm" onClick={() => setPipNote(null)} aria-label="Schließen">
-                    <IconClose size={12} />
-                  </button>
+                  {currentHeat?.avgRetention !== null && currentHeat?.avgRetention !== undefined && sideScope === 'page' && (
+                    <span className={`heat-pill heat-${currentHeat.level}`}>{currentHeat.avgRetention} %</span>
+                  )}
                 </div>
-                {pipNote.busy ? (
-                  <p className="muted small">Pip liest die Stelle …</p>
-                ) : pipNote.error ? (
-                  <p className="form-error small">{pipNote.error}</p>
-                ) : (
-                  <div className="small">
-                    <Markdown text={pipNote.text} />
+
+                {allFileCards.length > 0 && (
+                  <div className="seg compact cols-2" role="tablist" aria-label="Karten-Filter">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={sideScope === 'page'}
+                      className={sideScope === 'page' ? 'on' : ''}
+                      onClick={() => setSideScope('page')}
+                    >
+                      S. {page} ({pageCards.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={sideScope === 'all'}
+                      className={sideScope === 'all' ? 'on' : ''}
+                      onClick={() => setSideScope('all')}
+                    >
+                      Alle ({allFileCards.length})
+                    </button>
                   </div>
                 )}
+
+                {shownCards.length ? (
+                  <ul className="pdf-card-list">
+                    {shownCards.slice(0, 12).map((c) => (
+                      <li key={c.id} className="pdf-card-item">
+                        <button
+                          type="button"
+                          className="pdf-card-jump"
+                          onClick={() => c.sourceRef?.page && scrollToPage(c.sourceRef.page)}
+                          title={c.sourceRef?.page ? `Zu Seite ${c.sourceRef.page} springen` : undefined}
+                        >
+                          {sideScope === 'all' && c.sourceRef?.page ? <b>S. {c.sourceRef.page} · </b> : null}
+                          {cleanCardText(c.front).slice(0, 72)}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="muted small">Markiere Text auf beliebiger Seite oder ziehe einen Ausschnitt, um direkt verknüpfte Karten zu erstellen.</p>
+                )}
+
+                <button
+                  type="button"
+                  className="btn outline sm"
+                  onClick={() => setQuickCard({ page, front: '', back: '', excerpt: `Seite ${page}` })}
+                >
+                  <IconPlus size={13} /> Karte für S. {page}
+                </button>
               </div>
-            )}
-          </aside>
+
+              {pageHighlights.length > 0 && (
+                <div className="pdf-side-section">
+                  <b className="small">
+                    {sideScope === 'all' ? `Markierungen (${pageHighlights.length})` : `Markierungen (S. ${page})`}
+                  </b>
+                  <ul className="pdf-hl-list">
+                    {pageHighlights.map((h) => (
+                      <li key={h.id} className="pdf-hl-item">
+                        <button type="button" className="pdf-card-jump" onClick={() => scrollToPage(h.page)}>
+                          {sideScope === 'all' ? <b>S. {h.page} · </b> : null}
+                          „{h.text.slice(0, 110)}{h.text.length > 110 ? '…' : ''}“
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn sm"
+                          aria-label="Markierung löschen"
+                          onClick={() => removeDeckHighlight(deck.id, h.id)}
+                        >
+                          <IconClose size={12} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {pipNote && (
+                <div className="pdf-side-section pdf-pip-box">
+                  <div className="row-gap between">
+                    <b className="small">
+                      <IconBulb size={13} /> Pip erklärt (S. {pipNote.page})
+                    </b>
+                    <button type="button" className="icon-btn sm" onClick={() => setPipNote(null)} aria-label="Schließen">
+                      <IconClose size={12} />
+                    </button>
+                  </div>
+                  {pipNote.busy ? (
+                    <p className="muted small">Pip liest die Stelle …</p>
+                  ) : pipNote.error ? (
+                    <p className="form-error small">{pipNote.error}</p>
+                  ) : (
+                    <div className="small">
+                      <Markdown text={pipNote.text} />
+                    </div>
+                  )}
+                </div>
+              )}
+            </aside>
+          )}
         </div>
       )}
 
       {/* Quick Card Creation Modal */}
       {quickCard && (
         <Modal
-          title={`Neue Karte zu Seite ${page}`}
+          title={`Neue Karte zu Seite ${quickCard.page}`}
           onClose={() => setQuickCard(null)}
           footer={
             <>
@@ -605,7 +840,7 @@ export function PdfStudio({
             value={quickCard.back}
             onChange={(e) => setQuickCard({ ...quickCard, back: e.target.value })}
           />
-          <p className="muted small">Quellen-Anker wird automatisch gespeichert: {file.name} · Seite {page}</p>
+          <p className="muted small">Quellen-Anker wird automatisch gespeichert: {file.name} · Seite {quickCard.page}</p>
         </Modal>
       )}
 
@@ -614,7 +849,7 @@ export function PdfStudio({
         <OcclusionEditor
           deck={deck}
           initialImage={occlusionImg}
-          sourceRef={currentSourceRef(`Abbildung S. ${page}`)}
+          sourceRef={sourceRefFor(occlusionImg.page, `Abbildung S. ${occlusionImg.page}`)}
           onClose={() => {
             setOcclusionImg(null);
             setSnipReady(null);

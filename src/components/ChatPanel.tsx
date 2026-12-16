@@ -35,7 +35,9 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
   const [error, setError] = useState('');
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [savedIdx, setSavedIdx] = useState<Record<number, boolean>>({});
-  const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
+  const [showJumpDown, setShowJumpDown] = useState(false);
   const msgs = deck.chat;
   const voice = useVoiceInput({
     lang: detectSpeechLang(deck.name, 'de'),
@@ -43,8 +45,25 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
     onFinal: (t) => setInput((prev) => (prev ? `${prev} ${t}` : t)),
   });
 
+  const handleChatScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    pinnedRef.current = atBottom;
+    setShowJumpDown(!atBottom);
+  };
+
+  const jumpToBottom = () => {
+    const el = scrollRef.current;
+    pinnedRef.current = true;
+    setShowJumpDown(false);
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' });
+    if (!pinnedRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [msgs.length, busy, streamText]);
 
   const send = async (text: string) => {
@@ -53,8 +72,13 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
     setInput('');
     setError('');
     setStreamText('');
+    pinnedRef.current = true;
+    setShowJumpDown(false);
     const history = [...deck.chat, { role: 'user' as const, content: t }];
     updateDeck(deck.id, { chat: history });
+    requestAnimationFrame(() => {
+      if (pinnedRef.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    });
     setBusy(true);
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
     abortRef.current = ac;
@@ -122,7 +146,17 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
           <IconClose />
         </button>
       </div>
-      <div className="chat-scroll">
+      <div
+        ref={scrollRef}
+        className="chat-scroll"
+        onScroll={handleChatScroll}
+        onWheel={(e) => {
+          if (e.deltaY < 0) {
+            pinnedRef.current = false;
+            setShowJumpDown(true);
+          }
+        }}
+      >
         {!ready ? (
           <NoKeyNotice compact />
         ) : msgs.length === 0 ? (
@@ -192,7 +226,17 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
             {error}
           </div>
         )}
-        <div ref={endRef} />
+        {showJumpDown && (
+          <button
+            type="button"
+            className="chat-jump-down"
+            aria-label="Nach unten zu neuer Nachricht"
+            title="Nach unten"
+            onClick={jumpToBottom}
+          >
+            ↓
+          </button>
+        )}
       </div>
       {ready && msgs.length > 0 && !busy && (
         <div className="chat-quickbar">

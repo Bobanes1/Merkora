@@ -211,6 +211,239 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstalledApp {
+    name: String,
+    path: String,
+}
+
+#[cfg(target_os = "windows")]
+fn collect_win_shortcuts(dir: &std::path::Path, depth: u32, seen: &mut std::collections::HashSet<String>, out: &mut Vec<InstalledApp>) {
+    if depth > 3 || out.len() >= 300 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if out.len() >= 300 {
+            break;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            collect_win_shortcuts(&path, depth + 1, seen, out);
+            continue;
+        }
+        let is_lnk = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
+        if !is_lnk {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()).map(str::trim) else {
+            continue;
+        };
+        if stem.is_empty() {
+            continue;
+        }
+        let lower = stem.to_lowercase();
+        const SKIP_SUBSTR: &[&str] = &[
+            "uninstall",
+            "deinstall",
+            "readme",
+            "liesmich",
+            "license",
+            "lizenz",
+            "help",
+            "hilfe",
+            "manual",
+            "website",
+            "documentation",
+            "changelog",
+        ];
+        if SKIP_SUBSTR.iter().any(|s| lower.contains(s)) {
+            continue;
+        }
+        if seen.insert(lower) {
+            out.push(InstalledApp {
+                name: stem.to_string(),
+                path: path.to_string_lossy().into_owned(),
+            });
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn parse_linux_desktop_name(path: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut in_entry = false;
+    let mut name: Option<String> = None;
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_entry {
+            continue;
+        }
+        if line.eq_ignore_ascii_case("NoDisplay=true") || line.eq_ignore_ascii_case("Hidden=true") {
+            return None;
+        }
+        if name.is_none() {
+            if let Some(rest) = line.strip_prefix("Name=") {
+                let clean = rest.trim();
+                if !clean.is_empty() {
+                    name = Some(clean.to_string());
+                }
+            }
+        }
+    }
+    name
+}
+
+#[tauri::command]
+fn list_installed_apps() -> Vec<InstalledApp> {
+    #[cfg(mobile)]
+    {
+        Vec::new()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for env_key in ["ProgramData", "APPDATA"] {
+            if let Some(base) = std::env::var_os(env_key) {
+                let dir = std::path::PathBuf::from(base)
+                    .join("Microsoft")
+                    .join("Windows")
+                    .join("Start Menu")
+                    .join("Programs");
+                collect_win_shortcuts(&dir, 0, &mut seen, &mut out);
+            }
+        }
+        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let mut dirs = vec![std::path::PathBuf::from("/Applications")];
+        if let Some(home) = dirs::home_dir() {
+            dirs.push(home.join("Applications"));
+        }
+        for dir in dirs {
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    if out.len() >= 300 {
+                        break;
+                    }
+                    let path = entry.path();
+                    let is_app = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("app"));
+                    if !is_app {
+                        continue;
+                    }
+                    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                        let lower = stem.to_lowercase();
+                        if seen.insert(lower) {
+                            out.push(InstalledApp {
+                                name: stem.to_string(),
+                                path: path.to_string_lossy().into_owned(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out
+    }
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+    {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let mut dirs = vec![std::path::PathBuf::from("/usr/share/applications")];
+        if let Some(home) = dirs::home_dir() {
+            dirs.push(home.join(".local/share/applications"));
+        }
+        for dir in dirs {
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    if out.len() >= 300 {
+                        break;
+                    }
+                    let path = entry.path();
+                    if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                        continue;
+                    }
+                    if let Some(name) = parse_linux_desktop_name(&path) {
+                        let lower = name.to_lowercase();
+                        if seen.insert(lower) {
+                            out.push(InstalledApp {
+                                name,
+                                path: path.to_string_lossy().into_owned(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out
+    }
+}
+
+#[tauri::command]
+fn launch_local_app(target: String) -> Result<(), String> {
+    let clean = target.trim().trim_matches(|c| c == '"' || c == '\'').trim();
+    if clean.is_empty() || clean.chars().any(|c| c.is_control()) {
+        return Err("Bitte einen gültigen App-Pfad oder App-Link angeben.".into());
+    }
+    let lower = clean.to_lowercase();
+    if lower.starts_with("javascript:")
+        || lower.starts_with("data:")
+        || lower.starts_with("vbscript:")
+        || lower.starts_with("blob:")
+        || lower.starts_with("file:")
+        || lower.starts_with("http://")
+        || lower.starts_with("https://")
+    {
+        return Err("Dieser Pfad oder dieses Schema ist für Laptop-Apps nicht zulässig.".into());
+    }
+    #[cfg(mobile)]
+    {
+        Err("Laptop-Apps können nur in der Merkora Desktop-App geöffnet werden.".into())
+    }
+    #[cfg(desktop)]
+    {
+        let p = std::path::Path::new(clean);
+        if p.exists() {
+            return open::that_detached(p).map_err(|e| format!("App konnte nicht gestartet werden: {e}"));
+        }
+        let is_uri_scheme = clean
+            .split_once(':')
+            .is_some_and(|(scheme, _)| {
+                !scheme.is_empty()
+                    && scheme.len() > 1
+                    && scheme.len() <= 32
+                    && scheme.bytes().enumerate().all(|(i, b)| {
+                        if i == 0 {
+                            b.is_ascii_alphabetic()
+                        } else {
+                            b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')
+                        }
+                    })
+            });
+        if is_uri_scheme {
+            return open::that_detached(clean).map_err(|e| format!("App konnte nicht geöffnet werden: {e}"));
+        }
+        Err("Die App oder der Pfad wurde auf diesem Gerät nicht gefunden.".into())
+    }
+}
+
 // ---------- media ----------
 fn header(req: &Request<'_>, name: &str) -> String {
     let raw = req.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -1425,11 +1658,14 @@ pub fn run() {
             local_ai_remove,
             local_ai_uninstall_all,
             local_ai_import_gguf,
+            local_ai_install_url,
             local_ai_ensure_ready,
             local_ai_stop,
             scan_local_folder,
             read_local_file,
             open_local_path,
+            list_installed_apps,
+            launch_local_app,
             set_global_shortcut,
             lan_sync_start,
             lan_sync_update_snapshot,
@@ -1772,6 +2008,31 @@ async fn local_ai_import_gguf(path: String) -> Result<local_ai::LocalAiStatus, S
         tauri::async_runtime::spawn_blocking(move || local_ai::import_custom_gguf(&path))
             .await
             .map_err(|e| e.to_string())?
+    }
+}
+
+#[tauri::command]
+async fn local_ai_install_url(
+    app: AppHandle,
+    url: String,
+    label: Option<String>,
+) -> Result<local_ai::LocalAiStatus, String> {
+    #[cfg(mobile)]
+    {
+        let _ = (app, url, label);
+        Err("Eigene .gguf-Modelle werden nur auf dem Desktop unterstützt.".into())
+    }
+    #[cfg(desktop)]
+    {
+        if LOCAL_AI_INSTALLING.swap(true, Ordering::SeqCst) {
+            return Err("Es wird bereits ein lokales KI-Modell heruntergeladen.".into());
+        }
+        let res = local_ai::install_custom_url(&url, label.as_deref(), |p| {
+            let _ = app.emit("local-ai-progress", p);
+        })
+        .await;
+        LOCAL_AI_INSTALLING.store(false, Ordering::SeqCst);
+        res
     }
 }
 

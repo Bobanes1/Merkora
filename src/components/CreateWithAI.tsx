@@ -166,6 +166,23 @@ export function CreateWithAI({
   const [topicCount, setTopicCount] = useState(0);
   const [topicMissing, setTopicMissing] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (error && text.trim().length >= 40) setError('');
+  }, [error, text]);
+
+  const checkMaterialReady = (): boolean => {
+    const trimmedLen = text.trim().length;
+    if (trimmedLen >= 40) return true;
+    const msg =
+      trimmedLen === 0
+        ? `Fehlt noch: Lernmaterial – lade mindestens eine Datei hoch (PDF, Word, PowerPoint), wähle Material aus dem Ordner oder füge Notizen ein (mind. 40 Zeichen)${oldSource ? ' – oder aktiviere „Bisheriges Lernmaterial verwenden“.' : '.'}`
+        : `Fehlt noch: Das Lernmaterial ist noch zu kurz (${trimmedLen} / 40 Zeichen) – bitte füge etwas mehr Text oder eine Datei hinzu.`;
+    setError(msg);
+    requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+    return false;
+  };
 
   /** Reads one or several files one after another; a broken file does not stop the others. */
   const onFiles = async (list?: FileList | File[] | null) => {
@@ -202,6 +219,7 @@ export function CreateWithAI({
 
   /** Hands the work to the background: the window closes right away, cards appear in the deck when ready. */
   const run = async () => {
+    if (!checkMaterialReady()) return;
     setError('');
     let target = existing;
     if (!target) {
@@ -230,6 +248,7 @@ export function CreateWithAI({
 
   /** Waits here and lets you check every card before saving. */
   const runAndReview = async () => {
+    if (!checkMaterialReady()) return;
     setError('');
     setBusy('Die KI erstellt deine Karteikarten …');
     // „Stoppen“: running requests are aborted, no further part starts; the cards so far can be checked
@@ -453,7 +472,13 @@ export function CreateWithAI({
               Abbrechen
             </button>
           )}
-          <button type="button" className="btn outline" onClick={runAndReview} disabled={!!busy || text.trim().length < 40}>
+          <button
+            type="button"
+            className={`btn outline${text.trim().length < 40 ? ' is-soft-disabled' : ''}`}
+            aria-disabled={!!busy || text.trim().length < 40}
+            onClick={runAndReview}
+            disabled={!!busy}
+          >
             {busy ? busy : 'Erst prüfen, dann speichern'}
           </button>
           {busy && abortRef.current && (
@@ -461,7 +486,13 @@ export function CreateWithAI({
               <IconStop size={14} /> Stoppen
             </button>
           )}
-          <button type="button" className="btn primary" onClick={() => void run().catch((e: Error) => setError(e.message))} disabled={!!busy || text.trim().length < 40}>
+          <button
+            type="button"
+            className={`btn primary${text.trim().length < 40 ? ' is-soft-disabled' : ''}`}
+            aria-disabled={!!busy || text.trim().length < 40}
+            onClick={() => void run().catch((e: Error) => setError(e.message))}
+            disabled={!!busy}
+          >
             <IconSparkle size={16} /> Im Hintergrund erstellen
           </button>
         </>
@@ -726,7 +757,7 @@ export function CreateWithAI({
         />
       )}
       {error && (
-        <div className="form-error" role="alert">
+        <div ref={errorRef} className="form-error" role="alert">
           {error}
         </div>
       )}

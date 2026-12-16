@@ -36,7 +36,9 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [savedGaps, setSavedGaps] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
+  const [showJumpDown, setShowJumpDown] = useState(false);
 
   const voice = useVoiceInput({
     lang,
@@ -45,8 +47,25 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
   });
   useTrackStudyTime(messages.length > 0 || busy);
 
+  const handleChatScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    pinnedRef.current = atBottom;
+    setShowJumpDown(!atBottom);
+  };
+
+  const jumpToBottom = () => {
+    const el = scrollRef.current;
+    pinnedRef.current = true;
+    setShowJumpDown(false);
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' });
+    if (!pinnedRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, busy]);
 
   const coveredSet = useMemo(
@@ -62,9 +81,14 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
     setInput('');
     setError('');
     setSavedGaps(false);
+    pinnedRef.current = true;
+    setShowJumpDown(false);
 
     const nextHistory: FeynmanMessage[] = [...messages, { role: 'user', text }];
     setMessages(nextHistory);
+    requestAnimationFrame(() => {
+      if (pinnedRef.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    });
     setBusy(true);
     try {
       const res = await feynmanTurn(deck, concepts, nextHistory, assessment?.covered ?? []);
@@ -147,7 +171,17 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
       ) : (
         <>
           {/* Dialogue Stream */}
-          <div className="feynman-chat">
+          <div
+            ref={scrollRef}
+            className="feynman-chat"
+            onScroll={handleChatScroll}
+            onWheel={(e) => {
+              if (e.deltaY < 0) {
+                pinnedRef.current = false;
+                setShowJumpDown(true);
+              }
+            }}
+          >
             {messages.length === 0 ? (
               <div className="feynman-intro muted small">
                 <p>
@@ -180,7 +214,17 @@ export default function FeynmanTab({ deck }: { deck: Deck }) {
                 </div>
               </div>
             )}
-            <div ref={endRef} />
+            {showJumpDown && (
+              <button
+                type="button"
+                className="chat-jump-down"
+                aria-label="Nach unten"
+                title="Nach unten"
+                onClick={jumpToBottom}
+              >
+                ↓
+              </button>
+            )}
           </div>
 
           {/* Misconceptions & Gap Cards */}

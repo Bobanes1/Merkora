@@ -65,7 +65,9 @@ export function LessonTutorDrawer({
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [savedCardMsg, setSavedCardMsg] = useState<Record<number, string>>({});
   const [notedIdx, setNotedIdx] = useState<Record<number, boolean>>({});
-  const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
+  const [showJumpDown, setShowJumpDown] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const commitChat = (next: ChatMsg[]) => {
@@ -84,9 +86,25 @@ export function LessonTutorDrawer({
     onFinal: (t) => setInput((prev) => (prev ? `${prev} ${t}` : t)),
   });
 
+  const handleChatScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    pinnedRef.current = atBottom;
+    setShowJumpDown(!atBottom);
+  };
+
+  const jumpToBottom = () => {
+    const el = scrollRef.current;
+    pinnedRef.current = true;
+    setShowJumpDown(false);
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
   useEffect(() => {
-    if (!open) return;
-    endRef.current?.scrollIntoView({ block: 'end' });
+    if (!open || !pinnedRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [open, msgs.length, busy, streamText]);
 
   useEffect(() => {
@@ -138,8 +156,13 @@ export function LessonTutorDrawer({
     setError('');
     setStreamText('');
     streamRef.current = '';
+    pinnedRef.current = true;
+    setShowJumpDown(false);
     const history: ChatMsg[] = [...msgsRef.current, { role: 'user', content: t }];
     commitChat(history);
+    requestAnimationFrame(() => {
+      if (pinnedRef.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    });
     setBusy(true);
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
     abortRef.current = ac;
@@ -244,7 +267,17 @@ export function LessonTutorDrawer({
           )}
         </div>
 
-        <div className="chat-scroll">
+        <div
+          ref={scrollRef}
+          className="chat-scroll"
+          onScroll={handleChatScroll}
+          onWheel={(e) => {
+            if (e.deltaY < 0) {
+              pinnedRef.current = false;
+              setShowJumpDown(true);
+            }
+          }}
+        >
           {!ready ? (
             <NoKeyNotice compact />
           ) : msgs.length === 0 ? (
@@ -322,7 +355,17 @@ export function LessonTutorDrawer({
               {error}
             </div>
           )}
-          <div ref={endRef} />
+          {showJumpDown && (
+            <button
+              type="button"
+              className="chat-jump-down"
+              aria-label={l('Nach unten', 'Scroll to bottom', 'Aller en bas')}
+              title={l('Nach unten', 'Scroll to bottom', 'Aller en bas')}
+              onClick={jumpToBottom}
+            >
+              ↓
+            </button>
+          )}
         </div>
 
         {ready && msgs.length > 0 && !busy && (

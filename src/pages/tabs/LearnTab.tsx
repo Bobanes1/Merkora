@@ -153,10 +153,10 @@ export default function LearnTab({
   const mood: Mood = busy
     ? 'think'
     : grade
-      ? grade.score >= 3 ? 'happy' : 'sad'
+      ? grade.score >= 3 ? 'happy' : 'wave'
       : say.big
         ? 'cheer'
-        : lastRating === null ? 'wave' : lastRating >= 3 ? 'happy' : lastRating === 1 ? 'sad' : 'idle';
+        : lastRating === null ? 'wave' : lastRating >= 3 ? 'happy' : lastRating === 1 ? 'wave' : 'idle';
   const moodSay = busy ? 'Ich denke nach …' : say.text;
 
   const activeCards = useMemo(() => deck.cards.filter((c) => !c.suspended), [deck.cards]);

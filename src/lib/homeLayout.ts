@@ -3,9 +3,9 @@
  * Pure & Node-safe – tested in scripts/test-srs.mts.
  */
 
-export type HomeWidgetId = 'weekReview' | 'cockpit' | 'dailyPlan' | 'tiles' | 'pomodoro' | 'todos' | 'sounds';
+export type HomeWidgetId = 'weekReview' | 'cockpit' | 'dailyPlan' | 'tiles' | 'pomodoro' | 'todos' | 'sounds' | 'quickLinks';
 
-export const DEFAULT_HOME_ORDER: HomeWidgetId[] = ['weekReview', 'cockpit', 'dailyPlan', 'tiles', 'pomodoro', 'todos', 'sounds'];
+export const DEFAULT_HOME_ORDER: HomeWidgetId[] = ['weekReview', 'cockpit', 'dailyPlan', 'tiles', 'pomodoro', 'todos', 'sounds', 'quickLinks'];
 
 const VALID_IDS = new Set<string>(DEFAULT_HOME_ORDER);
 
@@ -16,6 +16,7 @@ export const HOME_WIDGETS: { id: HomeWidgetId; label: string; desc: string }[] =
   { id: 'pomodoro', label: 'Fokus-Timer (Pomodoro)', desc: 'Kompakter Timer direkt auf der Startseite' },
   { id: 'todos', label: 'To-dos', desc: 'Aufgaben direkt auf der Startseite abhaken & ergänzen' },
   { id: 'sounds', label: 'Lern-Klänge (Soundplayer)', desc: 'Kompakter Audio-Player für Fokus-Geräusche & Musik' },
+  { id: 'quickLinks', label: 'Quicklinks (Websites)', desc: 'Direktzugriff auf deine gespeicherten Lernportale & Websites' },
   { id: 'weekReview', label: 'Wochenrückblick', desc: 'Wöchentliche Lernbilanz am Sonntag & Montag' },
 ];
 
@@ -26,6 +27,7 @@ const HOME_WIDGET_EN: Record<HomeWidgetId, { label: string; desc: string }> = {
   pomodoro: { label: 'Focus Timer (Pomodoro)', desc: 'Compact timer directly on your home page' },
   todos: { label: 'To-dos', desc: 'Check off and add tasks right on Home' },
   sounds: { label: 'Study Sounds (Player)', desc: 'Compact sound player for ambient focus audio & music' },
+  quickLinks: { label: 'Quicklinks (Websites)', desc: 'One-click access to your saved study portals & websites' },
   weekReview: { label: 'Weekly Review', desc: 'Weekly study summary on Sunday & Monday' },
 };
 
@@ -36,6 +38,7 @@ const HOME_WIDGET_FR: Record<HomeWidgetId, { label: string; desc: string }> = {
   pomodoro: { label: 'Minuteur Focus (Pomodoro)', desc: 'Minuteur compact sur l’accueil' },
   todos: { label: 'Tâches', desc: 'Cocher et ajouter des tâches sur l’accueil' },
   sounds: { label: 'Sons d’étude (Lecteur)', desc: 'Lecteur compact pour bruits ambiants et musique' },
+  quickLinks: { label: 'Liens rapides (Sites)', desc: 'Accès direct à vos portails et sites d’étude' },
   weekReview: { label: 'Bilan hebdomadaire', desc: 'Résumé hebdomadaire dimanche & lundi' },
 };
 
@@ -64,13 +67,13 @@ export const HOME_PRESETS: HomePreset[] = [
   {
     id: 'focus',
     label: 'Fokus & Planung',
-    hidden: ['cockpit', 'weekReview'],
-    order: ['dailyPlan', 'pomodoro', 'todos', 'sounds', 'tiles', 'cockpit', 'weekReview'],
+    hidden: ['cockpit', 'quickLinks', 'weekReview'],
+    order: ['dailyPlan', 'pomodoro', 'todos', 'sounds', 'tiles', 'cockpit', 'quickLinks', 'weekReview'],
   },
   {
     id: 'minimal',
     label: 'Minimalistisch',
-    hidden: ['cockpit', 'pomodoro', 'todos', 'sounds', 'weekReview'],
+    hidden: ['cockpit', 'pomodoro', 'todos', 'sounds', 'quickLinks', 'weekReview'],
     order: [...DEFAULT_HOME_ORDER],
   },
 ];

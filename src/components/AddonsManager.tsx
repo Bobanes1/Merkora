@@ -15,20 +15,19 @@ import {
   totalInstalledPacksMb,
   type AddonPackId,
   type AddonPackMeta,
-  type LocalAiProgress,
-  type LocalAiStatus,
 } from '../lib/addons';
+import { inTauri } from '../lib/desktop';
 import {
-  inTauri,
-  localAiCancel,
-  localAiImportGguf,
-  localAiInstall,
-  localAiRemove,
-  localAiStatus,
-  localAiStop,
-  localAiUninstallAll,
-  pickLocalGgufFile,
-} from '../lib/desktop';
+  cancelLocalAiDownload,
+  importLocalAiGguf,
+  installLocalAiModel,
+  installLocalAiUrl,
+  refreshLocalAiStatus,
+  removeLocalAiModel,
+  stopLocalAiServer,
+  uninstallAllLocalAi,
+  useLocalAiStore,
+} from '../lib/localAiStore';
 import { useInstalledPacks } from '../lib/packHooks';
 import { isAndroid, setSettings, useStore } from '../lib/store';
 import { notify } from '../lib/undo';
@@ -36,70 +35,18 @@ import { IconCheck, IconDownload, IconPause, IconSparkle, IconTrash, IconUpload 
 import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './StudioLogos';
 
 const EXTRA_APP_PACKS = ADDON_PACKS.filter((p) => p.id.startsWith('app-'));
-const errMsg = (e: unknown, fallback: string) =>
-  typeof e === 'string' && e.trim() ? e : e instanceof Error && e.message ? e.message : fallback;
 
 /** Local Open-Weight AI (llama.cpp + GGUF) download, hardware compatibility & activation panel for Settings › KI. */
 export function LocalAiPanel() {
   const settings = useStore((s) => s.data.settings);
   const isDesktopApp = inTauri && !isAndroid;
-  const [aiStatus, setAiStatus] = useState<LocalAiStatus | null>(null);
-  const [aiBusyId, setAiBusyId] = useState<string | null>(null);
-  const [aiProg, setAiProg] = useState<LocalAiProgress | null>(null);
-  const [aiMsg, setAiMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const refreshLocalAi = async () => {
-    if (!isDesktopApp) return;
-    const s = await localAiStatus();
-    if (s) setAiStatus(s);
-  };
+  const { status: aiStatus, busyId: aiBusyId, progress: aiProg, message: aiMsg } = useLocalAiStore();
+  const [hfUrl, setHfUrl] = useState('');
+  const [hfLabel, setHfLabel] = useState('');
 
   useEffect(() => {
-    void refreshLocalAi();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const handleInstallModel = async (modelId: string) => {
-    setAiBusyId(modelId);
-    setAiProg(null);
-    setAiMsg(null);
-    try {
-      const next = await localAiInstall(modelId, (p) => setAiProg(p));
-      setAiStatus(next);
-      setAiMsg({ ok: true, text: 'Modell bereit! Jetzt komplett offline nutzbar.' });
-    } catch (e) {
-      const msg = errMsg(e, 'Download abgebrochen oder fehlgeschlagen.');
-      const userStopped = msg.includes('pausiert') || msg.includes('komplett abgebrochen');
-      setAiMsg({ ok: userStopped, text: msg });
-      void refreshLocalAi();
-    } finally {
-      setAiBusyId(null);
-      setAiProg(null);
-    }
-  };
-
-  const handleDiscardPartial = async (modelId: string, label: string) => {
-    try {
-      const next = await localAiRemove(modelId);
-      setAiStatus(next);
-      setAiMsg({ ok: true, text: `Download für ${label} abgebrochen und Teildatei entfernt.` });
-      notify(`Teildownload für ${label} gelöscht.`);
-    } catch (e) {
-      setAiMsg({ ok: false, text: errMsg(e, 'Teildownload konnte nicht gelöscht werden.') });
-    }
-  };
-
-  const handleImportGguf = async () => {
-    try {
-      const path = await pickLocalGgufFile();
-      if (!path) return;
-      const next = await localAiImportGguf(path);
-      setAiStatus(next);
-      setAiMsg({ ok: true, text: 'Eigene .gguf-Modelldatei verknüpft.' });
-    } catch (e) {
-      setAiMsg({ ok: false, text: errMsg(e, 'Eigene .gguf-Datei konnte nicht verknüpft werden.') });
-    }
-  };
+    if (isDesktopApp) void refreshLocalAiStatus();
+  }, [isDesktopApp]);
 
   const activateLocalModel = (modelId: string, chatOnly = false) => {
     if (chatOnly) {
@@ -126,9 +73,16 @@ export function LocalAiPanel() {
           <div className="lai-hw-row">
             <span className="pill">{aiStatus.hardware.ramGb} GB RAM</span>
             <span className="pill">{aiStatus.hardware.cpuCores} Kerne</span>
-            <span className="pill">{aiStatus.hardware.gpuBackend.toUpperCase()}</span>
+            <span className="pill">
+              {aiStatus.hardware.gpuName
+                ? `${aiStatus.hardware.gpuName}${aiStatus.hardware.vramMb ? ` (${formatSizeMb(aiStatus.hardware.vramMb)} VRAM)` : ''}`
+                : aiStatus.hardware.gpuBackend.toUpperCase()}
+            </span>
+            {aiStatus.activeBackend && (
+              <span className="pill">Aktiv: {aiStatus.activeBackend}</span>
+            )}
             {aiStatus.running && (
-              <button type="button" className="btn ghost sm" onClick={() => void localAiStop().then(refreshLocalAi)}>
+              <button type="button" className="btn ghost sm" onClick={() => void stopLocalAiServer()}>
                 Server stoppen ({aiStatus.activeModelId})
               </button>
             )}
@@ -162,13 +116,19 @@ export function LocalAiPanel() {
                     {m.recommended && <span className="lai-rec-tag">Empfohlen</span>}
                   </div>
 
-                  {isBusy && aiProg && (
+                  {isBusy && (
                     <div className="lai-prog-box">
                       <div className="lai-prog-track">
-                        <div className="lai-prog-fill" style={{ width: `${Math.round(aiProg.progress * 100)}%` }} />
+                        <div className="lai-prog-fill" style={{ width: `${Math.round((aiProg?.progress ?? 0) * 100)}%` }} />
                       </div>
                       <small className="muted">
-                        {aiProg.stage === 'engine' ? 'Engine laden' : aiProg.stage === 'unpack' ? 'Entpacken' : `${Math.round(aiProg.mbDone)} / ${Math.round(aiProg.mbTotal)} MB`}
+                        {!aiProg || aiProg.stage === 'starting'
+                          ? 'Download wird gestartet …'
+                          : aiProg.stage === 'engine'
+                            ? 'Engine laden …'
+                            : aiProg.stage === 'unpack'
+                              ? 'Entpacken …'
+                              : `${Math.round(aiProg.mbDone)} / ${Math.round(aiProg.mbTotal)} MB (${Math.round(aiProg.progress * 100)} %)`}
                       </small>
                     </div>
                   )}
@@ -190,28 +150,28 @@ export function LocalAiPanel() {
                           type="button"
                           className="icon-btn"
                           aria-label={`${m.label} löschen`}
-                          onClick={() => void localAiRemove(m.id).then(setAiStatus)}
+                          onClick={() => void removeLocalAiModel(m.id)}
                         >
                           <IconTrash size={14} />
                         </button>
                       </>
                     ) : isBusy ? (
                       <>
-                        <button type="button" className="btn outline sm" onClick={() => void localAiCancel(false)}>
+                        <button type="button" className="btn outline sm" onClick={() => void cancelLocalAiDownload(false)}>
                           <IconPause size={13} /> Pausieren
                         </button>
                         <button
                           type="button"
                           className="btn danger sm"
                           title="Download komplett abbrechen und Teildatei löschen"
-                          onClick={() => void localAiCancel(true)}
+                          onClick={() => void cancelLocalAiDownload(true)}
                         >
                           <IconTrash size={13} /> Abbrechen
                         </button>
                       </>
                     ) : (
                       <>
-                        <button type="button" className="btn outline sm" disabled={!!aiBusyId} onClick={() => void handleInstallModel(m.id)}>
+                        <button type="button" className="btn outline sm" disabled={!!aiBusyId} onClick={() => void installLocalAiModel(m.id)}>
                           <IconDownload size={13} /> {m.partialMb > 0 ? `Fortsetzen (${Math.round(m.partialMb)} MB)` : 'Herunterladen'}
                         </button>
                         {m.partialMb > 0 && (
@@ -220,7 +180,7 @@ export function LocalAiPanel() {
                             className="btn danger sm"
                             disabled={!!aiBusyId}
                             title="Teildownload verwerfen und Speicher freigeben"
-                            onClick={() => void handleDiscardPartial(m.id, m.label)}
+                            onClick={() => void removeLocalAiModel(m.id, m.label)}
                           >
                             <IconTrash size={13} /> Abbrechen
                           </button>
@@ -233,16 +193,63 @@ export function LocalAiPanel() {
             })}
           </div>
 
+          <div className="lai-hf-row">
+            <input
+              type="url"
+              className="inp"
+              value={hfUrl}
+              onChange={(e) => setHfUrl(e.target.value)}
+              placeholder="HuggingFace .gguf-Link einfügen (z. B. https://huggingface.co/…/model.gguf)"
+              disabled={!!aiBusyId}
+            />
+            <input
+              type="text"
+              className="inp lai-hf-label"
+              value={hfLabel}
+              onChange={(e) => setHfLabel(e.target.value)}
+              placeholder="Name (optional)"
+              disabled={!!aiBusyId}
+            />
+            <button
+              type="button"
+              className="btn outline sm"
+              disabled={!!aiBusyId || !hfUrl.trim()}
+              onClick={() => {
+                void installLocalAiUrl(hfUrl, hfLabel).then((ok) => {
+                  if (ok) {
+                    setHfUrl('');
+                    setHfLabel('');
+                  }
+                });
+              }}
+            >
+              <IconDownload size={13} /> Von HuggingFace laden
+            </button>
+          </div>
+          {aiBusyId === 'custom-url' && (
+            <div className="lai-prog-box" style={{ marginBottom: 8 }}>
+              <div className="lai-prog-track">
+                <div className="lai-prog-fill" style={{ width: `${Math.round((aiProg?.progress ?? 0) * 100)}%` }} />
+              </div>
+              <small className="muted">
+                {!aiProg || aiProg.stage === 'starting'
+                  ? 'Download von HuggingFace wird gestartet …'
+                  : aiProg.mbTotal > 0
+                    ? `${Math.round(aiProg.mbDone)} / ${Math.round(aiProg.mbTotal)} MB (${Math.round(aiProg.progress * 100)} %)`
+                    : `${Math.round(aiProg.mbDone)} MB geladen …`}
+              </small>
+            </div>
+          )}
           <div className="lai-footer-actions">
-            <button type="button" className="btn outline sm" disabled={!!aiBusyId} onClick={() => void handleImportGguf()}>
-              <IconUpload size={13} /> Eigene .gguf verknüpfen
+            <button type="button" className="btn outline sm" disabled={!!aiBusyId} onClick={() => void importLocalAiGguf()}>
+              <IconUpload size={13} /> Eigene .gguf-Datei importieren
             </button>
             {aiStatus.diskUsedMb > 0 && (
               <button
                 type="button"
                 className="btn ghost sm"
                 disabled={!!aiBusyId}
-                onClick={() => void localAiUninstallAll().then(setAiStatus)}
+                onClick={() => void uninstallAllLocalAi()}
               >
                 <IconTrash size={13} /> Alle lokalen KI-Daten entfernen ({formatSizeMb(aiStatus.diskUsedMb)})
               </button>

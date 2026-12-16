@@ -4,18 +4,20 @@
  */
 import { useSyncExternalStore } from 'react';
 import { kindOfKey, recordAiTime } from './aiTiming';
-import { completeJson, type Prompt } from './ai';
+import { completeJson, completeJsonInfo, type Prompt } from './ai';
 import { parsePractice, taskList, toDomain, type PracticeSet, type Task } from './practice';
 import { applyVerify, codeSelfCheck, parseVerify, plausibility, verifyPrompt } from './taskCheck';
 import {
   detectTargetLang,
   effectiveStartLevel,
+  expectedProposalBounds,
   lessonAfter,
   jurisdictionOf,
   JURISDICTION_RULE,
   lessonPrompt,
   miniPrompt,
   nextSkillsPrompt,
+  parseExpandedStage,
   parseNextIdeas,
   newId,
   parseProposal,
@@ -23,10 +25,12 @@ import {
   placementNote,
   placementPrompt,
   proposalCacheKey,
+  proposalGaps,
   proposalPrompt,
   questionsPrompt,
   reviewPrompt,
   revisePrompt,
+  stageExpansionPrompt,
   stageTestPrompt,
   parseProject,
   projectAsCase,
@@ -168,7 +172,10 @@ const skill = (id: string) => {
 };
 const ask = <T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx) =>
   completeJson<T>(p.system, p.user, p.maxTokens, 'gen', ctx ? { signal: ctx.signal, onStatus: ctx.setNote } : undefined);
+const askInfo = <T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx) =>
+  completeJsonInfo<T>(p.system, p.user, p.maxTokens, 'gen', ctx ? { signal: ctx.signal, onStatus: ctx.setNote } : undefined);
 const isTimeoutErr = (e: unknown) => /Zeitüberschreitung|timeout/i.test((e as Error)?.message ?? '');
+const isAbortErr = (e: unknown) => (e as Error)?.name === 'AbortError';
 async function askWithTimeoutRetry<T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx): Promise<T> {
   try {
     return await ask<T>(p, ctx);
@@ -176,6 +183,25 @@ async function askWithTimeoutRetry<T>(p: { system: string; user: string; maxToke
     if (!isTimeoutErr(e) || ctx?.signal.aborted) throw e;
     ctx?.setNote('KI hat zu lange gebraucht – kompakterer 2. Versuch …');
     return ask<T>(
+      {
+        ...p,
+        system: p.system + '\nAntworte bitte knapp, kompakt und direkt als gültiges JSON.',
+        maxTokens: Math.min(p.maxTokens, 7000),
+      },
+      ctx,
+    );
+  }
+}
+async function askJsonInfoWithTimeoutRetry<T>(
+  p: { system: string; user: string; maxTokens: number },
+  ctx?: RunCtx,
+): Promise<{ value: T; cut: boolean }> {
+  try {
+    return await askInfo<T>(p, ctx);
+  } catch (e) {
+    if (!isTimeoutErr(e) || ctx?.signal.aborted) throw e;
+    ctx?.setNote('KI hat zu lange gebraucht – kompakterer 2. Versuch …');
+    return askInfo<T>(
       {
         ...p,
         system: p.system + '\nAntworte bitte knapp, kompakt und direkt als gültiges JSON.',
@@ -373,6 +399,129 @@ export function makePlacement(id: string) {
   });
 }
 
+type ParsedProposal = { title: string; approach: string; duration: string; stages: Stage[] };
+
+/**
+ * Expands thin (< minLessonsPerStage) and missing stages one stage at a time so local/small models
+ * still deliver the full multi-stage learning path even if their first response truncated or stopped early.
+ */
+async function fillProposalGaps(
+  scoped: Skill,
+  base: ParsedProposal,
+  oldStages: Stage[],
+  ctx: RunCtx,
+  userRequest?: string,
+): Promise<ParsedProposal> {
+  const bounds = expectedProposalBounds(scoped);
+  const stages: Stage[] = [...base.stages];
+
+  const requestOneStage = async (
+    idx: number,
+    stageLabel: string,
+    existingStage?: Stage,
+  ): Promise<Stage | null> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (ctx.signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+      try {
+        const prompt = stageExpansionPrompt(scoped, {
+          stageIndex: idx,
+          totalStages: bounds.targetStageCount,
+          stageLabel,
+          existingStages: stages,
+          existingStage,
+          userRequest:
+            attempt === 0
+              ? userRequest
+              : `${userRequest ? `${userRequest} ` : ''}(Wichtig: Liefere genau ein gültiges JSON-Objekt mit "name", "goal" und 4 konkreten Lektionen in "lessons".)`.trim(),
+        });
+        const raw = await askJsonInfoWithTimeoutRetry<unknown>(prompt, ctx);
+        const parsed = parseExpandedStage(raw.value, stageLabel, oldStages, existingStage);
+        if (parsed && (!existingStage || parsed.lessons.length > existingStage.lessons.length)) {
+          return parsed;
+        }
+      } catch (e) {
+        if (ctx.signal.aborted || isAbortErr(e)) throw e;
+      }
+    }
+    return null;
+  };
+
+  // 1) Expand under-populated stages (e.g. a stage with only 1–2 lessons)
+  for (let idx = 0; idx < stages.length; idx++) {
+    if (ctx.signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+    if (stages[idx].lessons.length >= bounds.minLessonsPerStage) continue;
+    const label = stages[idx].name || bounds.stageLabels[idx] || `Stufe ${idx + 1}`;
+    ctx.setNote(`Stufe ${idx + 1}/${bounds.targetStageCount} wird erweitert (${label}) …`);
+    const expanded = await requestOneStage(idx, label, stages[idx]);
+    if (expanded && expanded.lessons.length > stages[idx].lessons.length) {
+      const otherTitles = new Set(
+        stages
+          .filter((_, j) => j !== idx)
+          .flatMap((st) => st.lessons.map((l) => l.title.trim().toLowerCase())),
+      );
+      const origIds = new Set(stages[idx].lessons.map((l) => l.id));
+      const deduped = expanded.lessons.filter(
+        (l) => origIds.has(l.id) || !otherTitles.has(l.title.trim().toLowerCase()),
+      );
+      if (deduped.length > stages[idx].lessons.length) {
+        stages[idx] = { ...expanded, lessons: deduped };
+      } else {
+        stages[idx] = expanded;
+      }
+    }
+  }
+
+  // 2) Add any missing stages up to targetStageCount
+  while (stages.length < bounds.targetStageCount) {
+    if (ctx.signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+    const idx = stages.length;
+    const label = bounds.stageLabels[idx] ?? `Stufe ${idx + 1}`;
+    ctx.setNote(`Stufe ${idx + 1}/${bounds.targetStageCount} wird geplant (${label}) …`);
+    const added = await requestOneStage(idx, label);
+    if (!added) break;
+    const seenTitles = new Set(
+      stages.flatMap((st) => st.lessons.map((l) => l.title.trim().toLowerCase())),
+    );
+    const uniqueLessons = added.lessons.filter(
+      (l) => !seenTitles.has(l.title.trim().toLowerCase()),
+    );
+    if (!uniqueLessons.length) break;
+    stages.push({ ...added, lessons: uniqueLessons });
+  }
+
+  return { ...base, stages };
+}
+
+async function buildCompleteProposal(
+  scoped: Skill,
+  prompt: Prompt,
+  oldStages: Stage[],
+  ctx: RunCtx,
+  userRequest?: string,
+): Promise<ParsedProposal | null> {
+  let res = await askJsonInfoWithTimeoutRetry<unknown>(prompt, ctx);
+  let p = parseProposal(res.value, oldStages);
+  if (!p) {
+    if (ctx.signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+    const bounds = expectedProposalBounds(scoped);
+    ctx.setNote('Lernpfad wird vollständig angefordert …');
+    res = await askJsonInfoWithTimeoutRetry<unknown>(
+      {
+        ...prompt,
+        system:
+          prompt.system +
+          `\nWICHTIG: Deine letzte Antwort enthielt keine gültigen Stufen. Antworte ausschließlich mit dem vollständigen JSON inkl. "stages" (${bounds.targetStageCount} Stufen, je 3–4 Lektionen).`,
+      },
+      ctx,
+    );
+    p = parseProposal(res.value, oldStages);
+    if (!p) return null;
+  }
+  const gaps = proposalGaps(p, scoped);
+  if (!res.cut && !gaps.incomplete) return p;
+  return fillProposalGaps(scoped, p, oldStages, ctx, userRequest);
+}
+
 /** Step 3: the proposal (with what the placement test showed). */
 export function makeProposal(id: string) {
   return run(id + ':proposal', async (ctx) => {
@@ -384,7 +533,7 @@ export function makeProposal(id: string) {
     const placement = s.plan.placement;
     const note = placement ? placementNote(placement, taskList(placement).map((t) => ({ label: taskLabel(t) }))) : undefined;
     const withNote = note ? { ...s, startLevel: start, targetLevel: target, plan: { ...s.plan, placementNote: note } } : { ...s, startLevel: start, targetLevel: target };
-    const p = parseProposal(await askWithTimeoutRetry(proposalPrompt(withNote), ctx), s.stages);
+    const p = await buildCompleteProposal(withNote, proposalPrompt(withNote), s.stages, ctx);
     if (ctx.signal.aborted) return;
     if (!p) throw new Error('Die KI hat keinen Lernpfad geliefert. Bitte versuche es noch einmal.');
     updateSkill(id, (x) => {
@@ -418,7 +567,7 @@ export function reviseProposal(id: string, request: string, forTargetLevel?: num
     const target = Math.max(start, forTargetLevel ?? s.targetLevel);
     const key = proposalCacheKey(start, target);
     const scoped: Skill = { ...s, startLevel: start, targetLevel: target };
-    const p = parseProposal(await askWithTimeoutRetry(revisePrompt(scoped, request), ctx), s.stages);
+    const p = await buildCompleteProposal(scoped, revisePrompt(scoped, request), s.stages, ctx, request);
     if (ctx.signal.aborted) return;
     if (!p) throw new Error('Die KI konnte den Lernpfad nicht anpassen. Bitte versuche es noch einmal.');
     updateSkill(id, (x) => {
@@ -438,6 +587,43 @@ export function reviseProposal(id: string, request: string, forTargetLevel?: num
         },
       };
     });
+  });
+}
+
+/** Completes an already-generated but truncated/under-populated proposal stage by stage without discarding existing lessons. */
+export function completeProposal(id: string) {
+  return run(id + ':proposal', async (ctx) => {
+    const s = skill(id);
+    if (!s) return;
+    const start = effectiveStartLevel(s);
+    const target = Math.max(start, s.targetLevel);
+    const key = proposalCacheKey(start, target);
+    const scoped: Skill = { ...s, startLevel: start, targetLevel: target };
+    const base: ParsedProposal = {
+      title: s.title,
+      approach: s.plan.approach ?? '',
+      duration: s.plan.duration ?? '',
+      stages: s.stages,
+    };
+    const p = await fillProposalGaps(scoped, base, s.stages, ctx);
+    if (ctx.signal.aborted) return;
+    updateSkill(id, (x) => ({
+      stages: p.stages,
+      plan: {
+        ...x.plan,
+        proposalKey: key,
+        proposals: {
+          ...(x.plan.proposals ?? {}),
+          [key]: {
+            title: x.title,
+            stages: p.stages,
+            approach: x.plan.approach,
+            duration: x.plan.duration,
+          },
+        },
+      },
+    }));
+    notifyAway(id, `Lernpfad für „${s.title}“ vervollständigt!`);
   });
 }
 

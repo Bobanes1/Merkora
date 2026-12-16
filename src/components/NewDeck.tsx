@@ -66,17 +66,32 @@ export function NewDeckModal({
       return;
     }
     if (start === 'text') {
-      if (!name.trim()) return;
+      if (!name.trim()) {
+        setError('Fehlt noch: Bitte gib zuerst einen Namen für das Deck ein.');
+        nameRef.current?.focus();
+        return;
+      }
       setTextStep(true);
       return;
     }
     if (start === 'empty') {
-      if (!name.trim()) return;
+      if (!name.trim()) {
+        setError('Fehlt noch: Bitte gib zuerst einen Namen für das Deck ein.');
+        nameRef.current?.focus();
+        return;
+      }
       const d = addDeck(ensureCourse().id, name.trim(), folderId ? { folderId } : {});
       go(d.id);
       return;
     }
-    if (!file) return;
+    if (!file) {
+      setError(
+        start === 'anki'
+          ? 'Fehlt noch: Bitte wähle zuerst eine Anki-Datei (.apkg) aus.'
+          : 'Fehlt noch: Bitte wähle zuerst eine geteilte Merkora-Datei aus.',
+      );
+      return;
+    }
     if (start === 'share') {
       try {
         const pack = parseShare(await file.text());
@@ -149,7 +164,13 @@ export function NewDeckModal({
           <button type="button" className="btn ghost" onClick={onClose} disabled={!!busy}>
             Abbrechen
           </button>
-          <button type="button" className="btn primary" onClick={submit} disabled={!can || !!busy}>
+          <button
+            type="button"
+            className={`btn primary${!can ? ' is-soft-disabled' : ''}`}
+            aria-disabled={!can || !!busy}
+            onClick={() => void submit()}
+            disabled={!!busy}
+          >
             {busy || (start === 'anki' || start === 'share' ? 'Importieren' : start === 'ai' || start === 'text' ? 'Weiter' : 'Erstellen')}
           </button>
         </>
@@ -163,7 +184,10 @@ export function NewDeckModal({
             role="radio"
             aria-checked={start === o.id}
             className={`start-option ${start === o.id ? 'on' : ''}`}
-            onClick={() => setStart(o.id)}
+            onClick={() => {
+              setStart(o.id);
+              setError('');
+            }}
           >
             {o.icon}
             <b>{o.title}</b>
@@ -220,8 +244,11 @@ export function NewDeckModal({
             ref={nameRef}
             className="input"
             value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && can && void submit()}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (error) setError('');
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && void submit()}
           />
         </>
       )}
@@ -230,13 +257,28 @@ export function NewDeckModal({
           <label className="field-label" htmlFor="share-file">
             Datei von Freunden
           </label>
-          <input id="share-file" type="file" accept={`${SHARE_EXT},.json`} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <input
+            id="share-file"
+            type="file"
+            accept={`${SHARE_EXT},.json`}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null);
+              if (error) setError('');
+            }}
+          />
           <p className="muted small">Das Deck kommt in „{course?.name ?? 'Erster Kurs'}“. Ist eine Probeprüfung dabei, kannst du sie gleich schreiben und mit deinen Freunden vergleichen.</p>
         </div>
       )}
       {start === 'anki' && (
         <>
-          <AnkiDropzone file={file} onFile={setFile} inputRef={fileRef} />
+          <AnkiDropzone
+            file={file}
+            onFile={(f) => {
+              setFile(f);
+              if (error) setError('');
+            }}
+            inputRef={fileRef}
+          />
           <p className="muted small">Enthält der Stapel mehrere Anki-Decks, wird jedes ein eigenes Deck in „{course?.name ?? 'Erster Kurs'}“.</p>
         </>
       )}

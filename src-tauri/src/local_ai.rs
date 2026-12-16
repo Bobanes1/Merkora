@@ -28,6 +28,8 @@ pub struct LocalAiHardware {
     pub ram_gb: u32,
     pub cpu_cores: u32,
     pub gpu_backend: String,
+    pub gpu_name: Option<String>,
+    pub vram_mb: Option<u32>,
 }
 
 #[derive(Serialize, Clone)]
@@ -41,6 +43,8 @@ pub struct LocalAiStatus {
     pub hardware: LocalAiHardware,
     pub catalog: Vec<LocalAiModelInfo>,
     pub disk_used_mb: u32,
+    pub downloading_model_id: Option<String>,
+    pub download_progress: Option<LocalAiProgress>,
 }
 
 #[derive(Serialize, Clone)]
@@ -146,7 +150,7 @@ const LEGACY_MODELS: &[(&str, &str, u32, u32)] = &[
     ("qwen3.5-27b-q4", "Qwen 3.5 · 27B (Bestand)", 15965, 24),
 ];
 
-const ENGINE_GEN: &str = "qwen38-gemma4-v2";
+const ENGINE_GEN: &str = "qwen38-gemma4-v3";
 
 #[derive(Serialize, Deserialize, Clone)]
 struct CustomModelEntry {
@@ -209,13 +213,82 @@ pub fn server_bin() -> Option<PathBuf> {
 }
 
 #[cfg(desktop)]
+fn find_file_in_dir(dir: &Path, target_lower: &str, depth: u32) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                if name.to_ascii_lowercase() == target_lower {
+                    return true;
+                }
+            }
+        } else if p.is_dir() && depth < 3 && find_file_in_dir(&p, target_lower, depth + 1) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(desktop)]
 fn engine_ready() -> bool {
     if server_bin().is_none() {
         return false;
     }
-    std::fs::read_to_string(engine_dir().join(".engine-gen"))
+    let gen_ok = std::fs::read_to_string(engine_dir().join(".engine-gen"))
         .map(|s| s.trim() == ENGINE_GEN)
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if !gen_ok {
+        return false;
+    }
+    #[cfg(windows)]
+    if detect_gpu_backend() == "vulkan" && !find_file_in_dir(&engine_dir(), "ggml-vulkan.dll", 0) {
+        return false;
+    }
+    true
+}
+
+/// Strips Windows `\\?\` verbatim prefixes so subprocesses & tools handle imported paths cleanly.
+pub fn normalize_model_path(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+fn verify_gguf_header(path: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).map_err(|e| format!("Datei konnte nicht geöffnet werden: {e}"))?;
+    let mut magic = [0u8; 4];
+    if f.read_exact(&mut magic).is_err() || &magic != b"GGUF" {
+        return Err(
+            "Diese Datei ist keine gültige GGUF-Modelldatei (ggf. wurde statt der .gguf-Datei eine Webseite heruntergeladen)."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// Converts a HuggingFace `/blob/` link to `/resolve/` and checks that URL targets a valid `.gguf` download.
+pub fn normalize_hf_gguf_url(raw: &str) -> Result<String, String> {
+    let mut clean = raw.trim().to_string();
+    if !clean.starts_with("https://") && !clean.starts_with("http://") {
+        return Err("Bitte eine gültige https://-Adresse zur .gguf-Datei eingeben.".into());
+    }
+    if clean.contains("://huggingface.co/") && clean.contains("/blob/") {
+        clean = clean.replacen("/blob/", "/resolve/", 1);
+    }
+    let path_part = clean.split(['?', '#']).next().unwrap_or(&clean).to_ascii_lowercase();
+    if !path_part.ends_with(".gguf") {
+        return Err("Der Link muss direkt auf eine .gguf-Datei enden (z. B. https://huggingface.co/.../model.gguf).".into());
+    }
+    Ok(clean)
 }
 
 fn detect_ram_gb() -> u32 {
@@ -307,14 +380,184 @@ fn detect_gpu_backend() -> String {
     "cpu".into()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GpuDevice {
+    pub id: String,
+    pub name: String,
+    pub vram_mb: u32,
+    pub discrete: bool,
+}
+
+fn is_integrated_or_cpu_name(lower: &str) -> bool {
+    lower.contains("llvmpipe")
+        || lower.contains("microsoft basic")
+        || lower.contains("swiftshader")
+        || lower.contains("software")
+        || lower.contains("iris")
+        || lower.contains("uhd graphics")
+        || lower.contains("hd graphics")
+        || (lower.contains("intel") && !lower.contains("arc"))
+        || lower.contains("radeon(tm) graphics")
+        || lower.contains("vega")
+}
+
+fn is_discrete_gpu_name(lower: &str) -> bool {
+    if is_integrated_or_cpu_name(lower) {
+        return false;
+    }
+    lower.contains("nvidia")
+        || lower.contains("geforce")
+        || lower.contains("rtx")
+        || lower.contains("gtx")
+        || lower.contains("quadro")
+        || lower.contains("tesla")
+        || lower.contains("radeon rx")
+        || lower.contains("radeon pro")
+        || lower.contains("arc a")
+        || lower.contains("arc b")
+        || lower.contains("apple m")
+}
+
+fn extract_vram_mb(text: &str) -> u32 {
+    let lower = text.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    for (idx, _) in lower.match_indices("mib") {
+        if let Some(num) = parse_leading_num_before(bytes, idx) {
+            return num;
+        }
+    }
+    for (idx, _) in lower.match_indices("mb") {
+        if let Some(num) = parse_leading_num_before(bytes, idx) {
+            return num;
+        }
+    }
+    for (idx, _) in lower.match_indices("gib") {
+        if let Some(num) = parse_leading_num_before(bytes, idx) {
+            return num.saturating_mul(1024);
+        }
+    }
+    0
+}
+
+fn parse_leading_num_before(bytes: &[u8], end: usize) -> Option<u32> {
+    let mut i = end;
+    while i > 0 && bytes[i - 1].is_ascii_whitespace() {
+        i -= 1;
+    }
+    let num_end = i;
+    while i > 0 && bytes[i - 1].is_ascii_digit() {
+        i -= 1;
+    }
+    if i == num_end {
+        return None;
+    }
+    std::str::from_utf8(&bytes[i..num_end]).ok()?.parse().ok()
+}
+
+/// Parses `llama-server --list-devices` output lines into structured compute devices.
+pub fn parse_llama_devices(output: &str) -> Vec<GpuDevice> {
+    let mut out = Vec::new();
+    for raw_line in output.lines() {
+        let line = raw_line.trim();
+        let Some((id_part, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let id = id_part.trim();
+        let id_low = id.to_ascii_lowercase();
+        if !(id_low.starts_with("vulkan") || id_low.starts_with("cuda") || id_low.starts_with("metal") || id_low.starts_with("rocm")) {
+            continue;
+        }
+        let name = rest.split('(').next().unwrap_or(rest).trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let vram_mb = extract_vram_mb(rest);
+        let lower_name = name.to_ascii_lowercase();
+        let discrete = if is_discrete_gpu_name(&lower_name) {
+            true
+        } else if is_integrated_or_cpu_name(&lower_name) {
+            false
+        } else {
+            vram_mb >= 2048
+        };
+        out.push(GpuDevice {
+            id: id.to_string(),
+            name,
+            vram_mb,
+            discrete,
+        });
+    }
+    out
+}
+
+/// Picks discrete GPU first (over integrated Intel/AMD), then highest VRAM.
+pub fn pick_best_gpu_device(devices: &[GpuDevice]) -> Option<GpuDevice> {
+    devices
+        .iter()
+        .max_by_key(|d| (d.discrete as u8, d.vram_mb))
+        .cloned()
+}
+
+#[cfg(desktop)]
+static GPU_DEVICE_CACHE: once_cell::sync::Lazy<std::sync::Mutex<Option<Option<GpuDevice>>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+
+#[cfg(desktop)]
+fn invalidate_gpu_cache() {
+    if let Ok(mut g) = GPU_DEVICE_CACHE.lock() {
+        *g = None;
+    }
+}
+
+#[cfg(desktop)]
+fn detect_best_gpu_device() -> Option<GpuDevice> {
+    if let Ok(g) = GPU_DEVICE_CACHE.lock() {
+        if let Some(cached) = &*g {
+            return cached.clone();
+        }
+    }
+    let bin = server_bin()?;
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.arg("--list-devices")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd.output().ok()?;
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let best = pick_best_gpu_device(&parse_llama_devices(&combined));
+    if let Ok(mut g) = GPU_DEVICE_CACHE.lock() {
+        *g = Some(best.clone());
+    }
+    best
+}
+
 pub fn detect_hardware() -> LocalAiHardware {
     let cpu_cores = std::thread::available_parallelism()
         .map(|n| n.get() as u32)
         .unwrap_or(4);
+    let gpu_backend = detect_gpu_backend();
+    #[cfg(desktop)]
+    let (gpu_name, vram_mb) = match detect_best_gpu_device() {
+        Some(d) => (Some(d.name), (d.vram_mb > 0).then_some(d.vram_mb)),
+        None => (None, None),
+    };
+    #[cfg(mobile)]
+    let (gpu_name, vram_mb) = (None, None);
     LocalAiHardware {
         ram_gb: detect_ram_gb(),
         cpu_cores,
-        gpu_backend: detect_gpu_backend(),
+        gpu_backend,
+        gpu_name,
+        vram_mb,
     }
 }
 
@@ -329,7 +572,7 @@ fn model_file_path(id: &str) -> Option<PathBuf> {
     load_custom_models()
         .into_iter()
         .find(|c| c.id == id)
-        .map(|c| PathBuf::from(c.path))
+        .map(|c| normalize_model_path(Path::new(&c.path)))
         .filter(|p| p.is_file())
 }
 
@@ -366,6 +609,20 @@ static DAEMON: once_cell::sync::Lazy<std::sync::Mutex<Option<DaemonState>>> =
 
 static DOWNLOAD_CANCEL: AtomicBool = AtomicBool::new(false);
 static DOWNLOAD_DISCARD: AtomicBool = AtomicBool::new(false);
+static ACTIVE_DOWNLOAD: once_cell::sync::Lazy<std::sync::Mutex<Option<LocalAiProgress>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+
+#[cfg(desktop)]
+struct ActiveDownloadGuard;
+
+#[cfg(desktop)]
+impl Drop for ActiveDownloadGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = ACTIVE_DOWNLOAD.lock() {
+            *guard = None;
+        }
+    }
+}
 
 #[cfg(desktop)]
 async fn sleep_ms(ms: u64) {
@@ -472,6 +729,8 @@ pub fn status() -> LocalAiStatus {
     #[cfg(mobile)]
     let (running, active_model_id, active_backend) = (false, None, None);
 
+    let active_dl = ACTIVE_DOWNLOAD.lock().ok().and_then(|g| g.clone());
+
     LocalAiStatus {
         supported,
         engine_installed: server_bin().is_some(),
@@ -481,6 +740,8 @@ pub fn status() -> LocalAiStatus {
         hardware,
         catalog,
         disk_used_mb: dir_size_mb(&root_dir()) as u32,
+        downloading_model_id: active_dl.as_ref().map(|p| p.model_id.clone()),
+        download_progress: active_dl,
     }
 }
 
@@ -756,6 +1017,7 @@ async fn ensure_engine(model_id: &str, on_progress: &impl Fn(LocalAiProgress)) -
         let _ = std::fs::remove_dir_all(&dest);
         std::fs::rename(&fresh, &dest).map_err(|e| e.to_string())?;
         let _ = std::fs::write(dest.join(".engine-gen"), ENGINE_GEN);
+        invalidate_gpu_cache();
         Ok(())
     })
     .await
@@ -805,6 +1067,22 @@ pub async fn install_model(model_id: &str, on_progress: impl Fn(LocalAiProgress)
 
     DOWNLOAD_DISCARD.store(false, Ordering::SeqCst);
     DOWNLOAD_CANCEL.store(false, Ordering::SeqCst);
+    if let Ok(mut guard) = ACTIVE_DOWNLOAD.lock() {
+        *guard = Some(LocalAiProgress {
+            model_id: model.id.into(),
+            stage: "starting".into(),
+            progress: 0.0,
+            mb_done: 0,
+            mb_total: model.size_mb,
+        });
+    }
+    let _dl_guard = ActiveDownloadGuard;
+    let report = |p: LocalAiProgress| {
+        if let Ok(mut guard) = ACTIVE_DOWNLOAD.lock() {
+            *guard = Some(p.clone());
+        }
+        on_progress(p);
+    };
 
     let mdir = models_dir();
     let part = mdir.join(format!("{}.gguf.part", model.id));
@@ -812,7 +1090,7 @@ pub async fn install_model(model_id: &str, on_progress: impl Fn(LocalAiProgress)
 
     let need_engine = !engine_ready();
     if need_engine {
-        ensure_engine(model_id, &on_progress)
+        ensure_engine(model_id, &report)
             .await
             .map_err(|e| handle_download_err(e, &part))?;
     }
@@ -824,7 +1102,7 @@ pub async fn install_model(model_id: &str, on_progress: impl Fn(LocalAiProgress)
 
     if !final_path.is_file() {
         download_with_cancel(model.url, &part, true, approx_bytes, |got, tot| {
-            on_bytes_progress(model.id, "model", got, tot.max(approx_bytes), base_p, span_p, &on_progress);
+            on_bytes_progress(model.id, "model", got, tot.max(approx_bytes), base_p, span_p, &report);
         })
         .await
         .map_err(|e| handle_download_err(e, &part))?;
@@ -837,7 +1115,7 @@ pub async fn install_model(model_id: &str, on_progress: impl Fn(LocalAiProgress)
         std::fs::rename(&part, &final_path).map_err(|e| format!("Konnte Modell nicht abschließen: {e}"))?;
     }
 
-    on_progress(LocalAiProgress {
+    report(LocalAiProgress {
         model_id: model.id.into(),
         stage: "done".into(),
         progress: 1.0,
@@ -845,6 +1123,116 @@ pub async fn install_model(model_id: &str, on_progress: impl Fn(LocalAiProgress)
         mb_total: model.size_mb,
     });
 
+    drop(_dl_guard);
+    Ok(status())
+}
+
+#[cfg(desktop)]
+pub async fn install_custom_url(
+    raw_url: &str,
+    custom_label: Option<&str>,
+    on_progress: impl Fn(LocalAiProgress),
+) -> Result<LocalAiStatus, String> {
+    let url = normalize_hf_gguf_url(raw_url)?;
+    let url_path = url.split(['?', '#']).next().unwrap_or(&url);
+    let file_name = url_path
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("custom-model.gguf")
+        .to_string();
+    let stem = custom_label
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| file_name.trim_end_matches(".gguf").trim_end_matches(".GGUF").to_string());
+
+    let id = format!(
+        "custom-{}",
+        uuid::Uuid::new_v4().simple().to_string().chars().take(8).collect::<String>()
+    );
+    let mdir = models_dir();
+    let safe_slug: String = stem
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' })
+        .collect();
+    let final_path = normalize_model_path(&mdir.join(format!("{safe_slug}.gguf")));
+    let part = mdir.join(format!("{safe_slug}.gguf.part"));
+
+    DOWNLOAD_DISCARD.store(false, Ordering::SeqCst);
+    DOWNLOAD_CANCEL.store(false, Ordering::SeqCst);
+    if let Ok(mut guard) = ACTIVE_DOWNLOAD.lock() {
+        *guard = Some(LocalAiProgress {
+            model_id: id.clone(),
+            stage: "starting".into(),
+            progress: 0.0,
+            mb_done: 0,
+            mb_total: 0,
+        });
+    }
+    let _dl_guard = ActiveDownloadGuard;
+    let report = |p: LocalAiProgress| {
+        if let Ok(mut guard) = ACTIVE_DOWNLOAD.lock() {
+            *guard = Some(p.clone());
+        }
+        on_progress(p);
+    };
+
+    let need_engine = !engine_ready();
+    if need_engine {
+        ensure_engine(&id, &report)
+            .await
+            .map_err(|e| handle_download_err(e, &part))?;
+    }
+
+    let base_p = if need_engine { 0.25 } else { 0.0 };
+    let span_p = 1.0 - base_p;
+    std::fs::create_dir_all(&mdir).map_err(|e| e.to_string())?;
+
+    if !final_path.is_file() {
+        download_with_cancel(&url, &part, true, 0, |got, tot| {
+            on_bytes_progress(&id, "model", got, tot.max(got), base_p, span_p, &report);
+        })
+        .await
+        .map_err(|e| handle_download_err(e, &part))?;
+
+        if DOWNLOAD_DISCARD.swap(false, Ordering::SeqCst) {
+            let _ = std::fs::remove_file(&part);
+            return Err("Download komplett abgebrochen und Teildatei entfernt.".into());
+        }
+
+        if let Err(e) = verify_gguf_header(&part) {
+            let _ = std::fs::remove_file(&part);
+            return Err(e);
+        }
+        std::fs::rename(&part, &final_path).map_err(|e| format!("Konnte Modell nicht abschließen: {e}"))?;
+    }
+
+    let size_mb = final_path
+        .metadata()
+        .map(|m| (m.len() / (1024 * 1024)) as u32)
+        .unwrap_or(0);
+    let final_str = final_path.to_string_lossy().into_owned();
+    let mut list = load_custom_models();
+    if !list.iter().any(|x| x.path == final_str) {
+        list.push(CustomModelEntry {
+            id: id.clone(),
+            label: stem,
+            path: final_str,
+            size_mb,
+        });
+        save_custom_models(&list)?;
+    }
+
+    report(LocalAiProgress {
+        model_id: id,
+        stage: "done".into(),
+        progress: 1.0,
+        mb_done: size_mb,
+        mb_total: size_mb,
+    });
+
+    drop(_dl_guard);
     Ok(status())
 }
 
@@ -858,7 +1246,8 @@ pub fn import_custom_gguf(raw_path: &str) -> Result<LocalAiStatus, String> {
     if ext != "gguf" {
         return Err("Bitte wähle eine gültige .gguf-Modelldatei aus.".into());
     }
-    let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    verify_gguf_header(path)?;
+    let canon = normalize_model_path(&std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
     let canon_str = canon.to_string_lossy().into_owned();
     let size_mb = path
         .metadata()
@@ -871,7 +1260,7 @@ pub fn import_custom_gguf(raw_path: &str) -> Result<LocalAiStatus, String> {
         .to_string();
 
     let mut list = load_custom_models();
-    if !list.iter().any(|x| x.path == canon_str) {
+    if !list.iter().any(|x| normalize_model_path(Path::new(&x.path)) == canon) {
         let id = format!("custom-{}", uuid::Uuid::new_v4().simple().to_string().chars().take(8).collect::<String>());
         list.push(CustomModelEntry {
             id,
@@ -946,7 +1335,18 @@ fn ctx_candidates(ram_gb: u32) -> Vec<u32> {
 }
 
 #[cfg(desktop)]
-fn spawn_llama_process(bin: &Path, model_path: &Path, port: u16, token: &str, use_gpu: bool, ctx_size: u32) -> Result<std::process::Child, String> {
+struct SpawnOpts<'a> {
+    ngl: u32,
+    ctx_size: u32,
+    device_id: Option<&'a str>,
+    flash_kv: bool,
+    use_jinja: bool,
+    disable_thinking_kw: bool,
+    log_path: &'a Path,
+}
+
+#[cfg(desktop)]
+fn spawn_llama_process(bin: &Path, model_path: &Path, port: u16, token: &str, opts: &SpawnOpts<'_>) -> Result<std::process::Child, String> {
     let mut cmd = std::process::Command::new(bin);
     cmd.arg("--model")
         .arg(model_path)
@@ -957,14 +1357,27 @@ fn spawn_llama_process(bin: &Path, model_path: &Path, port: u16, token: &str, us
         .arg("--api-key")
         .arg(token)
         .arg("--ctx-size")
-        .arg(ctx_size.to_string())
-        .arg("--jinja")
-        .arg("--chat-template-kwargs")
-        .arg("{\"enable_thinking\":false}")
+        .arg(opts.ctx_size.to_string())
         .arg("-ngl")
-        .arg(if use_gpu { "99" } else { "0" })
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+        .arg(opts.ngl.to_string());
+
+    if let Some(dev) = opts.device_id {
+        cmd.arg("--device").arg(dev);
+    }
+    if opts.use_jinja {
+        cmd.arg("--jinja");
+        if opts.disable_thinking_kw {
+            cmd.arg("--chat-template-kwargs").arg("{\"enable_thinking\":false}");
+        }
+    }
+    if opts.flash_kv {
+        cmd.arg("-fa").arg("on").arg("-ctk").arg("q8_0").arg("-ctv").arg("q8_0");
+    }
+
+    let stderr_cfg = std::fs::File::create(opts.log_path)
+        .map(std::process::Stdio::from)
+        .unwrap_or_else(|_| std::process::Stdio::null());
+    cmd.stdout(std::process::Stdio::null()).stderr(stderr_cfg);
 
     #[cfg(windows)]
     {
@@ -974,6 +1387,16 @@ fn spawn_llama_process(bin: &Path, model_path: &Path, port: u16, token: &str, us
     }
 
     cmd.spawn().map_err(|e| format!("Konnte llama-server nicht starten: {e}"))
+}
+
+#[cfg(desktop)]
+fn tail_server_error(log_path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(log_path).ok()?;
+    text.lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(|l| l.chars().take(180).collect())
 }
 
 #[cfg(desktop)]
@@ -1014,32 +1437,113 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
     // Stop any previous daemon before loading another model
     stop_server();
 
-    let bin = server_bin().ok_or_else(|| "Die lokale KI-Engine fehlt. Lade ein Modell neu herunter.".to_string())?;
+    // Ensure an up-to-date Vulkan/Metal/CPU engine exists (critical for externally imported Gemma 4 / newer GGUFs!)
+    if !engine_ready() {
+        ensure_engine(&model_id, &|_| {}).await?;
+    }
+
+    let bin = server_bin().ok_or_else(|| "Die lokale KI-Engine fehlt. Bitte Engine unter Einstellungen › KI laden.".to_string())?;
     let model_path = model_file_path(&model_id)
         .ok_or_else(|| format!("Modelldatei für „{model_id}“ wurde nicht gefunden."))?;
 
     let hw = detect_hardware();
+    let best_gpu = detect_best_gpu_device();
     let ctxs = ctx_candidates(hw.ram_gb);
-    let mut attempts: Vec<(&str, bool, u32)> = Vec::new();
+    let model_hint = format!(
+        "{} {}",
+        model_id.to_ascii_lowercase(),
+        model_path.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase()
+    );
+    let is_qwen = model_hint.contains("qwen");
+
+    struct Attempt {
+        label: String,
+        ngl: u32,
+        ctx_size: u32,
+        device_id: Option<String>,
+        flash_kv: bool,
+        use_jinja: bool,
+    }
+
+    let mut attempts: Vec<Attempt> = Vec::new();
     if hw.gpu_backend != "cpu" {
-        for &c in &ctxs {
-            attempts.push((hw.gpu_backend.as_str(), true, c));
+        let gpu_label = best_gpu
+            .as_ref()
+            .map(|d| d.name.clone())
+            .unwrap_or_else(|| hw.gpu_backend.to_ascii_uppercase());
+        let dev_id = best_gpu.as_ref().map(|d| d.id.clone());
+
+        // Tier 1: full GPU offload with Flash Attention + 8-bit KV cache
+        for &c in ctxs.iter().filter(|&&c| c <= 16384) {
+            attempts.push(Attempt {
+                label: format!("GPU · {gpu_label}"),
+                ngl: 99,
+                ctx_size: c,
+                device_id: dev_id.clone(),
+                flash_kv: true,
+                use_jinja: true,
+            });
+        }
+        // Tier 2: partial GPU offload (36 / 20 layers) so models larger than VRAM still run on GPU + RAM
+        for ngl in [36, 20] {
+            attempts.push(Attempt {
+                label: format!("GPU ({ngl} Layer) · {gpu_label}"),
+                ngl,
+                ctx_size: 8192,
+                device_id: dev_id.clone(),
+                flash_kv: true,
+                use_jinja: true,
+            });
+        }
+        // Tier 3: compatibility mode on GPU (without flash/KV quant/jinja for exotic external GGUFs)
+        for ngl in [99, 24] {
+            attempts.push(Attempt {
+                label: format!("GPU ({ngl} Layer, Kompat.) · {gpu_label}"),
+                ngl,
+                ctx_size: 8192,
+                device_id: dev_id.clone(),
+                flash_kv: false,
+                use_jinja: false,
+            });
         }
     }
-    for &c in &ctxs {
-        attempts.push(("cpu", false, c));
+    // Final CPU fallbacks
+    for (c, jinja) in [(16384, true), (8192, true), (8192, false)] {
+        attempts.push(Attempt {
+            label: "CPU".into(),
+            ngl: 0,
+            ctx_size: c,
+            device_id: None,
+            flash_kv: false,
+            use_jinja: jinja,
+        });
     }
 
+    let log_path = root_dir().join("last-server.log");
     let mut last_err = String::new();
 
-    for &(backend_name, use_gpu, ctx_size) in &attempts {
+    for att in &attempts {
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .map_err(|e| e.to_string())?
             .local_addr()
             .map_err(|e| e.to_string())?
             .port();
         let token = uuid::Uuid::new_v4().to_string();
-        let mut child = spawn_llama_process(&bin, &model_path, port, &token, use_gpu, ctx_size)?;
+        let mut child = spawn_llama_process(
+            &bin,
+            &model_path,
+            port,
+            &token,
+            &SpawnOpts {
+                ngl: att.ngl,
+                ctx_size: att.ctx_size,
+                device_id: att.device_id.as_deref(),
+                flash_kv: att.flash_kv,
+                use_jinja: att.use_jinja,
+                disable_thinking_kw: is_qwen,
+                log_path: &log_path,
+            },
+        )?;
 
         let health_url = format!("http://127.0.0.1:{port}/health");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
@@ -1047,7 +1551,10 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
 
         while std::time::Instant::now() < deadline {
             if let Ok(Some(ex)) = child.try_wait() {
-                last_err = format!("Server beendete sich mit Code {ex} ({backend_name})");
+                let tail = tail_server_error(&log_path)
+                    .map(|t| format!(" — {t}"))
+                    .unwrap_or_default();
+                last_err = format!("Server beendete sich ({}, Code {ex}){tail}", att.label);
                 break;
             }
             if let Ok(res) = HTTP_CLIENT.get(&health_url).send().await {
@@ -1067,12 +1574,11 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
                     port,
                     token: token.clone(),
                     model_id: model_id.clone(),
-                    backend: backend_name.to_string(),
-                    ctx_size,
+                    backend: att.label.clone(),
+                    ctx_size: att.ctx_size,
                     last_used: std::time::Instant::now(),
                 });
             }
-            // Spawn idle watchdog (10 min auto-sleep to free RAM)
             let watch_port = port;
             tauri::async_runtime::spawn(async move {
                 loop {
@@ -1097,8 +1603,8 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
                 base_url: format!("http://127.0.0.1:{port}/v1"),
                 token,
                 model_id,
-                backend: backend_name.to_string(),
-                ctx_size,
+                backend: att.label.clone(),
+                ctx_size: att.ctx_size,
             });
         }
 
@@ -1187,5 +1693,34 @@ mod tests {
         assert_eq!(ctx_candidates(16), vec![32768, 24576, 16384, 8192]);
         assert_eq!(ctx_candidates(12), vec![24576, 16384, 8192]);
         assert_eq!(ctx_candidates(8), vec![16384, 8192]);
+    }
+
+    #[test]
+    fn strips_windows_verbatim_prefix_and_normalizes_hf_blob_urls() {
+        assert_eq!(
+            normalize_model_path(Path::new(r"\\?\C:\Users\Jan\gemma-4.gguf")),
+            PathBuf::from(r"C:\Users\Jan\gemma-4.gguf")
+        );
+        assert_eq!(
+            normalize_hf_gguf_url("https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/blob/main/gemma-4-12b-it-Q4_K_M.gguf")
+                .unwrap(),
+            "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/main/gemma-4-12b-it-Q4_K_M.gguf"
+        );
+        assert!(normalize_hf_gguf_url("https://huggingface.co/unsloth/gemma-4").is_err());
+    }
+
+    #[test]
+    fn picks_dedicated_gpu_over_integrated_even_when_listed_second() {
+        let sample = "\
+Available devices:
+  Vulkan0: Intel(R) Iris(R) Xe Graphics (12288 MiB, 11000 MiB free)
+  Vulkan1: NVIDIA GeForce RTX 4060 Laptop GPU (8188 MiB, 7600 MiB free)
+";
+        let devs = parse_llama_devices(sample);
+        assert_eq!(devs.len(), 2);
+        let best = pick_best_gpu_device(&devs).expect("should pick GPU");
+        assert_eq!(best.id, "Vulkan1");
+        assert_eq!(best.vram_mb, 8188);
+        assert!(best.discrete);
     }
 }

@@ -1,7 +1,8 @@
 import { TOOL_CATALOG, TOOL_GROUPS, TOOL_SUB_SHORTCUTS } from './toolsCatalog';
+import { quickLinkSubtitle, type QuickLinkKind } from './quickLinks';
 
 /**
- * Global search (Strg+K): courses, decks, skills, homework, exams, to-dos, all tools, files and cards in one list.
+ * Global search (Strg+K): courses, decks, skills, homework, exams, to-dos, quicklinks, tools, files and cards in one list.
  * Pure – tested in scripts/test-srs.mts.
  */
 type SCourse = { id: string; name: string; workspaceId: string };
@@ -17,6 +18,7 @@ type SExam = { id: string; title: string; date: string; note?: string };
 type STodo = { id: string; text: string; due?: string; doneAt?: number };
 type SHw = { id: string; title: string; notes?: string; courseId?: string; dueDate?: string; status: string };
 type SNote = { id: string; courseId: string; title: string; body?: string; cues?: string; summary?: string; tags?: string[] };
+type SQuickLink = { id: string; kind?: QuickLinkKind; title: string; url: string; courseId?: string };
 
 export type SearchToolItem = { id: string; title: string; sub: string; keywords: string; route: string };
 
@@ -54,6 +56,7 @@ export const SEARCHABLE_TOOLS: SearchToolItem[] = [
 export type SearchHit =
   | { kind: 'course'; id: string; title: string; sub: string }
   | { kind: 'deck'; id: string; title: string; sub: string }
+  | { kind: 'link'; id: string; linkKind?: QuickLinkKind; title: string; sub: string; url: string }
   | { kind: 'homework'; id: string; title: string; sub: string; courseId?: string }
   | { kind: 'note'; id: string; courseId: string; title: string; sub: string; snippet: string; term: string }
   | { kind: 'skill'; id: string; title: string; sub: string }
@@ -91,7 +94,7 @@ export function snippetAround(text: string, word: string, size = 70): string {
  * and cards (front, back, tags, hint – a match in the question ranks first).
  */
 export function searchAll(
-  data: { courses: SCourse[]; decks: SDeck[]; skills?: SSkill[]; exams?: SExam[]; todos?: STodo[]; homework?: SHw[]; courseNotes?: SNote[] },
+  data: { courses: SCourse[]; decks: SDeck[]; skills?: SSkill[]; exams?: SExam[]; todos?: STodo[]; homework?: SHw[]; courseNotes?: SNote[]; quickLinks?: SQuickLink[] },
   query: string,
   max: { cards: number; other: number } = { cards: 20, other: 6 },
 ): SearchHit[] {
@@ -111,6 +114,21 @@ export function searchAll(
     .filter((d) => all(d.name))
     .slice(0, max.other)
     .map((d) => ({ kind: 'deck', id: d.id, title: d.name, sub: `${courseName.get(d.courseId) ?? ''} · ${d.cards.length} Karten` }));
+  const links: SearchHit[] = (data.quickLinks ?? [])
+    .filter((ql) => all(`${ql.title} ${ql.url} ${courseName.get(ql.courseId ?? '') ?? ''}`))
+    .slice(0, max.other)
+    .map((ql) => {
+      const subLabel = quickLinkSubtitle(ql);
+      const cName = ql.courseId ? courseName.get(ql.courseId) : undefined;
+      return {
+        kind: 'link',
+        id: ql.id,
+        ...(ql.kind === 'app' ? { linkKind: 'app' as const } : {}),
+        title: ql.title,
+        sub: cName ? `${subLabel} · ${cName}` : subLabel,
+        url: ql.url,
+      };
+    });
   const homework: SearchHit[] = (data.homework ?? [])
     .filter((h) => h.status !== 'done' && all(`${h.title} ${h.notes ?? ''} ${courseName.get(h.courseId ?? '') ?? ''}`))
     .slice(0, max.other)
@@ -174,5 +192,5 @@ export function searchAll(
       cards.push({ hit: { kind: 'card', id: c.id, deckId: d.id, title: f, sub: d.name, snippet: snippetAround(snippetSrc, term), term }, rank, i: i++ });
     }
   cards.sort((a, b) => a.rank - b.rank || a.i - b.i);
-  return [...courses, ...decks, ...notes, ...homework, ...skills, ...exams, ...todos, ...tools, ...settingsHits, ...files, ...cards.slice(0, max.cards).map((x) => x.hit)];
+  return [...courses, ...decks, ...links, ...notes, ...homework, ...skills, ...exams, ...todos, ...tools, ...settingsHits, ...files, ...cards.slice(0, max.cards).map((x) => x.hit)];
 }

@@ -313,7 +313,70 @@ export function placementNote(set: PracticeSet, tasks: { label: string }[]): str
 }
 
 // ---------- step 3: proposal ----------
-const PROPOSAL_FORMAT = `Format: {"title":"…","approach":"So meisterst du den Skill: 3–5 Sätze zum Vorgehen ab deinem Einstiegsniveau und was man am Ende jeder Stufe kann","duration":"z. B. ca. 6–8 Stunden insgesamt","stages":[{"name":"Name der Niveaustufe","goal":"was man danach kann","lessons":[{"title":"…","goal":"Lernziel in einem Satz","known":false}]}]}`;
+export type ProposalBounds = {
+  minStages: number;
+  targetStageCount: number;
+  minLessonsPerStage: number;
+  minTotalLessons: number;
+  stageLabels: string[];
+};
+
+/**
+ * Expected breadth of a skill proposal based on `levels`, `startLevel`, and `targetLevel`.
+ * Used both to instruct the AI clearly and to detect truncated/under-generated local-AI plans. Pure – tested.
+ */
+export function expectedProposalBounds(
+  skill: Pick<Skill, 'levels' | 'startLevel' | 'targetLevel' | 'mini'>,
+): ProposalBounds {
+  if (skill.mini) {
+    return {
+      minStages: 1,
+      targetStageCount: 1,
+      minLessonsPerStage: 2,
+      minTotalLessons: 2,
+      stageLabels: ['Mini-Skill'],
+    };
+  }
+  const levels = skill.levels ?? [];
+  const start = effectiveStartLevel(skill);
+  const maxIdx = Math.max(0, levels.length - 1);
+  const target = Math.max(start, Math.min(maxIdx, skill.targetLevel ?? maxIdx));
+  const spanLevels = levels.slice(start, target + 1).map((x) => x.trim()).filter(Boolean);
+  let stageLabels: string[];
+  if (spanLevels.length >= 3) {
+    stageLabels = spanLevels.slice(0, 6);
+  } else if (spanLevels.length === 2) {
+    stageLabels = [spanLevels[0], `${spanLevels[0]} → ${spanLevels[1]} (Vertiefung)`, spanLevels[1]];
+  } else if (spanLevels.length === 1) {
+    stageLabels =
+      start > 0
+        ? [
+            `${spanLevels[0]}: Kernmodelle & Theorie`,
+            `${spanLevels[0]}: Grenzfälle & Fallstricke`,
+            `${spanLevels[0]}: Komplexe Praxis & Transfer`,
+          ]
+        : [
+            `${spanLevels[0]}: Grundlagen`,
+            `${spanLevels[0]}: Anwendung`,
+            `${spanLevels[0]}: Vertiefung`,
+          ];
+  } else {
+    stageLabels = ['Stufe 1: Grundlagen', 'Stufe 2: Anwendung', 'Stufe 3: Vertiefung'];
+  }
+  const targetStageCount = Math.min(6, Math.max(3, stageLabels.length));
+  const minStages = targetStageCount;
+  const minLessonsPerStage = 3;
+  return {
+    minStages,
+    targetStageCount,
+    minLessonsPerStage,
+    minTotalLessons: minStages * minLessonsPerStage,
+    stageLabels: stageLabels.slice(0, targetStageCount),
+  };
+}
+
+const PROPOSAL_FORMAT = `Format (immer ALLE Stufen mit jeweils mehreren Lektionen vollständig ausgeben!):
+{"title":"…","approach":"So meisterst du den Skill: 3–5 Sätze zum Vorgehen ab deinem Einstiegsniveau und was man am Ende jeder Stufe kann","duration":"z. B. ca. 6–8 Stunden insgesamt","stages":[{"name":"Stufe 1: …","goal":"was man danach kann","lessons":[{"title":"Lektion 1.1 …","goal":"Lernziel in einem Satz","known":false},{"title":"Lektion 1.2 …","goal":"Lernziel in einem Satz","known":false},{"title":"Lektion 1.3 …","goal":"Lernziel in einem Satz","known":false}]},{"name":"Stufe 2: …","goal":"was man danach kann","lessons":[{"title":"Lektion 2.1 …","goal":"Lernziel in einem Satz","known":false},{"title":"Lektion 2.2 …","goal":"Lernziel in einem Satz","known":false},{"title":"Lektion 2.3 …","goal":"Lernziel in einem Satz","known":false}]}]}`;
 
 function levelProgressionRule(skill: Skill): string {
   const levels = skill.levels ?? [];
@@ -321,30 +384,34 @@ function levelProgressionRule(skill: Skill): string {
   const target = Math.max(start, Math.min(Math.max(0, levels.length - 1), skill.targetLevel ?? 0));
   const startName = levels[start] ?? levels[0] ?? 'Einstieg';
   const targetName = levels[target] ?? levels[levels.length - 1] ?? startName;
+  const bounds = expectedProposalBounds(skill);
+  const stageList = bounds.stageLabels.map((l, i) => `${i + 1}. ${l}`).join(' | ');
+  const strictRule = `PFLICHT-UMFANG (sehr wichtig): Erstelle zwingend ALLE ${bounds.targetStageCount} Stufen (${stageList}) mit jeweils 3–5 konkreten Lektionen (mindestens ${bounds.minTotalLessons} Lektionen insgesamt). Brich NIEMALS nach Stufe 1 ab und liefere KEINE Stufe mit nur 1–2 Lektionen!`;
   if (start <= 0) {
-    return `NIVEAU-AUFBAU: Erstelle 3–5 aufeinander aufbauende Stufen (je 3–6 Lektionen) vom Einstieg („${startName}“) bis zum Ziel („${targetName}“). Setze alle Lektionen auf "known": false.`;
+    return `NIVEAU-AUFBAU: Erstelle ${bounds.targetStageCount} aufeinander aufbauende Stufen (je 3–5 Lektionen) vom Einstieg („${startName}“) bis zum Ziel („${targetName}“). Setze alle Lektionen auf "known": false.\n${strictRule}`;
   }
   const skipped = levels.slice(0, start).join(', ');
   const sameLevelNote =
     start === target
       ? `Da Einstieg und Ziel beide auf „${startName}“ liegen, baust du 3 vollwertige Vertiefungsstufen genau auf diesem Niveau auf: 1. Tiefere Theorie & Kernmodelle, 2. Grenzfälle, Ausnahmen & Fallstricke, 3. Komplexe Praxis, Transfer & Synthese.`
-      : `Führe in 3–4 vollwertigen, substanziellen Stufen (je 3–5 Lektionen) systematisch vom Einstieg „${startName}“ bis zum Ziel „${targetName}“.`;
+      : `Führe in ${bounds.targetStageCount} vollwertigen, substanziellen Stufen (je 3–5 Lektionen) systematisch vom Einstieg „${startName}“ bis zum Ziel „${targetName}“.`;
   return `EINSTIEG AUF HÖHEREM NIVEAU (wichtig – KEINE Anfänger-Stufen streichen oder als "known": true markieren!):
 - Die vorherigen Stufen (${skipped}) werden bereits sicher beherrscht und bekommen KEINE eigenen Anfänger-Stufen und KEINE Grundlageneinführung!
 - Starte den gesamten Lernpfad sofort auf dem Niveau „${startName}“ mit anspruchsvoller Theorie, komplexeren Modellen, Spezialfällen und praxisnahen Transferthemen.
 - ${sameLevelNote}
+- ${strictRule}
 - Jede Lektion bekommt "known": false (keine durchgestrichenen Platzhalter-Lektionen).`;
 }
 
 export function proposalPrompt(skill: Skill): Prompt {
   return {
-    system: `Du planst einen Lernpfad, mit dem man einen Skill durch eigenes Tun meistert (learning by doing: jede Lektion besteht vor allem aus Aufgaben, die man selbst löst). ${LANG_RULE}
+    system: `Du planst einen ausführlichen, vollständigen Lernpfad, mit dem man einen Skill durch eigenes Tun meistert (learning by doing: jede Lektion besteht vor allem aus Aufgaben, die man selbst löst). ${LANG_RULE}
 Ohne Material nutzt du dein Fachwissen – fachlich korrekt und passend zum Einstiegs- und Bildungsniveau.
 ${levelProgressionRule(skill)}
 ${PROPOSAL_FORMAT}
 ${JSON_ONLY}`,
     user: context(skill),
-    maxTokens: 4000,
+    maxTokens: 6000,
     json: true,
   };
 }
@@ -357,8 +424,133 @@ ${levelProgressionRule(skill)}
 ${PROPOSAL_FORMAT}
 ${JSON_ONLY}`,
     user: `${context(skill)}\n\nBISHERIGER LERNPFAD:\n${JSON.stringify({ stages: skill.stages.map((st) => ({ name: st.name, goal: st.goal, lessons: st.lessons.map((l) => ({ title: l.title, goal: l.goal, known: !!l.known })) })) })}\n\nWUNSCH DER PERSON: ${request}`,
-    maxTokens: 4000,
+    maxTokens: 6000,
     json: true,
+  };
+}
+
+export type ProposalGaps = {
+  incomplete: boolean;
+  missingStageCount: number;
+  thinStageIndices: number[];
+  totalLessons: number;
+  bounds: ProposalBounds;
+};
+
+/** Checks whether a generated proposal is missing stages or has under-populated stages (< minLessonsPerStage). Pure – tested. */
+export function proposalGaps(
+  proposal: { stages: Stage[] } | null,
+  skill: Pick<Skill, 'levels' | 'startLevel' | 'targetLevel' | 'mini'>,
+): ProposalGaps {
+  const bounds = expectedProposalBounds(skill);
+  const stages = proposal?.stages ?? [];
+  const missingStageCount = Math.max(0, bounds.minStages - stages.length);
+  const thinStageIndices = stages
+    .map((st, i) => (st.lessons.length < bounds.minLessonsPerStage ? i : -1))
+    .filter((i) => i >= 0);
+  const totalLessons = stages.reduce((n, st) => n + st.lessons.length, 0);
+  const incomplete =
+    !proposal ||
+    !stages.length ||
+    missingStageCount > 0 ||
+    thinStageIndices.length > 0 ||
+    totalLessons < bounds.minTotalLessons;
+  return { incomplete, missingStageCount, thinStageIndices, totalLessons, bounds };
+}
+
+/** Compact prompt targeting ONE stage (either filling a thin stage or adding a missing stage). Pure – tested. */
+export function stageExpansionPrompt(
+  skill: Skill,
+  opts: {
+    stageIndex: number;
+    totalStages: number;
+    stageLabel: string;
+    existingStages: Stage[];
+    existingStage?: Stage;
+    userRequest?: string;
+  },
+): Prompt {
+  const existingTitles = opts.existingStages
+    .flatMap((st) => st.lessons.map((l) => l.title.trim()))
+    .filter(Boolean);
+  const existingStageInfo = opts.existingStage
+    ? `Diese Stufe existiert bereits mit ${opts.existingStage.lessons.length} Lektion(en): ${opts.existingStage.lessons.map((l) => `„${l.title}“`).join(', ')}. Behalte diese Lektionen und ergänze 3–4 weitere sinnvolle, klar getrennte Lektionen genau auf demselben Niveau.`
+    : `Erstelle für diese Stufe 4–5 aufeinander aufbauende, konkrete Lektionen (ohne Dopplungen zu den anderen Stufen).`;
+  const avoidLine = existingTitles.length
+    ? `\nBereits vergebene Lektionstitel (NICHT wiederholen): ${existingTitles.slice(0, 40).join(' | ')}`
+    : '';
+  const compactCtx =
+    (skill.domain === 'law' && skill.jurisdiction ? JURISDICTION_RULE[skill.jurisdiction] + '\n' : '') +
+    (skill.domain === 'language' && skill.targetLang ? `ZIELSPRACHE-CODE: "${skill.targetLang}".\n` : '') +
+    `Skill: ${skill.title || skill.topic}\nFach: ${skill.domain}\nBildungsniveau: ${skill.level || 'unbekannt'}\nAntworten der Person:\n${answersText(skill)}${skill.material ? `\n\nMATERIAL (Auszug):\n${spreadClip(skill.material, 8000)}` : ''}`;
+  return {
+    system: `Du erstellst oder vervollständigst genau EINE Stufe (Stufe ${opts.stageIndex + 1} von ${opts.totalStages}: „${opts.stageLabel}“) eines Lernpfads (learning by doing). ${LANG_RULE}
+${existingStageInfo}${avoidLine}${opts.userRequest ? `\nWUNSCH DER PERSON: ${opts.userRequest}` : ''}
+Format: {"name":"${opts.stageLabel}","goal":"Was man am Ende dieser Stufe sicher kann","lessons":[{"title":"Konkreter Lektionstitel","goal":"Lernziel in einem Satz","known":false},{"title":"…","goal":"…","known":false},{"title":"…","goal":"…","known":false},{"title":"…","goal":"…","known":false}]}
+${JSON_ONLY}`,
+    user: compactCtx,
+    maxTokens: 1800,
+    json: true,
+  };
+}
+
+/** Parses one expanded or newly generated stage, preserving existing lesson sets/flags and avoiding duplicate titles. Pure – tested. */
+export function parseExpandedStage(
+  raw: unknown,
+  fallbackName: string,
+  oldStages: Stage[] = [],
+  existingStage?: Stage,
+): Stage | null {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const stageObj = (
+    Array.isArray(r.stages) && r.stages.length && typeof r.stages[0] === 'object' && r.stages[0]
+      ? r.stages[0]
+      : r
+  ) as Record<string, unknown>;
+
+  const knownMap = new Map<string, Lesson>();
+  for (const st of oldStages) {
+    for (const l of st.lessons) knownMap.set(l.title.toLowerCase(), l);
+  }
+  if (existingStage) {
+    for (const l of existingStage.lessons) knownMap.set(l.title.toLowerCase(), l);
+  }
+
+  const parsedLessons = (Array.isArray(stageObj.lessons) ? stageObj.lessons : [])
+    .map((l) => {
+      const x = (l ?? {}) as Record<string, unknown>;
+      const title = s(x.title, 100);
+      if (!title) return null;
+      const prev = knownMap.get(title.toLowerCase());
+      return {
+        ...(prev ?? { id: newId() }),
+        title,
+        goal: s(x.goal, 300) || prev?.goal || '',
+        ...(x.known === true ? { known: true } : prev?.known ? { known: true } : {}),
+      } as Lesson;
+    })
+    .filter((l): l is Lesson => !!l);
+
+  const merged: Lesson[] = [];
+  const seen = new Set<string>();
+  for (const l of [...(existingStage?.lessons ?? []), ...parsedLessons]) {
+    const key = l.title.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(l);
+    if (merged.length >= 6) break;
+  }
+
+  const name = existingStage?.name || s(stageObj.name, 60) || s(fallbackName, 60);
+  if (!name || !merged.length) return null;
+  const prevStage = existingStage ?? oldStages.find((p) => p.name === name);
+  return {
+    id: prevStage?.id ?? newId(),
+    name,
+    goal: existingStage?.goal || s(stageObj.goal, 300) || prevStage?.goal || '',
+    lessons: merged,
+    ...(prevStage?.test ? { test: prevStage.test } : {}),
+    ...(prevStage?.passed ? { passed: true } : {}),
   };
 }
 

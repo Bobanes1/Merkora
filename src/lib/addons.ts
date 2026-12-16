@@ -52,6 +52,8 @@ export type LocalAiHardware = {
   ramGb: number;
   cpuCores: number;
   gpuBackend: string;
+  gpuName?: string | null;
+  vramMb?: number | null;
 };
 
 export type LocalAiStatus = {
@@ -63,6 +65,8 @@ export type LocalAiStatus = {
   hardware: LocalAiHardware;
   catalog: LocalAiModelInfo[];
   diskUsedMb: number;
+  downloadingModelId?: string | null;
+  downloadProgress?: LocalAiProgress | null;
 };
 
 export type LocalAiProgress = {

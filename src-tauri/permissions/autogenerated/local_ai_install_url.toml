@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-local-ai-install-url"
+description = "Enables the local_ai_install_url command without any pre-configured scope."
+commands.allow = ["local_ai_install_url"]
+
+[[permission]]
+identifier = "deny-local-ai-install-url"
+description = "Denies the local_ai_install_url command without any pre-configured scope."
+commands.deny = ["local_ai_install_url"]

@@ -26,6 +26,7 @@ import {
   IconChevronDown,
   IconClose,
   IconDoc,
+  IconDownload,
   IconFolder,
   IconHeadphones,
   IconHome,
@@ -63,6 +64,7 @@ import { remaining } from '../lib/pomodoroRule';
 import { useAmbient } from '../lib/ambient';
 import { toolWindows, useToolWindows, type ToolWindowId } from '../lib/toolWindows';
 import { canGoBackNow, canGoForwardNow, useNavHistory } from '../lib/navHistory';
+import { refreshLocalAiStatus, useLocalAiStore } from '../lib/localAiStore';
 
 function SidebarQuickTools({ onOpen }: { onOpen: () => void }) {
   const { l } = useT();
@@ -309,6 +311,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
       return !c;
     });
   const { canGoBack, canGoForward } = useNavHistory();
+  const localAi = useLocalAiStore();
+  useEffect(() => {
+    if (inTauri && !isAndroid) void refreshLocalAiStatus();
+  }, []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
@@ -647,29 +653,65 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </button>
           </div>
         </div>
-        <Link
-          to="/settings#ki"
-          title={
-            provider === 'local'
-              ? `${l('Lokale KI aktiv', 'Local AI active', 'IA locale active')} (${model || 'GGUF'})`
-              : connected && ready
-                ? t('nav.aiConnected')
-                : l('Lokal nutzbar – KI optional in den Einstellungen aktivieren', 'Works offline – optionally enable AI in Settings', 'Hors ligne prêt – IA optionnelle')
-          }
-          className={`ai-status ${connected ? 'ok' : ''}`}
-        >
-          <IconKey size={16} />
-          <span>
-            <b>{provider === 'local' ? l('Lokale KI aktiv', 'Local AI active', 'IA locale active') : connected && ready ? t('nav.aiConnected') : t('nav.offlineReady')}</b>
-            <small>
-              {provider === 'local'
-                ? `${l('Lokal', 'Local', 'Local')} · ${model || 'GGUF'}`
-                : connected && ready
-                  ? PROVIDERS[provider].short + (SECOND_MODEL && chatSeparate ? ` · Chat: ${PROVIDERS[chatProvider].short}` : '')
-                  : l('KI optional (Key hinterlegen)', 'AI optional (add key)', 'IA optionnelle (ajouter clé)')}
-            </small>
-          </span>
-        </Link>
+        {(() => {
+          const dlActive = inTauri && !isAndroid && !!localAi.busyId;
+          const dlModel = dlActive
+            ? localAi.status?.catalog.find((m) => m.id === localAi.busyId)?.label ?? localAi.busyId ?? 'GGUF'
+            : '';
+          const dlPct = Math.max(0, Math.min(100, Math.round((localAi.progress?.progress ?? 0) * 100)));
+          const dlStage = localAi.progress?.stage;
+          const dlSub = !dlActive
+            ? ''
+            : dlStage === 'engine'
+              ? `${dlModel} · ${l('Engine laden …', 'Loading engine …', 'Moteur …')}`
+              : dlStage === 'unpack'
+                ? `${dlModel} · ${l('Entpacken …', 'Unpacking …', 'Extraction …')}`
+                : dlStage === 'model' && (localAi.progress?.mbTotal ?? 0) > 0
+                  ? `${dlModel} · ${Math.round(localAi.progress!.mbDone)} / ${Math.round(localAi.progress!.mbTotal)} MB`
+                  : `${dlModel} · ${l('Startet …', 'Starting …', 'Démarrage …')}`;
+          return (
+            <Link
+              to="/settings#ki"
+              title={
+                dlActive
+                  ? `${l('Lokales KI-Modell lädt', 'Downloading local AI model', 'Téléchargement du modèle local')} (${dlPct} %): ${dlSub}`
+                  : provider === 'local'
+                    ? `${l('Lokale KI aktiv', 'Local AI active', 'IA locale active')} (${model || 'GGUF'})`
+                    : connected && ready
+                      ? t('nav.aiConnected')
+                      : l('Lokal nutzbar – KI optional in den Einstellungen aktivieren', 'Works offline – optionally enable AI in Settings', 'Hors ligne prêt – IA optionnelle')
+              }
+              className={`ai-status${dlActive ? ' downloading' : connected ? ' ok' : ''}`}
+            >
+              {dlActive ? <IconDownload size={16} /> : <IconKey size={16} />}
+              <span>
+                <b>
+                  {dlActive
+                    ? l(`KI lädt (${dlPct} %)`, `Downloading AI (${dlPct}%)`, `IA (${dlPct} %)`)
+                    : provider === 'local'
+                      ? l('Lokale KI aktiv', 'Local AI active', 'IA locale active')
+                      : connected && ready
+                        ? t('nav.aiConnected')
+                        : t('nav.offlineReady')}
+                </b>
+                <small>
+                  {dlActive
+                    ? dlSub
+                    : provider === 'local'
+                      ? `${l('Lokal', 'Local', 'Local')} · ${model || 'GGUF'}`
+                      : connected && ready
+                        ? PROVIDERS[provider].short + (SECOND_MODEL && chatSeparate ? ` · Chat: ${PROVIDERS[chatProvider].short}` : '')
+                        : l('KI optional (Key hinterlegen)', 'AI optional (add key)', 'IA optionnelle (ajouter clé)')}
+                </small>
+                {dlActive && (
+                  <i className="ai-dl-bar" aria-hidden="true">
+                    <i style={{ width: `${Math.max(4, dlPct)}%` }} />
+                  </i>
+                )}
+              </span>
+            </Link>
+          );
+        })()}
         <JobsIndicator />
       </nav>
       {open && <div className="sidebar-backdrop" onClick={close} />}

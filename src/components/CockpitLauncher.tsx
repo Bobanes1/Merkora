@@ -11,17 +11,18 @@ import {
   toggleCockpitItem,
   type CockpitItemKind,
 } from '../lib/cockpit';
-import { buildHomeWidgetPatch } from '../lib/homeLayout';
 import { useT } from '../lib/i18n';
 import { LEARNER_DOMAINS } from '../lib/learnerBlueprints';
 import { courseStyleOf } from '../lib/look';
+import { quickLinkSubtitle, type QuickLink } from '../lib/quickLinks';
 import { skillProgress } from '../lib/skills';
-import { dueCards, setSettings, useStore } from '../lib/store';
+import { deleteQuickLink, dueCards, setSettings, useStore } from '../lib/store';
 import { TOOL_CATALOG, toolCopy, type ToolGroupId, type ToolId } from '../lib/toolsCatalog';
-import { undoableAction } from '../lib/undo';
+import { notify } from '../lib/undo';
 import { CoverIconSvg } from './DeckCover';
-import { IconCheck, IconClose, IconGrid, IconPractice, IconSearch, IconSparkle } from './Icons';
+import { IconCheck, IconClose, IconEdit, IconGlobe, IconGrid, IconPlus, IconPopout, IconPractice, IconSearch, IconSparkle, IconTrash } from './Icons';
 import { Modal } from './Modal';
+import { openQuickLink, QuickLinkDialog, QuickLinkIcon } from './QuickLinks';
 import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './StudioLogos';
 import { TOOL_ICONS } from './tools/toolIcons';
 
@@ -32,6 +33,7 @@ type ResolvedTile = {
   meta: string;
   due?: boolean;
   to: string;
+  quickLink?: QuickLink;
   accent: string;
   icon: ReactNode;
   brandIcon?: boolean;
@@ -65,6 +67,7 @@ export function CockpitLauncher() {
   const data = useStore((s) => s.data);
   const { lang, l, t } = useT();
   const [editOpen, setEditOpen] = useState(false);
+  const [linkDialog, setLinkDialog] = useState<null | { link?: QuickLink }>(null);
   const [installedPacks, setInstalledPacks] = useState(() => loadInstalledPackIds());
 
   useEffect(() => subscribePacks(() => setInstalledPacks(loadInstalledPackIds())), []);
@@ -92,6 +95,7 @@ export function CockpitLauncher() {
     [data.skills],
   );
   const validToolIds = useMemo(() => new Set<string>(TOOL_CATALOG.map((t) => t.id)), []);
+  const validLinkIds = useMemo(() => new Set((data.quickLinks ?? []).map((q) => q.id)), [data.quickLinks]);
 
   const defaultItems = useMemo(
     () =>
@@ -115,8 +119,8 @@ export function CockpitLauncher() {
 
   const activeIds = useMemo(() => {
     const raw = data.settings.cockpitItems ?? defaultItems;
-    return pruneCockpitItems(raw, validCourseIds, validSkillIds, validToolIds);
-  }, [data.settings.cockpitItems, defaultItems, validCourseIds, validSkillIds, validToolIds]);
+    return pruneCockpitItems(raw, validCourseIds, validSkillIds, validToolIds, validLinkIds);
+  }, [data.settings.cockpitItems, defaultItems, validCourseIds, validSkillIds, validToolIds, validLinkIds]);
 
   const resolveTile = (rawId: string): ResolvedTile | null => {
     const parsed = parseCockpitId(rawId);
@@ -190,6 +194,23 @@ export function CockpitLauncher() {
       };
     }
 
+    if (parsed.kind === 'link') {
+      const ql = (data.quickLinks ?? []).find((q) => q.id === parsed.key);
+      if (!ql) return null;
+      const crs = ql.courseId ? data.courses.find((c) => c.id === ql.courseId && !c.archived) : undefined;
+      return {
+        id: rawId,
+        kind: 'link',
+        title: ql.title,
+        meta: quickLinkSubtitle(ql),
+        to: ql.url,
+        quickLink: ql,
+        accent: `var(--c${ql.color ?? 1})`,
+        icon: <QuickLinkIcon link={ql} size={20} />,
+        keywords: `${ql.title} ${ql.url} ${crs?.name ?? ''} website app programm link quicklink`,
+      };
+    }
+
     const sk = (data.skills ?? []).find((s) => s.id === parsed.key && s.status === 'active');
     if (!sk) return null;
     const prog = skillProgress(sk);
@@ -224,17 +245,37 @@ export function CockpitLauncher() {
 
         {tiles.length > 0 ? (
           <div className="ck-grid">
-            {tiles.map((item) => (
-              <Link key={item.id} to={item.to} className="ck-tile" style={{ '--ck-c': item.accent } as CSSProperties}>
-                <span className={item.brandIcon ? 'ck-ico brand' : 'ck-ico'} aria-hidden="true">
-                  {item.icon}
-                </span>
-                <span className="ck-tile-body">
-                  <b>{item.title}</b>
-                  <small className={item.due ? 'ck-meta due' : 'ck-meta'}>{item.meta}</small>
-                </span>
-              </Link>
-            ))}
+            {tiles.map((item) =>
+              item.quickLink ? (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="ck-tile ck-tile-link"
+                  style={{ '--ck-c': item.accent } as CSSProperties}
+                  title={item.quickLink.url}
+                  onClick={() => void openQuickLink(item.quickLink!)}
+                >
+                  <span className={item.brandIcon ? 'ck-ico brand' : 'ck-ico'} aria-hidden="true">
+                    {item.icon}
+                  </span>
+                  <span className="ck-tile-body">
+                    <b>{item.title}</b>
+                    <small className="ck-meta">{item.meta}</small>
+                  </span>
+                  <IconPopout size={12} className="ck-ext" />
+                </button>
+              ) : (
+                <Link key={item.id} to={item.to} className="ck-tile" style={{ '--ck-c': item.accent } as CSSProperties}>
+                  <span className={item.brandIcon ? 'ck-ico brand' : 'ck-ico'} aria-hidden="true">
+                    {item.icon}
+                  </span>
+                  <span className="ck-tile-body">
+                    <b>{item.title}</b>
+                    <small className={item.due ? 'ck-meta due' : 'ck-meta'}>{item.meta}</small>
+                  </span>
+                </Link>
+              ),
+            )}
           </div>
         ) : (
           <p className="muted small" style={{ margin: '4px 0 0' }}>
@@ -250,13 +291,16 @@ export function CockpitLauncher() {
           onClose={() => setEditOpen(false)}
           onChange={(next) => setSettings({ cockpitItems: next })}
           onReset={() => setSettings({ cockpitItems: undefined })}
-          onHide={() => {
-            setEditOpen(false);
-            setSettings(buildHomeWidgetPatch(data.settings, 'cockpit', false));
-            undoableAction(l('Schnellstart ausgeblendet', 'Quick Launch hidden', 'Accès rapide masqué'), () =>
-              setSettings(buildHomeWidgetPatch(data.settings, 'cockpit', true)),
-            );
-          }}
+          onNewLink={() => setLinkDialog({})}
+          onEditLink={(link) => setLinkDialog({ link })}
+        />
+      )}
+
+      {linkDialog && (
+        <QuickLinkDialog
+          initial={linkDialog.link}
+          defaultPin={!linkDialog.link}
+          onClose={() => setLinkDialog(null)}
         />
       )}
     </>
@@ -269,14 +313,16 @@ function CockpitCustomizerModal({
   onClose,
   onChange,
   onReset,
-  onHide,
+  onNewLink,
+  onEditLink,
 }: {
   activeIds: string[];
   resolveTile: (id: string) => ResolvedTile | null;
   onClose: () => void;
   onChange: (next: string[]) => void;
   onReset: () => void;
-  onHide: () => void;
+  onNewLink: () => void;
+  onEditLink: (link: QuickLink) => void;
 }) {
   const data = useStore((s) => s.data);
   const { l, t } = useT();
@@ -288,17 +334,24 @@ function CockpitCustomizerModal({
     { id: 'tool', label: 'Tools' },
     { id: 'course', label: l('Fächer', 'Courses', 'Cours') },
     { id: 'skill', label: l('Skills', 'Skills', 'Compétences') },
+    { id: 'link', label: l('Websites', 'Websites', 'Sites web') },
   ];
+
+  const linkById = useMemo(
+    () => new Map((data.quickLinks ?? []).map((q) => [q.id, q])),
+    [data.quickLinks],
+  );
 
   const catalog = useMemo(() => {
     const ids: string[] = [
+      ...(data.quickLinks ?? []).map((q) => `link:${q.id}`),
       ...EXTRA_APPS.map((a) => `app:${a.id}`),
       ...data.courses.filter((c) => !c.archived).map((c) => `course:${c.id}`),
       ...(data.skills ?? []).filter((s) => s.status === 'active').map((s) => `skill:${s.id}`),
       ...TOOL_CATALOG.map((t) => `tool:${t.id}`),
     ];
     return ids.map(resolveTile).filter((t): t is ResolvedTile => !!t);
-  }, [data.courses, data.skills, resolveTile]);
+  }, [data.quickLinks, data.courses, data.skills, resolveTile]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -318,14 +371,9 @@ function CockpitCustomizerModal({
       wide
       onClose={onClose}
       footer={
-        <>
-          <button type="button" className="btn ghost sm" style={{ marginRight: 'auto' }} onClick={onHide}>
-            {l('Schnellstart ausblenden', 'Hide Quick Launch', 'Masquer l’accès rapide')}
-          </button>
-          <button type="button" className="btn primary" onClick={onClose}>
-            {t('act.done')}
-          </button>
-        </>
+        <button type="button" className="btn primary" onClick={onClose}>
+          {t('act.done')}
+        </button>
       }
     >
       <div className="ck-modal">
@@ -425,35 +473,89 @@ function CockpitCustomizerModal({
             </div>
           </div>
 
+          {cat === 'link' && (
+            <div className="ck-sec-head">
+              <span className="muted small">
+                {l('Gespeicherte Websites & Laptop-Apps', 'Saved websites & laptop apps', 'Sites et applications enregistrées')}
+              </span>
+              <button type="button" className="btn outline sm" onClick={onNewLink}>
+                <IconPlus size={13} /> {l('Neuer Quicklink', 'New Quicklink', 'Nouveau lien')}
+              </button>
+            </div>
+          )}
+
           <div className="ck-pick-grid">
             {filtered.map((item) => {
               const on = activeSet.has(item.id);
+              const ql = item.kind === 'link' ? linkById.get(item.id.slice(5)) : undefined;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={on}
-                  className={`ck-pick-card${on ? ' on' : ''}`}
-                  style={{ '--ck-c': item.accent } as CSSProperties}
-                  onClick={() => onChange(toggleCockpitItem(activeIds, item.id))}
-                >
-                  <span className={item.brandIcon ? 'ck-ico sm brand' : 'ck-ico sm'} aria-hidden="true">
-                    {item.icon}
-                  </span>
-                  <span className="ck-tile-body">
-                    <b>{item.title}</b>
-                    <small className="ck-meta">{item.meta}</small>
-                  </span>
-                  <span className="ck-pick-check" aria-hidden="true">
-                    {on && <IconCheck size={14} />}
-                  </span>
-                </button>
+                <div key={item.id} className={`ck-pick-card-wrap${ql ? ' has-acts' : ''}`}>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    className={`ck-pick-card${on ? ' on' : ''}`}
+                    style={{ '--ck-c': item.accent } as CSSProperties}
+                    onClick={() => onChange(toggleCockpitItem(activeIds, item.id))}
+                  >
+                    <span className={item.brandIcon ? 'ck-ico sm brand' : 'ck-ico sm'} aria-hidden="true">
+                      {item.icon}
+                    </span>
+                    <span className="ck-tile-body">
+                      <b>{item.title}</b>
+                      <small className="ck-meta">{item.meta}</small>
+                    </span>
+                    <span className="ck-pick-check" aria-hidden="true">
+                      {on && <IconCheck size={14} />}
+                    </span>
+                  </button>
+                  {ql && (
+                    <div className="ck-pick-actions">
+                      <button
+                        type="button"
+                        className="ck-ord-btn"
+                        title={l('Bearbeiten', 'Edit', 'Modifier')}
+                        aria-label={l(`${ql.title} bearbeiten`, `Edit ${ql.title}`, `Modifier ${ql.title}`)}
+                        onClick={() => onEditLink(ql)}
+                      >
+                        <IconEdit size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="ck-ord-btn del"
+                        title={t('act.delete')}
+                        aria-label={l(`${ql.title} löschen`, `Delete ${ql.title}`, `Supprimer ${ql.title}`)}
+                        onClick={() => {
+                          deleteQuickLink(ql.id);
+                          notify(l('Quicklink gelöscht', 'Quicklink deleted', 'Lien supprimé'));
+                        }}
+                      >
+                        <IconTrash size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
               );
             })}
             {filtered.length === 0 && (
-              <p className="muted small" style={{ margin: '8px 0' }}>
-                {l(`Kein passender Eintrag für „${query}“.`, `No matching item for “${query}”.`, `Aucun élément pour « ${query} ».`)}
-              </p>
+              cat === 'link' && !query.trim() ? (
+                <div className="ql-empty-pick">
+                  <IconGlobe size={18} />
+                  <span>
+                    {l(
+                      'Noch keine Websites hinterlegt – lege z. B. Moodle, ILIAS oder Notion an.',
+                      'No websites saved yet – add Moodle, ILIAS or Notion.',
+                      'Aucun site enregistré – ajoutez Moodle, Notion, etc.',
+                    )}
+                  </span>
+                  <button type="button" className="btn primary sm" onClick={onNewLink}>
+                    <IconPlus size={13} /> {l('Quicklink hinzufügen', 'Add Quicklink', 'Ajouter un lien')}
+                  </button>
+                </div>
+              ) : (
+                <p className="muted small" style={{ margin: '8px 0' }}>
+                  {l(`Kein passender Eintrag für „${query}“.`, `No matching item for “${query}”.`, `Aucun élément pour « ${query} ».`)}
+                </p>
+              )
             )}
           </div>
         </div>

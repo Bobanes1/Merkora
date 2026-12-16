@@ -361,6 +361,36 @@ export const readLocalFile = (folderPath: string, relPath: string) =>
 
 export const openLocalPath = (path: string) => invoke<void>('open_local_path', { path });
 
+export type InstalledApp = { name: string; path: string };
+
+export async function listInstalledApps(): Promise<InstalledApp[]> {
+  if (!inTauri || isAndroid) return [];
+  try {
+    return await invoke<InstalledApp[]>('list_installed_apps');
+  } catch {
+    return [];
+  }
+}
+
+export async function launchLocalApp(target: string): Promise<void> {
+  if (!inTauri || isAndroid) {
+    throw new Error('Laptop-Apps können nur in der Merkora Desktop-App geöffnet werden.');
+  }
+  await invoke<void>('launch_local_app', { target });
+}
+
+export async function pickLocalAppFile(): Promise<string | null> {
+  if (!inTauri || isAndroid) return null;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const r = await open({
+    directory: false,
+    multiple: false,
+    title: 'App oder Verknüpfung wählen',
+    filters: [{ name: 'Programme & Verknüpfungen', extensions: ['exe', 'lnk', 'app', 'bat', 'cmd', 'desktop'] }],
+  });
+  return typeof r === 'string' ? r : null;
+}
+
 // ---------- global quick-capture shortcut (desktop only) ----------
 export async function setGlobalShortcut(shortcut: string | null): Promise<string> {
   if (!inTauri || isAndroid) return '';
@@ -450,6 +480,27 @@ export async function localAiInstall(modelId: string, onProgress?: (p: LocalAiPr
   } finally {
     unlisten?.();
   }
+}
+
+export async function localAiInstallUrl(
+  url: string,
+  label?: string,
+  onProgress?: (p: LocalAiProgress) => void,
+): Promise<LocalAiStatus> {
+  const unlisten = onProgress
+    ? await (await import('@tauri-apps/api/event')).listen<LocalAiProgress>('local-ai-progress', (e) => onProgress(e.payload))
+    : undefined;
+  try {
+    return await invoke<LocalAiStatus>('local_ai_install_url', { url, label: label || null });
+  } finally {
+    unlisten?.();
+  }
+}
+
+export async function onLocalAiProgress(cb: (p: LocalAiProgress) => void): Promise<() => void> {
+  if (!inTauri || isAndroid) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<LocalAiProgress>('local-ai-progress', (e) => cb(e.payload));
 }
 
 export const localAiCancel = (discard = false) =>

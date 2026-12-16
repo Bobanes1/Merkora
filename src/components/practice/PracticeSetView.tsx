@@ -9,10 +9,10 @@ import { CodeEditor } from '../CodeEditor';
 import { Confetti, Mascot } from '../Mascot';
 import { Markdown } from '../Markdown';
 import { JavaSetup } from '../JavaSetup';
-import { IconBulb, IconChat, IconCheck, IconChevron, IconClose, IconHelp, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconStar, IconTarget } from '../Icons';
+import { IconBulb, IconChat, IconCheck, IconChevron, IconClose, IconHelp, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconSpeakerOff, IconStar, IconTarget } from '../Icons';
 import type { LessonTutorFocus } from '../../lib/lessonTutor';
 import { LessonTutorDrawer } from './LessonTutorDrawer';
-import { speak } from '../../lib/speech';
+import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
 import { detectSpeechLang } from '../../lib/speechLang';
 import { useLearnFocus } from '../../lib/learnFocus';
 import { useTrackStudyTime } from '../../lib/studyTime';
@@ -1271,12 +1271,32 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
   const [original, setOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [speaking, setSpeaking] = useState(false);
+  const canSpeak = useCanSpeak();
   const simple = !original && set.simple;
   // guided lessons show the „Grundlagen“ and the short explanation as bites already
   const intro = simple ? set.simple!.intro : hideText ? '' : set.intro;
   const example = simple ? set.simple!.example : set.example;
   const code = !simple ? set.example?.code : undefined;
   const shownFigures = (set.figures ?? []).filter((_, idx) => !skipFigures?.has(idx));
+  useEffect(() => () => stopSpeaking(), []);
+  useEffect(() => {
+    stopSpeaking();
+    setSpeaking(false);
+  }, [set.id, simple]);
+  const toggleSpeak = () => {
+    if (speaking) {
+      stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    if (!intro) return;
+    setSpeaking(true);
+    const parts = [intro, example?.problem, ...(example?.steps ?? []), example?.answer ? `Ergebnis: ${example.answer}` : '']
+      .map((x) => (x ?? '').trim())
+      .filter(Boolean);
+    speak(parts, () => setSpeaking(false), { scope: `exp-${set.id}` });
+  };
   const simplify = async () => {
     setBusy(true);
     setError('');
@@ -1305,9 +1325,30 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
         </details>
       )}
       {intro && (
-        <div className="practice-intro">
-          {simple && <span className="badge ok">einfacher erklärt</span>}
-          <CardContent text={intro} />
+        <div className={`practice-intro${simple ? ' is-simple' : ''}`}>
+          {(simple || (set.simple && host.updateSet) || canSpeak) && (
+            <div className="practice-intro-head">
+              <div className="practice-intro-badges">
+                {simple && <span className="badge ok">Einfacher erklärt</span>}
+              </div>
+              <div className="practice-intro-tools">
+                {set.simple && host.updateSet && (
+                  <button type="button" className="btn ghost sm" onClick={() => setOriginal(!original)}>
+                    {original ? 'Einfacher erklärt' : 'Original zeigen'}
+                  </button>
+                )}
+                {canSpeak && (
+                  <button type="button" className={'btn sm ' + (speaking ? 'primary' : 'ghost')} onClick={toggleSpeak}>
+                    {speaking ? <IconSpeakerOff size={14} /> : <IconSpeaker size={14} />}{' '}
+                    {speaking ? 'Stopp' : 'Anhören'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="md">
+            <Markdown text={intro} />
+          </div>
         </div>
       )}
       {shownFigures.length ? (
@@ -1322,17 +1363,17 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
       {set.tables?.length ? <TablesView tables={set.tables} lang={set.targetLang} /> : null}
       {set.program && <ProgramView program={set.program} />}
       {example && <WorkedExample example={example} code={code} set={simple ? undefined : set} host={host} />}
-      {host.updateSet && (
+      {host.updateSet && (!set.simple || !intro || error) && (
         <div className="row-gap">
-          {set.simple ? (
-            <button type="button" className="btn ghost sm" onClick={() => setOriginal(!original)}>
-              {original ? 'Einfache Erklärung zeigen' : 'Original zeigen'}
-            </button>
-          ) : (
+          {!set.simple ? (
             <button type="button" className="btn outline sm" onClick={() => void simplify()} disabled={busy}>
               <IconSparkle size={14} /> {busy ? 'Pip erklärt es einfacher …' : 'Einfacher erklären'}
             </button>
-          )}
+          ) : !intro ? (
+            <button type="button" className="btn ghost sm" onClick={() => setOriginal(!original)}>
+              {original ? 'Einfacher erklärt' : 'Original zeigen'}
+            </button>
+          ) : null}
           {error && <span className="form-error small">{error}</span>}
         </div>
       )}
