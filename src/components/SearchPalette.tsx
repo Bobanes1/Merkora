@@ -7,10 +7,11 @@ import { getRecentItems, pruneRecentItems } from '../lib/recentActivity';
 import { PALETTES } from '../lib/theme';
 import { pomodoro, usePomodoro } from '../lib/pomodoro';
 import { searchAll, type SearchHit } from '../lib/search';
-import { deckUrl, dueCards, setSettings, useData, type Deck, type DeckFile } from '../lib/store';
+import { deckUrl, dueCards, getState, setSettings, useData, type Deck, type DeckFile } from '../lib/store';
 import { getToolMeta, isToolId, toolCopy } from '../lib/toolsCatalog';
 import { toolWindows } from '../lib/toolWindows';
 import { notify } from '../lib/undo';
+import { download } from '../lib/util';
 import { FileViewer } from './FileViewer';
 import {
   IconCalendar,
@@ -18,6 +19,7 @@ import {
   IconChart,
   IconChecklist,
   IconDoc,
+  IconDownload,
   IconFolder,
   IconHelp,
   IconHome,
@@ -42,9 +44,11 @@ const KIND_COLOR: Record<SearchHit['kind'], string> = {
   course: 'nav-c5',
   deck: 'nav-c2',
   homework: 'nav-c4',
+  note: 'nav-c5',
   skill: 'nav-c3',
   exam: 'nav-c1',
   todo: 'nav-c5',
+  setting: 'nav-c6',
   tool: 'nav-c6',
   file: 'nav-c4',
   card: 'nav-c2',
@@ -105,9 +109,11 @@ export function SearchPalette({
     course: l('Fächer / Module', 'Courses / Modules', 'Cours / Modules'),
     deck: l('Decks', 'Decks', 'Paquets'),
     homework: l('Hausaufgaben', 'Homework', 'Devoirs'),
+    note: l('Kurs-Notizen', 'Course notes', 'Notes de cours'),
     skill: l('Skills', 'Skills', 'Compétences'),
     exam: l('Prüfungen', 'Exams', 'Examens'),
     todo: l('To-dos', 'To-dos', 'Tâches'),
+    setting: l('Einstellungen', 'Settings', 'Paramètres'),
     tool: l('Werkzeuge', 'Tools', 'Outils'),
     file: l('Dateien', 'Files', 'Fichiers'),
     card: l('Karten', 'Cards', 'Cartes'),
@@ -260,6 +266,19 @@ export function SearchPalette({
         color: 'nav-c4',
         icon: <IconHelp size={16} />,
         run: () => navigate('/settings#shortcuts'),
+      },
+      {
+        id: 'act-backup-dl',
+        group: gQuick,
+        title: l('Backup jetzt herunterladen (.json)', 'Download backup now (.json)', 'Télécharger la sauvegarde (.json)'),
+        sub: l('Vollständige lokale Datensicherung speichern', 'Save a complete local JSON backup', 'Sauvegarder toutes les données'),
+        keywords: 'backup sicherung export json download daten',
+        color: 'nav-c5',
+        icon: <IconDownload size={16} />,
+        run: () => {
+          download(`merkora-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(getState().data, null, 2));
+          notify(l('Sicherung heruntergeladen.', 'Backup downloaded.', 'Sauvegarde téléchargée.'));
+        },
       },
       {
         id: 'act-home',
@@ -456,6 +475,13 @@ export function SearchPalette({
       const w = c ? data.workspaces.find((x) => x.id === c.workspaceId) : undefined;
       if (c && w) navigate(`/library/${w.slug}/${c.slug}?tab=homework&doc=${encodeURIComponent(h.id)}`);
       else navigate(`/homework?doc=${encodeURIComponent(h.id)}`);
+    } else if (h.kind === 'note') {
+      const c = data.courses.find((x) => x.id === h.courseId);
+      const w = c ? data.workspaces.find((x) => x.id === c.workspaceId) : undefined;
+      if (c && w) navigate(`/library/${w.slug}/${c.slug}?tab=notes`);
+      else navigate('/library');
+    } else if (h.kind === 'setting') {
+      navigate(h.route);
     } else if (h.kind === 'skill') {
       navigate(`/skills/${h.id}`);
     } else if (h.kind === 'exam') {
@@ -491,6 +517,8 @@ export function SearchPalette({
       case 'homework':
       case 'file':
         return <IconDoc size={16} />;
+      case 'setting':
+        return <IconSettings size={16} />;
       default:
         return <IconNote size={16} />;
     }
@@ -555,8 +583,8 @@ export function SearchPalette({
               </b>
               <small className="muted">
                 {hitSub}
-                {h.kind === 'card' && h.snippet ? ' · ' : ''}
-                {h.kind === 'card' && <Mark text={h.snippet} term={h.term} />}
+                {(h.kind === 'card' || h.kind === 'note') && h.snippet ? ' · ' : ''}
+                {(h.kind === 'card' || h.kind === 'note') && <Mark text={h.snippet} term={h.term} />}
               </small>
             </span>
           </button>

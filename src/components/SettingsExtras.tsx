@@ -35,6 +35,8 @@ import {
   type TtsVoiceInfo,
 } from '../lib/desktop';
 import { flush, replaceAll, setDailyGoal, setSettings, useStore } from '../lib/store';
+import { mediaDeleteMany, mediaGet, mediaKeys } from '../lib/db';
+import { loadHomeworkDocs } from '../lib/homework';
 import { useT } from '../lib/i18n';
 import { createSnapshot, listSnapshots, restoreSnapshot, type SnapshotMeta } from '../lib/snapshots';
 import { IconCheck, IconDownload, IconSpeaker, IconTrash } from './Icons';
@@ -888,6 +890,162 @@ export function SnapshotsPanel() {
           }
         />
       )}
+    </div>
+  );
+}
+
+/** Displays local media usage breakdown, last-saved status, and safely cleans unreferenced media blobs. */
+export function StorageHealthPanel() {
+  const { locale, l } = useT();
+  const data = useStore((s) => s.data);
+  const savedAt = useStore((s) => s.savedAt);
+  const [busy, setBusy] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [report, setReport] = useState<{
+    totalFiles: number;
+    totalBytes: number;
+    images: number;
+    pdfs: number;
+    audio: number;
+    other: number;
+    orphanIds: string[];
+  } | null>(null);
+
+  const scan = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const keys = (await mediaKeys()).map(String);
+      const referenced = new Set<string>();
+      const addMediaRefs = (text?: string) => {
+        if (!text) return;
+        for (const m of text.matchAll(/media:([a-zA-Z0-9_-]+)/g)) referenced.add(m[1]);
+      };
+      for (const d of data.decks) {
+        if (d.cover && typeof d.cover === 'object' && 'id' in d.cover && typeof (d.cover as { id?: unknown }).id === 'string') {
+          referenced.add((d.cover as { id: string }).id);
+        }
+        for (const f of d.files ?? []) if (f.id) referenced.add(f.id);
+        for (const c of d.cards) {
+          addMediaRefs(c.front);
+          addMediaRefs(c.back);
+          addMediaRefs(c.hint);
+        }
+      }
+      for (const c of data.courses) {
+        for (const m of c.materials ?? []) if (m.id) referenced.add(m.id);
+      }
+      for (const sk of data.skills ?? []) {
+        for (const f of sk.files ?? []) if (f.id) referenced.add(f.id);
+      }
+      for (const noteText of Object.values(data.courseNotes ?? {})) {
+        if (typeof noteText === 'string') addMediaRefs(noteText);
+      }
+      const hwDocs = await loadHomeworkDocs();
+      for (const h of hwDocs) if (h.mediaId) referenced.add(h.mediaId);
+
+      let totalBytes = 0;
+      let images = 0;
+      let pdfs = 0;
+      let audio = 0;
+      let other = 0;
+      const orphanIds: string[] = [];
+      for (const id of keys) {
+        const rec = await mediaGet(id);
+        const size = rec?.blob?.size ?? 0;
+        const type = (rec?.type ?? '').toLowerCase();
+        totalBytes += size;
+        if (type.startsWith('image/')) images++;
+        else if (type === 'application/pdf' || rec?.name?.toLowerCase().endsWith('.pdf')) pdfs++;
+        else if (type.startsWith('audio/')) audio++;
+        else other++;
+        if (!referenced.has(id)) orphanIds.push(id);
+      }
+      setReport({ totalFiles: keys.length, totalBytes, images, pdfs, audio, other, orphanIds });
+    } catch {
+      setMsg(l('Speicher-Analyse fehlgeschlagen.', 'Storage scan failed.', 'Échec de l’analyse.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    void scan();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fmtBytes = (b: number) =>
+    b >= 1024 * 1024 ? `${(b / (1024 * 1024)).toFixed(1)} MB` : b >= 1024 ? `${Math.round(b / 1024)} KB` : `${b} B`;
+
+  const cleanOrphans = async () => {
+    if (!report?.orphanIds.length || cleaning) return;
+    setCleaning(true);
+    try {
+      await mediaDeleteMany(report.orphanIds);
+      setMsg(
+        l(
+          `${report.orphanIds.length} verwaiste Mediendateien entfernt.`,
+          `${report.orphanIds.length} orphaned media files removed.`,
+          `${report.orphanIds.length} fichiers orphelins supprimés.`,
+        ),
+      );
+      await scan();
+    } finally {
+      setCleaning(false);
+    }
+  };
+
+  return (
+    <div className="storage-health">
+      <div className="panel-head">
+        <div>
+          <h2>{l('Speicher- & Backup-Gesundheit', 'Storage & Backup Health', 'État du stockage & sauvegardes')}</h2>
+          <p className="muted small">
+            {savedAt
+              ? l(
+                  `Zuletzt lokal gesichert: ${new Date(savedAt).toLocaleString(locale)}`,
+                  `Last saved locally: ${new Date(savedAt).toLocaleString(locale)}`,
+                  `Dernier enregistrement : ${new Date(savedAt).toLocaleString(locale)}`,
+                )
+              : l('Lokaler Speicher aktiv.', 'Local storage active.', 'Stockage local actif.')}
+          </p>
+        </div>
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void scan()}>
+          {busy ? l('Prüfe …', 'Scanning …', 'Analyse …') : l('Neu prüfen', 'Rescan', 'Actualiser')}
+        </button>
+      </div>
+      {report && (
+        <div className="storage-health-grid">
+          <div className="storage-stat">
+            <small className="muted">{l('Mediendateien', 'Media files', 'Fichiers médias')}</small>
+            <b>{report.totalFiles}</b>
+            <span className="muted small">{fmtBytes(report.totalBytes)}</span>
+          </div>
+          <div className="storage-stat">
+            <small className="muted">{l('Aufteilung', 'Breakdown', 'Répartition')}</small>
+            <b>{report.images} {l('Bilder', 'Images', 'Images')}</b>
+            <span className="muted small">{report.pdfs} PDF · {report.audio} Audio</span>
+          </div>
+          <div className="storage-stat">
+            <small className="muted">{l('Verwaiste Dateien', 'Orphaned files', 'Fichiers orphelins')}</small>
+            <b>{report.orphanIds.length}</b>
+            <span className="muted small">
+              {report.orphanIds.length === 0
+                ? l('Alles sauber verknüpft', 'All cleanly linked', 'Tout est propre')
+                : l('Nicht mehr in Karten/PDFs verlinkt', 'No longer linked', 'Non utilisés')}
+            </span>
+          </div>
+        </div>
+      )}
+      {report && report.orphanIds.length > 0 && (
+        <div className="row-gap" style={{ marginTop: 10 }}>
+          <button type="button" className="btn outline sm" disabled={cleaning} onClick={() => void cleanOrphans()}>
+            <IconTrash size={14} /> {l(`Verwaiste Medien bereinigen (${report.orphanIds.length})`, `Clean up orphaned media (${report.orphanIds.length})`, `Nettoyer (${report.orphanIds.length})`)}
+          </button>
+        </div>
+      )}
+      {msg && <p className="small muted" style={{ marginTop: 8 }}>{msg}</p>}
     </div>
   );
 }

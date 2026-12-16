@@ -16,7 +16,7 @@ import {
   summarizeSkillsStats,
 } from '../lib/holisticStats';
 import { DAY, dayKey, download, startOfDay } from '../lib/util';
-import { studyMinutesForDay } from '../lib/studyTime';
+import { estimateReviewMinutesForDay, studyMinutesForDay } from '../lib/studyTime';
 import { WeekReview } from '../components/WeekReview';
 import { analyzeChronotype } from '../lib/chronotype';
 import { useCountUp } from '../lib/useCountUp';
@@ -43,13 +43,15 @@ const fmtMinutes = (m: number) =>
     : m < 60
       ? `${Math.round(m)} Min.`
       : `${Math.floor(m / 60)} Std. ${Math.round(m % 60)} Min.`;
-const fmtDay = (t: number) => new Date(t).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
+const fmtDay = (t: number, locale = 'de-DE') => new Date(t).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
 
 export default function Stats() {
   const data = useData();
   const { locale, t, l } = useT();
   const [showArchived, setShowArchived] = useState(false);
   const [hmFilter, setHmFilter] = useState<'all' | 'cards' | 'skills'>('all');
+  const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(7);
+  const [selectedHmDay, setSelectedHmDay] = useState<number | null>(null);
   // /stats#aquarium (from the start page or a „new inhabitant“ message) jumps to the aquarium
   useEffect(() => {
     if (window.location.hash === '#aquarium') window.setTimeout(() => document.getElementById('aquarium')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
@@ -112,12 +114,31 @@ export default function Stats() {
   const maxF = Math.max(1, ...forecast.map((f) => f.n));
   const total30 = forecast.reduce((a, f) => a + f.n, 0);
 
-  // ---- study time (Pomodoro + learning), last 7 days
-  const week = Array.from({ length: 7 }, (_, i) => {
-    const d = today - (6 - i) * DAY;
-    return { day: d, min: studyMinutesForDay(data, dayKey(d)) };
-  });
-  const maxW = Math.max(1, ...week.map((w) => w.min));
+  // ---- study time (Pomodoro + learning), configurable 7 / 30 / 90 days
+  const rangeSeries = useMemo(
+    () =>
+      Array.from({ length: rangeDays }, (_, i) => {
+        const d = today - (rangeDays - 1 - i) * DAY;
+        const dk = dayKey(d);
+        const dayRev = data.reviews.filter((r) => dayKey(r.at) === dk);
+        const min = studyMinutesForDay(data, dk);
+        const cardsMin = Math.min(min, estimateReviewMinutesForDay(dayRev));
+        return { day: d, dk, min, cardsMin };
+      }),
+    [data, today, rangeDays],
+  );
+  const maxW = Math.max(1, ...rangeSeries.map((w) => w.min));
+  const totalRangeMin = useMemo(() => rangeSeries.reduce((a, w) => a + w.min, 0), [rangeSeries]);
+  const splitStats = useMemo(() => {
+    const cardsMin = rangeSeries.reduce((a, w) => a + w.cardsMin, 0);
+    const skillCount = skillTasksInWindow(data.skills ?? [], today - (rangeDays - 1) * DAY);
+    const skillsEstMin = Math.min(Math.max(0, totalRangeMin - cardsMin), skillCount * 1.2);
+    const focusOtherMin = Math.max(0, totalRangeMin - cardsMin - skillsEstMin);
+    const sum = Math.max(1, cardsMin + skillsEstMin + focusOtherMin);
+    return { cardsMin, skillsEstMin, focusOtherMin, sum };
+  }, [rangeSeries, totalRangeMin, data.skills, today, rangeDays]);
+  const maturityTotal = Math.max(1, cards.length);
+  const buildingCount = counts.learning + counts.familiar;
   const animStreak = useCountUp(curStreak, 380);
   const animUnits30 = useCountUp(units30, 440);
   const animMastered = useCountUp(counts.mastered, 440);
@@ -255,8 +276,8 @@ export default function Stats() {
         </div>
         <div className="stat-tile">
           <small>{l('Lernzeit', 'Study Time', 'Temps d’étude')}</small>
-          <b>{fmtMinutes(week.reduce((a, w) => a + w.min, 0))}</b>
-          <span>{l('in den letzten 7 Tagen', 'in the last 7 days', 'ces 7 derniers jours')}</span>
+          <b>{fmtMinutes(totalRangeMin)}</b>
+          <span>{l(`in den letzten ${rangeDays} Tagen`, `in the last ${rangeDays} days`, `ces ${rangeDays} derniers jours`)}</span>
         </div>
         <div className="stat-tile">
           <small>{l('Gemeistert', 'Mastered', 'Maîtrisées')}</small>
@@ -395,12 +416,16 @@ export default function Stats() {
               const k = dayKey(d);
               const entry = holisticMap.get(k);
               const n = hmCount(d);
+              const isSel = selectedHmDay === d;
               return (
-                <span
+                <button
+                  type="button"
                   key={d}
-                  className={`hm l${level(n)}`}
+                  className={`hm l${level(n)}${isSel ? ' sel' : ''}`}
                   style={{ '--hm-delay': `${Math.min(52, Math.floor(idx / 7)) * 6}ms` } as React.CSSProperties}
-                  tabIndex={-1}
+                  aria-label={`${fmtDay(d, locale)}: ${n} ${l('Einheiten', 'units', 'unités')}`}
+                  aria-pressed={isSel}
+                  onClick={() => setSelectedHmDay((cur) => (cur === d ? null : d))}
                   onMouseEnter={(e) =>
                     tip.show(
                       e,
@@ -408,7 +433,7 @@ export default function Stats() {
                         <b>{n} {l('Einheiten', 'units', 'unités')}</b> ({entry?.cards ?? 0} {l('Karten', 'cards', 'cartes')} · {entry?.skillTasks ?? 0} {l('Skill-Aufgaben', 'skill tasks', 'exercices')})
                         {entry?.xp ? ` · ${entry.xp} XP` : ''}
                         <br />
-                        {fmtDay(d)}
+                        {fmtDay(d, locale)}
                       </>,
                     )
                   }
@@ -425,7 +450,49 @@ export default function Stats() {
           ))}
           <small>{l('mehr', 'more', 'plus')}</small>
         </div>
+        {selectedHmDay !== null && (() => {
+          const dk = dayKey(selectedHmDay);
+          const entry = holisticMap.get(dk);
+          const min = studyMinutesForDay(data, dk);
+          return (
+            <div className="hm-day-detail">
+              <div className="hm-day-detail-copy">
+                <b>{fmtDay(selectedHmDay, locale)}</b>
+                <span>
+                  {entry?.cards ?? 0} {l('Karten', 'cards', 'cartes')} · {entry?.skillTasks ?? 0} {l('Skill-Aufgaben', 'skill tasks', 'exercices')} · {fmtMinutes(min)}
+                  {entry?.xp ? ` · ${entry.xp} XP` : ''}
+                </span>
+              </div>
+              <button type="button" className="icon-btn xs" aria-label={l('Schließen', 'Close', 'Fermer')} onClick={() => setSelectedHmDay(null)}>
+                ×
+              </button>
+            </div>
+          );
+        })()}
       </section>
+
+      {cards.length > 0 && (
+        <section className="panel stats-maturity-panel">
+          <div className="panel-head">
+            <div>
+              <h2>{l('Gedächtnis-Reifegrad (FSRS)', 'Memory Maturity (FSRS)', 'Maturité mémorielle')}</h2>
+              <small className="muted">
+                {cards.length} {l('aktive Karten im Überblick', 'active cards overview', 'cartes actives')}
+              </small>
+            </div>
+            <div className="rating-legend">
+              <span><i className="rd-dot m-new" /> {l('Neu', 'New', 'Nouvelles')}: {counts.new}</span>
+              <span><i className="rd-dot m-build" /> {l('Im Aufbau', 'Learning', 'En cours')}: {buildingCount}</span>
+              <span><i className="rd-dot m-solid" /> {l('Sicher (≥ 21 T.)', 'Mature (≥ 21d)', 'Acquises (≥ 21 j)')}: {counts.mastered}</span>
+            </div>
+          </div>
+          <div className="rating-bar stats-maturity-bar" aria-label={l('Verteilung des Karten-Reifegrads', 'Card maturity distribution', 'Répartition')}>
+            {counts.new > 0 && <i className="m-new" style={{ width: `${(counts.new / maturityTotal) * 100}%` }} />}
+            {buildingCount > 0 && <i className="m-build" style={{ width: `${(buildingCount / maturityTotal) * 100}%` }} />}
+            {counts.mastered > 0 && <i className="m-solid" style={{ width: `${(counts.mastered / maturityTotal) * 100}%` }} />}
+          </div>
+        </section>
+      )}
 
       {data.reviews.length > 0 && (
         <section className="panel">
@@ -495,27 +562,63 @@ export default function Stats() {
       <SkillWeek />
 
       <section className="panel">
-        <div className="panel-head">
-          <h2>{l('Lernzeit pro Tag', 'Daily Study Time', 'Temps d’étude quotidien')}</h2>
-          <small className="muted">{l('automatisch beim Lernen & mit Pomodoro gemessen', 'tracked automatically during study & Pomodoro', 'mesuré automatiquement')}</small>
+        <div className="panel-head" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <div>
+            <h2>{l('Lernzeit pro Tag', 'Daily Study Time', 'Temps d’étude quotidien')}</h2>
+            <small className="muted">
+              {fmtMinutes(totalRangeMin)} · {l('automatisch beim Lernen & mit Pomodoro gemessen', 'tracked automatically during study & Pomodoro', 'mesuré automatiquement')}
+            </small>
+          </div>
+          <div className="seg compact" role="radiogroup" aria-label={l('Zeitraum wählen', 'Select timeframe', 'Période')}>
+            {([7, 30, 90] as const).map((d) => (
+              <button key={d} type="button" role="radio" aria-checked={rangeDays === d} className={rangeDays === d ? 'on' : ''} onClick={() => setRangeDays(d)}>
+                {d} {l('T.', 'd', 'j')}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="forecast week" role="img" aria-label={l('Lernminuten der letzten 7 Tage', 'Study minutes last 7 days', 'Minutes d’étude (7 j)')}>
-          {week.map((w, idx) => (
+        <div className={`forecast ${rangeDays === 7 ? 'week' : ''}`} role="img" aria-label={l(`Lernminuten der letzten ${rangeDays} Tage`, `Study minutes last ${rangeDays} days`, `Minutes d’étude (${rangeDays} j)`)}>
+          {rangeSeries.map((w, idx) => (
             <div
               key={w.day}
               className="fc-col"
-              onMouseEnter={(e) => tip.show(e, <><b>{fmtMinutes(w.min)}</b><br />{fmtDay(w.day)}</>)}
+              onMouseEnter={(e) => tip.show(e, <><b>{fmtMinutes(w.min)}</b><br />{fmtDay(w.day, locale)}</>)}
               onMouseLeave={tip.hide}
             >
-              <i style={{ height: `${(w.min / maxW) * 100}%`, ['--bar-delay' as string]: `${idx * 28}ms` }} className={w.min ? 'fc-bar-rise' : 'zero'} />
+              <i style={{ height: `${(w.min / maxW) * 100}%`, ['--bar-delay' as string]: `${Math.min(idx, 20) * 18}ms` }} className={w.min ? 'fc-bar-rise' : 'zero'} />
             </div>
           ))}
         </div>
         <div className="fc-axis">
-          {week.map((w) => (
-            <small key={w.day}>{new Date(w.day).toLocaleDateString(locale, { weekday: 'short' })}</small>
-          ))}
+          {rangeDays === 7 ? (
+            rangeSeries.map((w) => (
+              <small key={w.day}>{new Date(w.day).toLocaleDateString(locale, { weekday: 'short' })}</small>
+            ))
+          ) : (
+            <>
+              <small>{fmtDay(rangeSeries[0]?.day ?? today, locale)}</small>
+              <small>{fmtDay(rangeSeries[Math.floor(rangeSeries.length / 2)]?.day ?? today, locale)}</small>
+              <small>{l('heute', 'today', 'auj.')}</small>
+            </>
+          )}
         </div>
+        {totalRangeMin > 0 && (
+          <div className="rating-dist" style={{ marginTop: 12 }}>
+            <div className="rating-dist-head">
+              <small className="muted">{l('Aufteilung nach Bereich', 'Breakdown by area', 'Répartition par domaine')}</small>
+              <div className="rating-legend">
+                <span><i className="rd-dot sp-cards" /> {l('Karten', 'Cards', 'Cartes')} {Math.round(splitStats.cardsMin)}m</span>
+                <span><i className="rd-dot sp-skills" /> Skills ~{Math.round(splitStats.skillsEstMin)}m</span>
+                <span><i className="rd-dot sp-focus" /> {l('Pomodoro & Studios', 'Pomodoro & Studios', 'Pomodoro & Studios')} {Math.round(splitStats.focusOtherMin)}m</span>
+              </div>
+            </div>
+            <div className="rating-bar stats-split-bar">
+              {splitStats.cardsMin > 0 && <i className="sp-cards" style={{ width: `${(splitStats.cardsMin / splitStats.sum) * 100}%` }} />}
+              {splitStats.skillsEstMin > 0 && <i className="sp-skills" style={{ width: `${(splitStats.skillsEstMin / splitStats.sum) * 100}%` }} />}
+              {splitStats.focusOtherMin > 0 && <i className="sp-focus" style={{ width: `${(splitStats.focusOtherMin / splitStats.sum) * 100}%` }} />}
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="panel">
@@ -528,7 +631,7 @@ export default function Stats() {
             <div
               key={f.day}
               className="fc-col"
-              onMouseEnter={(e) => tip.show(e, <><b>{f.n} {l('Karten', 'cards', 'cartes')}</b><br />{i === 0 ? l('heute (inkl. überfällige)', 'today (incl. overdue)', 'aujourd’hui (incl. retard)') : fmtDay(f.day)}</>)}
+              onMouseEnter={(e) => tip.show(e, <><b>{f.n} {l('Karten', 'cards', 'cartes')}</b><br />{i === 0 ? l('heute (inkl. überfällige)', 'today (incl. overdue)', 'aujourd’hui (incl. retard)') : fmtDay(f.day, locale)}</>)}
               onMouseLeave={tip.hide}
             >
               <i style={{ height: `${(f.n / maxF) * 100}%`, ['--bar-delay' as string]: `${Math.min(i, 18) * 18}ms` }} className={f.n ? 'fc-bar-rise' : 'zero'} />
@@ -548,7 +651,7 @@ export default function Stats() {
                 .filter((f) => f.n)
                 .map((f) => (
                   <tr key={f.day}>
-                    <td>{fmtDay(f.day)}</td>
+                    <td>{fmtDay(f.day, locale)}</td>
                     <td>{f.n}</td>
                   </tr>
                 ))}

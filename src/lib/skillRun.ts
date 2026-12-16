@@ -168,6 +168,23 @@ const skill = (id: string) => {
 };
 const ask = <T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx) =>
   completeJson<T>(p.system, p.user, p.maxTokens, 'gen', ctx ? { signal: ctx.signal, onStatus: ctx.setNote } : undefined);
+const isTimeoutErr = (e: unknown) => /Zeitüberschreitung|timeout/i.test((e as Error)?.message ?? '');
+async function askWithTimeoutRetry<T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx): Promise<T> {
+  try {
+    return await ask<T>(p, ctx);
+  } catch (e) {
+    if (!isTimeoutErr(e) || ctx?.signal.aborted) throw e;
+    ctx?.setNote('KI hat zu lange gebraucht – kompakterer 2. Versuch …');
+    return ask<T>(
+      {
+        ...p,
+        system: p.system + '\nAntworte bitte knapp, kompakt und direkt als gültiges JSON.',
+        maxTokens: Math.min(p.maxTokens, 7000),
+      },
+      ctx,
+    );
+  }
+}
 /** The phrase that asks again when an answer brought no usable tasks (usually: too long and cut off). */
 export const RETRY_SHORTER =
   'WICHTIG: Deine letzte Antwort enthielt keine gültigen Aufgaben – vermutlich war sie zu lang und wurde abgeschnitten. Schreibe Häppchen, Beispiel und Erklärungen diesmal KÜRZER und liefere unbedingt "problems" mit gültigen Aufgaben, als erstes Feld nach "topic".';
@@ -177,12 +194,26 @@ export const RETRY_SHORTER =
  * and the tasks come last), Merkora asks once more – with more room and the request to be shorter.
  */
 async function askSet(p: Prompt, ctx?: RunCtx) {
-  const first = parsePractice(await ask(p, ctx), newId(), Date.now());
+  let first: PracticeSet | null = null;
+  let timedOutFirst = false;
+  try {
+    first = parsePractice(await ask(p, ctx), newId(), Date.now());
+  } catch (e) {
+    if (!isTimeoutErr(e) || ctx?.signal.aborted) throw e;
+    timedOutFirst = true;
+  }
   if (first) return first;
   if (ctx?.signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
-  ctx?.setNote('Antwort war abgeschnitten – kompakterer 2. Versuch …');
+  ctx?.setNote(timedOutFirst ? 'KI hat zu lange gebraucht – kompakterer 2. Versuch …' : 'Antwort war abgeschnitten – kompakterer 2. Versuch …');
   const again = parsePractice(
-    await ask({ ...p, system: p.system + '\n' + RETRY_SHORTER, maxTokens: Math.min(24000, Math.round(p.maxTokens * 1.5)) }, ctx),
+    await ask(
+      {
+        ...p,
+        system: p.system + '\n' + RETRY_SHORTER,
+        maxTokens: timedOutFirst ? Math.min(p.maxTokens, 7000) : Math.min(24000, Math.round(p.maxTokens * 1.5)),
+      },
+      ctx,
+    ),
     newId(),
     Date.now(),
   );
@@ -202,7 +233,7 @@ export function buildMini(id: string) {
   return run(id + ':mini', async (ctx) => {
     const s = skill(id);
     if (!s) return;
-    const raw = (await ask(miniPrompt(s.topic, s.level), ctx)) as Record<string, unknown>;
+    const raw = (await askWithTimeoutRetry(miniPrompt(s.topic, s.level), ctx)) as Record<string, unknown>;
     if (ctx.signal.aborted) return;
     const p = parseProposal(raw);
     if (!p) throw new Error('Die KI hat keinen Mini-Skill geliefert. Bitte versuche es noch einmal.');
@@ -307,7 +338,7 @@ export function askQuestions(id: string) {
   return run(id + ':questions', async (ctx) => {
     const s = skill(id);
     if (!s) return;
-    const q = parseQuestions(await ask(questionsPrompt(s.topic, s.level, s.material), ctx));
+    const q = parseQuestions(await askWithTimeoutRetry(questionsPrompt(s.topic, s.level, s.material), ctx));
     if (ctx.signal.aborted) return;
     if (!q) throw new Error('Die KI hat keine Fragen geliefert. Bitte versuche es noch einmal.');
     const targetLang = q.domain === 'language' ? q.targetLang ?? detectTargetLang(`${s.topic} ${q.title} ${s.material ?? ''}`) : undefined;
@@ -353,7 +384,7 @@ export function makeProposal(id: string) {
     const placement = s.plan.placement;
     const note = placement ? placementNote(placement, taskList(placement).map((t) => ({ label: taskLabel(t) }))) : undefined;
     const withNote = note ? { ...s, startLevel: start, targetLevel: target, plan: { ...s.plan, placementNote: note } } : { ...s, startLevel: start, targetLevel: target };
-    const p = parseProposal(await ask(proposalPrompt(withNote), ctx), s.stages);
+    const p = parseProposal(await askWithTimeoutRetry(proposalPrompt(withNote), ctx), s.stages);
     if (ctx.signal.aborted) return;
     if (!p) throw new Error('Die KI hat keinen Lernpfad geliefert. Bitte versuche es noch einmal.');
     updateSkill(id, (x) => {
@@ -387,7 +418,7 @@ export function reviseProposal(id: string, request: string, forTargetLevel?: num
     const target = Math.max(start, forTargetLevel ?? s.targetLevel);
     const key = proposalCacheKey(start, target);
     const scoped: Skill = { ...s, startLevel: start, targetLevel: target };
-    const p = parseProposal(await ask(revisePrompt(scoped, request), ctx), s.stages);
+    const p = parseProposal(await askWithTimeoutRetry(revisePrompt(scoped, request), ctx), s.stages);
     if (ctx.signal.aborted) return;
     if (!p) throw new Error('Die KI konnte den Lernpfad nicht anpassen. Bitte versuche es noch einmal.');
     updateSkill(id, (x) => {

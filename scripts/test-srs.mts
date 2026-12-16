@@ -8140,6 +8140,113 @@ console.log('Farbwelten, Personalisierung, Verlauf & Mehrsprachigkeit');
       merged.scratchNotes?.some((n) => n.id === 'n2'),
     'sync: scratchNotes werden nach updatedAt zusammengeführt & Löschungen respektiert',
   );
+
+  // AI SSE parsers (Gemini & Anthropic)
+  const AI = await import('../src/lib/ai');
+  const gemOk = AI.parseGeminiSse([
+    'data: {"candidates":[{"content":{"parts":[{"text":"Hallo "}]}}]}',
+    'data: {"candidates":[{"content":{"parts":[{"text":"Welt"}]},"finishReason":"STOP"}]}',
+  ].join('\n'));
+  const gemCut = AI.parseGeminiSse('data: {"candidates":[{"content":{"parts":[{"text":"Teil"}]},"finishReason":"MAX_TOKENS"}]}\n');
+  const antOk = AI.parseAnthropicSse([
+    'event: content_block_delta',
+    'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi "}}',
+    'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Pip"}}',
+    'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}',
+  ].join('\n'));
+  const antCut = AI.parseAnthropicSse('data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n');
+  ok(
+    gemOk.text === 'Hallo Welt' &&
+      !gemOk.cut &&
+      gemCut.text === 'Teil' &&
+      gemCut.cut &&
+      antOk.text === 'Hi Pip' &&
+      !antOk.cut &&
+      antCut.cut,
+    'AI SSE-Parser: Gemini & Anthropic Streams setzen Text und Länge-Cut korrekt zusammen',
+  );
+
+  // Skill weakness collector & full handbook
+  const SK = await import('../src/lib/skills');
+  const mockSkill = {
+    id: 'sk1',
+    topic: 'Netze',
+    title: 'Computernetze',
+    domain: 'general' as const,
+    levels: ['Basis'],
+    targetLevel: 0,
+    status: 'active' as const,
+    plan: {},
+    stages: [
+      {
+        id: 's1',
+        name: 'OSI',
+        lessons: [
+          {
+            id: 'l1',
+            title: 'Schichten',
+            set: {
+              id: 'set1',
+              createdAt: 1,
+              kind: 'general' as const,
+              topic: 'Schichten',
+              intro: 'Überblick über das OSI-Modell',
+              bites: [{ title: 'Merken', text: '7 Schichten', takeaway: 'Schicht 3 = Vermittlung' }],
+              tasks: [
+                { type: 'choice' as const, prompt: 'Q1', options: ['A', 'B'], correct: 0 },
+                { type: 'choice' as const, prompt: 'Q2', options: ['A', 'B'], correct: 1 },
+              ],
+              progress: [
+                { solved: true, tries: 1, hints: 0 },
+                { solved: true, tries: 3, hints: 1 },
+              ],
+            },
+          },
+        ],
+        sheet: 'OSI Schicht 1 bis 7 Kompaktblatt',
+      },
+    ],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const weakOut = SK.collectWeakSkillTasks(mockSkill as any);
+  const hbOut = SK.collectSkillHandbook(mockSkill as any);
+  ok(
+    weakOut.tasks.length === 1 &&
+      weakOut.lessonTitles[0] === 'Schichten' &&
+      hbOut.length === 2 &&
+      hbOut.some((e) => e.sheet?.includes('OSI Schicht')) &&
+      hbOut.some((e) => e.takeaways.includes('Schicht 3 = Vermittlung')),
+    'Skills: collectWeakSkillTasks & collectSkillHandbook extrahieren Fehleraufgaben und Spickzettel',
+  );
+
+  // Homework checklist progress
+  const HW = await import('../src/lib/homework');
+  const hwProg = HW.homeworkChecklistProgress({
+    checklist: [
+      { id: '1', text: 'Quellen', done: true },
+      { id: '2', text: 'Text', done: false },
+      { id: '3', text: 'Abgabe', done: true },
+    ],
+  });
+  ok(hwProg.done === 2 && hwProg.total === 3, 'Homework: homeworkChecklistProgress zählt abgehakte Teilschritte exakt');
+
+  // Search command center: courseNotes & settings
+  const SR = await import('../src/lib/search');
+  const srHits = SR.searchAll(
+    {
+      courses: [{ id: 'c1', name: 'Netzwerke', workspaceId: 'w1' }],
+      decks: [],
+      courseNotes: [{ id: 'cn1', courseId: 'c1', title: 'TCP Handshake', body: 'SYN SYN-ACK ACK Ablauf' }],
+    },
+    'TCP',
+  );
+  const setHits = SR.searchAll({ courses: [], decks: [] }, 'FSRS');
+  ok(
+    srHits.some((h) => h.kind === 'note' && h.id === 'cn1' && h.courseId === 'c1') &&
+      setHits.some((h) => h.kind === 'setting' && h.id === 'lernen'),
+    'Search: searchAll findet Kurs-Notizen und Einstellungs-Bereiche (FSRS)',
+  );
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

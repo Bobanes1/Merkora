@@ -19,6 +19,12 @@ export type HomeworkChatMsg = {
   at: number;
 };
 
+export type HomeworkSubtask = {
+  id: string;
+  text: string;
+  done: boolean;
+};
+
 export type HomeworkDoc = {
   id: string;
   title: string;
@@ -37,6 +43,8 @@ export type HomeworkDoc = {
   seriesNumber?: number;
   /** Short task description / notes (e.g. "S. 42 Nr. 1–4"). */
   notes?: string;
+  /** Optional checklist subtasks for multi-step homework assignments. */
+  checklist?: HomeworkSubtask[];
   pageCount: number;
   /** Extracted plain text per 1-based page (for PDF/OCR/text AI context). */
   pageTexts: Record<number, string>;
@@ -121,6 +129,12 @@ export async function updateHomeworkDocs(updater: (prev: HomeworkDoc[]) => Homew
 
 export function uidHomework(): string {
   return `hw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** Returns done/total subtask counts for a homework doc's optional checklist. Pure – tested. */
+export function homeworkChecklistProgress(doc: Pick<HomeworkDoc, 'checklist'>): { done: number; total: number } {
+  const list = doc.checklist ?? [];
+  return { done: list.filter((s) => s.done).length, total: list.length };
 }
 
 export function createTaskHomework(input: {

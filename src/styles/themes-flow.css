@@ -2190,6 +2190,25 @@ html.glass .pip-tip-bubble { background: color-mix(in srgb, var(--white) 86%, tr
 }
 
 /* ---------- sidebar: fold to an icon strip; Tools sits in the main list ---------- */
+.sidebar-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sidebar-hist-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.sidebar-hist-btn {
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+.sidebar-hist-btn:disabled {
+  opacity: 0.32;
+  pointer-events: none;
+}
 .sidebar-spacer {
   flex: 1;
   min-height: 12px;
@@ -2229,6 +2248,7 @@ html.glass .pip-tip-bubble { background: color-mix(in srgb, var(--white) 86%, tr
   .sidebar.collapsed .job-banner,
   .sidebar.collapsed .save-state,
   .sidebar.collapsed .ai-status,
+  .sidebar.collapsed .sidebar-hist-btns,
   .sidebar.collapsed .sidebar-quicktools,
   .sidebar.collapsed .sidebar-help-btn,
   .sidebar.collapsed .sidebar-pinned,
@@ -13602,4 +13622,262 @@ body[data-zen='1'] .panel.session {
   border-color: var(--primary);
   background: var(--primary-soft);
   color: var(--primary-ink);
+}
+
+/* ==================== ENHANCEMENTS: LEARN / SKILLS / STATS / HOMEWORK / STORAGE ==================== */
+.learn-eta-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+  border: 1px solid var(--line);
+}
+.fc-quick-tools {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+.fc-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.fc-quick-hint-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.fc-quick-hint-form .input {
+  flex: 1 1 200px;
+}
+.fc-confusable-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 78%, transparent);
+  display: grid;
+  gap: 6px;
+  text-align: left;
+}
+.fc-confusable-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+.fc-confusable-item {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 3px;
+}
+.fc-confusable-item b {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.fc-confusable-item p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Skills: sticky stage jump bar + full cheat sheet */
+.sk-stage-jump-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--white) 90%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-soft, 0 8px 20px -14px rgba(0, 0, 0, 0.35));
+}
+.sk-stage-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sk-stage-pills::-webkit-scrollbar {
+  display: none;
+}
+.sk-stage-pill {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.sk-stage-pill.cur {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+}
+.sk-stage-pill.done {
+  border-color: color-mix(in srgb, var(--ok, #16a34a) 40%, var(--line));
+  color: var(--ok-ink, var(--ok, #16a34a));
+}
+.sk-cur-jump {
+  flex: none;
+}
+.skill-path .path-unit[id^="stage-"] {
+  scroll-margin-top: 68px;
+}
+.sk-handbook-list {
+  display: grid;
+  gap: 10px;
+}
+.sk-handbook-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 60%, var(--white));
+  display: grid;
+  gap: 6px;
+}
+.sk-handbook-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sk-handbook-bullets {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 3px;
+  font-size: 13.5px;
+}
+.sk-handbook-sheet {
+  white-space: pre-wrap;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.sk-handbook-note {
+  margin: 2px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--white);
+  border: 1px solid var(--line);
+}
+
+/* Stats: clickable heatmap + maturity + area split */
+button.hm {
+  padding: 0;
+  cursor: pointer;
+}
+button.hm.sel {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.hm-day-detail {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 75%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.hm-day-detail-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+}
+.rd-dot.m-new, .stats-maturity-bar .m-new { background: #94a3b8; }
+.rd-dot.m-build, .stats-maturity-bar .m-build { background: #f59e0b; }
+.rd-dot.m-solid, .stats-maturity-bar .m-solid { background: #10b981; }
+.rd-dot.sp-cards, .stats-split-bar .sp-cards { background: var(--primary, #6366f1); }
+.rd-dot.sp-skills, .stats-split-bar .sp-skills { background: #10b981; }
+.rd-dot.sp-focus, .stats-split-bar .sp-focus { background: #f59e0b; }
+
+/* Settings: Storage health & Homework checklist */
+.storage-health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+.storage-stat {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  display: grid;
+  gap: 2px;
+}
+.storage-stat b {
+  font-size: 18px;
+}
+.hw-cl-mini {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  max-width: 180px;
+}
+.hw-cl-mini .bar {
+  flex: 1;
+}
+.hw-checklist-card {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 68%, transparent);
+  display: grid;
+  gap: 8px;
+}
+.hw-checklist-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hw-checklist-head b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.hw-checklist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+.hw-checklist-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+.hw-checklist-list li.done span {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.hw-checklist-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }

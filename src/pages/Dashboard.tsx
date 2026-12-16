@@ -154,10 +154,10 @@ export default function Dashboard() {
   };
   const { docs: hwDocs } = useHomeworkDocs();
   useEffect(() => {
-    document.title = 'Start – Merkora';
+    document.title = `${t('nav.start')} – Merkora`;
     const froze = applyStreakProtection();
     if (froze) notify(`Streak-Schutz hat deine Serie für gestern (${froze}) gerettet!`);
-  }, []);
+  }, [t]);
   // Pip on the banner reacts to taps with a short move, then he is calm again
   const [poke, setPoke] = useState<{ n: number; move: PokeMove; active: boolean } | null>(null);
   const pokeTimer = useRef<number>();

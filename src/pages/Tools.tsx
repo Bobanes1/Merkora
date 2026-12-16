@@ -14,6 +14,7 @@ import { TOOL_ICONS } from '../components/tools/toolIcons';
 import { WorkPlanner } from '../components/tools/WorkPlanner';
 import { useAmbient } from '../lib/ambient';
 import { useT } from '../lib/i18n';
+import { useGoBack, useNavHistory } from '../lib/navHistory';
 import { usePhone } from '../lib/phone';
 import { recordRecentItem } from '../lib/recentActivity';
 import { fmtClock, usePomodoro } from '../lib/pomodoro';
@@ -249,7 +250,9 @@ function ToolPicker({
 export default function Tools() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const { lang } = useT();
+  const { lang, l, t } = useT();
+  const goBack = useGoBack('/tools');
+  const { canGoBack, previousPath } = useNavHistory();
   const rawTab = params.get('tab');
   const rawSub = params.get('sub');
   const resolved = resolveToolRoute(rawTab, rawSub);
@@ -288,20 +291,25 @@ export default function Tools() {
 
   const setTab = (id: ToolsRouteTab, sub?: string) => {
     if (id === 'hub') {
-      setParams({}, { replace: true });
+      if (params.toString() === '') return;
+      setParams({});
       return;
     }
     if (sub === 'focus') {
-      setParams({ tab: 'pomodoro' }, { replace: true });
+      if (params.get('tab') !== 'pomodoro' || params.get('sub')) {
+        setParams({ tab: 'pomodoro' });
+      }
       setFocusRoom(true);
       return;
     }
     const defs = STUDIO_SUBTABS[id];
+    const next = new URLSearchParams();
+    next.set('tab', id);
     if (sub && defs && defs.some((s) => s.id === sub) && sub !== defs[0].id) {
-      setParams({ tab: id, sub }, { replace: true });
-    } else {
-      setParams({ tab: id }, { replace: true });
+      next.set('sub', sub);
     }
+    if (next.toString() === params.toString()) return;
+    setParams(next);
   };
 
   const setSubTab = (subId: string) => {
@@ -310,7 +318,8 @@ export default function Tools() {
     next.set('tab', tab);
     if (subDefs && subId === subDefs[0].id) next.delete('sub');
     else next.set('sub', subId);
-    setParams(next, { replace: true });
+    if (next.toString() === params.toString()) return;
+    setParams(next);
   };
 
   useEffect(() => {
@@ -503,7 +512,7 @@ export default function Tools() {
   const showFocus = focusRoom;
   const closeFocus = () => {
     setFocusRoom(false);
-    if (rawTab === 'focus') setTab('pomodoro');
+    if (rawTab === 'focus') setParams({ tab: 'pomodoro' }, { replace: true });
   };
 
   if (phone) {
@@ -529,7 +538,9 @@ export default function Tools() {
             pinnedIds={pinnedIds}
             recentIds={recentIds}
             badges={badges}
-            onBack={() => setTab('hub')}
+            backLabel={!canGoBack || previousPath === '/tools' ? t('tools.allShown') : l('Zurück', 'Back', 'Retour')}
+            onBack={goBack}
+            onHub={() => setTab('hub')}
             onSelect={(id, sub) => selectTool(id, sub)}
             onTogglePin={togglePin}
           />

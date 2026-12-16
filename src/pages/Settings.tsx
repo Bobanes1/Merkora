@@ -22,7 +22,7 @@ import { APP_VERSION, SECOND_MODEL, SLIDE_FIGURES } from '../config';
 import { SyncPanel } from '../components/SyncPanel';
 import { ApkUpdatePanel } from '../components/ApkUpdate';
 import { JavaSetup } from '../components/JavaSetup';
-import { BackupsPanel, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SnapshotsPanel, StreakProtectionPanel, SlideFigureSettings } from '../components/SettingsExtras';
+import { BackupsPanel, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SnapshotsPanel, StorageHealthPanel, StreakProtectionPanel, SlideFigureSettings } from '../components/SettingsExtras';
 import { AddonsManager, LocalAiPanel } from '../components/AddonsManager';
 
 const AREAS = [
@@ -864,6 +864,9 @@ export default function Settings() {
             {l('Alles zurücksetzen', 'Reset everything', 'Tout réinitialiser')}
           </button>
         </div>
+      </section>
+      <section className="panel">
+        <StorageHealthPanel />
       </section>
       <section className="panel">
         <SnapshotsPanel />

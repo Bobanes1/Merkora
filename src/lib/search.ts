@@ -16,8 +16,19 @@ type SSkill = { id: string; title: string; topic: string; mini?: boolean };
 type SExam = { id: string; title: string; date: string; note?: string };
 type STodo = { id: string; text: string; due?: string; doneAt?: number };
 type SHw = { id: string; title: string; notes?: string; courseId?: string; dueDate?: string; status: string };
+type SNote = { id: string; courseId: string; title: string; body?: string; cues?: string; summary?: string; tags?: string[] };
 
 export type SearchToolItem = { id: string; title: string; sub: string; keywords: string; route: string };
+
+export const SEARCHABLE_SETTINGS: { id: string; title: string; sub: string; keywords: string; route: string }[] = [
+  { id: 'ki', title: 'KI-Anbieter & API-Key', sub: 'Einstellungen · KI', keywords: 'api key openai claude gemini openrouter custom modell ki', route: '/settings#ki' },
+  { id: 'local-ai', title: 'Lokale KI (Offline GGUF)', sub: 'Einstellungen · KI', keywords: 'lokal offline gguf llama qwen gemma ram gpu ki', route: '/settings#ki' },
+  { id: 'lernen', title: 'FSRS, Lernziele & Streak-Schutz', sub: 'Einstellungen · Lernen', keywords: 'fsrs tagesziel neue karten erinnerung streak schutz lernen', route: '/settings#lernen' },
+  { id: 'darstellung', title: 'Sprache, Design & Farbwelt', sub: 'Einstellungen · Darstellung', keywords: 'sprache deutsch englisch französisch dark hell theme farbe pip', route: '/settings#darstellung' },
+  { id: 'daten', title: 'Speicher-Gesundheit, Backups & Sync', sub: 'Einstellungen · Daten & Sync', keywords: 'speicher medien aufräumen backup snapshot sync export reset', route: '/settings#daten' },
+  { id: 'addons', title: 'Extra-Apps & Inhaltspakete', sub: 'Einstellungen · Extra-Apps', keywords: 'clavea sketchcraft keyflow chesslab addons extra apps', route: '/settings#addons' },
+  { id: 'shortcuts', title: 'Tastenkürzel-Übersicht', sub: 'Einstellungen · Über die App', keywords: 'tastenkürzel shortcuts hotkeys hilfe', route: '/settings#shortcuts' },
+];
 
 const GROUP_NAME = Object.fromEntries(TOOL_GROUPS.map((g) => [g.id, g.label]));
 
@@ -44,9 +55,11 @@ export type SearchHit =
   | { kind: 'course'; id: string; title: string; sub: string }
   | { kind: 'deck'; id: string; title: string; sub: string }
   | { kind: 'homework'; id: string; title: string; sub: string; courseId?: string }
+  | { kind: 'note'; id: string; courseId: string; title: string; sub: string; snippet: string; term: string }
   | { kind: 'skill'; id: string; title: string; sub: string }
   | { kind: 'exam'; id: string; title: string; sub: string }
   | { kind: 'todo'; id: string; title: string; sub: string }
+  | { kind: 'setting'; id: string; title: string; sub: string; route: string }
   | { kind: 'tool'; id: string; title: string; sub: string; route: string }
   | { kind: 'file'; id: string; deckId: string; title: string; sub: string }
   | { kind: 'card'; id: string; deckId: string; title: string; sub: string; snippet: string; term: string };
@@ -78,7 +91,7 @@ export function snippetAround(text: string, word: string, size = 70): string {
  * and cards (front, back, tags, hint – a match in the question ranks first).
  */
 export function searchAll(
-  data: { courses: SCourse[]; decks: SDeck[]; skills?: SSkill[]; exams?: SExam[]; todos?: STodo[]; homework?: SHw[] },
+  data: { courses: SCourse[]; decks: SDeck[]; skills?: SSkill[]; exams?: SExam[]; todos?: STodo[]; homework?: SHw[]; courseNotes?: SNote[] },
   query: string,
   max: { cards: number; other: number } = { cards: 20, other: 6 },
 ): SearchHit[] {
@@ -89,6 +102,7 @@ export function searchAll(
     return words.every((w) => n.includes(w));
   };
   const courseName = new Map(data.courses.map((c) => [c.id, c.name]));
+  const term = words.reduce((a, w) => (w.length > a.length ? w : a), '');
   const courses: SearchHit[] = data.courses
     .filter((c) => all(c.name))
     .slice(0, max.other)
@@ -111,6 +125,21 @@ export function searchAll(
         ...(h.courseId ? { courseId: h.courseId } : {}),
       };
     });
+  const notes: SearchHit[] = (data.courseNotes ?? [])
+    .filter((n) => all(`${n.title} ${n.body ?? ''} ${n.cues ?? ''} ${n.summary ?? ''} ${(n.tags ?? []).join(' ')}`))
+    .slice(0, max.other)
+    .map((n) => {
+      const src = plain([n.summary, n.body, n.cues].filter(Boolean).join(' '));
+      return {
+        kind: 'note',
+        id: n.id,
+        courseId: n.courseId,
+        title: n.title || 'Kurs-Notiz',
+        sub: courseName.get(n.courseId) ? `Notiz · ${courseName.get(n.courseId)}` : 'Kurs-Notiz',
+        snippet: src ? snippetAround(src, term) : '',
+        term,
+      };
+    });
   const skills: SearchHit[] = (data.skills ?? [])
     .filter((s) => all(`${s.title} ${s.topic}`))
     .slice(0, max.other)
@@ -123,6 +152,9 @@ export function searchAll(
     .filter((t) => !t.doneAt && all(t.text))
     .slice(0, max.other)
     .map((t) => ({ kind: 'todo', id: t.id, title: t.text, sub: t.due ? `To-do · fällig ${t.due}` : 'Offenes To-do' }));
+  const settingsHits: SearchHit[] = SEARCHABLE_SETTINGS.filter((st) => all(`${st.title} ${st.sub} ${st.keywords}`))
+    .slice(0, 4)
+    .map((st) => ({ kind: 'setting', id: st.id, title: st.title, sub: st.sub, route: st.route }));
   const tools: SearchHit[] = SEARCHABLE_TOOLS.filter((t) => all(`${t.title} ${t.sub} ${t.keywords}`))
     .slice(0, 4)
     .map((t) => ({ kind: 'tool', id: t.id, title: t.title, sub: t.sub, route: t.route }));
@@ -138,10 +170,9 @@ export function searchAll(
       const extra = [c.hint ? plain(c.hint) : '', ...(c.tags ?? [])].filter(Boolean).join(' ');
       const rank = all(f) ? 0 : all(`${f} ${b} ${extra}`) ? 1 : -1;
       if (rank < 0) continue;
-      const term = words.reduce((a, w) => (w.length > a.length ? w : a), '');
       const snippetSrc = all(b) || !extra ? b : `${b}${extra ? ` · ${extra}` : ''}`;
       cards.push({ hit: { kind: 'card', id: c.id, deckId: d.id, title: f, sub: d.name, snippet: snippetAround(snippetSrc, term), term }, rank, i: i++ });
     }
   cards.sort((a, b) => a.rank - b.rank || a.i - b.i);
-  return [...courses, ...decks, ...homework, ...skills, ...exams, ...todos, ...tools, ...files, ...cards.slice(0, max.cards).map((x) => x.hit)];
+  return [...courses, ...decks, ...notes, ...homework, ...skills, ...exams, ...todos, ...tools, ...settingsHits, ...files, ...cards.slice(0, max.cards).map((x) => x.hit)];
 }

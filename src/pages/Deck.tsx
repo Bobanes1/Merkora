@@ -12,6 +12,7 @@ import { deckUrl, dueCards, findPath, setSettings, useData } from '../lib/store'
 import { shortName } from '../lib/deckNames';
 import { masteryPercent } from '../lib/stats';
 import { useT } from '../lib/i18n';
+import { useGoBack } from '../lib/navHistory';
 import { recordRecentItem } from '../lib/recentActivity';
 import { usePhone } from '../lib/phone';
 import { Sheet } from '../components/Sheet';
@@ -70,6 +71,7 @@ export default function DeckPage() {
     () => hasKey('chat') && typeof window !== 'undefined' && window.innerWidth >= 1280 && !document.documentElement.classList.contains('phone'),
   );
   const { workspace, course: crs, deck } = findPath(data, ws, course, deckSlug);
+  const goBack = useGoBack(workspace && crs ? `/library/${workspace.slug}/${crs.slug}` : '/library');
   const tabParam = params.get('tab') as TabId | null;
   // phone: a deck opens on its overview with all modes; on the PC on the card list
   const phone = usePhone();
@@ -78,6 +80,7 @@ export default function DeckPage() {
   const setTab = (t: TabId) => {
     setOpenGroup(null);
     setDeckMenu(false);
+    if (t === tab) return;
     setParams({ tab: t });
   };
   const [examDialog, setExamDialog] = useState(false);
@@ -154,9 +157,9 @@ export default function DeckPage() {
       <div className="deck-main">
         {phone ? (
           <div className="deck-top phone-deck-top">
-            <Link to={`/library/${workspace.slug}/${crs.slug}`} className="icon-btn" aria-label={`Zurück zu ${crs.name}`}>
+            <button type="button" className="icon-btn" aria-label={l('Zurück', 'Back', 'Retour')} onClick={goBack}>
               ‹
-            </Link>
+            </button>
             <DeckCoverTile cover={coverOf(deck)} size={26} onClick={() => setCoverDialog(true)} />
             <b className="phone-deck-name" title={deck.name}>
               {shortName(deck, data.decks.filter((d) => d.courseId === deck.courseId))}
@@ -168,8 +171,11 @@ export default function DeckPage() {
         ) : (
         <div className="deck-top">
           <nav className="crumbs" aria-label="Pfad">
+            <button type="button" className="btn ghost sm deck-back-btn" onClick={goBack}>
+              ‹ {l('Zurück', 'Back', 'Retour')}
+            </button>
             <Link to={`/library/${workspace.slug}/${crs.slug}`} title={`${workspace.name} › ${crs.name}`}>
-              ‹ <span className="crumb-course">{crs.name}</span>
+              <span className="crumb-course">{crs.name}</span>
             </Link>
             <span className="crumb-sep">›</span>
             <DeckCoverTile cover={coverOf(deck)} size={26} onClick={() => setCoverDialog(true)} />

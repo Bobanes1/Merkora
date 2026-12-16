@@ -3,7 +3,7 @@
  * Isolated from Merkora core (`chesslab.v1` in localStorage).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useGoBack } from '../../lib/navHistory';
 import { IconCheck, IconClose, IconPlay, IconRefresh } from '../../components/Icons';
 import { ChesslabLogo } from '../../components/StudioLogos';
 import { setFullscreen } from '../../lib/desktop';
@@ -44,7 +44,7 @@ const TABS: { id: StudioTab; label: string }[] = [
 ];
 
 export default function ChesslabApp() {
-  const nav = useNavigate();
+  const goBack = useGoBack('/tools');
   const state = useChessStore();
   const { settings } = state;
 
@@ -110,7 +110,7 @@ export default function ChesslabApp() {
 
   const exitApp = async () => {
     await setFullscreen(false);
-    nav('/tools');
+    goBack();
   };
 
   const activeLesson = useMemo(

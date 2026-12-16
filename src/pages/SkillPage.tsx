@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DatePicker, formatPickerDate } from '../components/DatePicker';
 import { SkillCelebration, SkillGoal } from '../components/SkillSchedule';
@@ -11,7 +11,7 @@ import { buildSkillBundle } from '../lib/shareBundles';
 import { printSkillHandbook } from '../lib/skillPrint';
 import { notify, undoable } from '../lib/undo';
 import { dayKey, download } from '../lib/util';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CardContent } from '../components/CardContent';
 import { ConfirmModal, Modal } from '../components/Modal';
 import { CostHint } from '../components/CostHint';
@@ -51,6 +51,7 @@ import { Mascot } from '../components/Mascot';
 import { AiProgress } from '../components/AiProgress';
 import { hasKey } from '../lib/ai';
 import { useT } from '../lib/i18n';
+import { canGoBackNow, previousPathNow, useGoBack, useNavHistory } from '../lib/navHistory';
 import { recordRecentItem } from '../lib/recentActivity';
 import { pokeMove, type PokeMove } from '../lib/pipLines';
 import type { AiKind } from '../lib/aiTiming';
@@ -85,6 +86,8 @@ import {
   buildOfflineReviewSet,
   buildSkillNotesMarkdown,
   canReview,
+  collectSkillHandbook,
+  collectWeakSkillTasks,
   effectiveStartLevel,
   effectiveTargetDate,
   extractSkillFlashcards,
@@ -316,15 +319,17 @@ export default function SkillPage() {
 
 /** A mini skill is being built (one AI call) – then it opens as a path right away. */
 function MiniBuilder({ skill }: { skill: Skill }) {
+  const goBack = useGoBack('/skills');
+  const { canGoBack, previousPath } = useNavHistory();
   const t = useSkillTask(skill.id + ':mini');
   useEffect(() => {
     if (skill.status === 'planning' && !t.busy && !t.error) void buildMini(skill.id);
   }, [skill.id, skill.status, t.busy, t.error]);
   return (
     <>
-      <Link to="/skills" className="btn ghost sm">
-        ‹ Skills
-      </Link>
+      <button type="button" className="btn ghost sm" onClick={goBack}>
+        ‹ {!canGoBack || previousPath === '/skills' ? 'Skills' : 'Zurück'}
+      </button>
       <header className="page-head">
         <h1>{skill.title}</h1>
         <p className="muted">Mini-Skill: drei kurze Lektionen zum Ausprobieren.</p>
@@ -446,6 +451,8 @@ function Failed({ error, retry }: { error?: string; retry: () => void }) {
 function Planner({ skill }: { skill: Skill }) {
   const data = useData();
   const navigate = useNavigate();
+  const goBack = useGoBack('/skills');
+  const { canGoBack, previousPath } = useNavHistory();
   const q = useSkillTask(skill.id + ':questions');
   const pr = useSkillTask(skill.id + ':proposal');
   const [showDatePicker, setShowDatePicker] = useState(Boolean(skill.targetDate));
@@ -466,9 +473,9 @@ function Planner({ skill }: { skill: Skill }) {
   return (
     <>
       <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        <Link to="/skills" className="btn ghost sm">
-          ‹ Skills
-        </Link>
+        <button type="button" className="btn ghost sm" onClick={goBack}>
+          ‹ {!canGoBack || previousPath === '/skills' ? 'Skills' : 'Zurück'}
+        </button>
         {linkedCourse && linkedWs && (
           <nav className="crumbs" aria-label="Pfad" style={{ margin: 0 }}>
             <Link to="/library">Bibliothek</Link>
@@ -1185,6 +1192,8 @@ type View =
   | { kind: 'project'; stageId: string }
   | { kind: 'sheet'; stageId: string }
   | { kind: 'review'; plan?: ReviewPlan }
+  | { kind: 'weakness' }
+  | { kind: 'handbook' }
   | null;
 
 /** Compact structured Chapter List view for fast orientation & uni/school study workflows. */
@@ -1388,9 +1397,64 @@ function ChapterList({
 
 function Path({ skill }: { skill: Skill }) {
   const data = useData();
+  const { l } = useT();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const goBack = useGoBack('/skills');
+  const { canGoBack, previousPath } = useNavHistory();
   const aiOk = hasKey();
-  const [view, setView] = useState<View>(null);
+  const view: View = (() => {
+    const v = searchParams.get('v');
+    if (v === 'weakness') return { kind: 'weakness' };
+    if (v === 'handbook') return { kind: 'handbook' };
+    if (v === 'lesson') {
+      const id = searchParams.get('id');
+      if (id) return { kind: 'lesson', id };
+    } else if (v === 'challenge' || v === 'test' || v === 'project' || v === 'sheet') {
+      const stageId = searchParams.get('stage');
+      if (stageId) return { kind: 'test' === v ? 'test' : v, stageId };
+    } else if (v === 'review') {
+      const focusRaw = searchParams.get('focus');
+      const countRaw = searchParams.get('count');
+      const plan: ReviewPlan | undefined =
+        focusRaw || countRaw
+          ? {
+              ...(focusRaw ? { focus: focusRaw.split(',').filter(Boolean) } : {}),
+              ...(countRaw && Number.isFinite(Number(countRaw)) ? { count: Number(countRaw) } : {}),
+            }
+          : undefined;
+      return { kind: 'review', ...(plan ? { plan } : {}) };
+    }
+    return null;
+  })();
+  const setView = useCallback(
+    (next: View) => {
+      if (next === null) {
+        if (!searchParams.has('v')) return;
+        if (canGoBackNow() && previousPathNow() === `/skills/${skill.id}`) {
+          navigate(-1);
+        } else {
+          setSearchParams({}, { replace: false });
+        }
+        return;
+      }
+      const p = new URLSearchParams();
+      p.set('v', next.kind);
+      if (next.kind === 'lesson') {
+        p.set('id', next.id);
+      } else if (next.kind === 'review') {
+        if (next.plan?.focus?.length) p.set('focus', next.plan.focus.join(','));
+        if (next.plan?.count) p.set('count', String(next.plan.count));
+      } else if (next.kind !== 'weakness' && next.kind !== 'handbook') {
+        p.set('stage', next.stageId);
+      }
+      if (p.toString() === searchParams.toString()) return;
+      setSearchParams(p);
+    },
+    [searchParams, setSearchParams, navigate, skill.id],
+  );
+  const weakTasks = useMemo(() => collectWeakSkillTasks(skill), [skill]);
+  const handbookEntries = useMemo(() => collectSkillHandbook(skill), [skill]);
   const [viewMode, setViewMode] = useState<SkillViewMode>(readSkillView);
   const [hideSkipped, setHideSkipped] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
@@ -1545,6 +1609,8 @@ function Path({ skill }: { skill: Skill }) {
       />
     );
   if (view?.kind === 'review') return <ReviewView skill={skill} plan={view.plan} onBack={() => setView(null)} />;
+  if (view?.kind === 'weakness') return <WeaknessView skill={skill} onBack={() => setView(null)} />;
+  if (view?.kind === 'handbook') return <HandbookView skill={skill} onBack={() => setView(null)} onExportCards={() => exportFlashcardsFromSkill(skill)} />;
   if (view?.kind === 'project') return <ProjectView skill={skill} stageId={view.stageId} onBack={() => setView(null)} />;
   if (view?.kind === 'challenge') return <ChallengeView skill={skill} stageId={view.stageId} onBack={() => setView(null)} />;
   if (view?.kind === 'sheet') return <SheetView skill={skill} stageId={view.stageId} onBack={() => setView(null)} />;
@@ -1559,9 +1625,9 @@ function Path({ skill }: { skill: Skill }) {
   return (
     <>
       <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        <Link to="/skills" className="btn ghost sm">
-          ‹ Skills
-        </Link>
+        <button type="button" className="btn ghost sm" onClick={goBack}>
+          ‹ {!canGoBack || previousPath === '/skills' ? 'Skills' : 'Zurück'}
+        </button>
         {linkedCourse && linkedWs && (
           <nav className="crumbs" aria-label="Pfad" style={{ margin: 0 }}>
             <Link to="/library">Bibliothek</Link>
@@ -1706,7 +1772,17 @@ function Path({ skill }: { skill: Skill }) {
           )}
           {canReview(skill) && step?.kind !== 'review' && step?.kind !== 'weak' && (
             <button type="button" className="btn outline" onClick={() => setView({ kind: 'review' })}>
-              Wiederholen
+              {l('Wiederholen', 'Review', 'Réviser')}
+            </button>
+          )}
+          {weakTasks.tasks.length > 0 && (
+            <button type="button" className="btn outline" onClick={() => setView({ kind: 'weakness' })}>
+              {l(`Schwachstellen üben (${weakTasks.tasks.length})`, `Practice weak spots (${weakTasks.tasks.length})`, `Points faibles (${weakTasks.tasks.length})`)}
+            </button>
+          )}
+          {handbookEntries.length > 0 && (
+            <button type="button" className="btn ghost sm" onClick={() => setView({ kind: 'handbook' })}>
+              <IconNote size={14} /> {l('Gesamt-Spickzettel', 'Full cheat sheet', 'Mémo complet')}
             </button>
           )}
           <div ref={moreRef} className="sk-more-wrap">
@@ -1918,6 +1994,36 @@ function Path({ skill }: { skill: Skill }) {
           return testIdx >= 0 ? testIdx : 0;
         })();
         return (
+      <>
+      {skill.stages.length >= 2 && (
+        <nav className="sk-stage-jump-bar" aria-label={l('Stufen-Navigation', 'Stage navigation', 'Navigation des étapes')}>
+          <div className="sk-stage-pills">
+            {skill.stages.map((st, idx) => {
+              const isCur = idx === turtleStageIdx;
+              const cleanName = st.name.replace(/^(Stufe|Stage|Étape)\s*\d+\s*[:–-]\s*/i, '');
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  className={`sk-stage-pill${st.passed ? ' done' : isCur ? ' cur' : ''}`}
+                  onClick={() => document.getElementById(`stage-${st.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                >
+                  {st.passed ? '✓ ' : ''}{l('Stufe', 'Stage', 'Étape')} {idx + 1}: {cleanName}
+                </button>
+              );
+            })}
+          </div>
+          {currentRef.current !== null || next ? (
+            <button
+              type="button"
+              className="btn outline sm sk-cur-jump"
+              onClick={() => currentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+            >
+              {l('Aktuelle Station', 'Current station', 'Station actuelle')}
+            </button>
+          ) : null}
+        </nav>
+      )}
       <div className="path skill-path">
         {skill.stages.map((st, si) => {
           const theme = themeFor(si);
@@ -1946,6 +2052,7 @@ function Path({ skill }: { skill: Skill }) {
           return (
             <section
               key={st.id}
+              id={`stage-${st.id}`}
               className={`path-unit scene biome-${theme.id}${isFirstStage ? ' has-waves' : ''}${isLastStage ? ' has-floor' : ''}`}
               style={{
                 ['--scene-top' as string]: theme.top,
@@ -2090,6 +2197,7 @@ function Path({ skill }: { skill: Skill }) {
           );
         })}
       </div>
+      </>
         );
       })()
       )}
@@ -2698,6 +2806,147 @@ function ReviewView({ skill, plan, onBack }: { skill: Skill; plan?: ReviewPlan; 
           }
         />
       )}
+    </div>
+  );
+}
+
+/** Offline 0-token drill collecting all tasks across the skill where the learner struggled or needed hints. */
+function WeaknessView({ skill, onBack }: { skill: Skill; onBack: () => void }) {
+  const { l } = useT();
+  const collected = useMemo(() => collectWeakSkillTasks(skill), [skill]);
+  const [weakSet, setWeakSet] = useState<PracticeSet>(() => ({
+    id: `weak-${skill.id}-${Date.now()}`,
+    createdAt: Date.now(),
+    kind: skill.domain,
+    topic: `Schwachstellen · ${skill.title}`,
+    intro: '',
+    tasks: collected.tasks.slice(0, 10),
+    labs: [],
+    checked: { at: Date.now(), fixed: 0, dropped: 0 },
+    progress: collected.tasks.slice(0, 10).map(() => ({ tries: 0, hints: 0 })),
+  }));
+  useTrackStudyTime((weakSet.tasks ?? []).length > 0);
+  const host = cardHost(
+    skill,
+    (index, patch) => {
+      setWeakSet((prev) => patchSet(prev, index, patch));
+    },
+    (patch) => {
+      setWeakSet((prev) => ({ ...prev, ...patch }));
+    },
+  );
+  return (
+    <div className="practice">
+      <button type="button" className="btn ghost sm" onClick={onBack}>
+        ‹ {skill.title}
+      </button>
+      {(weakSet.tasks ?? []).length === 0 ? (
+        <section className="panel">
+          <p className="muted">{l('Keine Schwachstellen gefunden – alles sitzt bisher sehr sicher!', 'No weak spots found – looking solid so far!', 'Aucun point faible détecté !')}</p>
+          <button type="button" className="btn outline sm" onClick={onBack}>
+            {l('Zurück zum Lernpfad', 'Back to learning path', 'Retour au parcours')}
+          </button>
+        </section>
+      ) : (
+        <PracticeSetView
+          key={weakSet.id}
+          set={weakSet}
+          host={host}
+          focus
+          head={
+            <div className="lesson-head">
+              <p className="muted small grow">
+                {l('Schwachstellen-Training', 'Weak-spot training', 'Entraînement ciblé')} · {collected.lessonTitles.slice(0, 3).join(', ')}
+                {collected.lessonTitles.length > 3 ? ` +${collected.lessonTitles.length - 3}` : ''}
+              </p>
+              <SkillGoal skill={skill} compact />
+            </div>
+          }
+          onDone={
+            <div className="row-gap">
+              <p className="form-ok grow">{l('Schwachstellen gefestigt – stark!', 'Weak spots mastered – great job!', 'Points faibles consolidés !')}</p>
+              <button type="button" className="btn primary" data-primary onClick={onBack}>
+                {l('Zurück zum Weg', 'Back to path', 'Retour au parcours')}
+              </button>
+            </div>
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+/** Searchable consolidated cheat sheet across all unlocked lessons, notes, and stage sheets of a skill. */
+function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: () => void; onExportCards: () => void }) {
+  const { l } = useT();
+  const [query, setQuery] = useState('');
+  const entries = useMemo(() => collectSkillHandbook(skill), [skill]);
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const filtered = useMemo(() => {
+    if (!words.length) return entries;
+    return entries.filter((e) => {
+      const hay = `${e.stageName} ${e.lessonTitle} ${e.summary ?? ''} ${e.takeaways.join(' ')} ${e.note ?? ''} ${e.sheet ?? ''}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [entries, words]);
+
+  return (
+    <div className="practice">
+      <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="btn ghost sm" onClick={onBack}>
+          ‹ {skill.title}
+        </button>
+        <button type="button" className="btn outline sm" onClick={onExportCards}>
+          <IconCards size={14} /> {l('Als Karteikarten übernehmen', 'Save as flashcards', 'Convertir en cartes')}
+        </button>
+      </div>
+      <section className="panel sk-handbook-panel">
+        <div className="panel-head" style={{ gap: 12, flexWrap: 'wrap' }}>
+          <div>
+            <h2>{l('Gesamt-Spickzettel', 'Full Cheat Sheet', 'Mémo complet')} · {skill.title}</h2>
+            <small className="muted">
+              {entries.length} {l('Einträge aus deinen freigeschalteten Lektionen & Stufen', 'entries from your unlocked lessons & stages', 'entrées débloquées')}
+            </small>
+          </div>
+          <input
+            type="search"
+            className="input sm"
+            style={{ maxWidth: 260 }}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={l('Spickzettel durchsuchen …', 'Search cheat sheet …', 'Rechercher …')}
+            aria-label={l('Spickzettel durchsuchen', 'Search cheat sheet', 'Rechercher')}
+          />
+        </div>
+        {filtered.length === 0 ? (
+          <p className="muted">{l('Keine passenden Einträge gefunden.', 'No matching entries found.', 'Aucun résultat.')}</p>
+        ) : (
+          <div className="sk-handbook-list">
+            {filtered.map((e, idx) => (
+              <article key={`${e.stageId}-${e.lessonId ?? 'sheet'}-${idx}`} className="sk-handbook-card">
+                <div className="sk-handbook-meta">
+                  <small className="muted">{e.stageName}</small>
+                  <b>{e.lessonTitle}</b>
+                </div>
+                {e.summary && <p className="small muted">{e.summary}</p>}
+                {e.takeaways.length > 0 && (
+                  <ul className="sk-handbook-bullets">
+                    {e.takeaways.map((tk, i) => (
+                      <li key={i}>{tk}</li>
+                    ))}
+                  </ul>
+                )}
+                {e.sheet && <div className="sk-handbook-sheet">{e.sheet}</div>}
+                {e.note && (
+                  <p className="small sk-handbook-note">
+                    <b>{l('Eigene Notiz:', 'Your note:', 'Note :')}</b> {e.note}
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

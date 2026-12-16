@@ -50,6 +50,7 @@ export function CaseStudioTool() {
   useEffect(() => {
     const c = params.get('c');
     if (c && allCases.some((x) => x.id === c)) setActiveId(c);
+    else setActiveId(null);
   }, [params, allCases]);
 
   const activeCase = useMemo(() => (activeId ? allCases.find((c) => c.id === activeId) : undefined), [activeId, allCases]);
@@ -102,14 +103,16 @@ export function CaseStudioTool() {
     setActiveId(id);
     const next = new URLSearchParams(params);
     next.set('c', id);
-    setParams(next, { replace: true });
+    if (next.toString() === params.toString()) return;
+    setParams(next);
   };
 
   const closeCase = () => {
     setActiveId(null);
     const next = new URLSearchParams(params);
     next.delete('c');
-    setParams(next, { replace: true });
+    if (next.toString() === params.toString()) return;
+    setParams(next);
   };
 
   const liveMgmtKpis = useMemo(() => {

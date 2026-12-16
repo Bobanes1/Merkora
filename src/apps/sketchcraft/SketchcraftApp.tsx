@@ -5,7 +5,7 @@
  * - 5-Stage Drawing Path (20 lessons + Auto-Advance), 1/2/3-Pt Perspective & 3D Light Lab, Timed Gesture Warmup, 3-Layer Atelier
  */
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useGoBack } from '../../lib/navHistory';
 import { IconClose } from '../../components/Icons';
 import { SketchcraftLogo } from '../../components/StudioLogos';
 import { setFullscreen } from '../../lib/desktop';
@@ -26,7 +26,7 @@ const TABS: { id: StudioTab; label: string }[] = [
 ];
 
 export default function SketchcraftApp() {
-  const nav = useNavigate();
+  const goBack = useGoBack('/tools');
   const state = useSketchStore();
   const [tab, setTab] = useState<StudioTab>('learn');
   const [isFs, setIsFs] = useState(() => Boolean(typeof document !== 'undefined' && document.fullscreenElement));
@@ -59,7 +59,7 @@ export default function SketchcraftApp() {
 
   const exitApp = async () => {
     await setFullscreen(false);
-    nav('/tools');
+    goBack();
   };
 
   return (

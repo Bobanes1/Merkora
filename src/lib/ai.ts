@@ -431,6 +431,84 @@ export function parseOpenAiSse(raw: string): { text: string; cut: boolean } {
   return { text: parts.join(''), cut: finishReason === 'length' };
 }
 
+/** Parses a Gemini Server-Sent Events stream (`:streamGenerateContent?alt=sse`) into assembled text + cut flag. */
+export function parseGeminiSse(raw: string): { text: string; cut: boolean } {
+  const parts: string[] = [];
+  let finishReason = '';
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) continue;
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === '[DONE]') continue;
+    let j: Record<string, any>;
+    try {
+      j = JSON.parse(payload) as Record<string, any>;
+    } catch {
+      continue;
+    }
+    if (j?.error) {
+      throw new AiError(j.error?.message || j.error?.status || (typeof j.error === 'string' ? j.error : 'KI-Fehler im Gemini-Stream'));
+    }
+    const cand = j?.candidates?.[0];
+    const p = cand?.content?.parts;
+    if (Array.isArray(p)) {
+      for (const item of p) if (typeof item?.text === 'string') parts.push(item.text);
+    }
+    if (cand?.finishReason) finishReason = String(cand.finishReason);
+  }
+  return { text: parts.join(''), cut: finishReason === 'MAX_TOKENS' };
+}
+
+async function readGeminiResponse(res: Response): Promise<{ text: string; cut: boolean }> {
+  const raw = await res.text();
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/event-stream') || /^(?::|event:|id:|retry:|data:)/i.test(raw.trimStart())) {
+    return parseGeminiSse(raw);
+  }
+  const j = JSON.parse(raw) as Record<string, any>;
+  if (j?.error) throw new AiError(j.error?.message || j.error?.status || 'KI-Fehler');
+  return { text: (j.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || '').join(''), cut: wasCut('gemini', j) };
+}
+
+/** Parses an Anthropic Messages API SSE stream into assembled text + cut flag. */
+export function parseAnthropicSse(raw: string): { text: string; cut: boolean } {
+  const parts: string[] = [];
+  let cut = false;
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) continue;
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === '[DONE]') continue;
+    let j: Record<string, any>;
+    try {
+      j = JSON.parse(payload) as Record<string, any>;
+    } catch {
+      continue;
+    }
+    if (j?.type === 'error' || j?.error) {
+      const err = j?.error ?? j;
+      throw new AiError(err?.message || err?.type || 'KI-Fehler im Anthropic-Stream');
+    }
+    if (j?.type === 'content_block_delta' && j?.delta?.type === 'text_delta' && typeof j.delta.text === 'string') {
+      parts.push(j.delta.text);
+    } else if (j?.type === 'message_delta' && j?.delta?.stop_reason === 'max_tokens') {
+      cut = true;
+    }
+  }
+  return { text: parts.join(''), cut };
+}
+
+async function readAnthropicResponse(res: Response): Promise<{ text: string; cut: boolean }> {
+  const raw = await res.text();
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/event-stream') || /^(?::|event:|id:|retry:|data:)/i.test(raw.trimStart())) {
+    return parseAnthropicSse(raw);
+  }
+  const j = JSON.parse(raw) as Record<string, any>;
+  if (j?.error) throw new AiError(j.error?.message || j.error?.type || 'KI-Fehler');
+  return { text: (j.content || []).map((b: { text?: string }) => b.text || '').join(''), cut: wasCut('anthropic', j) };
+}
+
 async function readOpenAiResponse(res: Response): Promise<{ text: string; cut: boolean }> {
   const raw = await res.text();
   const ct = (res.headers.get('content-type') || '').toLowerCase();
@@ -578,18 +656,22 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
   const cfg = aiConfig(purpose);
   if (!cfg.key && cfg.provider !== 'custom' && cfg.provider !== 'local') throw new AiError('Kein API-Key hinterlegt. Trage ihn in den Einstellungen ein.');
   const maxTokens = opts.maxTokens ?? 4000;
-  const timeoutMs = opts.timeoutMs ?? (cfg.provider === 'local' ? 300_000 : 180_000);
+  // Resolve/load local GGUF engine before starting the generation timeout timer
+  const localReady = cfg.provider === 'local' ? await localAiEnsureReady(cfg.model) : null;
+  if (opts.signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+  const timeoutMs =
+    opts.timeoutMs ??
+    (cfg.provider === 'local' || cfg.provider === 'custom' ? 600_000 : maxTokens >= 6000 ? 360_000 : 240_000);
   const tSig = withTimeoutSignal(opts.signal, timeoutMs);
   try {
-    if (cfg.provider === 'local') {
-      const ready = await localAiEnsureReady(cfg.model);
-      const ctxSize = ready.ctxSize ?? 16384;
+    if (localReady) {
+      const ctxSize = localReady.ctxSize ?? 16384;
       const fitted = fitMessagesToContext(opts.system, messages, maxTokens, ctxSize);
       if (fitted.trimmed) opts.onStatus?.('Material an lokales Kontextfenster angepasst …');
       const buildLocalBody = (sys: string | undefined, msgs: ChatMsg[], limit: number): Record<string, unknown> => ({
-        model: ready.modelId,
+        model: localReady.modelId,
         messages: [
-          ...(sys ? [{ role: 'system', content: systemFor('openai', ready.modelId, sys) }] : []),
+          ...(sys ? [{ role: 'system', content: systemFor('openai', localReady.modelId, sys) }] : []),
           ...providerMessages('openai', msgs),
         ],
         max_tokens: limit,
@@ -597,10 +679,10 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
         ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
       });
       return await postOpenAi(
-        `${ready.baseUrl}/chat/completions`,
+        `${localReady.baseUrl}/chat/completions`,
         {
           'content-type': 'application/json',
-          authorization: `Bearer ${ready.token}`,
+          authorization: `Bearer ${localReady.token}`,
         },
         buildLocalBody(fitted.system, fitted.messages, fitted.maxTokens),
         tSig.signal,
@@ -614,37 +696,72 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
       );
     }
     if (cfg.provider === 'anthropic') {
-      const res = await netFetch(`${cfg.baseUrl}/messages`, {
+      const antHeaders = {
+        'content-type': 'application/json',
+        'x-api-key': cfg.key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      };
+      const antBaseBody = {
+        model: cfg.model,
+        max_tokens: maxTokens,
+        system: systemFor('anthropic', cfg.model, opts.system),
+        messages: providerMessages('anthropic', messages),
+      };
+      let res = await netFetch(`${cfg.baseUrl}/messages`, {
         method: 'POST',
         signal: tSig.signal,
         timeoutMs,
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': cfg.key,
-          'anthropic-version': '2023-06-01',
-          'anthropic-dangerous-direct-browser-access': 'true',
-        },
-        body: JSON.stringify({ model: cfg.model, max_tokens: maxTokens, system: systemFor('anthropic', cfg.model, opts.system), messages: providerMessages('anthropic', messages) }),
+        headers: antHeaders,
+        body: JSON.stringify({ ...antBaseBody, stream: true }),
       });
-      if (!res.ok) await fail(res);
-      const j = await res.json();
-      return { text: (j.content || []).map((b: { text?: string }) => b.text || '').join(''), cut: wasCut('anthropic', j) };
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        if ((res.status === 400 || res.status === 422) && /stream/i.test(errText)) {
+          res = await netFetch(`${cfg.baseUrl}/messages`, {
+            method: 'POST',
+            signal: tSig.signal,
+            timeoutMs,
+            headers: antHeaders,
+            body: JSON.stringify(antBaseBody),
+          });
+          if (!res.ok) await fail(res);
+          return readAnthropicResponse(res);
+        }
+        failBody(res.status, res.statusText, errText);
+      }
+      return readAnthropicResponse(res);
     }
     if (cfg.provider === 'gemini') {
-      const res = await netFetch(`${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+      const gemHeaders = { 'content-type': 'application/json', 'x-goog-api-key': cfg.key };
+      const gemBody = JSON.stringify({
+        systemInstruction: opts.system ? { parts: [{ text: opts.system }] } : undefined,
+        contents: providerMessages('gemini', messages),
+        generationConfig: { ...(tokenSettings('gemini', cfg.model, maxTokens) as object), ...(opts.json ? { responseMimeType: 'application/json' } : {}) },
+      });
+      let res = await netFetch(`${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`, {
         method: 'POST',
         signal: tSig.signal,
         timeoutMs,
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
-        body: JSON.stringify({
-          systemInstruction: opts.system ? { parts: [{ text: opts.system }] } : undefined,
-          contents: providerMessages('gemini', messages),
-          generationConfig: { ...(tokenSettings('gemini', cfg.model, maxTokens) as object), ...(opts.json ? { responseMimeType: 'application/json' } : {}) },
-        }),
+        headers: gemHeaders,
+        body: gemBody,
       });
-      if (!res.ok) await fail(res);
-      const j = await res.json();
-      return { text: (j.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || '').join(''), cut: wasCut('gemini', j) };
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        if ((res.status === 400 || res.status === 404) && /stream/i.test(errText)) {
+          res = await netFetch(`${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+            method: 'POST',
+            signal: tSig.signal,
+            timeoutMs,
+            headers: gemHeaders,
+            body: gemBody,
+          });
+          if (!res.ok) await fail(res);
+          return readGeminiResponse(res);
+        }
+        failBody(res.status, res.statusText, errText);
+      }
+      return readGeminiResponse(res);
     }
     // OpenAI and OpenAI-compatible servers (streamed to prevent proxy idle drops on long generations)
     const headers: Record<string, string> = { 'content-type': 'application/json' };

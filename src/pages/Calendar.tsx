@@ -2,24 +2,26 @@ import { useEffect, useMemo, useState } from 'react';
 import { Mascot } from '../components/Mascot';
 import { Link } from 'react-router-dom';
 import { ExamDialog } from '../components/ExamDialog';
-import { IconChevron, IconClose, IconDownload, IconEdit, IconPlay, IconPlus, IconTarget, IconTrash } from '../components/Icons';
+import { IconCheck, IconChevron, IconClose, IconDownload, IconEdit, IconPlay, IconPlus, IconTarget, IconTrash } from '../components/Icons';
 import { ConfirmModal } from '../components/Modal';
 import { StudySession, weakestFirst, type SessionItem } from '../components/StudySession';
 import { buildExamAutopilot, countdownText, dailyPlan, examAt, examCards, examDecks, pastExams, readiness, toIcs, upcomingExams, examForecast, forecastText } from '../lib/exams';
 import { skillProgress } from '../lib/skills';
 import { dueCountsByDay } from '../lib/appExtras';
 import { useHomeworkDocs } from '../lib/useHomework';
+import { useT } from '../lib/i18n';
 import { levelOf } from '../lib/srs';
 import { DEFAULT_STORED_GRADES, upsertExamGrade } from '../lib/grades';
 import { deckUrl, deleteExam, setGrades, updateExam, useData, type Exam } from '../lib/store';
 import { notify, undoable } from '../lib/undo';
 import { dayKey, download } from '../lib/util';
-import type { HomeworkDoc } from '../lib/homework';
+import { homeworkChecklistProgress, updateHomeworkDocs, type HomeworkDoc } from '../lib/homework';
 
 const WEEK = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
 function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: () => void; onDelete: () => void; onPractice: () => void }) {
   const data = useData();
+  const { locale } = useT();
   const [open, setOpen] = useState(false);
   const [gradeOpen, setGradeOpen] = useState(false);
   const [gradeVal, setGradeVal] = useState(exam.grade != null ? String(exam.grade) : '');
@@ -29,13 +31,13 @@ function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: 
   const autopilot = buildExamAutopilot(data, exam);
   const forecast = examForecast(examCards(data, exam), data.reviews, examAt(exam));
   const decks = examDecks(data, exam).filter((d) => !d.archived);
-  const when = new Date(examAt(exam)).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const when = new Date(examAt(exam)).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const whole = (exam.courseIds?.length ?? 0) + (exam.folderIds?.length ?? 0) > 0;
   return (
     <article className={'exam-card' + (open ? ' open' : '')}>
       <div className="exam-date">
         <b>{new Date(examAt(exam)).getDate()}</b>
-        <small>{new Date(examAt(exam)).toLocaleDateString('de-DE', { month: 'short' })}</small>
+        <small>{new Date(examAt(exam)).toLocaleDateString(locale, { month: 'short' })}</small>
       </div>
       <div className="grow">
         {/* compact: title, countdown and how ready – a click shows the details */}
@@ -108,7 +110,7 @@ function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: 
                     {autopilot.milestones.map((m) => (
                       <li key={m.label}>
                         <span className="exam-ms-date">
-                          {new Date(m.date).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}
+                          {new Date(m.date).toLocaleDateString(locale, { day: 'numeric', month: 'short' })}
                         </span>
                         <b>{m.label}</b>
                         <span className="muted">{m.summary}</span>
@@ -195,7 +197,9 @@ function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: 
 
 export default function CalendarPage({ embedded = false }: { embedded?: boolean }) {
   const data = useData();
+  const { locale, l } = useT();
   const { docs: hwDocs } = useHomeworkDocs();
+  const [showHomework, setShowHomework] = useState(true);
   const courseMap = useMemo(() => new Map(data.courses.map((c) => [c.id, c.name])), [data.courses]);
   const [month, setMonth] = useState(() => {
     const d = new Date();
@@ -223,16 +227,17 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
     for (const t of data.todos ?? []) if (t.due && !t.doneAt) m.set(t.due, [...(m.get(t.due) ?? []), t.text]);
     return m;
   }, [data.todos]);
-  // open homework with due dates appear on their day too
+  // open homework with due dates appear on their day too (when enabled)
   const hwByDay = useMemo(() => {
     const m = new Map<string, HomeworkDoc[]>();
+    if (!showHomework) return m;
     for (const h of hwDocs) {
       if (h.dueDate && h.status !== 'done') {
         m.set(h.dueDate, [...(m.get(h.dueDate) ?? []), h]);
       }
     }
     return m;
-  }, [hwDocs]);
+  }, [hwDocs, showHomework]);
   // due active cards per calendar day (for workload visibility before exams)
   const dueByDay = useMemo(() => dueCountsByDay(data.decks), [data.decks]);
 
@@ -272,17 +277,31 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
   const selTodos = selectedDay ? todosByDay.get(selectedDay) ?? [] : [];
   const selDue = selectedDay ? dueByDay.get(selectedDay) ?? 0 : 0;
   const selLabel = selectedDay
-    ? new Date(`${selectedDay}T12:00:00`).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    ? new Date(`${selectedDay}T12:00:00`).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
     : '';
 
   return (
     <div className={embedded ? 'calendar-embedded' : 'page'}>
       <header className={embedded ? 'todos-head' : 'page-head'}>
         <div className="page-title">
-          {!embedded && <h1>Prüfungen</h1>}
-          <p className="page-intro">Trag deine Prüfungstermine ein – Merkora plant, welche Karten bis dahin drankommen, und du kannst Probeprüfungen schreiben.</p>
+          {!embedded && <h1>{l('Prüfungen & Termine', 'Exams & Dates', 'Examens & Dates')}</h1>}
+          <p className="page-intro">
+            {l(
+              'Trag deine Prüfungstermine ein – Merkora plant, welche Karten bis dahin drankommen, und du kannst Probeprüfungen schreiben.',
+              'Add your exam dates – Merkora schedules which cards come up by then and generates mock exams.',
+              'Ajoutez vos examens – Merkora planifie les révisions jusqu’au jour J.',
+            )}
+          </p>
         </div>
-        <div className="row-gap">
+        <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`chip sm${showHomework ? ' on' : ''}`}
+            aria-pressed={showHomework}
+            onClick={() => setShowHomework((v) => !v)}
+          >
+            {l('Hausaufgaben', 'Homework', 'Devoirs')}
+          </button>
           {data.exams.length > 0 && (
             <button
               type="button"
@@ -309,7 +328,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
             >
               <IconChevron size={16} />
             </button>
-            <b>{month.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</b>
+            <b>{month.toLocaleDateString(locale, { month: 'long', year: 'numeric' })}</b>
             <button
               type="button"
               className="icon-btn"
@@ -412,11 +431,26 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
               )}
               {selHw.length > 0 && (
                 <div className="cal-day-list" style={{ marginTop: selExams.length ? 8 : 0 }}>
-                  <small className="muted">Fällige Hausaufgaben:</small>
+                  <small className="muted">{l('Fällige Hausaufgaben:', 'Due homework:', 'Devoirs dus :')}</small>
                   {selHw.map((h) => {
                     const cName = h.courseId ? courseMap.get(h.courseId) : undefined;
+                    const cl = homeworkChecklistProgress(h);
                     return (
                       <div key={h.id} className="cal-day-item cal-day-hw">
+                        <button
+                          type="button"
+                          className={`chw-check status-${h.status}`}
+                          aria-label={l(`„${h.title}“ als erledigt markieren`, `Mark “${h.title}” done`, `Marquer « ${h.title} » comme terminé`)}
+                          title={l('Als erledigt abhaken', 'Mark as done', 'Terminer')}
+                          onClick={() => {
+                            void updateHomeworkDocs((list) =>
+                              list.map((x) => (x.id === h.id ? { ...x, status: x.status === 'done' ? 'open' : 'done', updatedAt: Date.now() } : x)),
+                            );
+                            notify(l(`„${h.title}“ abgehakt`, `“${h.title}” completed`, `« ${h.title} » terminé`));
+                          }}
+                        >
+                          {h.status === 'done' && <IconCheck size={11} />}
+                        </button>
                         <span className="grow">
                           <b>
                             {h.title}
@@ -427,9 +461,12 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
                             )}
                           </b>
                           {cName && <small className="muted"> · {cName}</small>}
+                          {cl.total > 0 && (
+                            <small className="muted"> · ✓ {cl.done}/{cl.total}</small>
+                          )}
                         </span>
                         <Link to={`/homework?doc=${encodeURIComponent(h.id)}`} className="btn ghost sm">
-                          Öffnen
+                          {l('Öffnen', 'Open', 'Ouvrir')}
                         </Link>
                       </div>
                     );
@@ -484,7 +521,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
                 past.map((e) => (
                   <div key={e.id} className="exam-past">
                     <span>
-                      {new Date(examAt(e)).toLocaleDateString('de-DE')} · <b>{e.title}</b> · {examCards(data, e).length} Karten
+                      {new Date(examAt(e)).toLocaleDateString(locale)} · <b>{e.title}</b> · {examCards(data, e).length} {l('Karten', 'cards', 'cartes')}
                     </span>
                     <button type="button" className="icon-btn" aria-label="Löschen" onClick={() => undoable(`Prüfung „${e.title}“ gelöscht`, () => deleteExam(e.id))}>
                       <IconTrash size={14} />

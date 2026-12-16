@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { canGoBackNow } from '../../lib/navHistory';
 import { PortalMenu } from '../PortalMenu';
 import DOMPurify from 'dompurify';
 import { complete, hasKey, supportsImages } from '../../lib/ai';
@@ -11,6 +12,7 @@ import {
   cycleHomeworkStatus,
   dueBucket,
   formatDueLabel,
+  homeworkChecklistProgress,
   homeworkTutorMessages,
   nextRecurringHomework,
   sortHomeworkDocs,
@@ -160,6 +162,7 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
   const wsMap = useMemo(() => new Map(data.workspaces.map((w) => [w.id, w])), [data.workspaces]);
   const embeddedCourse = courseId ? courseMap.get(courseId) : undefined;
 
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { docs, loaded, persist: persistDocs } = useHomeworkDocs();
 
@@ -182,6 +185,7 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
   const [dragOver, setDragOver] = useState(false);
 
   // Active workspace state
+  const [subtaskInput, setSubtaskInput] = useState('');
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
   const [tool, setTool] = useState<SheetTool>('text');
@@ -245,7 +249,13 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
     const next = new URLSearchParams(searchParams);
     if (id) next.set('doc', id);
     else next.delete('doc');
-    setSearchParams(next, { replace: true });
+    if (next.toString() === searchParams.toString()) return;
+    setSearchParams(next);
+  };
+
+  const goBackDoc = () => {
+    if (canGoBackNow()) navigate(-1);
+    else openDoc(null);
   };
 
   const activeDoc = useMemo(
@@ -759,6 +769,7 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
       const due = d.status !== 'done' ? formatDueLabel(d.dueDate, today) : null;
       const isDone = d.status === 'done';
       const annCount = Object.values(d.annotations).reduce((n, list) => n + list.length, 0);
+      const clProg = homeworkChecklistProgress(d);
       const ks = KIND_STYLE[d.kind];
       const KindIcon = ks.icon;
       const isMenuOpen = rowMenuId === d.id;
@@ -792,10 +803,20 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
                 {d.kind !== 'task' && <span className={`hw-kind kind-${d.kind}`}>{KIND_LABEL[d.kind]}</span>}
                 {d.status === 'progress' && <span className="chw-state-chip">In Arbeit</span>}
               </div>
-              {(d.notes || annCount > 0) && (
+              {(d.notes || annCount > 0 || clProg.total > 0) && (
                 <p className="chw-notes">
-                  {d.notes ? d.notes : `${d.pageCount} ${d.pageCount === 1 ? 'Seite' : 'Seiten'} · ${annCount} Einträge`}
+                  {d.notes ? d.notes : clProg.total > 0 ? `${clProg.done}/${clProg.total} Teilschritte erledigt` : `${d.pageCount} ${d.pageCount === 1 ? 'Seite' : 'Seiten'} · ${annCount} Einträge`}
                 </p>
+              )}
+              {clProg.total > 0 && (
+                <div className="hw-cl-mini">
+                  <span className="bar mini" aria-hidden="true">
+                    <i style={{ width: `${Math.round((clProg.done / clProg.total) * 100)}%` }} />
+                  </span>
+                  <small className="muted">
+                    ✓ {clProg.done}/{clProg.total}
+                  </small>
+                </div>
               )}
             </button>
 
@@ -1263,8 +1284,8 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
       <input ref={attachInputRef} type="file" accept={ACCEPT_HOMEWORK_FILES} hidden onChange={onAttachInput} />
 
       <header className="hw-topbar">
-        <button type="button" className="btn ghost sm" onClick={() => openDoc(null)}>
-          {courseId ? '← Zurück zur Liste' : '← Alle Hausaufgaben'}
+        <button type="button" className="btn ghost sm" onClick={goBackDoc}>
+          ← Zurück
         </button>
 
         <input
@@ -1502,6 +1523,90 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
       <div className={`hw-body${tutorOpen ? ' with-tutor' : ''}`}>
         {/* Main Document / Worksheet Area */}
         <div className="hw-main">
+          {(() => {
+            const checklist = activeDoc.checklist ?? [];
+            const clDone = checklist.filter((s) => s.done).length;
+            const addSub = () => {
+              const txt = subtaskInput.trim();
+              if (!txt) return;
+              updateActiveDoc((d) => ({
+                ...d,
+                checklist: [...(d.checklist ?? []), { id: uidHomework(), text: txt, done: false }],
+              }));
+              setSubtaskInput('');
+            };
+            return (
+              <div className="hw-checklist-card">
+                <div className="hw-checklist-head">
+                  <b>
+                    <IconChecklist size={14} /> Teilschritte
+                  </b>
+                  {checklist.length > 0 && (
+                    <span className="pill-count soft">
+                      {clDone}/{checklist.length}
+                    </span>
+                  )}
+                  {checklist.length > 0 && (
+                    <span className="bar mini grow" aria-hidden="true" style={{ maxWidth: 140 }}>
+                      <i style={{ width: `${Math.round((clDone / checklist.length) * 100)}%` }} />
+                    </span>
+                  )}
+                </div>
+                {checklist.length > 0 && (
+                  <ul className="hw-checklist-list">
+                    {checklist.map((item) => (
+                      <li key={item.id} className={item.done ? 'done' : undefined}>
+                        <button
+                          type="button"
+                          className={`chw-check${item.done ? ' status-done' : ''}`}
+                          aria-label={item.done ? `${item.text} wieder öffnen` : `${item.text} abhaken`}
+                          onClick={() =>
+                            updateActiveDoc((d) => ({
+                              ...d,
+                              checklist: (d.checklist ?? []).map((x) => (x.id === item.id ? { ...x, done: !x.done } : x)),
+                            }))
+                          }
+                        >
+                          {item.done && <IconCheck size={11} />}
+                        </button>
+                        <span className="grow">{item.text}</span>
+                        <button
+                          type="button"
+                          className="icon-btn xs"
+                          aria-label="Teilschritt entfernen"
+                          onClick={() =>
+                            updateActiveDoc((d) => ({
+                              ...d,
+                              checklist: (d.checklist ?? []).filter((x) => x.id !== item.id),
+                            }))
+                          }
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <form
+                  className="hw-checklist-add"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    addSub();
+                  }}
+                >
+                  <input
+                    className="input sm grow"
+                    value={subtaskInput}
+                    placeholder="Teilschritt ergänzen (z. B. Quellen sammeln) …"
+                    onChange={(e) => setSubtaskInput(e.target.value)}
+                  />
+                  <button type="submit" className="btn ghost sm" disabled={!subtaskInput.trim()}>
+                    <IconPlus size={13} /> Hinzufügen
+                  </button>
+                </form>
+              </div>
+            );
+          })()}
           {isSheet ? (
             <>
               {activeDoc.pageCount > 1 && (

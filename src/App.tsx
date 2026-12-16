@@ -8,6 +8,7 @@ import { Toaster } from './components/Jobs';
 import { AnkiDropHost } from './components/AnkiDropHost';
 import { GlobalSelectEnhancer } from './components/GlobalSelectEnhancer';
 import { SparkLayer } from './components/SparkLayer';
+import { HistoryTracker } from './lib/navHistory';
 import Dashboard from './pages/Dashboard';
 import Library from './pages/Library';
 import Setup from './pages/Setup';
@@ -117,6 +118,7 @@ export default function App() {
         </Routes>
       </Suspense>
       <GlobalSelectEnhancer />
+      {!isPopup && <HistoryTracker />}
       <SparkLayer />
       {!inStandalone && (
         <>

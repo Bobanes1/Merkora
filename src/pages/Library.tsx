@@ -6,6 +6,7 @@ import { Mascot } from '../components/Mascot';
 import { isLeech } from '../lib/cardLinks';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
 import { courseStyleOf } from '../lib/look';
+import { useGoBack } from '../lib/navHistory';
 import { recordRecentItem } from '../lib/recentActivity';
 import { notify, undoable } from '../lib/undo';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -128,6 +129,7 @@ export default function Library() {
   const { t, l } = useT();
   const { docs: hwDocs } = useHomeworkDocs();
   const navigate = useNavigate();
+  const goBack = useGoBack('/library');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [create, setCreate] = useState<{ courseId?: string; back?: Course } | null>(null);
   const [lectureRec, setLectureRec] = useState<string | null>(null);
@@ -222,17 +224,22 @@ export default function Library() {
   return (
     <div className={crs ? 'page wide' : 'page'}>
       {workspace && (
-        <nav className="crumbs" aria-label={l('Pfad', 'Breadcrumb', 'Fil d’Ariane')}>
-          <Link to="/library">{t('lib.title')}</Link>
-          <span>›</span>
-          {crs ? <Link to={`/library/${workspace.slug}`}>{workspace.name}</Link> : <span>{workspace.name}</span>}
-          {crs && (
-            <>
-              <span>›</span>
-              <span>{crs.name}</span>
-            </>
-          )}
-        </nav>
+        <div className="row-gap" style={{ alignItems: 'center', marginBottom: 10 }}>
+          <button type="button" className="btn ghost sm" onClick={goBack}>
+            ‹ {l('Zurück', 'Back', 'Retour')}
+          </button>
+          <nav className="crumbs" style={{ margin: 0 }} aria-label={l('Pfad', 'Breadcrumb', 'Fil d’Ariane')}>
+            <Link to="/library">{t('lib.title')}</Link>
+            <span>›</span>
+            {crs ? <Link to={`/library/${workspace.slug}`}>{workspace.name}</Link> : <span>{workspace.name}</span>}
+            {crs && (
+              <>
+                <span>›</span>
+                <span>{crs.name}</span>
+              </>
+            )}
+          </nav>
+        </div>
       )}
 
       {crs && workspace ? (
@@ -805,6 +812,7 @@ function CourseView({
   const data = useData();
   const { t, l } = useT();
   const navigate = useNavigate();
+  const goBack = useGoBack('/library');
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     recordRecentItem({
@@ -862,7 +870,8 @@ function CourseView({
     } else if (nextTab !== 'homework') {
       next.delete('doc');
     }
-    setSearchParams(next, { replace: true });
+    if (next.toString() === searchParams.toString()) return;
+    setSearchParams(next);
   };
 
   const phone = usePhone();

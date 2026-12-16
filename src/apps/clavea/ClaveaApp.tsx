@@ -5,7 +5,7 @@
  * - 5-Stage Curriculum, 60-FPS Falling Notes + .mid Import, Improvisation Jam, Producer Circle of Fifths + .mid Export, Ear/Sight Training
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useGoBack } from '../../lib/navHistory';
 import { IconClose, IconRefresh } from '../../components/Icons';
 import { ClaveaLogo } from '../../components/StudioLogos';
 import { setFullscreen } from '../../lib/desktop';
@@ -55,7 +55,7 @@ const VOICES: { id: StudioVoice; label: string }[] = [
 ];
 
 export default function ClaveaApp() {
-  const nav = useNavigate();
+  const goBack = useGoBack('/tools');
   const state = useClaveaStore();
   const { settings } = state;
 
@@ -264,7 +264,7 @@ export default function ClaveaApp() {
     claveaDj.stopAll();
     micRef.current?.stop();
     await setFullscreen(false);
-    nav('/tools');
+    goBack();
   };
 
   const liveNotes = useMemo(() => Array.from(activeMidis).sort((a, b) => a - b), [activeMidis]);

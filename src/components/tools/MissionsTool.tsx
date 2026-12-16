@@ -36,6 +36,8 @@ export function MissionsTool() {
     const m = params.get('m');
     if (m && allMissions.some((x) => x.id === m)) {
       setActiveId(m);
+    } else {
+      setActiveId(null);
     }
   }, [params, allMissions]);
 
@@ -53,14 +55,16 @@ export function MissionsTool() {
     setActiveId(id);
     const next = new URLSearchParams(params);
     next.set('m', id);
-    setParams(next, { replace: true });
+    if (next.toString() === params.toString()) return;
+    setParams(next);
   };
 
   const closeMission = () => {
     setActiveId(null);
     const next = new URLSearchParams(params);
     next.delete('m');
-    setParams(next, { replace: true });
+    if (next.toString() === params.toString()) return;
+    setParams(next);
   };
 
   const handleSolved = () => {

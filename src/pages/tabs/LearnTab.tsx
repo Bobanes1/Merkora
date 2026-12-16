@@ -20,6 +20,7 @@ import { cardFrontText, htmlToText } from '../../lib/content';
 import { pdfFiles } from '../../lib/deckFiles';
 import { estimateStudyMinutes, formatEstMinutes, renderClozeAnswer, renderClozeQuestion } from '../../lib/deckTools';
 import { cleanCardText, findConfusableCards, resolveCardPage } from '../../lib/interference';
+import { useT } from '../../lib/i18n';
 import { RATINGS, formatDelay, schedule, type Rating, type Srs } from '../../lib/srs';
 import {
   addCards,
@@ -40,7 +41,7 @@ import {
   type Deck,
 } from '../../lib/store';
 import { allTags, hasTag } from '../../lib/tags';
-import { undoable } from '../../lib/undo';
+import { notify, undoable } from '../../lib/undo';
 import { capForExam, countdownText, nextExamAt, nextExamForDeck } from '../../lib/exams';
 import { pipGreeting, pipReaction, pipSummary } from '../../lib/pipLines';
 import { MarkButton } from '../../components/MarkButton';
@@ -122,8 +123,13 @@ export default function LearnTab({
   const [transferBusy, setTransferBusy] = useState(false);
   useTrackStudyTime(mode !== null && queue.length > 0 && !voiceMode);
   const [analogy, setAnalogy] = useState('');
+  const { l } = useT();
   const [compareDone, setCompareDone] = useState(false);
   const [actionRec, setActionRec] = useState<Rating | null>(null);
+  const [showConfusable, setShowConfusable] = useState(false);
+  const [quickHintOpen, setQuickHintOpen] = useState(false);
+  const [quickHintText, setQuickHintText] = useState('');
+  const roundStartRef = useRef<number>(Date.now());
   const autoRead = useStore((s) => !!s.data.settings.speechAuto);
   // Pip's reactions: streaks, cards that finally sit, half time, last cards …
   const [run, setRun] = useState({ streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0, seen: new Set<string>() });
@@ -188,6 +194,8 @@ export default function LearnTab({
   const reset = () => {
     setFlipped(false);
     setShowHint(false);
+    setShowConfusable(false);
+    setQuickHintOpen(false);
     setTyped('');
     setMcPick(null);
     setGrade(null);
@@ -202,6 +210,7 @@ export default function LearnTab({
   const startIds = (rawIds: string[], m: 'due' | 'all', label: string) => {
     const ids = batchCap > 0 ? rawIds.slice(0, batchCap) : rawIds;
     if (!ids.length) return;
+    roundStartRef.current = Date.now();
     setRoundSeed(Date.now());
     setQueue(ids);
     setMode(m);
@@ -256,6 +265,15 @@ export default function LearnTab({
   };
 
   const card = deck.cards.find((c) => c.id === queue[0]);
+  const nearCards = useMemo(() => (card ? findConfusableCards(deck.cards, card, 2) : []), [deck.cards, card]);
+  const estLeftMin = (() => {
+    if (!queue.length) return 0;
+    if (done >= 2) {
+      const avgSec = Math.max(3, Math.min(90, (Date.now() - roundStartRef.current) / 1000 / done));
+      return Math.max(1, Math.ceil((queue.length * avgSec) / 60));
+    }
+    return estimateStudyMinutes(queue.length, deckReviews);
+  })();
   const fromBack = card ? asksBack(side, card.id, roundSeed) : false;
   const qa = card ? sidesFor(card, fromBack) : { question: '', answer: '' };
   // "Grafiken abfragen": every 3rd review of a card with a graphic, one label of it is covered and asked for
@@ -725,7 +743,12 @@ export default function LearnTab({
         <span className="bar">
           <i style={{ width: `${(done / Math.max(1, total)) * 100}%` }} />
         </span>
-        <span className="muted small">{modeLabel || (mode === 'due' ? 'Fällige Karten' : 'Freies Üben')}</span>
+        <span className="muted small">{modeLabel || (mode === 'due' ? l('Fällige Karten', 'Due cards', 'Cartes dues') : l('Freies Üben', 'Free practice', 'Révision libre'))}</span>
+        {estLeftMin > 0 && (
+          <span className="learn-eta-pill" title={l('Geschätzte Restzeit anhand deines aktuellen Tempos', 'Estimated time left based on your current pace', 'Temps restant estimé')}>
+            ~{estLeftMin} {l('Min. übrig', 'min left', 'min rest.')}
+          </span>
+        )}
         {run.streak >= 2 && (
           <span key={`ls-${run.streak}`} className="lesson-streak-pill" title="Serie in Folge">
             🔥 {run.streak}×
@@ -876,18 +899,92 @@ export default function LearnTab({
             ) : (
               <CardContent text={shownAnswer} html={card.html} look={lookOf(deck, card)} className="fc-back" />
             )}
-            {card.hint && (
+            {card.hint && !quickHintOpen && (
               <div className="fc-clue-box after">
                 <IconBulb size={13} /> <small>{card.hint}</small>
               </div>
             )}
-            {cardPage && (
-              <div className="fc-source-row" onClick={(e) => e.stopPropagation()}>
-                <button type="button" className="source-ref-chip" onClick={() => setSourceOpen(true)}>
-                  <IconDoc size={13} /> S. {cardPage} · Im Skript zeigen
-                </button>
-              </div>
-            )}
+            <div className="fc-quick-tools" onClick={(e) => e.stopPropagation()}>
+              {quickHintOpen ? (
+                <form
+                  className="fc-quick-hint-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = quickHintText.trim();
+                    updateDeck(deck.id, (d) => ({
+                      cards: d.cards.map((c) => (c.id === card.id ? { ...c, hint: trimmed || undefined } : c)),
+                    }));
+                    setQuickHintOpen(false);
+                    notify(trimmed ? l('Eselsbrücke gespeichert.', 'Mnemonic saved.', 'Mémo enregistré.') : l('Eselsbrücke entfernt.', 'Mnemonic removed.', 'Mémo supprimé.'));
+                  }}
+                >
+                  <input
+                    className="input sm"
+                    value={quickHintText}
+                    autoFocus
+                    placeholder={l('Kurze Eselsbrücke oder Merkhilfe …', 'Short mnemonic or hint …', 'Mémo ou indice court …')}
+                    onChange={(e) => setQuickHintText(e.target.value)}
+                  />
+                  <button type="submit" className="btn primary sm">
+                    {l('Speichern', 'Save', 'Enregistrer')}
+                  </button>
+                  <button type="button" className="btn ghost sm" onClick={() => setQuickHintOpen(false)}>
+                    {l('Abbrechen', 'Cancel', 'Annuler')}
+                  </button>
+                </form>
+              ) : (
+                <div className="fc-quick-actions">
+                  <button
+                    type="button"
+                    className="chip sm"
+                    onClick={() => {
+                      setQuickHintText(card.hint ?? '');
+                      setQuickHintOpen(true);
+                    }}
+                  >
+                    <IconBulb size={12} /> {card.hint ? l('Eselsbrücke bearbeiten', 'Edit mnemonic', 'Modifier mémo') : l('+ Eselsbrücke', '+ Mnemonic', '+ Mémo')}
+                  </button>
+                  {nearCards.length > 0 && (
+                    <button
+                      type="button"
+                      className={`chip sm${showConfusable ? ' on' : ''}`}
+                      onClick={() => setShowConfusable((v) => !v)}
+                    >
+                      {l(
+                        `Ähnliche Karte – nicht verwechseln (${nearCards.length})`,
+                        `Confusable card – compare (${nearCards.length})`,
+                        `Carte similaire (${nearCards.length})`,
+                      )}
+                    </button>
+                  )}
+                  {cardPage && (
+                    <button type="button" className="source-ref-chip" onClick={() => setSourceOpen(true)}>
+                      <IconDoc size={13} /> S. {cardPage} · {l('Im Skript zeigen', 'Show in source', 'Voir la source')}
+                    </button>
+                  )}
+                </div>
+              )}
+              {showConfusable && nearCards.length > 0 && (
+                <div className="fc-confusable-box">
+                  <small className="muted">
+                    {l('Verwechslungs-Hilfe (zum direkten Vergleichen):', 'Watch out – compare side by side:', 'Attention aux confusions :')}
+                  </small>
+                  <div className="fc-confusable-grid">
+                    {nearCards.map((m) => (
+                      <div key={m.card.id} className="fc-confusable-item">
+                        <b>{cleanCardText(m.card.front).slice(0, 120)}</b>
+                        <p>{cleanCardText(m.card.back).slice(0, 160)}</p>
+                        {m.sharedTerms.length > 0 && (
+                          <small className="muted">
+                            {l('Gemeinsam:', 'Shared:', 'Commun :')} {m.sharedTerms.join(', ')}
+                          </small>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
         {!flipped && !typeMode && <span className="fc-hint">{phone ? 'Tippen zum Umdrehen – danach wischen: ← Nochmal, Gut →' : 'Klicken oder Leertaste zum Umdrehen'}</span>}

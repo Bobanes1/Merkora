@@ -1515,3 +1515,74 @@ export function buildSkillNotesMarkdown(skill: Skill): string {
   }
   return parts.join('\n').trim();
 }
+
+export type SkillHandbookEntry = {
+  stageId: string;
+  stageName: string;
+  lessonId?: string;
+  lessonTitle: string;
+  summary?: string;
+  takeaways: string[];
+  note?: string;
+  sheet?: string;
+};
+
+/** Collects tasks across all stages where the learner struggled, needed hints, guessed, or hasn't solved yet after trying. Pure – tested. */
+export function collectWeakSkillTasks(skill: Skill): { tasks: Task[]; lessonTitles: string[] } {
+  const tasks: Task[] = [];
+  const lessonSet = new Set<string>();
+  for (const st of skill.stages) {
+    for (const l of st.lessons) {
+      const set = l.set;
+      if (!set) continue;
+      (set.tasks ?? []).forEach((task, idx) => {
+        const p = set.progress[idx];
+        if (!p) return;
+        const struggled =
+          (p.tries ?? 0) > 1 ||
+          (p.hints ?? 0) > 0 ||
+          Boolean(p.dunno) ||
+          Boolean(p.shown) ||
+          Boolean(p.guessed) ||
+          (!p.solved && (p.tries ?? 0) > 0);
+        if (struggled) {
+          tasks.push(task);
+          lessonSet.add(l.title);
+        }
+      });
+    }
+  }
+  return { tasks, lessonTitles: [...lessonSet] };
+}
+
+/** Collects unlocked takeaways, lesson summaries, personal notes, and stage cheat sheets across a skill. Pure – tested. */
+export function collectSkillHandbook(skill: Skill): SkillHandbookEntry[] {
+  const out: SkillHandbookEntry[] = [];
+  for (const st of skill.stages) {
+    if (st.sheet?.trim()) {
+      out.push({
+        stageId: st.id,
+        stageName: st.name,
+        lessonTitle: `${st.name} · Spickzettel`,
+        takeaways: [],
+        sheet: st.sheet.trim(),
+      });
+    }
+    for (const l of st.lessons) {
+      const takeaways = (l.set?.bites ?? []).map((b) => b.takeaway).filter((x): x is string => Boolean(x && x.trim()));
+      const summary = l.set?.intro?.trim() || undefined;
+      const note = l.note?.trim() || undefined;
+      if (!takeaways.length && !note && !summary) continue;
+      out.push({
+        stageId: st.id,
+        stageName: st.name,
+        lessonId: l.id,
+        lessonTitle: l.title,
+        ...(summary ? { summary } : {}),
+        takeaways,
+        ...(note ? { note } : {}),
+      });
+    }
+  }
+  return out;
+}

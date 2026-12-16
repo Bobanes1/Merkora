@@ -22,6 +22,7 @@ import {
   IconCards,
   IconCheck,
   IconChecklist,
+  IconChevron,
   IconChevronDown,
   IconClose,
   IconDoc,
@@ -61,6 +62,7 @@ import { fmtClock, usePomodoro } from '../lib/pomodoro';
 import { remaining } from '../lib/pomodoroRule';
 import { useAmbient } from '../lib/ambient';
 import { toolWindows, useToolWindows, type ToolWindowId } from '../lib/toolWindows';
+import { canGoBackNow, canGoForwardNow, useNavHistory } from '../lib/navHistory';
 
 function SidebarQuickTools({ onOpen }: { onOpen: () => void }) {
   const { l } = useT();
@@ -306,11 +308,22 @@ export function AppLayout({ children }: { children: ReactNode }) {
       }
       return !c;
     });
+  const { canGoBack, canGoForward } = useNavHistory();
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement).isContentEditable;
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'n' || e.key === 'N')) {
+      if (!typing && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'ArrowLeft') {
+        if (canGoBackNow()) {
+          e.preventDefault();
+          navigate(-1);
+        }
+      } else if (!typing && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'ArrowRight') {
+        if (canGoForwardNow()) {
+          e.preventDefault();
+          navigate(1);
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'n' || e.key === 'N')) {
         e.preventDefault();
         setCapture('todo');
       } else if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'm' || e.key === 'M')) {
@@ -395,19 +408,43 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <nav className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`} aria-label={l('Hauptnavigation', 'Main navigation', 'Navigation principale')}>
         <div className="sidebar-top">
           <Logo className="small" />
-          <button
-            type="button"
-            className="icon-btn sidebar-collapse"
-            aria-label={collapsed ? l('Seitenleiste ausklappen', 'Expand sidebar', 'Déplier la barre') : l('Seitenleiste einklappen', 'Collapse sidebar', 'Replier la barre')}
-            title={collapsed ? l('Seitenleiste ausklappen (Strg B)', 'Expand sidebar (Ctrl B)', 'Déplier la barre (Ctrl B)') : l('Seitenleiste einklappen (Strg B)', 'Collapse sidebar (Ctrl B)', 'Replier la barre (Ctrl B)')}
-            aria-expanded={!collapsed}
-            onClick={toggleCollapsed}
-          >
-            <IconSidebar size={18} />
-          </button>
-          <button type="button" className="icon-btn mobile-only" aria-label={l('Menü schließen', 'Close menu', 'Fermer le menu')} onClick={close}>
-            <IconClose />
-          </button>
+          <div className="sidebar-top-actions">
+            <div className="sidebar-hist-btns" role="group" aria-label={l('Seitenverlauf', 'Page history', 'Historique')}>
+              <button
+                type="button"
+                className="icon-btn sm sidebar-hist-btn"
+                disabled={!canGoBack}
+                aria-label={l('Zurück (Alt ←)', 'Back (Alt ←)', 'Précédent (Alt ←)')}
+                title={l('Zurück (Alt ←)', 'Back (Alt ←)', 'Précédent (Alt ←)')}
+                onClick={() => navigate(-1)}
+              >
+                <IconChevron size={15} style={{ transform: 'rotate(180deg)' }} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn sm sidebar-hist-btn"
+                disabled={!canGoForward}
+                aria-label={l('Vorwärts (Alt →)', 'Forward (Alt →)', 'Suivant (Alt →)')}
+                title={l('Vorwärts (Alt →)', 'Forward (Alt →)', 'Suivant (Alt →)')}
+                onClick={() => navigate(1)}
+              >
+                <IconChevron size={15} />
+              </button>
+            </div>
+            <button
+              type="button"
+              className="icon-btn sidebar-collapse"
+              aria-label={collapsed ? l('Seitenleiste ausklappen', 'Expand sidebar', 'Déplier la barre') : l('Seitenleiste einklappen', 'Collapse sidebar', 'Replier la barre')}
+              title={collapsed ? l('Seitenleiste ausklappen (Strg B)', 'Expand sidebar (Ctrl B)', 'Déplier la barre (Ctrl B)') : l('Seitenleiste einklappen (Strg B)', 'Collapse sidebar (Ctrl B)', 'Replier la barre (Ctrl B)')}
+              aria-expanded={!collapsed}
+              onClick={toggleCollapsed}
+            >
+              <IconSidebar size={18} />
+            </button>
+            <button type="button" className="icon-btn mobile-only" aria-label={l('Menü schließen', 'Close menu', 'Fermer le menu')} onClick={close}>
+              <IconClose />
+            </button>
+          </div>
         </div>
         <div className="sidebar-new-wrap">
           <button
@@ -669,6 +706,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <div className="shortcut-item"><kbd>Strg K</kbd><span>{l('Suche & Schnellaktionen', 'Search & quick actions', 'Recherche & actions')}</span></div>
                 <div className="shortcut-item"><kbd>/</kbd><span>{l('Suche öffnen', 'Open search', 'Ouvrir la recherche')}</span></div>
                 <div className="shortcut-item"><kbd>Strg B</kbd><span>{l('Seitenleiste ein-/ausklappen', 'Toggle sidebar', 'Basculer la barre')}</span></div>
+                <div className="shortcut-item"><kbd>Alt ← / →</kbd><span>{l('Vorherige / nächste Seite', 'Previous / next page', 'Page préc. / suiv.')}</span></div>
                 <div className="shortcut-item"><kbd>Strg ⇧ N</kbd><span>{l('Schnell erfassen (To-do / Karte)', 'Quick capture (To-do / Card)', 'Capture rapide')}</span></div>
                 <div className="shortcut-item"><kbd>?</kbd><span>{l('Diese Übersicht öffnen/schließen', 'Toggle this overview', 'Afficher/masquer cette aide')}</span></div>
               </div>

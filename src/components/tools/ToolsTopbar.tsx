@@ -18,6 +18,7 @@ import {
   IconCheck,
   IconChevron,
   IconChevronDown,
+  IconGrid,
   IconHeadphones,
   IconPopout,
   IconSearch,
@@ -33,7 +34,9 @@ type Props = {
   pinnedIds: ToolId[];
   recentIds: ToolId[];
   badges: Partial<Record<ToolId, string>>;
+  backLabel?: string;
   onBack: () => void;
+  onHub?: () => void;
   onSelect: (id: ToolId, sub?: string) => void;
   onTogglePin: (id: ToolId) => void;
 };
@@ -48,7 +51,9 @@ export function ToolsTopbar({
   pinnedIds,
   recentIds,
   badges,
+  backLabel,
   onBack,
+  onHub,
   onSelect,
   onTogglePin,
 }: Props) {
@@ -132,7 +137,7 @@ export function ToolsTopbar({
           <span className="tools-back-arrow" aria-hidden="true">
             <IconChevron size={14} />
           </span>
-          <span>{t('tools.allShown')}</span>
+          <span>{backLabel ?? t('tools.allShown')}</span>
         </button>
 
         <span className="tools-topbar-div" aria-hidden="true" />
@@ -194,6 +199,22 @@ export function ToolsTopbar({
               </div>
 
               <div className="tools-switcher-list" role="listbox" aria-label={t('tools.title')}>
+                {onHub && !query.trim() && (
+                  <button
+                    type="button"
+                    className="tools-switcher-opt"
+                    onClick={() => {
+                      setOpen(false);
+                      setQuery('');
+                      onHub();
+                    }}
+                  >
+                    <span className="tools-switcher-ico" aria-hidden="true">
+                      <IconGrid size={14} />
+                    </span>
+                    <span className="tools-switcher-lbl">{l('Alle Tools (Übersicht)', 'All tools (overview)', 'Tous les outils')}</span>
+                  </button>
+                )}
                 {subMatches.length > 0 && (
                   <div className="tools-switcher-group">
                     <span className="tools-switcher-group-lbl">{l('Untermodule', 'Sub-modules', 'Sous-modules')}</span>

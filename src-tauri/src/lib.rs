@@ -1006,8 +1006,8 @@ static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
     reqwest::Client::builder()
         .user_agent(concat!("Merkora/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
-        .read_timeout(std::time::Duration::from_secs(120))
-        .timeout(std::time::Duration::from_secs(360))
+        .read_timeout(std::time::Duration::from_secs(300))
+        .timeout(std::time::Duration::from_secs(900))
         .build()
         .expect("http client")
 });
@@ -1071,7 +1071,7 @@ async fn http_fetch(req: FetchReq) -> Result<FetchRes, String> {
     let method = reqwest::Method::from_bytes(req.method.as_deref().unwrap_or("GET").as_bytes()).map_err(|e| e.to_string())?;
     let mut rb = CLIENT.request(method, &req.url);
     if let Some(secs) = req.timeout_secs {
-        rb = rb.timeout(std::time::Duration::from_secs(secs.clamp(10, 600)));
+        rb = rb.timeout(std::time::Duration::from_secs(secs.clamp(10, 900)));
     }
     for (k, v) in &req.headers {
         if k.eq_ignore_ascii_case("anthropic-dangerous-direct-browser-access") {

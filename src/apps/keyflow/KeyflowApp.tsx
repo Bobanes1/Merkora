@@ -3,7 +3,7 @@
  * Isolated from Merkora core (`keyflow.v1` in localStorage).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useGoBack } from '../../lib/navHistory';
 import { IconCheck, IconClose, IconPlay, IconRefresh } from '../../components/Icons';
 import { KeyflowLogo } from '../../components/StudioLogos';
 import { setFullscreen } from '../../lib/desktop';
@@ -60,7 +60,7 @@ function playKeySound(ok: boolean) {
 }
 
 export default function KeyflowApp() {
-  const nav = useNavigate();
+  const goBack = useGoBack('/tools');
   const state = useKeyflowStore();
   const { settings } = state;
 
@@ -111,7 +111,7 @@ export default function KeyflowApp() {
 
   const exitApp = async () => {
     await setFullscreen(false);
-    nav('/tools');
+    goBack();
   };
 
   const lesson = useMemo(
