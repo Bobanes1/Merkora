@@ -3,7 +3,7 @@ import { ANDROID_DOWNLOAD } from '../lib/desktop';
 import { checkApkUpdate, downloadApkInBrowser, hideApkNotice, installApkUpdate, useApkUpdate, type ApkState } from '../lib/androidUpdate';
 import { IconClose, IconDownload } from './Icons';
 
-const busy = (u: ApkState) => u.status === 'downloading';
+const busy = (u: ApkState) => u.status === 'downloading' || (u.status === 'installing' && u.stage === 'preparing');
 
 function Body({ u }: { u: ApkState }) {
   if (u.status === 'downloading')
@@ -16,10 +16,15 @@ function Body({ u }: { u: ApkState }) {
       </>
     );
   if (u.status === 'installing')
-    return (
+    return u.stage === 'preparing' ? (
+      <>
+        <b>Update wird vorbereitet …</b>
+        <small>Die heruntergeladene Version wird für den Android-Installer bereitgestellt.</small>
+      </>
+    ) : (
       <>
         <b>Installieren …</b>
-        <small>Tippe im Android-Fenster auf „Installieren“. Dein Lernstand bleibt erhalten. Kein Fenster? Tippe auf „Nochmal“.</small>
+        <small>Tippe im Android-Fenster auf „Aktualisieren“ oder „Installieren“. Dein Lernstand bleibt erhalten. Kein Fenster? Tippe auf „Nochmal“.</small>
       </>
     );
   if (u.status === 'ready')
@@ -83,20 +88,46 @@ export function ApkUpdateNotice() {
 /** Settings › Über die App on Android: look for updates by hand. */
 export function ApkUpdatePanel() {
   const u = useApkUpdate();
+  const hasUpdate = ['available', 'ready', 'installing', 'permission', 'downloading'].includes(u.status) || (u.status === 'error' && !!u.version);
   return (
     <section className="panel">
       <h2>Updates</h2>
       <p className="muted">
         Version {APP_VERSION}. Merkora sucht beim Start nach neuen Versionen und installiert sie auf Wunsch – dein Lernstand bleibt erhalten.
       </p>
+      {u.status === 'downloading' && (
+        <div style={{ marginBottom: 10 }}>
+          <b>Update wird heruntergeladen … {Math.round((u.progress ?? 0) * 100)} %</b>
+          <span className="bar">
+            <i style={{ width: `${Math.round((u.progress ?? 0.03) * 100)}%` }} />
+          </span>
+        </div>
+      )}
+      {u.status === 'installing' && u.stage === 'preparing' && (
+        <p className="muted small">Update wird für den Android-Installer vorbereitet …</p>
+      )}
+      {u.status === 'permission' && (
+        <p className="muted small">Bitte einmal „Aus dieser Quelle zulassen“ erlauben und zurück zu Merkora wechseln.</p>
+      )}
       <div className="row-gap">
-        {u.status === 'available' || u.status === 'ready' || u.status === 'installing' || u.status === 'permission' || (u.status === 'error' && u.version) ? (
-          <button type="button" className="btn primary" onClick={() => void installApkUpdate()}>
-            Version {u.version} installieren
+        {hasUpdate ? (
+          <button type="button" className="btn primary" onClick={() => void installApkUpdate()} disabled={busy(u)}>
+            {u.status === 'downloading'
+              ? `Lädt … ${Math.round((u.progress ?? 0) * 100)} %`
+              : u.status === 'installing' && u.stage === 'preparing'
+                ? 'Wird vorbereitet …'
+                : u.status === 'error'
+                  ? 'Nochmal versuchen'
+                  : `Version ${u.version} installieren`}
           </button>
         ) : (
           <button type="button" className="btn outline" onClick={() => void checkApkUpdate(true)} disabled={u.status === 'checking' || busy(u)}>
             {u.status === 'checking' ? 'Wird gesucht …' : 'Nach Updates suchen'}
+          </button>
+        )}
+        {(u.status === 'error' || u.retried) && u.version && (
+          <button type="button" className="btn ghost sm" onClick={() => void downloadApkInBrowser()}>
+            Im Browser laden
           </button>
         )}
       </div>

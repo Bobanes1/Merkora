@@ -340,6 +340,39 @@ export default function Settings() {
             </span>
           </label>
         )}
+        {settings.provider !== 'local' && (
+          <>
+            <label className="field-label">{l('Denkaufwand (Thinking / Reasoning)', 'Reasoning effort', 'Effort de réflexion')}</label>
+            <div className="seg compact" role="radiogroup" aria-label={l('Denkaufwand', 'Reasoning effort', 'Effort de réflexion')}>
+              {(
+                [
+                  ['auto', l('Automatisch', 'Auto', 'Auto')],
+                  ['low', l('Niedrig (schnell)', 'Low (fast)', 'Bas (rapide)')],
+                  ['medium', l('Mittel', 'Medium', 'Moyen')],
+                  ['high', l('Hoch (gründlich)', 'High (thorough)', 'Élevé')],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  role="radio"
+                  aria-checked={(settings.reasoningEffort ?? 'auto') === val}
+                  className={`seg-btn ${(settings.reasoningEffort ?? 'auto') === val ? 'on' : ''}`}
+                  onClick={() => setSettings({ reasoningEffort: val })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="muted small">
+              {l(
+                '„Automatisch“ hält kleine Aufgaben und Denkmodelle wie SubQ Savant schnell (low). Wähle „Hoch“ nur für besonders komplexe Aufgaben.',
+                '"Auto" keeps quick tasks and reasoning models like SubQ Savant fast (low). Pick "High" only for complex reasoning.',
+                '« Auto » garde les tâches rapides et modèles comme SubQ Savant réactifs (low).',
+              )}
+            </p>
+          </>
+        )}
         <label className="check-row">
           <input type="checkbox" checked={privacy.keepKey} onChange={(e) => setPrivacy({ keepKey: e.target.checked, consent: privacy.consent === 'unset' ? 'custom' : privacy.consent })} />
           <span>Key auf diesem Gerät merken (sonst nur bis zum Schließen des Tabs)</span>

@@ -21,7 +21,7 @@ type SNote = { id: string; courseId: string; title: string; body?: string; cues?
 export type SearchToolItem = { id: string; title: string; sub: string; keywords: string; route: string };
 
 export const SEARCHABLE_SETTINGS: { id: string; title: string; sub: string; keywords: string; route: string }[] = [
-  { id: 'ki', title: 'KI-Anbieter & API-Key', sub: 'Einstellungen · KI', keywords: 'api key openai claude gemini openrouter custom modell ki', route: '/settings#ki' },
+  { id: 'ki', title: 'KI-Anbieter & API-Key', sub: 'Einstellungen · KI', keywords: 'api key openai claude gemini openrouter custom modell ki denkaufwand reasoning thinking subq', route: '/settings#ki' },
   { id: 'local-ai', title: 'Lokale KI (Offline GGUF)', sub: 'Einstellungen · KI', keywords: 'lokal offline gguf llama qwen gemma ram gpu ki', route: '/settings#ki' },
   { id: 'lernen', title: 'FSRS, Lernziele & Streak-Schutz', sub: 'Einstellungen · Lernen', keywords: 'fsrs tagesziel neue karten erinnerung streak schutz lernen', route: '/settings#lernen' },
   { id: 'darstellung', title: 'Sprache, Design & Farbwelt', sub: 'Einstellungen · Darstellung', keywords: 'sprache deutsch englisch französisch dark hell theme farbe pip', route: '/settings#darstellung' },

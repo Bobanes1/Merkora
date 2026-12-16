@@ -314,6 +314,7 @@ export type UserProfile = 'uni' | 'school' | 'work' | 'self';
 export type Palette = 'ozean' | 'indigo' | 'wald' | 'sonne' | 'beere' | 'graphit' | 'bunt' | 'klassisch';
 export type ExperienceMode = 'playful' | 'balanced' | 'calm';
 export type AiStyle = 'balanced' | 'compact' | 'visual' | 'academic';
+export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high';
 export type SoundPlayerStyle = 'compact' | 'retro';
 export type Settings = {
   provider: Provider;
@@ -328,6 +329,8 @@ export type Settings = {
   experienceMode?: ExperienceMode;
   /** System-wide AI explanation preference. */
   aiStyle?: AiStyle;
+  /** Thinking / reasoning depth for reasoning models ('auto' | 'low' | 'medium' | 'high'). */
+  reasoningEffort?: ReasoningEffort;
   /** Optional personal interests / example domains used by AI explanations. */
   aiInterests?: string;
   /** Optional custom instruction appended to AI system prompts. */

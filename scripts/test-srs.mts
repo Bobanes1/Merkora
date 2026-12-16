@@ -1294,9 +1294,71 @@ console.log('Grafiken: tolerantes Lesen');
 console.log('Handy: Update und Synchronisieren');
 {
   const { afterInstallAnswer } = await import('../src/lib/androidUpdate');
-  ok(afterInstallAnswer('ok').status === 'installing' && afterInstallAnswer('timeout').status === 'installing' && afterInstallAnswer('permission').status === 'permission', 'Installer gestartet / Erlaubnis nötig');
+  ok(afterInstallAnswer('preparing').status === 'installing' && afterInstallAnswer('preparing').stage === 'preparing', 'Vorbereitungsphase erkannt');
+  ok(afterInstallAnswer('prompt').status === 'installing' && afterInstallAnswer('prompt').stage === 'prompt', 'Bestätigungsdialog erkannt');
+  ok(afterInstallAnswer('ok').status === 'installing' && afterInstallAnswer('ok').stage === 'done', 'Installation abgeschlossen gemeldet');
+  ok(afterInstallAnswer('timeout').status === 'installing' && afterInstallAnswer('permission').status === 'permission', 'Installer gestartet / Erlaubnis nötig');
+  ok(afterInstallAnswer('cancelled').status === 'ready' && afterInstallAnswer('cancelled').retried === false, 'Abgebrochenes Update bleibt zum direkten Wiederholen bereit');
   const e = afterInstallAnswer('error: No Activity found');
   ok(e.status === 'error' && e.error === 'Android konnte den Installer nicht öffnen: No Activity found', 'Fehler beim Öffnen wird angezeigt');
+
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const tmpApp = fs.mkdtempSync(path.join(os.tmpdir(), 'merkora-android-patch-'));
+  try {
+    const pkgDir = path.join(tmpApp, 'src', 'main', 'java', 'app', 'merkora', 'mobile');
+    fs.mkdirSync(pkgDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpApp, 'src', 'main', 'AndroidManifest.xml'),
+      `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:label="Merkora">
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="\${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true" />
+  </application>
+</manifest>
+`,
+    );
+    fs.writeFileSync(path.join(pkgDir, 'MainActivity.kt'), 'package app.merkora.mobile\nclass MainActivity : TauriActivity()\n');
+    fs.writeFileSync(path.join(tmpApp, 'proguard-rules.pro'), '-keep class app.example.** { *; }\n');
+
+    execFileSync(process.execPath, [path.resolve('scripts/android-patch.cjs'), tmpApp], { stdio: 'pipe' });
+    // Second run proves idempotency
+    execFileSync(process.execPath, [path.resolve('scripts/android-patch.cjs'), tmpApp], { stdio: 'pipe' });
+
+    const patchedManifest = fs.readFileSync(path.join(tmpApp, 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+    ok(
+      patchedManifest.includes('android.permission.REQUEST_INSTALL_PACKAGES') &&
+        patchedManifest.includes('android:name=".MerkoraUpdateProvider"') &&
+        patchedManifest.includes('${applicationId}.merkora.updates') &&
+        patchedManifest.includes('android:name=".UpdateResultReceiver"') &&
+        (patchedManifest.match(/androidx\.core\.content\.FileProvider/g) ?? []).length === 1,
+      'Android-Patch: Manifest nutzt MerkoraUpdateProvider ohne FileProvider-Kollision und registriert UpdateResultReceiver',
+    );
+    const providerKt = fs.readFileSync(path.join(pkgDir, 'MerkoraUpdateProvider.kt'), 'utf8');
+    const receiverKt = fs.readFileSync(path.join(pkgDir, 'UpdateResultReceiver.kt'), 'utf8');
+    const activityKt = fs.readFileSync(path.join(pkgDir, 'MainActivity.kt'), 'utf8');
+    const proguard = fs.readFileSync(path.join(tmpApp, 'proguard-rules.pro'), 'utf8');
+    ok(
+      providerKt.includes('class MerkoraUpdateProvider : FileProvider()') &&
+        receiverKt.includes('PackageInstaller.STATUS_PENDING_USER_ACTION') &&
+        activityKt.includes('PackageInstaller.SessionParams') &&
+        activityKt.includes('fun canInstall(): Boolean') &&
+        activityKt.includes('fun clearDownloaded()'),
+      'Android-Patch: PackageInstaller.Session, UpdateResultReceiver und Bridge-Methoden erzeugt',
+    );
+    ok(
+      proguard.includes('MainActivity$UpdateBridge') &&
+        proguard.includes('@android.webkit.JavascriptInterface') &&
+        proguard.includes('MerkoraUpdateProvider') &&
+        proguard.includes('UpdateResultReceiver'),
+      'Android-Patch: ProGuard/R8 Keep-Regeln eingetragen',
+    );
+  } finally {
+    fs.rmSync(tmpApp, { recursive: true, force: true });
+  }
+
   const { errorText } = await import('../src/lib/sync');
   ok(errorText('Keine Daten erhalten.') === 'Keine Daten erhalten.' && errorText(new Error('x')) === 'x' && errorText(undefined) === '', 'Fehler als Text (auch wenn Tauri nur Text liefert)');
 }
@@ -1436,6 +1498,16 @@ console.log('Tokens sparen, ganzes Deck nutzen');
   ok((tokenSettings('openai', 'gpt-4o', 900) as any).max_completion_tokens === 900, 'Modelle ohne Denken: unverändert');
   const or = tokenSettings('openrouter', 'anthropic/claude-haiku-5-5', 700) as any;
   ok(or.max_tokens === 3700 && or.reasoning.effort === 'low' && (tokenSettings('openrouter', 'x/y:free', 700) as any).reasoning.effort === 'none', 'OpenRouter: kleine Aufgaben mit wenig Denken, kostenlose ohne');
+  ok(thinkingModel('custom', 'subq-savant-1.4') && thinkingModel('openrouter', 'subq/subq-savant-1.4'), 'SubQ Savant wird als Denkmodell erkannt');
+  const sqAuto = tokenSettings('custom', 'subq-savant-1.4', 12000) as any;
+  const sqMed = tokenSettings('custom', 'subq-savant-1.4', 12000, 'medium') as any;
+  const sqHigh = tokenSettings('custom', 'subq-savant-1.4', 12000, 'high') as any;
+  ok(sqAuto.reasoning_effort === 'low' && sqAuto.max_tokens === 15000 && sqMed.reasoning_effort === 'high' && sqHigh.reasoning_effort === 'high', 'SubQ (Custom): Auto startet schnell mit low, Mittel/Hoch nutzt high');
+  const sqOr = tokenSettings('openrouter', 'subq/subq-savant-1.4', 10000) as any;
+  const sqOrFree = tokenSettings('openrouter', 'subq/subq-savant-1.4:free', 4000) as any;
+  ok(sqOr.reasoning.effort === 'low' && sqOrFree.reasoning.effort === 'low', 'SubQ (OpenRouter): bleibt schnell auf low und vermeidet ungültiges none');
+  ok((tokenSettings('openai', 'gpt-5', 12000, 'low') as any).reasoning_effort === 'low' && (tokenSettings('openai', 'gpt-5', 800, 'high') as any).reasoning_effort === 'high', 'OpenAI respektiert manuelle Denkaufwand-Stufen');
+  ok((tokenSettings('gemini', 'gemini-2.5-flash', 8000, 'low') as any).thinkingConfig.thinkingBudget === 512 && (tokenSettings('gemini', 'gemini-2.5-flash', 8000, 'high') as any).thinkingConfig.thinkingBudget === 8192, 'Gemini respektiert manuelle Thinking-Budgets');
 
   const { avoidFronts } = await import('../src/lib/jobs');
   const deck = [...Array.from({ length: 200 }, (_, i) => ({ front: 'alt ' + i, back: 'a' })), { front: 'neu 1', back: 'a', run: 'r' }, { front: 'neu 2', back: 'a', run: 'r' }];

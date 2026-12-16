@@ -8,6 +8,7 @@ import { APP_VERSION } from '../config';
 import { openExternal } from './desktop';
 
 const LATEST = 'https://github.com/Bobanes1/Merkora/releases/latest/download/latest.json';
+const GITHUB_API_LATEST = 'https://api.github.com/repos/Bobanes1/Merkora/releases/latest';
 export const apkUrl = (v: string) => `https://github.com/Bobanes1/Merkora/releases/download/v${v}/Merkora_${v}_android.apk`;
 const CHECK_EVERY = 6 * 60 * 60 * 1000;
 const LAST_CHECK = 'merkora.apkCheck';
@@ -24,6 +25,8 @@ export function isNewerVersion(a: string, b: string): boolean {
 
 export type ApkState = {
   status: 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'installing' | 'ready' | 'permission' | 'error';
+  /** Fine-grained installation phase reported by MainActivity / PackageInstaller. */
+  stage?: 'preparing' | 'prompt' | 'done';
   version?: string;
   notes?: string;
   progress?: number;
@@ -58,23 +61,45 @@ export async function checkApkUpdate(manual = false): Promise<void> {
   set({ status: 'checking', error: undefined });
   try {
     const { netFetch } = await import('./desktop');
-    const res = await netFetch(LATEST + '?t=' + Date.now());
-    if (!res.ok) throw new Error(`GitHub antwortet nicht (${res.status}).`);
-    const j = (await res.json()) as { version?: string; notes?: string };
-    const v = String(j.version ?? '').replace(/^v/i, '');
+    let v = '';
+    let notes: string | undefined;
+    try {
+      const res = await netFetch(LATEST + '?t=' + Date.now());
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = (await res.json()) as { version?: string; notes?: string };
+      v = String(j.version ?? '').replace(/^v/i, '');
+      notes = j.notes;
+    } catch {
+      const res = await netFetch(GITHUB_API_LATEST + '?t=' + Date.now(), {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!res.ok) throw new Error(`GitHub antwortet nicht (${res.status}).`);
+      const j = (await res.json()) as { tag_name?: string; body?: string };
+      v = String(j.tag_name ?? '').replace(/^v/i, '');
+      notes = j.body;
+    }
     try {
       localStorage.setItem(LAST_CHECK, String(Date.now()));
     } catch {
       /* no storage */
     }
-    if (v && isNewerVersion(v, APP_VERSION)) set({ status: downloadedFor(v) ? 'ready' : 'available', version: v, notes: j.notes, hidden: false });
-    else set({ status: 'none' });
+    if (v && isNewerVersion(v, APP_VERSION)) set({ status: downloadedFor(v) ? 'ready' : 'available', stage: undefined, version: v, notes, hidden: false });
+    else {
+      cleanupStaleDownload();
+      set({ status: 'none', stage: undefined });
+    }
   } catch (e) {
     set({ status: manual ? 'error' : 'idle', error: `Suche nach Updates fehlgeschlagen: ${(e as Error).message}` });
   }
 }
 
-type Bridge = { installApk: (path: string) => string; installDownloaded?: () => string; hasDownloaded?: () => boolean };
+type Bridge = {
+  installApk: (path: string) => string;
+  installDownloaded?: () => string;
+  hasDownloaded?: () => boolean;
+  canInstall?: () => boolean;
+  clearDownloaded?: () => void;
+};
 const bridge = () => (window as unknown as { MerkoraAndroid?: Bridge }).MerkoraAndroid;
 /** Which version's APK is already downloaded (so "Installieren" does not download it again). */
 const DOWNLOADED = 'merkora.apkDownloaded';
@@ -86,8 +111,21 @@ function downloadedFor(v: string): boolean {
   }
 }
 
-/** The answer of MainActivity after trying to open Android's installer ("ok" or "error: …"). */
-function waitForInstaller(ms = 5000): Promise<string> {
+/** Delete leftover APK once the app has updated to that version (or newer). */
+function cleanupStaleDownload() {
+  try {
+    const cached = localStorage.getItem(DOWNLOADED);
+    if (cached && !isNewerVersion(cached, APP_VERSION)) {
+      localStorage.removeItem(DOWNLOADED);
+      bridge()?.clearDownloaded?.();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The answer of MainActivity / PackageInstaller ("preparing", "prompt", "ok", "cancelled", "permission" or "error: …"). */
+function waitForInstaller(ms = 45000): Promise<string> {
   return new Promise((resolve) => {
     const w = window as unknown as { __merkoraInstallResult?: (r: string) => void };
     const t = setTimeout(() => {
@@ -95,6 +133,10 @@ function waitForInstaller(ms = 5000): Promise<string> {
       resolve('timeout');
     }, ms);
     w.__merkoraInstallResult = (r) => {
+      if (r === 'preparing') {
+        set(afterInstallAnswer(r));
+        return;
+      }
       clearTimeout(t);
       w.__merkoraInstallResult = laterAnswer;
       resolve(r);
@@ -107,16 +149,24 @@ if (typeof window !== 'undefined') (window as unknown as { __merkoraInstallResul
 
 /** What the bridge answered → the next state of the banner. Pure – tested. */
 export function afterInstallAnswer(r: string): Partial<ApkState> {
-  if (r === 'ok' || r === 'timeout') return { status: 'installing' };
-  if (r === 'permission') return { status: 'permission' };
-  forgetDownload();
-  return { status: 'error', error: 'Android konnte den Installer nicht öffnen: ' + r.replace(/^error:\s*/, '') };
+  if (r === 'preparing') return { status: 'installing', stage: 'preparing' };
+  if (r === 'prompt' || r === 'timeout') return { status: 'installing', stage: 'prompt' };
+  if (r === 'ok') return { status: 'installing', stage: 'done' };
+  if (r === 'cancelled') return { status: 'ready', retried: false, stage: undefined };
+  if (r === 'permission') return { status: 'permission', stage: undefined };
+  const raw = r.replace(/^error:\s*/, '');
+  // Only drop the cached APK when the file itself is missing or corrupt; keep it on permission/system/signature messages.
+  if (!r.startsWith('error:') || /fehlt|beschädigt|ungültig|not allowed|not found|corrupt/i.test(raw)) {
+    forgetDownload();
+  }
+  return { status: 'error', stage: undefined, error: 'Android konnte den Installer nicht öffnen: ' + raw };
 }
 
-/** The downloaded file is not used again (after an error a fresh download is safer). */
+/** The downloaded file is not used again (after a corrupt-file error a fresh download is safer). */
 function forgetDownload() {
   try {
     localStorage.removeItem(DOWNLOADED);
+    bridge()?.clearDownloaded?.();
   } catch {
     /* no storage */
   }
@@ -125,8 +175,12 @@ function forgetDownload() {
 async function startInstaller(run: () => string) {
   const answer = waitForInstaller();
   const r = run();
-  if (r === 'started') set(afterInstallAnswer(await answer));
-  else set(afterInstallAnswer(r));
+  if (r === 'started') {
+    set({ status: 'installing', stage: 'preparing' });
+    set(afterInstallAnswer(await answer));
+  } else {
+    set(afterInstallAnswer(r));
+  }
 }
 
 export async function installApkUpdate(): Promise<void> {
@@ -139,16 +193,15 @@ export async function installApkUpdate(): Promise<void> {
     openExternal(url);
     return;
   }
-  // after an error always a fresh download – the file kept may be the reason
-  const fresh = state.status === 'error';
-  if (fresh) forgetDownload();
+  const shouldRedownload = state.status === 'error' && (!b.hasDownloaded?.() || /fehlt|beschädigt|ungültig|not allowed|download/i.test(state.error ?? ''));
+  if (shouldRedownload) forgetDownload();
   set({ error: undefined });
   try {
-    if (!fresh && b.installDownloaded && downloadedFor(v)) {
+    if (!shouldRedownload && b.installDownloaded && downloadedFor(v)) {
       await startInstaller(() => b.installDownloaded!());
       return;
     }
-    set({ status: 'downloading', progress: 0 });
+    set({ status: 'downloading', stage: undefined, progress: 0 });
     const { listen } = await import('@tauri-apps/api/event');
     const off = await listen<number>('apk-progress', (e) => set({ progress: e.payload }));
     let path: string;
@@ -157,16 +210,16 @@ export async function installApkUpdate(): Promise<void> {
     } finally {
       off();
     }
-    set({ status: 'installing', progress: 1 });
-    await startInstaller(() => b.installApk(path));
     try {
       localStorage.setItem(DOWNLOADED, v);
     } catch {
       /* no storage */
     }
+    set({ status: 'installing', stage: 'preparing', progress: 1 });
+    await startInstaller(() => b.installApk(path));
   } catch (e) {
     forgetDownload();
-    set({ status: 'error', error: String((e as Error)?.message ?? e) });
+    set({ status: 'error', stage: undefined, error: String((e as Error)?.message ?? e) });
   }
 }
 
@@ -182,10 +235,16 @@ export async function downloadApkInBrowser() {
 if (typeof document !== 'undefined')
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    if (state.status === 'installing') setTimeout(() => state.status === 'installing' && set({ status: 'ready', retried: true }), 1500);
-    else if (state.status === 'idle' || state.status === 'none') void checkApkUpdate();
+    if (state.status === 'permission' && bridge()?.canInstall?.() && state.version && downloadedFor(state.version)) {
+      void installApkUpdate();
+    } else if (state.status === 'installing' && state.stage !== 'preparing') {
+      setTimeout(() => state.status === 'installing' && state.stage !== 'preparing' && set({ status: 'ready', retried: true, stage: undefined }), 1500);
+    } else if (state.status === 'idle' || state.status === 'none') {
+      void checkApkUpdate();
+    }
   });
 
 export function startApkUpdateChecks() {
+  cleanupStaleDownload();
   setTimeout(() => void checkApkUpdate(), 4000);
 }

@@ -8,7 +8,7 @@ import { DIAGRAM_KINDS, DIAGRAM_RULE, parseDiagram, type Diagram } from './diagr
 import { ICON_NAMES } from './diagramIcons';
 import { EMPHASIS_RULE } from './emphasis';
 import { FIGURE_RULE } from './slides';
-import { getState, type Card, type ChatMsg, type Provider } from './store';
+import { getState, type Card, type ChatMsg, type Provider, type ReasoningEffort } from './store';
 import { SECOND_MODEL } from '../config';
 import { autoCardInstruction, CARD_MATERIAL_LIMIT, type CardDensity } from './cardCount';
 import { repairJsonInfo } from './jsonRepair';
@@ -344,12 +344,15 @@ export function supportsImages(c: { provider: string; model: string } = aiConfig
 export const imagesRejected = (e: unknown) =>
   e instanceof AiError && !/API-Key|Anfragen|Guthaben/.test(e.message) && /image|vision|multimodal|modalit|bild/i.test(e.message);
 
+export const isSubqModel = (model: string) => /\bsubq\b|savant/i.test(model);
+
 /** Models that think before answering: their thinking counts against the answer limit. Pure – tested. */
 export function thinkingModel(provider: string, model: string): boolean {
   const m = model.toLowerCase();
   if (provider === 'gemini') return /gemini-(2\.5|[3-9])/.test(m);
   if (provider === 'openai') return /^(gpt-5|o\d)/.test(m);
-  if (provider === 'openrouter') return /gemini-(2\.5|[3-9])|gpt-5|\/o\d|deepseek-r1|-r1\b|qwq|thinking|reasoner|glm-(4\.[5-9]|[5-9])|kimi-k2/.test(m);
+  if (provider === 'openrouter') return /gemini-(2\.5|[3-9])|gpt-5|\/o\d|deepseek-r1|-r1\b|qwq|thinking|reasoner|glm-(4\.[5-9]|[5-9])|kimi-k2|subq|savant/.test(m);
+  if (provider === 'custom') return /subq|savant|deepseek-r1|-r1\b|qwq|thinking|reasoner|gpt-5|^o\d|\/o\d|gemini-(2\.5|[3-9])/.test(m);
   return false;
 }
 /** Small tasks (explaining, grading, one graphic): little thinking is enough – cheaper, faster, no empty answers. */
@@ -359,23 +362,73 @@ export const THINKING_ROOM = 2000;
 
 /**
  * Answer limit and thinking settings per provider (the request fields). Thinking models get extra room;
- * for small tasks they think less. Pure – tested.
+ * for small tasks or lower user effort settings they think less. Pure – tested.
  */
-export function tokenSettings(provider: string, model: string, maxTokens: number): Record<string, unknown> {
+export function tokenSettings(
+  provider: string,
+  model: string,
+  maxTokens: number,
+  effort: ReasoningEffort = 'auto',
+): Record<string, unknown> {
   const thinks = thinkingModel(provider, model);
   const small = maxTokens <= SMALL_TASK;
-  if (provider === 'gemini')
+  const subq = isSubqModel(model);
+  if (provider === 'gemini') {
+    const budget =
+      effort === 'low'
+        ? 512
+        : effort === 'medium'
+          ? 2048
+          : effort === 'high'
+            ? 8192
+            : small && /flash/i.test(model)
+              ? 512
+              : undefined;
     return {
       maxOutputTokens: thinks ? maxTokens + THINKING_ROOM : maxTokens,
-      ...(thinks && small && /flash/i.test(model) ? { thinkingConfig: { thinkingBudget: 512 } } : {}),
+      ...(thinks && budget !== undefined ? { thinkingConfig: { thinkingBudget: budget } } : {}),
     };
-  if (provider === 'openai') return { max_completion_tokens: thinks ? maxTokens + THINKING_ROOM : maxTokens, ...(thinks && small ? { reasoning_effort: 'low' } : {}) };
-  if (provider === 'openrouter')
-    return model.endsWith(':free')
-      ? // free OpenRouter models answer reliably only without thinking (tested: otherwise often empty replies)
-        { max_tokens: maxTokens, reasoning: { effort: 'none' } }
+  }
+  if (provider === 'openai') {
+    const eff = effort === 'auto' ? (small ? 'low' : undefined) : effort;
+    return {
+      max_completion_tokens: thinks ? maxTokens + THINKING_ROOM : maxTokens,
+      ...(thinks && eff ? { reasoning_effort: eff } : {}),
+    };
+  }
+  if (provider === 'openrouter') {
+    if (model.endsWith(':free')) {
+      return subq
+        ? // SubQ rejects reasoning='none' (requires low/high/max), so keep it at 'low'
+          { max_tokens: maxTokens + THINKING_ROOM, reasoning: { effort: 'low', exclude: true } }
+        : // free OpenRouter models answer reliably only without thinking (tested: otherwise often empty replies)
+          { max_tokens: maxTokens, reasoning: { effort: 'none' } };
+    }
+    if (effort === 'low') return { max_tokens: maxTokens + 3000, reasoning: { effort: 'low', exclude: true } };
+    if (effort === 'medium') return { max_tokens: maxTokens + 3000, reasoning: { effort: subq ? 'high' : 'medium', exclude: true } };
+    if (effort === 'high') return { max_tokens: maxTokens + 4000, reasoning: { effort: 'high', exclude: true } };
+    return subq
+      ? { max_tokens: maxTokens + 3000, reasoning: { effort: 'low', exclude: true } }
       : // thinking models need room and must not return their thinking instead of the answer
         { max_tokens: maxTokens + 3000, reasoning: small ? { effort: 'low', exclude: true } : { exclude: true } };
+  }
+  if (provider === 'custom') {
+    if (subq) {
+      // SubQ Savant defaults to 'high' if omitted and rejects 'none'; keep 'auto'/'low' fast on 'low'.
+      return {
+        max_tokens: maxTokens + 3000,
+        reasoning_effort: effort === 'medium' || effort === 'high' ? 'high' : 'low',
+      };
+    }
+    if (thinks) {
+      const eff = effort === 'auto' ? (small ? 'low' : undefined) : effort;
+      return {
+        max_tokens: maxTokens + THINKING_ROOM,
+        ...(eff ? { reasoning_effort: eff } : {}),
+      };
+    }
+    return { max_tokens: maxTokens };
+  }
   return { max_tokens: maxTokens };
 }
 
@@ -605,6 +658,17 @@ async function postOpenAi(
   };
 
   let out = await execute(bodyObj);
+  if (
+    !out.ok &&
+    (out.status === 400 || out.status === 422) &&
+    ('reasoning_effort' in bodyObj || 'reasoning' in bodyObj) &&
+    /reasoning|extra_forbidden|unrecognized|unknown.*param/i.test(out.errText)
+  ) {
+    const clean = { ...bodyObj };
+    delete clean.reasoning_effort;
+    delete clean.reasoning;
+    out = await execute(clean);
+  }
   if (!out.ok && (out.status === 400 || out.status === 413 || out.status === 422)) {
     const ctxErr = parseContextLimitError(out.errText);
     if (ctxErr) {
@@ -656,6 +720,7 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
   const cfg = aiConfig(purpose);
   if (!cfg.key && cfg.provider !== 'custom' && cfg.provider !== 'local') throw new AiError('Kein API-Key hinterlegt. Trage ihn in den Einstellungen ein.');
   const maxTokens = opts.maxTokens ?? 4000;
+  const effort = getState().data.settings.reasoningEffort ?? 'auto';
   // Resolve/load local GGUF engine before starting the generation timeout timer
   const localReady = cfg.provider === 'local' ? await localAiEnsureReady(cfg.model) : null;
   if (opts.signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
@@ -737,7 +802,7 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
       const gemBody = JSON.stringify({
         systemInstruction: opts.system ? { parts: [{ text: opts.system }] } : undefined,
         contents: providerMessages('gemini', messages),
-        generationConfig: { ...(tokenSettings('gemini', cfg.model, maxTokens) as object), ...(opts.json ? { responseMimeType: 'application/json' } : {}) },
+        generationConfig: { ...(tokenSettings('gemini', cfg.model, maxTokens, effort) as object), ...(opts.json ? { responseMimeType: 'application/json' } : {}) },
       });
       let res = await netFetch(`${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`, {
         method: 'POST',
@@ -768,7 +833,7 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
     if (cfg.key) headers.authorization = `Bearer ${cfg.key}`;
     if (cfg.provider === 'openrouter') headers['X-Title'] = 'Merkora';
     const buildOpenAiBody = (sys: string | undefined, msgs: ChatMsg[], limit: number, cap = false): Record<string, unknown> => {
-      const ts = tokenSettings(cfg.provider, cfg.model, limit);
+      const ts = tokenSettings(cfg.provider, cfg.model, limit, effort);
       if (cap) {
         if (typeof ts.max_tokens === 'number') ts.max_tokens = Math.min(ts.max_tokens, limit);
         if (typeof ts.max_completion_tokens === 'number') ts.max_completion_tokens = Math.min(ts.max_completion_tokens, limit);
