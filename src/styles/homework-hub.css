@@ -615,28 +615,36 @@ html[data-theme='dark'] .cards-popover-menu button.nav-danger {
   overflow: hidden;
 }
 .course-quick-btn {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 9px 4px;
+  gap: 3px;
+  padding: 8px 6px;
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.2;
   color: color-mix(in srgb, var(--ink) 74%, var(--muted));
   text-decoration: none;
   transition: background 0.14s ease, color 0.14s ease;
   min-width: 0;
+}
+.course-quick-top {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 17px;
 }
 .course-quick-btn svg {
   flex: none;
   width: 14px;
   height: 14px;
 }
-.course-quick-btn > span:not(.course-quick-n) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.course-quick-lbl {
+  max-width: 100%;
   white-space: nowrap;
+  text-align: center;
 }
 .course-quick-btn + .course-quick-btn {
   border-left: 1px solid var(--line);

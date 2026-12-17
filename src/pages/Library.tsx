@@ -611,19 +611,25 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
       {!course.archived && (
         <div className="course-card-quick">
           <Link to={`${baseUrl}?tab=cards`} className="course-quick-btn" title={l('Karteikarten & Decks öffnen', 'Open flashcards & decks', 'Ouvrir les cartes')}>
-            <IconCards size={13} />
-            <span>{l('Karten', 'Cards', 'Cartes')}</span>
-            {due > 0 && <span className="course-quick-n">{due}</span>}
+            <span className="course-quick-top">
+              <IconCards size={14} />
+              {due > 0 && <span className="course-quick-n">{due}</span>}
+            </span>
+            <span className="course-quick-lbl">{l('Karten', 'Cards', 'Cartes')}</span>
           </Link>
           <Link to={`${baseUrl}?tab=homework`} className="course-quick-btn" title={l('Hausaufgaben in diesem Fach', 'Homework in this course', 'Devoirs dans ce cours')}>
-            <IconDoc size={13} />
-            <span>{l('Aufgaben', 'Homework', 'Devoirs')}</span>
-            {openHw > 0 && <span className="course-quick-n warn">{openHw}</span>}
+            <span className="course-quick-top">
+              <IconDoc size={14} />
+              {openHw > 0 && <span className="course-quick-n warn">{openHw}</span>}
+            </span>
+            <span className="course-quick-lbl">{l('Aufgaben', 'Homework', 'Devoirs')}</span>
           </Link>
           <Link to={`${baseUrl}?tab=skills`} className="course-quick-btn" title={l('Skills in diesem Fach', 'Skills in this course', 'Compétences')}>
-            <IconPractice size={13} />
-            <span>Skills</span>
-            {skillCount > 0 && <span className="course-quick-n soft">{skillCount}</span>}
+            <span className="course-quick-top">
+              <IconPractice size={14} />
+              {skillCount > 0 && <span className="course-quick-n soft">{skillCount}</span>}
+            </span>
+            <span className="course-quick-lbl">Skills</span>
           </Link>
         </div>
       )}

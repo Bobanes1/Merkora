@@ -102,6 +102,7 @@ export default function Skills() {
   const [onboard, setOnboard] = useState(() => !st.skillOnboarded && skills.length === 0);
   useEffect(() => {
     document.title = 'Skills – Merkora';
+    void import('./SkillPage');
   }, []);
 
   const seed = useMemo(todaySeed, []);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { combineMaterialsText, unifiedCourseMaterials } from '../lib/courseDocs';
 import { materialAsDeckFile } from '../lib/deckFiles';
@@ -18,6 +18,9 @@ export function CourseSkills({ course, onOpenMaterial }: { course: Course; onOpe
   const unlinked = allSkills.filter((s) => !s.courseId);
   const [linkPick, setLinkPick] = useState('');
   const [creating, setCreating] = useState(false);
+  useEffect(() => {
+    void import('../pages/SkillPage');
+  }, []);
 
   const materials = unifiedCourseMaterials(course, data.decks);
   const combinedText = combineMaterialsText(materials, 60000);

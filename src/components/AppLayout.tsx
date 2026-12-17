@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PipTip } from './PipTip';
 import { SelectionPipBar } from './SelectionPipBar';
 import { MiniPlayer } from './MiniPlayer';
@@ -783,9 +783,22 @@ export function AppLayout({ children }: { children: ReactNode }) {
         {isAndroid ? <ApkUpdateNotice /> : <UpdateNotice />}
         <MasterySnapshots />
         <ErrorBoundary key={pathname} inline>
-          <div key={areaOf(pathname)} className="page-stage">
-            {children}
-          </div>
+          <Suspense
+            fallback={
+              <div className="page page-skel" aria-busy="true" aria-label="Inhalt wird geladen">
+                <div className="skel-bar lg" />
+                <div className="skel-bar md" />
+                <div className="skel-grid">
+                  <div className="skel-card" />
+                  <div className="skel-card" />
+                </div>
+              </div>
+            }
+          >
+            <div key={areaOf(pathname)} className="page-stage">
+              {children}
+            </div>
+          </Suspense>
         </ErrorBoundary>
       </main>
     </div>

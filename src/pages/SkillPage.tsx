@@ -328,9 +328,10 @@ function MiniBuilder({ skill }: { skill: Skill }) {
   const goBack = useGoBack('/skills');
   const { canGoBack, previousPath } = useNavHistory();
   const t = useSkillTask(skill.id + ':mini');
+  const aiOk = hasKey();
   useEffect(() => {
-    if (skill.status === 'planning' && !t.busy && !t.error) void buildMini(skill.id);
-  }, [skill.id, skill.status, t.busy, t.error]);
+    if (aiOk && skill.status === 'planning' && !t.busy && !t.error) void buildMini(skill.id);
+  }, [aiOk, skill.id, skill.status, t.busy, t.error]);
   return (
     <>
       <button type="button" className="btn ghost sm" onClick={goBack}>
@@ -340,7 +341,27 @@ function MiniBuilder({ skill }: { skill: Skill }) {
         <h1>{skill.title}</h1>
         <p className="muted">Mini-Skill: drei kurze Lektionen zum Ausprobieren.</p>
       </header>
-      {(t.busy || !t.error) && <Busy kind="mini" task={t} text="Pip baut deinen Mini-Skill …" bgHint onCancel={() => cancelSkillTask(skill.id + ':mini')} />}
+      {t.busy && <Busy kind="mini" task={t} text="Pip baut deinen Mini-Skill …" bgHint onCancel={() => cancelSkillTask(skill.id + ':mini')} />}
+      {!t.busy && !t.error && (
+        <section className="panel">
+          <p className="muted">
+            {aiOk
+              ? 'Dieser Mini-Skill wurde noch nicht fertiggestellt.'
+              : 'Für KI-Mini-Skills wird ein API-Key oder eine lokale KI benötigt.'}
+          </p>
+          <div className="row-gap">
+            {aiOk ? (
+              <button type="button" className="btn primary sm" onClick={() => void buildMini(skill.id)}>
+                Mini-Skill jetzt bauen
+              </button>
+            ) : (
+              <Link to="/settings" className="btn primary sm">
+                KI einrichten
+              </Link>
+            )}
+          </div>
+        </section>
+      )}
       <Failed error={t.error} retry={() => void buildMini(skill.id)} />
     </>
   );
@@ -469,12 +490,14 @@ function Planner({ skill }: { skill: Skill }) {
   const answeredPct = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0;
   const activeStepIdx = pr.busy ? 2 : 1;
 
+  const aiOk = hasKey();
+
   // Auto-resume question generation if user navigated away/reloaded before questions finished
   useEffect(() => {
-    if (skill.status === 'planning' && !questions.length && !q.busy && !q.error) {
+    if (aiOk && skill.status === 'planning' && !questions.length && !q.busy && !q.error) {
       void askQuestions(skill.id);
     }
-  }, [skill.id, skill.status, questions.length, q.busy, q.error]);
+  }, [aiOk, skill.id, skill.status, questions.length, q.busy, q.error]);
 
   return (
     <>
@@ -508,8 +531,28 @@ function Planner({ skill }: { skill: Skill }) {
       </header>
       <SkillMaterial skill={skill} />
 
-      {!questions.length && (q.busy || !q.error) && (
+      {!questions.length && q.busy && (
         <Busy kind="questions" task={q} text="Pip überlegt sich Fragen zu deinem Ziel …" bgHint onCancel={() => cancelSkillTask(skill.id + ':questions')} />
+      )}
+      {!questions.length && !q.busy && !q.error && (
+        <section className="panel">
+          <p className="muted">
+            {aiOk
+              ? 'Die Planung für diesen Skill ist pausiert.'
+              : 'Für die KI-Lernpfad-Planung wird ein API-Key oder eine lokale KI benötigt.'}
+          </p>
+          <div className="row-gap">
+            {aiOk ? (
+              <button type="button" className="btn primary sm" onClick={() => void askQuestions(skill.id)}>
+                Planung starten
+              </button>
+            ) : (
+              <Link to="/settings" className="btn primary sm">
+                KI einrichten
+              </Link>
+            )}
+          </div>
+        </section>
       )}
       <Failed error={q.error} retry={() => void askQuestions(skill.id)} />
 
@@ -2360,10 +2403,12 @@ function ChallengeView({ skill, stageId, onBack }: { skill: Skill; stageId: stri
 function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill; lessonId: string; onBack: () => void; onPath: (lessonId: string) => void; onOpen: (id: string) => void }) {
   const found = findLesson(skill, lessonId);
   const t = useSkillTask(skill.id + ':' + lessonId);
+  const aiOk = hasKey();
   const [noteOpen, setNoteOpen] = useState(false);
   useEffect(() => {
+    if (found?.lesson.set || !aiOk) return;
     void ensureLesson(skill.id, lessonId);
-  }, [skill.id, lessonId]);
+  }, [skill.id, lessonId, found?.lesson.set, aiOk]);
 
   // Smart background preload: only start generating the next lesson once >50% of this lesson is settled
   const curSet = found?.lesson.set;
@@ -2417,8 +2462,31 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
           ‹ {skill.title}
         </button>
       )}
-      {!lesson.set && (t.busy || !t.error) && (
+      {!lesson.set && t.busy && (
         <Busy kind="lesson" task={t} text={`Pip bereitet die Lektion „${lesson.title}“ vor …`} onCancel={() => cancelSkillTask(skill.id + ':' + lessonId)} />
+      )}
+      {!lesson.set && !t.busy && !t.error && (
+        <section className="panel">
+          <p className="muted">
+            {aiOk
+              ? `Die Lektion „${lesson.title}“ wurde noch nicht erstellt.`
+              : 'Für das Erstellen dieser KI-Lektion wird ein API-Key oder eine lokale KI benötigt.'}
+          </p>
+          <div className="row-gap">
+            {aiOk ? (
+              <button type="button" className="btn primary sm" onClick={() => void ensureLesson(skill.id, lessonId)}>
+                Lektion jetzt erstellen
+              </button>
+            ) : (
+              <Link to="/settings" className="btn primary sm">
+                KI einrichten
+              </Link>
+            )}
+            <button type="button" className="btn ghost sm" onClick={onBack}>
+              Zurück zum Lernpfad
+            </button>
+          </div>
+        </section>
       )}
       <Failed error={t.error} retry={() => void ensureLesson(skill.id, lessonId)} />
       {lesson.set && (
@@ -2690,8 +2758,31 @@ function StageTestView({
       <button type="button" className="btn ghost sm" onClick={onBack}>
         ‹ {skill.title}
       </button>
-      {!stage.test && (t.busy || !t.error) && (
+      {!stage.test && t.busy && (
         <Busy kind="test" task={t} text={`Pip stellt den Stufentest „${stage.name}“ zusammen …`} onCancel={() => cancelSkillTask(skill.id + ':test:' + stageId)} />
+      )}
+      {!stage.test && !t.busy && !t.error && (
+        <section className="panel">
+          <p className="muted">
+            {aiOk
+              ? `Der Stufentest für „${stage.name}“ wurde noch nicht erstellt.`
+              : 'Für KI-Stufentests wird ein API-Key oder eine lokale KI benötigt.'}
+          </p>
+          <div className="row-gap">
+            {aiOk ? (
+              <button type="button" className="btn primary sm" onClick={() => void makeStageTest(skill.id, stageId)}>
+                Stufentest erstellen
+              </button>
+            ) : (
+              <Link to="/settings" className="btn primary sm">
+                KI einrichten
+              </Link>
+            )}
+            <button type="button" className="btn ghost sm" onClick={onBack}>
+              Zurück zum Lernpfad
+            </button>
+          </div>
+        </section>
       )}
       <Failed error={t.error} retry={() => void makeStageTest(skill.id, stageId)} />
       {stage.test && (

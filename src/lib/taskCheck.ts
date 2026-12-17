@@ -5,10 +5,18 @@
  * The pure parts are tested in scripts/test-srs.mts.
  */
 import { LANG_RULE, type Prompt } from './ai';
-import { parseTask, taskList, type Bite, type PracticeSet, type ProblemProgress, type Task } from './practice';
+import {
+  biteTextOf,
+  extractShortcutCombos,
+  extractSymbolsFromText,
+  normShortcutCombo,
+  sanitizeBiteChecks,
+  symbolPresentInText,
+  unexplainedBiteCheck,
+} from './biteCheck';
+import { parseTask, taskList, type PracticeSet, type ProblemProgress, type Task } from './practice';
 
-const TECH_ACRONYM_RE =
-  /\b(IPv[46]|HTTPS?|DNS|DHCP|TCP|UDP|TLS|SSL|SQL|NoSQL|HTML|CSS|JSON|XML|YAML|DOM|URL|URI|API|REST|GraphQL|CPU|GPU|RAM|ROM|ALU|SMTP|IMAP|SSH|FTP|UML|ORM|FIFO|LIFO|BGB|ZGB|StGB|ABGB|SchKG)\b/g;
+export { biteTextOf, extractShortcutCombos, extractSymbolsFromText, sanitizeBiteChecks, symbolPresentInText, unexplainedBiteCheck };
 
 /** Collects the visible/prompt text fragments of a task across all supported task types. Pure – tested. */
 export function taskTexts(t: Task): string[] {
@@ -53,134 +61,6 @@ export function taskTexts(t: Task): string[] {
   }
 }
 
-const SKIP_QUALIFIED_TLDS = new Set(['de', 'ch', 'at', 'com', 'org', 'net', 'io', 'edu', 'pdf', 'png', 'jpg', 'svg', 'docx', 'pptx', 'txt', 'csv', 'json']);
-
-/**
- * Extracts concrete code commands, imports, method calls, camelCase API identifiers, and technical acronyms
- * from a task without flagging ordinary prose words. Pure – tested.
- */
-const SHORTCUT_MOD_WORD_RE =
-  /(?:Strg|Ctrl|Cmd|Command|Control|Alt|Option|Shift)\s*\+\s*(?:(?:Strg|Ctrl|Cmd|Command|Control|Alt|Option|Shift)\s*\+\s*)*(?:[A-Za-z0-9]|F(?:1[0-2]|[1-9])|Enter|Return|Eingabe|Tab|Esc(?:ape)?|Space|Leertaste|[+\-.,/])/gi;
-const SHORTCUT_CMD_SYMBOL_RE =
-  /⌘\s*\+?\s*(?:(?:Shift|Alt|Option|Ctrl|Strg)\s*\+\s*)*(?:[A-Za-z0-9]|F(?:1[0-2]|[1-9])|Enter|Tab|[+\-.,/])/gi;
-
-function normShortcutToken(tok: string): string {
-  const k = tok.trim().toLowerCase();
-  if (k === 'strg' || k === 'control' || k === 'ctrl' || k === 'cmd' || k === 'command' || k === '⌘') return 'ctrl';
-  if (k === 'option' || k === 'alt' || k === '⌥') return 'alt';
-  if (k === 'shift' || k === '⇧') return 'shift';
-  if (k === 'eingabe' || k === 'return') return 'enter';
-  return k;
-}
-
-function normShortcutCombo(raw: string): string {
-  const cleaned = raw.replace(/⌘\s*(?=[A-Za-z0-9+\-])/g, '⌘+');
-  const parts = cleaned
-    .split(/\s*\+\s*/)
-    .map(normShortcutToken)
-    .filter(Boolean);
-  // Preserve trailing '-' when the shortcut was e.g. 'Alt+-' -> ['alt', '-'] (Wait: '+' followed by '-')
-  if (/\+\s*-$/.test(raw.trim())) parts.push('-');
-  const mods: string[] = [];
-  const rest: string[] = [];
-  for (const p of parts) {
-    if ((p === 'ctrl' || p === 'alt' || p === 'shift') && !mods.includes(p)) mods.push(p);
-    else rest.push(p);
-  }
-  const modOrder = ['ctrl', 'alt', 'shift'];
-  mods.sort((a, b) => modOrder.indexOf(a) - modOrder.indexOf(b));
-  return [...mods, ...rest].join('+');
-}
-
-export function extractShortcutCombos(text: string): string[] {
-  if (!text) return [];
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const re of [SHORTCUT_MOD_WORD_RE, SHORTCUT_CMD_SYMBOL_RE]) {
-    re.lastIndex = 0;
-    for (const m of text.matchAll(re)) {
-      const raw = m[0].trim();
-      const norm = normShortcutCombo(raw);
-      if (!norm || seen.has(norm)) continue;
-      seen.add(norm);
-      out.push(raw.replace(/\s*\+\s*/g, '+'));
-    }
-  }
-  return out;
-}
-
-export function extractSymbolsFromText(raw: string, opts?: { includeShortcuts?: boolean }): string[] {
-  if (!raw) return [];
-  const found: string[] = [];
-  const seen = new Set<string>();
-  const add = (sym: string) => {
-    const clean = sym.trim();
-    if (clean.length < 2) return;
-    const key = clean.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    found.push(clean);
-  };
-
-  if (opts?.includeShortcuts) {
-    for (const sc of extractShortcutCombos(raw)) add(sc);
-  }
-
-  // 1) import statements (e.g. "import iip.*", "import java.util.Scanner")
-  for (const m of raw.matchAll(/\bimport\s+[A-Za-z_][\w.*]*/g)) {
-    add(m[0].replace(/\s+/g, ' '));
-  }
-
-  // 2) qualified identifiers / method calls (e.g. "Studio.open", "scene.fillRectangle")
-  for (const m of raw.matchAll(/\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)\b/g)) {
-    const segs = m[1].split('.');
-    const tail = segs[segs.length - 1].toLowerCase();
-    if (SKIP_QUALIFIED_TLDS.has(tail)) continue;
-    if (!segs.some((seg) => seg.length >= 3)) continue;
-    add(m[1]);
-  }
-
-  // 3) lowercase method/function calls without space before '(' (e.g. "setColor(", "fillRectangle(", "println(")
-  for (const m of raw.matchAll(/\b([a-z_][A-Za-z0-9_]{2,})\(/g)) {
-    const name = m[1];
-    // avoid duplicate if already covered by an Obj.name match
-    if (!found.some((existing) => existing.toLowerCase().endsWith('.' + name.toLowerCase()))) {
-      add(name);
-    }
-  }
-
-  // 4) camelCase identifiers (e.g. "setColor", "fillRectangle") even without parentheses
-  for (const m of raw.matchAll(/\b([a-z]+[A-Z][A-Za-z0-9_]*)\b/g)) {
-    const name = m[1];
-    if (!found.some((existing) => existing.toLowerCase().endsWith('.' + name.toLowerCase()))) {
-      add(name);
-    }
-  }
-
-  // 5) explicit backtick-quoted commands/methods like `setColor(255, 0, 0)` or `Studio.open`
-  for (const m of raw.matchAll(/`([^`\n]{3,60})`/g)) {
-    const inner = m[1].trim();
-    if (!inner || /^[0-9.,\s+\-*/=<>]+$/.test(inner)) continue;
-    if (/^[A-Za-z_][\w.*]*\s*\(/.test(inner)) {
-      const fn = inner.slice(0, inner.indexOf('(')).trim();
-      if (fn.includes('.') || /^[a-z_][A-Za-z0-9_]{2,}$/.test(fn)) {
-        if (!found.some((existing) => existing.toLowerCase().endsWith('.' + fn.toLowerCase()))) {
-          add(fn);
-        }
-      }
-    } else if (/^import\s+[A-Za-z_][\w.*]*$/i.test(inner)) {
-      add(inner.replace(/\s+/g, ' '));
-    }
-  }
-
-  // 6) known technical & legal acronyms
-  for (const m of raw.matchAll(TECH_ACRONYM_RE)) {
-    add(m[1]);
-  }
-
-  return found;
-}
-
 /**
  * Extracts concrete code commands, imports, method calls, camelCase API identifiers, keyboard shortcuts,
  * and technical acronyms from a task without flagging ordinary prose words. Pure – tested.
@@ -199,14 +79,6 @@ export function extractTaskCodeSymbols(t: Task): string[] {
   return found;
 }
 
-/** Joins the learner-facing explanation strings of a single bite. */
-export function biteTextOf(b: Bite): string {
-  return [b.title, b.text, b.analogy ?? '', b.takeaway ?? '', b.pitfall ?? '']
-    .map((x) => x.trim())
-    .filter(Boolean)
-    .join('\n');
-}
-
 /** Joins the explanation text visible up to (and including) `maxBiteIndex`. */
 export function explanationUpToBite(set: PracticeSet, maxBiteIndex: number): string {
   const parts: string[] = [];
@@ -218,43 +90,6 @@ export function explanationUpToBite(set: PracticeSet, maxBiteIndex: number): str
   if (!bites.length && set.intro) parts.push(set.intro);
   if (set.theory) parts.push(set.theory);
   return parts.join('\n');
-}
-
-/** Checks case-insensitively whether a symbol/command or acronym was actually mentioned in `haystack`. Pure – tested. */
-export function symbolPresentInText(symbol: string, haystack: string): boolean {
-  const s = symbol.trim().toLowerCase();
-  const h = haystack.toLowerCase();
-  if (!s || !h) return false;
-  if (s.includes('+') || /^f(?:1[0-2]|[1-9])$/.test(s)) {
-    const targetNorm = normShortcutCombo(symbol);
-    if (targetNorm.includes('+')) {
-      const hayCombos = extractShortcutCombos(haystack).map(normShortcutCombo);
-      if (hayCombos.includes(targetNorm)) return true;
-      // Also accept macOS alias without explicit '+' match or reversed modifier spacing
-      const altForm = targetNorm.replace(/^ctrl\+/, 'strg+');
-      if (h.includes(targetNorm) || h.includes(altForm)) return true;
-    } else if (new RegExp(`\\b${s}\\b`, 'i').test(haystack)) {
-      return true;
-    }
-  }
-  if (s.startsWith('import ')) {
-    const pkg = s.slice(7).trim().replace(/\.\*$/, '');
-    return h.includes(s) || (h.includes('import') && !!pkg && h.includes(pkg));
-  }
-  if (/^[A-Za-z0-9]+$/.test(symbol) && symbol === symbol.toUpperCase()) {
-    // Acronym boundary check so "OR" doesn't match inside "order"
-    const esc = symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`\\b${esc}\\b`, 'i').test(haystack);
-  }
-  if (h.includes(s)) return true;
-  // For camelCase/method names (e.g. `scene.fillRectangle` in explanation vs `fillRectangle` or vice versa),
-  // match qualified method when both parts or exact tail appear only if symbol itself isn't already qualified with a distinct class (`Studio.open`).
-  if (s.includes('.')) {
-    const [head, ...rest] = s.split('.');
-    const tail = rest.join('.');
-    return h.includes(s) || (head === 'scene' && !!tail && h.includes(tail));
-  }
-  return false;
 }
 
 /** Obvious mistakes a task can have, found without AI (null = nothing noticed). Pure – tested. */
@@ -333,80 +168,6 @@ export function explanationOf(set: PracticeSet): string {
       }),
   ].filter((x) => x && x.trim());
   return parts.join('\n').slice(0, 9000);
-}
-
-const GENERIC_CHECK_WORDS = new Set([
-  'richtig', 'falsch', 'stimmt', 'beides', 'keines', 'allem', 'immer', 'niemals', 'später', 'sofort',
-  'vorher', 'nachher', 'dadurch', 'deshalb', 'einfach', 'schneller', 'weniger', 'größer', 'kleiner',
-  'unteren', 'oberen', 'linken', 'rechten', 'ganzen', 'einzelnen', 'automatisch', 'unterschied',
-]);
-
-/**
- * Checks whether an inline `bite.check` tests shortcuts, commands, acronyms, or domain UI nouns
- * that were never actually introduced in `bite` or `prevBites`. Pure – tested.
- */
-export function unexplainedBiteCheck(bite: Bite, prevBites: Bite[] = []): string | null {
-  const c = bite.check;
-  if (!c) return null;
-  const visible = [bite, ...prevBites].map(biteTextOf).join('\n');
-  if (!visible.trim()) return null;
-
-  let checkSurface = '';
-  let answerText = '';
-  if (c.type === 'estimate') return null;
-  if (c.type === 'tf') {
-    checkSurface = c.statement;
-  } else if (c.type === 'reveal') {
-    checkSurface = `${c.q}\n${c.answer}`;
-    answerText = c.answer;
-  } else if (c.type === 'gap') {
-    const filled = c.prompt.replace(/_{2,}/g, c.answer[0] ?? '');
-    checkSurface = `${c.prompt}\n${filled}\n${c.answer[0] ?? ''}`;
-    answerText = c.answer[0] ?? '';
-  } else {
-    const opt = c.options[c.correct] ?? '';
-    checkSurface = `${c.q}\n${opt}`;
-    answerText = opt;
-  }
-
-  const syms = extractSymbolsFromText(checkSurface, { includeShortcuts: true });
-  const missing = syms.filter((sym) => !symbolPresentInText(sym, visible));
-  if (missing.length > 0) {
-    return `Unerklärter Begriff/Shortcut im Häppchen-Check („${missing.join(', ')}“ nicht im Häppchen-Text erklärt).`;
-  }
-
-  // For concise choice answers naming a concrete UI element/domain term (e.g. "In der Statusleiste ganz unten"),
-  // ensure at least one salient term from that option appears in the bite text.
-  if ((c.type === undefined || c.type === 'choice') && answerText.trim().split(/\s+/).length <= 7) {
-    const visLow = visible.toLowerCase();
-    const nouns = [...answerText.matchAll(/\b([A-ZÄÖÜ][a-zäöüß-]{5,})\b/g)]
-      .map((m) => m[1])
-      .filter((w) => !GENERIC_CHECK_WORDS.has(w.toLowerCase()));
-    const anyUIQuestion = /\b(wo\s+(?:find|sieh|steh|lieg)\w*|welch\w*\s+(?:leiste|bereich|fenster|panel|quadrant|menü|tab))/i.test(c.q);
-    if (anyUIQuestion && nouns.length > 0) {
-      const covered = nouns.some((w) => visLow.includes(w.slice(0, 6).toLowerCase()));
-      if (!covered) {
-        return `Unerklärtes UI-Element im Häppchen-Check („${nouns.join(', ')}“ nicht im Häppchen erklärt).`;
-      }
-    }
-  }
-
-  return null;
-}
-
-/** Drops inline `bite.check` blocks that ask about shortcuts, commands, or UI elements missing from `bites`. Pure – tested. */
-export function sanitizeBiteChecks(bites: Bite[]): Bite[] {
-  const out: Bite[] = [];
-  for (const b of bites) {
-    if (b.check && unexplainedBiteCheck(b, out) !== null) {
-      const { check: _drop, ...rest } = b;
-      void _drop;
-      out.push(rest);
-    } else {
-      out.push(b);
-    }
-  }
-  return out;
 }
 
 /**

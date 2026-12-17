@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, useEffect, type ComponentType } from 'react';
 import { watchAquarium } from './components/Aquarium';
 import { watchLevelUps } from './lib/uiSound';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
@@ -16,21 +16,33 @@ import { useStore } from './lib/store';
 import { useApplyTheme } from './lib/theme';
 import { setTrayMode } from './lib/desktop';
 
-const DeckPage = lazy(() => import('./pages/Deck'));
-const ForgotKey = lazy(() => import('./pages/ForgotKey'));
-const Settings = lazy(() => import('./pages/Settings'));
-const Stats = lazy(() => import('./pages/Stats'));
-const Skills = lazy(() => import('./pages/Skills'));
-const SkillPage = lazy(() => import('./pages/SkillPage'));
-const Tools = lazy(() => import('./pages/Tools'));
-const Planner = lazy(() => import('./pages/Planner'));
-const ToolPopup = lazy(() => import('./pages/ToolPopup'));
-const SyncCallback = lazy(() => import('./pages/SyncCallback'));
-const HomeworkStudio = lazy(() => import('./components/tools/HomeworkStudio').then((m) => ({ default: m.HomeworkStudio })));
-const ClaveaApp = lazy(() => import('./apps/clavea/ClaveaApp'));
-const SketchcraftApp = lazy(() => import('./apps/sketchcraft/SketchcraftApp'));
-const KeyflowApp = lazy(() => import('./apps/keyflow/KeyflowApp'));
-const ChesslabApp = lazy(() => import('./apps/chesslab/ChesslabApp'));
+/** Retries dynamic chunk imports once before failing (recovers from brief HMR/cache glitches). */
+function lazyWithRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) {
+  return lazy(() =>
+    factory().catch(
+      () =>
+        new Promise<{ default: T }>((resolve, reject) => {
+          window.setTimeout(() => factory().then(resolve, reject), 350);
+        }),
+    ),
+  );
+}
+
+const DeckPage = lazyWithRetry(() => import('./pages/Deck'));
+const ForgotKey = lazyWithRetry(() => import('./pages/ForgotKey'));
+const Settings = lazyWithRetry(() => import('./pages/Settings'));
+const Stats = lazyWithRetry(() => import('./pages/Stats'));
+const Skills = lazyWithRetry(() => import('./pages/Skills'));
+const SkillPage = lazyWithRetry(() => import('./pages/SkillPage'));
+const Tools = lazyWithRetry(() => import('./pages/Tools'));
+const Planner = lazyWithRetry(() => import('./pages/Planner'));
+const ToolPopup = lazyWithRetry(() => import('./pages/ToolPopup'));
+const SyncCallback = lazyWithRetry(() => import('./pages/SyncCallback'));
+const HomeworkStudio = lazyWithRetry(() => import('./components/tools/HomeworkStudio').then((m) => ({ default: m.HomeworkStudio })));
+const ClaveaApp = lazyWithRetry(() => import('./apps/clavea/ClaveaApp'));
+const SketchcraftApp = lazyWithRetry(() => import('./apps/sketchcraft/SketchcraftApp'));
+const KeyflowApp = lazyWithRetry(() => import('./apps/keyflow/KeyflowApp'));
+const ChesslabApp = lazyWithRetry(() => import('./apps/chesslab/ChesslabApp'));
 
 /** First visit: ask for the AI key (skippable) before showing the overview – instead of a login. */
 function DashboardGate() {

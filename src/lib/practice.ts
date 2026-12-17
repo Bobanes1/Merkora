@@ -13,7 +13,7 @@ import { FORMULA_RULE } from './ai';
 import { repairMath } from './emphasis';
 import type { ChatMsg } from './store';
 import { findModel3D, matchModel3DForTopic, MODEL3D_PROMPT_HINT, MODELS_3D } from './models3d';
-import { sanitizeBiteChecks } from './taskCheck';
+import { sanitizeBiteChecks } from './biteCheck';
 import { matchVisualPresetForTopic, presetPromptHint } from './visualPresets';
 import type { ChemistryLabTab } from './chemistryLab';
 import type { PhysicsLabTab } from './physicsSim';
