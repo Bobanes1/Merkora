@@ -60,7 +60,9 @@ export function resolveWikiLinks(
   const courseDecks = decks.filter((d) => d.courseId === note.courseId);
 
   return rawLinks.map((raw) => {
-    const pageMatch = /^(.*?)\s+(?:s\.|seite|p\.|page)\s*(\d+)\s*$/i.exec(raw);
+    const hashPage = /^(.*?)#(?:p|s|page|seite)\s*(\d+)\s*$/i.exec(raw);
+    const spacePage = !hashPage ? /^(.*?)\s+(?:s\.|seite|p\.|page)\s*(\d+)\s*$/i.exec(raw) : null;
+    const pageMatch = hashPage ?? spacePage;
     const target = (pageMatch ? pageMatch[1] : raw).trim();
     const page = pageMatch ? Number(pageMatch[2]) : undefined;
     const tNorm = norm(target);
@@ -97,7 +99,7 @@ export function findBacklinks(targetNote: CourseNote, allNotes: CourseNote[]): C
     if (n.id === targetNote.id) return false;
     const links = extractWikiLinks([n.cues, n.body, n.summary].filter(Boolean).join('\n'));
     return links.some((raw) => {
-      const clean = norm(raw.replace(/\s+(?:s\.|seite|p\.|page)\s*\d+\s*$/i, ''));
+      const clean = norm(raw.replace(/(?:#(?:p|s|page|seite)\s*\d+|\s+(?:s\.|seite|p\.|page)\s*\d+)\s*$/i, ''));
       return clean === targetNorm;
     });
   });
@@ -134,4 +136,41 @@ export function cornellToFlashcards(note: CourseNote): { front: string; back: st
     cards.push({ front, back: matched, tags });
   }
   return cards;
+}
+
+export type NoteSlashCommand = {
+  id: string;
+  label: string;
+  hint: string;
+  insert: string;
+  openLinkPicker?: boolean;
+};
+
+export const NOTE_SLASH_COMMANDS: NoteSlashCommand[] = [
+  { id: 'h2', label: 'Überschrift', hint: '## Abschnitt', insert: '## ' },
+  { id: 'check', label: 'Checkliste', hint: '- [ ] Punkt', insert: '- [ ] ' },
+  { id: 'callout', label: 'Merkbox', hint: '> Merksatz', insert: '> **Merke:** ' },
+  { id: 'math', label: 'Formel (LaTeX)', hint: '$$ a^2 + b^2 = c^2 $$', insert: '$$\n\n$$' },
+  { id: 'code', label: 'Codeblock', hint: '```code```', insert: '```\n\n```' },
+  { id: 'table', label: 'Tabelle', hint: '2 Spalten', insert: '| Begriff | Erklärung |\n| --- | --- |\n|  |  |' },
+  { id: 'link', label: 'Verknüpfung [[…]]', hint: 'Notiz, Deck oder PDF', insert: '', openLinkPicker: true },
+];
+
+const CHECKLIST_LINE_RE = /^(\s*[-*]\s+)\[([ xX])\](\s+.*)$/;
+
+/** Toggles the N-th Markdown checklist item (`- [ ]` <-> `- [x]`) in `text`. */
+export function toggleMarkdownChecklistAt(text: string, checkboxIndex: number): string {
+  const lines = text.split('\n');
+  let seen = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const m = CHECKLIST_LINE_RE.exec(lines[i]);
+    if (!m) continue;
+    if (seen === checkboxIndex) {
+      const nextMark = m[2] === ' ' ? 'x' : ' ';
+      lines[i] = `${m[1]}[${nextMark}]${m[3]}`;
+      return lines.join('\n');
+    }
+    seen += 1;
+  }
+  return text;
 }

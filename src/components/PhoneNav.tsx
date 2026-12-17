@@ -110,10 +110,15 @@ export function PhoneNav({
               <b>{l('Neues To-do', 'New to-do', 'Nouvelle tâche')}</b>
               <small>{l('Fällig & Prio', 'Due & priority', 'Échéance & prio')}</small>
             </button>
+            <button type="button" className="phone-tile nav-c4" onClick={() => pickQuick('event')}>
+              <IconCalendar size={24} />
+              <b>{l('Termin / Prüfung', 'Event / Exam', 'Événement / Examen')}</b>
+              <small>{l('Direkt in Kalender', 'Straight to calendar', 'Dans le calendrier')}</small>
+            </button>
             <button type="button" className="phone-tile nav-c3" onClick={() => pickQuick('note')}>
               <IconNote size={24} />
               <b>{l('Schnellnotiz', 'Quick note', 'Note rapide')}</b>
-              <small>{l('Für unterwegs', 'On the go', 'À la volée')}</small>
+              <small>{l('Notizblock & Kurse', 'Scratchpad & courses', 'Bloc-notes & cours')}</small>
             </button>
           </div>
           <div className="sheet-list" style={{ marginTop: 8 }}>
@@ -135,13 +140,13 @@ export function PhoneNav({
               <IconTools size={22} />
               <b>Tools</b>
             </button>
-            <button type="button" className={'phone-tile nav-c5' + (pathname.startsWith('/calendar') ? ' on' : '')} onClick={() => go('/calendar')}>
+            <button type="button" className={'phone-tile nav-c5' + (pathname.startsWith('/planner') ? ' on' : '')} onClick={() => go('/planner?tab=calendar')}>
               <IconCalendar size={22} />
-              <b>Prüfungen</b>
+              <b>Kalender</b>
             </button>
-            <button type="button" className={'phone-tile nav-c6' + (pathname.startsWith('/todos') ? ' on' : '')} onClick={() => go('/todos')}>
+            <button type="button" className={'phone-tile nav-c6' + (pathname.startsWith('/planner') ? ' on' : '')} onClick={() => go('/planner')}>
               <IconChecklist size={22} />
-              <b>To-dos</b>
+              <b>Planer &amp; To-dos</b>
             </button>
           </div>
           <div className="sheet-list" style={{ marginTop: 10 }}>

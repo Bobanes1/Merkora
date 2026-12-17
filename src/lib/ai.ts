@@ -1813,6 +1813,21 @@ export async function quickAnalogy(front: string, back: string): Promise<string>
   );
 }
 
+/** Explains or illustrates a user-highlighted text passage in 2–4 clear sentences (SelectionPipBar). */
+export async function askPipSelection(snippet: string, mode: 'explain' | 'example', context?: string): Promise<string> {
+  const clean = snippet.trim().slice(0, 500);
+  const ctxLine = context?.trim() ? `\nKontext (Ausschnitt): ${context.trim().slice(0, 300)}` : '';
+  const prompt =
+    mode === 'example'
+      ? `Gib mir ein anschauliches, konkretes Alltagsbeispiel oder eine bildhafte Analogie für diese markierte Stelle in 2–3 kurzen Sätzen (kein Vorspann):\n\n„${clean}“${ctxLine}`
+      : `Erkläre mir diese markierte Stelle einfach, präzise und ohne Fachchinesisch in 2–4 kurzen Sätzen (optional 1 fetter Merksatz am Ende, kein Vorspann):\n\n„${clean}“${ctxLine}`;
+  return complete([{ role: 'user', content: prompt }], {
+    system: `Du bist Pip, ein klarer, motivierender Lerntutor. ${LANG_RULE}`,
+    maxTokens: 280,
+    purpose: 'chat',
+  });
+}
+
 /**
  * Token-efficient batch generator for Transfer-Check variants of mature cards (5–8 cards in ONE call, cached permanently).
  */

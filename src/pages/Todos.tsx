@@ -192,6 +192,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
     all: all.filter((t) => !t.doneAt).length,
     done: all.filter((t) => t.doneAt).length,
   };
+  const doneTodayCount = all.filter((t) => t.doneAt && dayKey(t.doneAt) === today).length;
   const overdue = all.filter((t) => !t.doneAt && t.due && t.due < today);
   const otherOpen = useMemo(() => all.filter((t) => !t.doneAt && !isInToday(t, today)), [all, today]);
   const filteredPick = useMemo(() => {
@@ -430,22 +431,31 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
         </div>
       )}
 
-      {sections.length === 0 && view !== 'done' && (
-        <div className="td-empty">
-          <Mascot mood={view === 'today' ? 'cheer' : 'idle'} size={84} />
-          <b>{view === 'today' ? l('Für heute ist alles erledigt.', 'Everything done for today.', 'Tout est fait pour aujourd’hui.') : l('Noch keine offenen To-dos.', 'No open to-dos yet.', 'Aucune tâche ouverte.')}</b>
-          <div className="row-gap" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
-            <button type="button" className="btn primary sm" onClick={() => quickInputRef.current?.focus()}>
-              <IconPlus size={13} /> {l('To-do erstellen', 'Create to-do', 'Créer une tâche')}
-            </button>
-            {view === 'today' && otherOpen.length > 0 && !pickOpen && (
-              <button type="button" className="btn outline sm" onClick={() => setPickOpen(true)}>
-                <IconPlus size={13} /> {l(`Aus „Alle“ hinzufügen (${otherOpen.length})`, `Add from All (${otherOpen.length})`, `Ajouter depuis Toutes (${otherOpen.length})`)}
+      {sections.length === 0 && view !== 'done' && (() => {
+        const allDoneToday = view === 'today' && !filterOn && doneTodayCount > 0;
+        return (
+          <div className="td-empty">
+            <Mascot mood={allDoneToday ? 'cheer' : 'idle'} size={84} />
+            <b>
+              {allDoneToday
+                ? l('Für heute ist alles erledigt.', 'Everything done for today.', 'Tout est fait pour aujourd’hui.')
+                : view === 'today'
+                  ? l('Noch keine Aufgaben für heute.', 'No tasks for today yet.', 'Aucune tâche pour aujourd’hui.')
+                  : l('Noch keine offenen To-dos.', 'No open to-dos yet.', 'Aucune tâche ouverte.')}
+            </b>
+            <div className="row-gap" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button type="button" className="btn primary sm" onClick={() => quickInputRef.current?.focus()}>
+                <IconPlus size={13} /> {l('To-do erstellen', 'Create to-do', 'Créer une tâche')}
               </button>
-            )}
+              {view === 'today' && otherOpen.length > 0 && !pickOpen && (
+                <button type="button" className="btn outline sm" onClick={() => setPickOpen(true)}>
+                  <IconPlus size={13} /> {l(`Aus „Alle“ hinzufügen (${otherOpen.length})`, `Add from All (${otherOpen.length})`, `Ajouter depuis Toutes (${otherOpen.length})`)}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
       {sections.length === 0 && view === 'done' && (
         <div className="td-empty">
           <Mascot mood="idle" size={84} />
@@ -500,6 +510,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
                     setFocus(-1);
                   }}
                   onCheck={() => check(t)}
+                  onSwipeTomorrow={() => offerUndo(`„${t.text}“ auf morgen verschoben`, () => updateTodo(t.id, { due: tomorrow }))}
                   onTimer={() => startTimer(t)}
                 />
               )}
@@ -821,11 +832,14 @@ function TodoRow(p: {
   onSelect: (v: boolean) => void;
   onOpen: () => void;
   onCheck: () => void;
+  onSwipeTomorrow: () => void;
   onTimer: () => void;
 }) {
   const { t } = p;
   const data = useData();
   const { activeTodoId } = usePomodoroMeta();
+  const [swipeX, setSwipeX] = useState(0);
+  const touchRef = useRef<{ x: number; y: number; locked?: 'h' | 'v' } | null>(null);
   const deck = t.deckId ? data.decks.find((d) => d.id === t.deckId) : undefined;
   const skill = t.skillId ? (data.skills ?? []).find((s) => s.id === t.skillId) : undefined;
   const exam = t.examId ? data.exams.find((e) => e.id === t.examId) : undefined;
@@ -834,10 +848,55 @@ function TodoRow(p: {
   const tone = t.due && !t.doneAt ? dueTone(t.due, p.today, p.tomorrow) : '';
   const pinnedTodayTag = !done && t.myDay === p.today && t.due !== p.today;
   const hasMeta = !!(t.due || pinnedTodayTag || t.repeat || sub || t.minutes || exam || t.note || deck || skill);
+
+  const onTouchStart = (e: React.TouchEvent<HTMLLIElement>) => {
+    if (p.selecting || p.dragging || e.touches.length !== 1) return;
+    const pt = e.touches[0];
+    touchRef.current = { x: pt.clientX, y: pt.clientY };
+  };
+  const onTouchMove = (e: React.TouchEvent<HTMLLIElement>) => {
+    const st = touchRef.current;
+    if (!st || e.touches.length !== 1) return;
+    const pt = e.touches[0];
+    const dx = pt.clientX - st.x;
+    const dy = pt.clientY - st.y;
+    if (!st.locked) {
+      if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
+        st.locked = 'v';
+        return;
+      }
+      if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        st.locked = 'h';
+      } else {
+        return;
+      }
+    }
+    if (st.locked === 'h') {
+      setSwipeX(Math.max(-108, Math.min(108, dx)));
+    }
+  };
+  const onTouchEnd = () => {
+    const dx = swipeX;
+    touchRef.current = null;
+    setSwipeX(0);
+    if (dx >= 68) {
+      try { navigator.vibrate?.(12); } catch { /* ignore */ }
+      p.onCheck();
+    } else if (dx <= -68 && !done) {
+      try { navigator.vibrate?.(12); } catch { /* ignore */ }
+      p.onSwipeTomorrow();
+    }
+  };
+
   return (
     <li
       data-k={t.id}
       onPointerDown={p.canDrag ? p.onPointerDown : undefined}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
+      style={swipeX ? { transform: `translateX(${swipeX}px)`, transition: 'none' } : undefined}
       className={
         'td-row' +
         (done ? ' done' : '') +
@@ -846,9 +905,12 @@ function TodoRow(p: {
         (p.selected ? ' selected' : '') +
         (p.selecting ? ' selecting' : '') +
         (p.dragging ? ' dragging' : '') +
-        (p.canDrag ? ' can-drag' : '')
+        (p.canDrag ? ' can-drag' : '') +
+        (swipeX > 20 ? ' swipe-done' : swipeX < -20 ? ' swipe-tomorrow' : '')
       }
     >
+      {swipeX > 24 && <span className="td-swipe-badge right" aria-hidden="true">✓ Erledigt</span>}
+      {swipeX < -24 && !done && <span className="td-swipe-badge left" aria-hidden="true">→ Morgen</span>}
       <input type="checkbox" className="td-select" checked={p.selected} onChange={(e) => p.onSelect(e.target.checked)} aria-label="Auswählen" />
       <button
         type="button"

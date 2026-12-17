@@ -1327,7 +1327,16 @@ function CourseView({
       ) : tab === 'notes' ? (
         <section className="panel">
           <Suspense fallback={<div className="muted small">Notizbuch wird geladen …</div>}>
-            <CourseNotesPanel course={course} onOpenDocs={() => openTab('docs')} />
+            <CourseNotesPanel
+              course={course}
+              onOpenDocs={(opts) => {
+                const next = new URLSearchParams();
+                next.set('tab', 'docs');
+                if (opts?.docKey) next.set('docKey', opts.docKey);
+                if (opts?.page && opts.page > 0) next.set('page', String(opts.page));
+                setSearchParams(next);
+              }}
+            />
           </Suspense>
         </section>
       ) : tab === 'homework' ? (

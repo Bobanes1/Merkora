@@ -57,6 +57,7 @@
 .nav-c4 { --nc: var(--c4); --nc-soft: var(--c4-soft); --nc-ink: var(--c4-ink); }
 .nav-c5 { --nc: var(--c5); --nc-soft: var(--c5-soft); --nc-ink: var(--c5-ink); }
 .nav-c6 { --nc: var(--c6); --nc-soft: var(--c6-soft); --nc-ink: var(--c6-ink); }
+.nav-c-planner { --nc: var(--c4); --nc-soft: var(--c4-soft); --nc-ink: var(--c4-ink); }
 .nav-danger {
   --nc: var(--danger);
   --nc-soft: color-mix(in srgb, var(--danger) 13%, #fff);
@@ -7241,6 +7242,75 @@ html.no-anim .snd-radio-needle {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.cn-split-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+@media (max-width: 960px) {
+  .cn-split-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.cn-split-preview {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  max-height: 440px;
+  overflow-y: auto;
+}
+.cn-slash-menu {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--line));
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+.cn-slash-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 4px;
+}
+.cn-slash-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  font-size: 12.5px;
+}
+.cn-slash-item:hover,
+.cn-slash-item.on {
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+}
+.cn-check-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.cn-check-line input[type='checkbox'] {
+  margin-top: 3px;
+}
+.cn-check-line.done span {
+  text-decoration: line-through;
+  opacity: 0.6;
 }
 
 /* ---------- Language Studio ---------- */

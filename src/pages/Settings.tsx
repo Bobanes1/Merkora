@@ -726,6 +726,20 @@ export default function Settings() {
                 <input type="checkbox" checked={settings.pipTips !== false} onChange={(e) => setSettings({ pipTips: e.target.checked })} />
                 <span>{l('Pip-Tipps: ab und zu ein kurzer Tipp passend zur Seite.', 'Pip tips: occasional short tip for the current page.', 'Astuces de Pip selon la page.')}</span>
               </label>
+              <label className="check-row" style={{ marginTop: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={settings.selectionPipBar !== false}
+                  onChange={(e) => setSettings({ selectionPipBar: e.target.checked })}
+                />
+                <span>
+                  {l(
+                    'Markieren & Pip fragen: schwebende Schnellleiste beim Markieren von Text (Erklären, Beispiel, Als Karte, Vorlesen).',
+                    'Highlight & ask Pip: floating quick bar when selecting text (Explain, Example, Save card, Read aloud).',
+                    'Surligner & demander à Pip : barre rapide sur sélection de texte.',
+                  )}
+                </span>
+              </label>
               <div className="pip-customize-panel" style={{ marginTop: 10 }}>
                 <Mascot who="pip" mood="happy" size={56} />
                 <div className="grow min0">

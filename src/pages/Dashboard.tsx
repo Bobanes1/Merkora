@@ -515,7 +515,7 @@ export default function Dashboard() {
                           const f = examForecast(examCards(data, e), data.reviews, examAt(e));
                           const hasScope = r.total > 0 || ap.skillLessonsTotal > 0;
                           return (
-                            <Link to="/planner?tab=semester" className="home-tile t-exam" title={r.total && (f.kind === 'ok' || f.kind === 'late') ? forecastText(f) : e.title}>
+                            <Link to="/planner?tab=calendar" className="home-tile t-exam" title={r.total && (f.kind === 'ok' || f.kind === 'late') ? forecastText(f) : e.title}>
                               <span className="home-tile-icon">
                                 <IconCalendar size={18} />
                               </span>
@@ -582,8 +582,8 @@ export default function Dashboard() {
                           <h2>{l('Nächster Termin & Lernblock', 'Next Slot & Study Block', 'Prochain créneau')}</h2>
                         </div>
                         <div className="home-widget-acts">
-                          <Link to="/planner" className="small-link">
-                            {l('Planer öffnen', 'Open Planner', 'Ouvrir l’agenda')} <IconChevron size={12} />
+                          <Link to="/planner?tab=calendar" className="small-link">
+                            {l('Kalender öffnen', 'Open Calendar', 'Ouvrir le calendrier')} <IconChevron size={12} />
                           </Link>
                         </div>
                       </div>
@@ -623,7 +623,7 @@ export default function Dashboard() {
                                     navigate(`/skills/${blk.skillId}`);
                                     return;
                                   }
-                                  navigate('/planner');
+                                  navigate('/planner?tab=calendar');
                                 }}
                               >
                                 <IconPlay size={13} /> {l(`Starten · ${dur} Min.`, `Start · ${dur} min`, `Démarrer · ${dur} min`)}
@@ -640,13 +640,13 @@ export default function Dashboard() {
                         <div className="home-weekplan-empty">
                           <span className="small muted">
                             {l(
-                              'Noch kein Stundenplan-Slot oder Lernblock für heute/morgen geplant.',
-                              'No timetable slot or study block scheduled yet.',
+                              'Noch kein Termin oder Lernblock für heute/morgen geplant.',
+                              'No event or study block scheduled yet.',
                               'Aucun créneau planifié pour aujourd’hui/demain.',
                             )}
                           </span>
-                          <Link to="/planner" className="btn outline sm">
-                            {l('Woche & Stundenplan einrichten', 'Set up week & timetable', 'Configurer la semaine')}
+                          <Link to="/planner?tab=calendar" className="btn outline sm">
+                            {l('Kalender öffnen', 'Open Calendar', 'Ouvrir le calendrier')}
                           </Link>
                         </div>
                       )}

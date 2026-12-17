@@ -435,7 +435,7 @@ export function buildLogicSkill(now: number): Skill {
           bites: [
             {
               title: 'Der ewige Drei-Schritt-Takt',
-              text: 'Jeder Prozessor wiederholt milliardenfach pro Sekunde drei Schritte: **1. FETCH** lädt den nächsten Befehl aus dem RAM (Adresse steht im `PC`), **2. DECODE** erkennt Operation und Adresse, **3. EXECUTE** lässt die ALU rechnen.',
+              text: 'Jeder Prozessor (CPU) wiederholt milliardenfach pro Sekunde drei Schritte: **1. FETCH** lädt den nächsten Befehl aus dem RAM (Adresse steht im `PC`), **2. DECODE** erkennt Operation und Adresse, **3. EXECUTE** lässt die ALU rechnen.',
               analogy: 'Wie Backen nach Rezept: Zeile lesen (Fetch), Zutat verstehen (Decode), in die Schüssel rühren (Execute), dann Finger auf nächste Zeile (`PC + 1`).',
               takeaway: '`PC` zeigt immer auf den nächsten Befehl; die `ALU` führt echte Berechnungen aus.',
               check: {

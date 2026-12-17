@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PipTip } from './PipTip';
+import { SelectionPipBar } from './SelectionPipBar';
 import { MiniPlayer } from './MiniPlayer';
 import { Tour } from './Tour';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
@@ -772,6 +773,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </Modal>
       )}
       <PipTip area={areaOf(pathname)} />
+      <SelectionPipBar />
       <Tour />
       {phone && <MiniPlayer phone />}
       {phone && <PhoneNav onNewDeck={() => setNewDeck(true)} onQuickCapture={(k) => setCapture(k)} />}

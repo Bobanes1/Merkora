@@ -185,7 +185,9 @@ export function HomeTodos() {
             {scope === 'today'
               ? allOpen.length > 0
                 ? l('Für heute steht nichts mehr an.', 'Nothing left for today.', 'Plus rien pour aujourd’hui.')
-                : l('Alles erledigt — nichts offen.', 'All done — nothing open.', 'Tout est terminé.')
+                : doneTodayCount > 0
+                  ? l('Alles erledigt — nichts offen.', 'All done — nothing open.', 'Tout est terminé.')
+                  : l('Noch keine Aufgaben für heute.', 'No tasks for today yet.', 'Aucune tâche pour aujourd’hui.')
               : l('Noch keine offenen To-dos.', 'No open to-dos yet.', 'Aucune tâche ouverte.')}
           </div>
           {scope === 'today' && allOpen.length > 0 && (

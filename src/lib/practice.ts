@@ -13,6 +13,7 @@ import { FORMULA_RULE } from './ai';
 import { repairMath } from './emphasis';
 import type { ChatMsg } from './store';
 import { findModel3D, matchModel3DForTopic, MODEL3D_PROMPT_HINT, MODELS_3D } from './models3d';
+import { sanitizeBiteChecks } from './taskCheck';
 import { matchVisualPresetForTopic, presetPromptHint } from './visualPresets';
 import type { ChemistryLabTab } from './chemistryLab';
 import type { PhysicsLabTab } from './physicsSim';
@@ -486,7 +487,7 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
   const syntax = parseSyntax(r.syntax);
   const tables = parseTables(r.tables);
   const { figures, mapRef } = parseFiguresIndexed(r.figures);
-  const bites = parseBites(r.bites, mapRef);
+  const bites = sanitizeBiteChecks(parseBites(r.bites, mapRef));
   const style: LessonStyle | undefined = r.style === 'discovery' || r.style === 'sprint' || r.style === 'classic' ? r.style : undefined;
   const rawFmt = typeof r.format === 'string' ? r.format.trim().toLowerCase() : '';
   const format: LessonFormat | undefined =

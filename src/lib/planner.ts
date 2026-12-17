@@ -21,6 +21,9 @@ import { dayKey, uid } from './util';
 
 export type StudyBlockKind = 'deck' | 'skill' | 'exam' | 'homework' | 'todo' | 'custom';
 
+export type StudyBlockRepeat = 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'custom';
+export type StudyBlockRepeatUnit = 'days' | 'weeks' | 'months';
+
 export type StudyBlock = {
   id: string;
   /** Local date YYYY-MM-DD */
@@ -41,6 +44,10 @@ export type StudyBlock = {
   doneAt?: number;
   /** True when placed automatically via "Freie Lücken füllen". */
   auto?: boolean;
+  /** Shared identifier for recurring calendar event series. */
+  seriesId?: string;
+  /** Recurrence cadence for recurring calendar events. */
+  repeat?: Exclude<StudyBlockRepeat, 'none'>;
   note?: string;
   updatedAt: number;
 };
@@ -79,6 +86,64 @@ export function addDaysYmd(ymd: string, delta: number): string {
   // Use local noon so DST shifts never roll the calendar date back or forward by a day
   const dt = new Date(p.y, p.m - 1, p.d + delta, 12, 0, 0, 0);
   return dayKey(dt.getTime());
+}
+
+export function addMonthsYmd(ymd: string, deltaMonths: number): string {
+  const p = parseYmd(ymd);
+  if (!p) return addDaysYmd(ymd, deltaMonths * 30);
+  const targetMonth = p.m - 1 + deltaMonths;
+  const first = new Date(p.y, targetMonth, 1, 12, 0, 0, 0);
+  const maxDay = new Date(first.getFullYear(), first.getMonth() + 1, 0, 12, 0, 0, 0).getDate();
+  const dt = new Date(first.getFullYear(), first.getMonth(), Math.min(p.d, maxDay), 12, 0, 0, 0);
+  return dayKey(dt.getTime());
+}
+
+/**
+ * Expands a single calendar event payload into a recurring series.
+ * Supports daily/weekly/biweekly/monthly or custom `every` N `days|weeks|months`,
+ * bounded by either `occurrences` (up to 60) or `untilDate`.
+ */
+export function expandRecurringBlockPayloads(
+  base: Omit<StudyBlock, 'id' | 'updatedAt'>,
+  repeat: StudyBlockRepeat,
+  occurrences: number,
+  seriesId = `ser_${uid()}`,
+  custom?: { every?: number; unit?: StudyBlockRepeatUnit; untilDate?: string },
+): Omit<StudyBlock, 'id' | 'updatedAt'>[] {
+  if (repeat === 'none') return [base];
+  const every = Math.min(30, Math.max(1, Math.round(custom?.every ?? (repeat === 'biweekly' ? 2 : 1))));
+  const unit: StudyBlockRepeatUnit =
+    repeat === 'custom'
+      ? custom?.unit ?? 'weeks'
+      : repeat === 'daily'
+        ? 'days'
+        : repeat === 'monthly'
+          ? 'months'
+          : 'weeks';
+
+  const untilDate = custom?.untilDate?.trim() || undefined;
+  const maxCount = untilDate ? 60 : Math.min(60, Math.max(1, Math.round(occurrences)));
+  if (!untilDate && maxCount <= 1) return [base];
+
+  const stepDate = (idx: number) => {
+    if (idx === 0) return base.date;
+    if (unit === 'days') return addDaysYmd(base.date, idx * every);
+    if (unit === 'weeks') return addDaysYmd(base.date, idx * every * 7);
+    return addMonthsYmd(base.date, idx * every);
+  };
+
+  const out: Omit<StudyBlock, 'id' | 'updatedAt'>[] = [];
+  for (let idx = 0; idx < maxCount; idx++) {
+    const d = stepDate(idx);
+    if (untilDate && idx > 0 && d > untilDate) break;
+    out.push({
+      ...base,
+      date: d,
+      seriesId,
+      repeat,
+    });
+  }
+  return out.length > 1 ? out : [base];
 }
 
 /** Local weekday index: 0 = Monday .. 6 = Sunday. */

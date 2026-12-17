@@ -69,12 +69,14 @@ function PdfDocument({
   blob,
   fileId,
   fileName,
+  initialPage,
   onPageChange,
   onMakeCard,
 }: {
   blob: Blob;
   fileId: string;
   fileName: string;
+  initialPage?: number;
   onPageChange?: (n: number) => void;
   onMakeCard?: (front: string, back: string, page: number) => void;
 }) {
@@ -82,7 +84,8 @@ function PdfDocument({
   const [doc, setDoc] = useState<Awaited<ReturnType<typeof openPdf>> | null>(null);
   const [error, setError] = useState('');
   const [zoom, setZoom] = useState(100);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialPage && initialPage > 0 ? initialPage : 1);
+  const didJumpRef = useRef(false);
   const [urls, setUrls] = useState<Record<number, string>>({});
   const [tool, setTool] = useState<AnnoTool>('view');
   const [hlColor, setHlColor] = useState<string>(PDF_HIGHLIGHT_COLORS[0]);
@@ -258,8 +261,16 @@ function PdfDocument({
       { root: box.current, rootMargin: '600px 0px', threshold: [0, 0.4] },
     );
     box.current.querySelectorAll('[data-page]').forEach((el) => io.observe(el));
+    if (initialPage && initialPage > 1 && !didJumpRef.current) {
+      didJumpRef.current = true;
+      const target = Math.max(1, Math.min(doc.pages, initialPage));
+      setPage(target);
+      requestAnimationFrame(() => {
+        box.current?.querySelector(`[data-page="${target}"]`)?.scrollIntoView({ block: 'start' });
+      });
+    }
     return () => io.disconnect();
-  }, [doc, zoom]);
+  }, [doc, zoom, initialPage]);
 
   if (error) return <p className="fv-msg">{error}</p>;
   if (!doc) return <p className="fv-msg">PDF wird geöffnet …</p>;
@@ -326,6 +337,18 @@ function PdfDocument({
         )}
 
         <span className="grow" />
+        <button
+          type="button"
+          className="btn ghost sm"
+          title="Seiten-Verweis [[Datei#pSeite]] für Kurs-Notizen kopieren"
+          onClick={() => {
+            const ref = `[[${fileName}#p${page}]]`;
+            void navigator.clipboard?.writeText?.(ref);
+            notify(`Zitat-Link kopiert: ${ref}`);
+          }}
+        >
+          [[#p{page}]]
+        </button>
         <label className="fv-page">
           Seite{' '}
           <input
@@ -487,6 +510,7 @@ export function FileViewer({
   courseId,
   blob: directBlob,
   localPath,
+  initialPage,
   onClose,
 }: {
   file: DeckFile;
@@ -494,6 +518,7 @@ export function FileViewer({
   courseId?: string;
   blob?: Blob;
   localPath?: string;
+  initialPage?: number;
   onClose: () => void;
 }) {
   const data = useData();
@@ -643,6 +668,7 @@ export function FileViewer({
                 blob={content.blob}
                 fileId={file.id}
                 fileName={file.name}
+                initialPage={initialPage}
                 onPageChange={setCurPage}
                 onMakeCard={(front, back, pg) => {
                   setCurPage(pg);

@@ -380,10 +380,10 @@ export function buildPythonSkill(now: number): Skill {
               },
             },
             {
-              title: 'Das Sammler-Muster (Akkumulator)',
-              text: 'Um alle Zahlen einer Liste aufzusummieren, startest du mit `summe = 0` **vor** der Schleife und addierst in jedem Durchlauf `summe += zahl`.',
+              title: 'Zählschleifen mit range() & Sammler-Muster',
+              text: 'Mit `range(n)` zählst du von `0` bis `n - 1` (`range(3)` liefert `0, 1, 2`). Um alle Zahlen aufzusummieren, startest du mit `summe = 0` **vor** der Schleife und addierst in jedem Durchlauf `summe += zahl`.',
               analogy: 'Wie Münzen in ein Sparschwein werfen: Das Sparschwein (`summe = 0`) stellst du *vor* der Runde hin, nicht vor jeder einzelnen Münze ein neues.',
-              takeaway: 'Initialisiere Zähler oder Summen immer **vor** der Schleife, sonst wird jeder Schritt überschrieben.',
+              takeaway: '`range(n)` startet bei `0` und endet *vor* `n`; Initialisiere Zähler immer **vor** der Schleife.',
               check: {
                 type: 'choice',
                 q: 'Welche Zahlen erzeugt `range(3)` in einer `for`-Schleife?',

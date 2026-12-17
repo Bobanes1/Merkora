@@ -7,9 +7,8 @@ import { updateCourseMeta, useData, type Course } from '../../lib/store';
 import { useHomeworkDocs } from '../../lib/useHomework';
 import { courseStyleOf } from '../../lib/look';
 import { notify } from '../../lib/undo';
-import CalendarPage from '../../pages/Calendar';
 import { CoverIconSvg } from '../DeckCover';
-import { IconCheck, IconEdit } from '../Icons';
+import { IconCalendar, IconCheck, IconEdit } from '../Icons';
 import { Modal } from '../Modal';
 
 const STATUS_LABEL: Record<'active' | 'passed' | 'planned', string> = {
@@ -84,6 +83,9 @@ export function SemesterTab() {
             </button>
           ))}
         </div>
+        <Link to="/planner?tab=calendar" className="btn outline sm">
+          <IconCalendar size={14} /> Kalender &amp; Prüfungen öffnen
+        </Link>
       </div>
 
       <div className="pl-kpi-grid">
@@ -190,8 +192,6 @@ export function SemesterTab() {
           </div>
         )}
       </section>
-
-      <CalendarPage embedded />
 
       {editing && (
         <Modal

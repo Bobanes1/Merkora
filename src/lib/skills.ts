@@ -842,7 +842,7 @@ export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (echter Brilliant-Stil: ultrak
   • Kurz schätzen (nur wenn die Größenordnung im Häppchen eingeordnet wurde): {"type":"estimate","q":"Schätzfrage","min":0,"max":100,"answer":37,"tolerance":5,"unit":"%","why":"ein Satz"}
   • Auswahl (höchstens 1×): {"type":"choice","q":"leichte Frage","options":["…","…","…"],"correct":1,"why":"ein Satz"}
 - Mindestens ein Häppchen zeigt eine bildhafte Studyflix-Grafik ("figure": Index in "figures").
-- Jeder Check prüft ausschließlich, was genau in DIESEM Häppchen erklärt wurde – kein Vorwissen, kein Raten.
+- Jeder Check prüft ausschließlich, was genau in DIESEM Häppchen (oder einem früheren Häppchen) ausdrücklich erklärt wurde – niemals ein neues Tastenkürzel, UI-Element oder einen Fachbegriff erst im Check einführen!
 - "intro" ist nur EIN Satz Zusammenfassung; "theory" lässt du weg.`;
 
 const BITE_DOMAIN_HINT: Record<Domain, string> = {
@@ -877,7 +877,7 @@ const TOPIC_FIT_HINT: Record<Domain, string> = {
 
 const SOFTWARE_PEDAGOGY_RULE = `SOFTWARE- & TOOL-DIDAKTIK (komplexe Programme wie IDEs, RStudio, Blender, Figma, Git/CLI verständlich meistern!):
 - Baue komplexe Werkzeuge in 4 klaren Stufen auf: 1. Orientierung (Oberfläche, Panels, Arbeitsbereiche mit "workspace"-Schema & "hotspot"), 2. Kern-Workflows (Datei/Projekt öffnen, bearbeiten, ausführen/exportieren), 3. Tempo & Fehlersuche (Shortcuts, Command Palette, Debugger/Konsole, typische Fehler), 4. Praxis-Projekt.
-- JEDES Panel, JEDES Tastenkürzel, JEDER Menüpfad und JEDER Terminalbefehl, der in "hotspot", "shortcut", "terminal" oder "order" geprüft wird, MUSS zuvor ausdrücklich in "bites", den "workspace"-Regionen oder in "commands" erklärt worden sein!
+- JEDES Panel, JEDES Tastenkürzel, JEDER Menüpfad und JEDER Terminalbefehl, der in "bites[].check", "hotspot", "shortcut", "terminal" oder "order" geprüft wird, MUSS zuvor ausdrücklich im "text" oder "takeaway" der "bites" erklärt worden sein (eine bloße Nennung in "commands" reicht nicht)!
 - Berücksichtige das in den Antworten gewählte Betriebssystem (Windows Strg vs. macOS ⌘) bei Shortcuts.`;
 
 const LANGUAGE_PEDAGOGY_RULE = `SPRACHLERN-KONZEPT (PPP: Alltagskontext → Muster → aktiv sprechen & hören!):

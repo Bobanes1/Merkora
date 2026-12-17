@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { unifiedCourseMaterials } from '../lib/courseDocs';
 import {
   cornellToFlashcards,
   findBacklinks,
+  NOTE_SLASH_COMMANDS,
   resolveWikiLinks,
+  toggleMarkdownChecklistAt,
   type CourseNote,
   type CourseNoteMode,
+  type NoteSlashCommand,
 } from '../lib/courseNotes';
 import {
   addCards,
@@ -22,16 +25,79 @@ import { notify, undoable } from '../lib/undo';
 import { IconCards, IconDoc, IconNote, IconPlus, IconSearch, IconStar, IconStarLine, IconTrash } from './Icons';
 import { Markdown } from './Markdown';
 
+type ViewMode = 'edit' | 'split' | 'preview';
+
+const CHECKLIST_RE = /^(\s*[-*]\s+)\[([ xX])\]\s+(.*)$/;
+
+/** Renders Markdown + LaTeX while making GFM task checkboxes (`- [ ]` / `- [x]`) directly clickable. */
+function NotePreview({
+  text,
+  emptyLabel,
+  onToggleCheck,
+}: {
+  text: string;
+  emptyLabel: string;
+  onToggleCheck?: (idx: number) => void;
+}) {
+  if (!text.trim()) return <Markdown text={emptyLabel} />;
+  const lines = text.split('\n');
+  const blocks: (
+    | { kind: 'md'; text: string }
+    | { kind: 'check'; index: number; checked: boolean; label: string }
+  )[] = [];
+  let mdBuf: string[] = [];
+  let checkIdx = 0;
+
+  const flushMd = () => {
+    if (mdBuf.length) {
+      blocks.push({ kind: 'md', text: mdBuf.join('\n') });
+      mdBuf = [];
+    }
+  };
+
+  for (const line of lines) {
+    const m = CHECKLIST_RE.exec(line);
+    if (m) {
+      flushMd();
+      blocks.push({ kind: 'check', index: checkIdx++, checked: m[2] !== ' ', label: m[3] });
+    } else {
+      mdBuf.push(line);
+    }
+  }
+  flushMd();
+
+  return (
+    <div className="course-note-preview">
+      {blocks.map((b, i) =>
+        b.kind === 'check' ? (
+          <label key={`c-${b.index}`} className={`cn-check-line${b.checked ? ' done' : ''}`}>
+            <input
+              type="checkbox"
+              checked={b.checked}
+              onChange={() => onToggleCheck?.(b.index)}
+            />
+            <span>{b.label}</span>
+          </label>
+        ) : (
+          <Markdown key={`m-${i}`} text={b.text} />
+        ),
+      )}
+    </div>
+  );
+}
+
 /**
- * Integrated Course Notebook / Second Brain:
- * Markdown + Cornell Note-Taking, [[Wiki-Links]], Backlinks, and 0-token Cornell -> Flashcards.
+ * Integrated Course Notebook / Second Brain 2.0:
+ * Markdown + Cornell Note-Taking, `/` Slash-Command Menu, Live Split View,
+ * interactive checklists, [[Wiki-Links]] + PDF page jumps ([[Skript.pdf#p12]]),
+ * Backlinks, and 0-token Cornell -> Flashcards.
  */
 export function CourseNotesPanel({
   course,
   onOpenDocs,
 }: {
   course: Course;
-  onOpenDocs?: () => void;
+  onOpenDocs?: (opts?: { docKey?: string; page?: number }) => void;
 }) {
   const data = useData();
   const navigate = useNavigate();
@@ -51,9 +117,16 @@ export function CourseNotesPanel({
 
   const [selectedId, setSelectedId] = useState<string | null>(() => courseNotes[0]?.id ?? null);
   const [query, setQuery] = useState('');
-  const [preview, setPreview] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 1080 ? 'split' : 'edit',
+  );
   const [linkPicker, setLinkPicker] = useState(false);
   const [targetDeckId, setTargetDeckId] = useState<string>(() => courseDecks[0]?.id ?? '');
+
+  // `/` Slash-Command Menu state
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const [slash, setSlash] = useState<{ start: number; end: number; query: string } | null>(null);
+  const [slashIdx, setSlashIdx] = useState(0);
 
   const filteredNotes = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -87,6 +160,15 @@ export function CourseNotesPanel({
     [active, allNotes],
   );
 
+  const slashCommands = useMemo(() => {
+    if (!slash) return [];
+    const q = slash.query.trim().toLowerCase();
+    if (!q) return NOTE_SLASH_COMMANDS;
+    return NOTE_SLASH_COMMANDS.filter(
+      (c) => c.label.toLowerCase().includes(q) || c.id.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q),
+    );
+  }, [slash]);
+
   const createNote = (mode: CourseNoteMode) => {
     const n = addCourseNote(course.id, {
       title: mode === 'cornell' ? `Cornell-Notiz ${courseNotes.length + 1}` : `Notiz ${courseNotes.length + 1}`,
@@ -95,15 +177,70 @@ export function CourseNotesPanel({
       body: mode === 'cornell' ? 'Antwort & Erklärung zu Punkt 1\n\nDetails & Beispiel zu Punkt 2' : '',
     });
     setSelectedId(n.id);
-    setPreview(false);
+    if (viewMode === 'preview') setViewMode('edit');
   };
 
   const insertWikiLink = (label: string) => {
     if (!active) return;
     const token = `[[${label}]]`;
-    const nextBody = active.body ? `${active.body}${active.body.endsWith(' ') || active.body.endsWith('\n') ? '' : ' '}${token}` : token;
+    const nextBody = active.body
+      ? `${active.body}${active.body.endsWith(' ') || active.body.endsWith('\n') ? '' : ' '}${token}`
+      : token;
     updateCourseNote(active.id, { body: nextBody });
     setLinkPicker(false);
+  };
+
+  const handleBodyChange = (val: string, caretPos: number) => {
+    if (!active) return;
+    updateCourseNote(active.id, { body: val });
+    const before = val.slice(0, caretPos);
+    const m = /(?:^|\s)\/([a-zA-ZäöüÄÖÜ0-9_-]{0,20})$/.exec(before);
+    if (m) {
+      const slashStart = caretPos - m[1].length - 1;
+      setSlash({ start: slashStart, end: caretPos, query: m[1] });
+      setSlashIdx(0);
+    } else if (slash) {
+      setSlash(null);
+    }
+  };
+
+  const applySlashCommand = (cmd: NoteSlashCommand) => {
+    if (!active || !slash) return;
+    const before = active.body.slice(0, slash.start);
+    const after = active.body.slice(slash.end);
+    setSlash(null);
+    if (cmd.openLinkPicker) {
+      updateCourseNote(active.id, { body: `${before}${after}` });
+      setLinkPicker(true);
+      return;
+    }
+    const next = `${before}${cmd.insert}${after}`;
+    updateCourseNote(active.id, { body: next });
+    const nextCaret = before.length + (cmd.insert.includes('\n\n') ? cmd.insert.indexOf('\n\n') + 1 : cmd.insert.length);
+    requestAnimationFrame(() => {
+      const el = bodyRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  };
+
+  const handleBodyKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!slash || !slashCommands.length) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSlashIdx((i) => (i + 1) % slashCommands.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSlashIdx((i) => (i - 1 + slashCommands.length) % slashCommands.length);
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      applySlashCommand(slashCommands[Math.min(slashIdx, slashCommands.length - 1)]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setSlash(null);
+    }
   };
 
   const generateCardsFromCornell = () => {
@@ -149,7 +286,7 @@ export function CourseNotesPanel({
         <div className="cn-list">
           {filteredNotes.length === 0 ? (
             <p className="muted small" style={{ padding: '12px 4px' }}>
-              Noch keine Notizen in „{course.name}“. Starte eine Markdown- oder Cornell-Notiz mit <code>[[Verknüpfungen]]</code>.
+              Noch keine Notizen in „{course.name}“. Starte eine Markdown- oder Cornell-Notiz mit <code>/</code>-Befehlen und <code>[[Verknüpfungen]]</code>.
             </p>
           ) : (
             filteredNotes.map((n) => (
@@ -157,7 +294,7 @@ export function CourseNotesPanel({
                 key={n.id}
                 type="button"
                 className={`cn-item${active?.id === n.id ? ' on' : ''}`}
-                onClick={() => setSelectedId(n.id)}
+                onClick={() => (setSelectedId(n.id), setSlash(null))}
               >
                 <div className="cn-item-top">
                   <b>{n.title}</b>
@@ -178,7 +315,7 @@ export function CourseNotesPanel({
             <IconNote size={28} />
             <b>Second Brain für „{course.name}“</b>
             <p className="muted small">
-              Schreibe strukturierte Markdown- oder Cornell-Notizen, verknüpfe Skript-Seiten per <code>[[Skript S. 12]]</code> und wandle Cornell-Leitfragen offline mit 1 Klick in Karteikarten um.
+              Schreibe strukturierte Markdown- oder Cornell-Notizen mit <code>/</code>-Schnellmenü, Live-Split, Checklisten und PDF-Zitaten wie <code>[[Skript.pdf#p12]]</code>.
             </p>
             <div className="row-gap center">
               <button type="button" className="btn primary sm" onClick={() => createNote('cornell')}>
@@ -218,9 +355,26 @@ export function CourseNotesPanel({
                   Cornell
                 </button>
               </div>
-              <button type="button" className={`btn ${preview ? 'soft' : 'ghost'} sm`} onClick={() => setPreview((v) => !v)}>
-                {preview ? 'Bearbeiten' : 'Vorschau'}
-              </button>
+              <div className="seg compact" role="radiogroup" aria-label="Ansicht">
+                {(
+                  [
+                    ['edit', 'Schreiben'],
+                    ...(active.mode === 'markdown' ? ([['split', 'Split']] as const) : []),
+                    ['preview', 'Vorschau'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={viewMode === m}
+                    className={viewMode === m ? 'on' : ''}
+                    onClick={() => setViewMode(m)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 className="btn outline sm"
@@ -266,7 +420,7 @@ export function CourseNotesPanel({
                     </button>
                   ))}
                   {materials.map((m) => (
-                    <button key={m.key} type="button" className="chip sm" onClick={() => insertWikiLink(`${m.name} S. 1`)}>
+                    <button key={m.key} type="button" className="chip sm" onClick={() => insertWikiLink(`${m.name}#p1`)}>
                       Material: {m.name}
                     </button>
                   ))}
@@ -274,7 +428,33 @@ export function CourseNotesPanel({
               </div>
             )}
 
-            {preview ? (
+            {slash && slashCommands.length > 0 && viewMode !== 'preview' && (
+              <div className="cn-slash-menu" role="listbox" aria-label="Formatierungs-Befehle">
+                <small className="muted" style={{ padding: '2px 6px' }}>
+                  <code>/</code> Baustein einfügen (↑/↓ · Enter)
+                </small>
+                <div className="cn-slash-items">
+                  {slashCommands.map((cmd, i) => (
+                    <button
+                      key={cmd.id}
+                      type="button"
+                      role="option"
+                      aria-selected={i === slashIdx}
+                      className={`cn-slash-item${i === slashIdx ? ' on' : ''}`}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applySlashCommand(cmd);
+                      }}
+                    >
+                      <b>{cmd.label}</b>
+                      <small className="muted">{cmd.hint}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {viewMode === 'preview' ? (
               <div className="cn-preview">
                 {active.mode === 'cornell' ? (
                   <div className="cn-cornell-grid">
@@ -284,11 +464,19 @@ export function CourseNotesPanel({
                     </div>
                     <div className="cn-cornell-body">
                       <small className="field-label">Notizen</small>
-                      <Markdown text={active.body || '_Noch kein Inhalt_'} />
+                      <NotePreview
+                        text={active.body}
+                        emptyLabel="_Noch kein Inhalt_"
+                        onToggleCheck={(idx) => updateCourseNote(active.id, { body: toggleMarkdownChecklistAt(active.body, idx) })}
+                      />
                     </div>
                   </div>
                 ) : (
-                  <Markdown text={active.body || '_Noch kein Inhalt_'} />
+                  <NotePreview
+                    text={active.body}
+                    emptyLabel="_Noch kein Inhalt_"
+                    onToggleCheck={(idx) => updateCourseNote(active.id, { body: toggleMarkdownChecklistAt(active.body, idx) })}
+                  />
                 )}
                 {active.summary && (
                   <div className="cn-cornell-summary">
@@ -315,15 +503,17 @@ export function CourseNotesPanel({
                   </div>
                   <div>
                     <label className="field-label" htmlFor="cn-body">
-                      Vorlesungsnotizen (Absätze passend zu den Fragen)
+                      Vorlesungsnotizen (tippe / für Bausteine)
                     </label>
                     <textarea
                       id="cn-body"
+                      ref={bodyRef}
                       className="input cn-textarea"
                       rows={11}
-                      placeholder={'Erklärung zu Frage 1 …\n\nErklärung zu Frage 2 … [[Deckname]]'}
+                      placeholder={'Erklärung zu Frage 1 …\n\nTippe / für Checkliste, Formel oder [[Skript.pdf#p12]]'}
                       value={active.body}
-                      onChange={(e) => updateCourseNote(active.id, { body: e.target.value })}
+                      onChange={(e) => handleBodyChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+                      onKeyDown={handleBodyKeyDown}
                     />
                   </div>
                 </div>
@@ -364,14 +554,27 @@ export function CourseNotesPanel({
                 </div>
               </div>
             ) : (
-              <textarea
-                className="input cn-textarea"
-                rows={15}
-                aria-label="Markdown-Notiz"
-                placeholder={'# Vorlesungsnotiz\nSchreibe in Markdown, LaTeX ($a^2+b^2=c^2$) und verlinke mit [[Anderes Thema]] oder [[Skript S. 12]] …'}
-                value={active.body}
-                onChange={(e) => updateCourseNote(active.id, { body: e.target.value })}
-              />
+              <div className={viewMode === 'split' ? 'cn-split-grid' : undefined}>
+                <textarea
+                  ref={bodyRef}
+                  className="input cn-textarea"
+                  rows={15}
+                  aria-label="Markdown-Notiz"
+                  placeholder={'# Vorlesungsnotiz\nTippe / für Überschrift, Checkliste, Formel oder Merkbox.\nVerlinke per [[Anderes Thema]] oder [[Skript.pdf#p12]] …'}
+                  value={active.body}
+                  onChange={(e) => handleBodyChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+                  onKeyDown={handleBodyKeyDown}
+                />
+                {viewMode === 'split' && (
+                  <div className="cn-preview cn-split-preview" aria-label="Live-Vorschau">
+                    <NotePreview
+                      text={active.body}
+                      emptyLabel="_Live-Vorschau — beginne links zu schreiben oder tippe `/` …_"
+                      onToggleCheck={(idx) => updateCourseNote(active.id, { body: toggleMarkdownChecklistAt(active.body, idx) })}
+                    />
+                  </div>
+                )}
+              </div>
             )}
 
             {(resolvedLinks.length > 0 || backlinks.length > 0) && (
@@ -384,13 +587,14 @@ export function CourseNotesPanel({
                         key={ref.raw}
                         type="button"
                         className={`chip sm cn-link-chip kind-${ref.kind}`}
+                        title={ref.kind === 'pdf' && ref.page ? `Öffnet Dokument direkt auf Seite ${ref.page}` : undefined}
                         onClick={() => {
                           if (ref.kind === 'note' && ref.targetId) setSelectedId(ref.targetId);
                           else if (ref.kind === 'deck' && ref.targetId) {
                             const d = data.decks.find((x) => x.id === ref.targetId);
                             if (d) navigate(deckUrl(data, d));
                           } else if (ref.kind === 'pdf') {
-                            onOpenDocs?.();
+                            onOpenDocs?.({ docKey: ref.targetId ?? ref.target, page: ref.page });
                           }
                         }}
                       >

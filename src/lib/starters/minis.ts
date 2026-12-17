@@ -70,7 +70,7 @@ export function buildSqlMini(now: number): Skill {
               bites: [
                 {
                   title: 'Tabellen wie Excel-Blätter mit Bauplan',
-                  text: 'Eine relationale Datenbank speichert Daten in **Tabellen** (z. B. `kurse`): Jede **Spalte** ist eine Eigenschaft (`name`, `fach`, `ects`), jede **Zeile** ein Datensatz. Mit `SELECT` wählst du die Spalten, mit `FROM` die Tabelle – und mit `WHERE` filterst du gezielt nur die Zeilen heraus, die deine Bedingung erfüllen.',
+                  text: 'Eine relationale Datenbank (SQL) speichert Daten in **Tabellen** (z. B. `kurse`): Jede **Spalte** ist eine Eigenschaft (`name`, `fach`, `ects`), jede **Zeile** ein Datensatz. Mit `SELECT` wählst du die Spalten, mit `FROM` die Tabelle – und mit `WHERE` filterst du gezielt nur die Zeilen heraus, die deine Bedingung erfüllen.',
                   analogy: 'Wie ein Filter auf einer großen Excel-Liste: Du wählst zuerst die passenden Spalten (`SELECT`) und blendest dann mit `WHERE` alle unpassenden Zeilen aus.',
                   takeaway: '`SELECT` wählt Spalten, `FROM` die Tabelle und `WHERE` filtert die Zeilen.',
                   check: {
@@ -267,7 +267,7 @@ export function buildSqlMini(now: number): Skill {
                 },
                 {
                   title: 'Gruppen bilden mit GROUP BY',
-                  text: 'Willst du *pro Fach* zählen oder summieren, teilt `GROUP BY fach` die Tabelle zuerst in kleine Töpfe (Mathe, Informatik, Wirtschaft) und wendet `COUNT(*)` danach auf jeden Topf einzeln an.',
+                  text: 'Willst du *pro Fach* zählen oder summieren, teilt `GROUP BY fach` in SQL die Tabelle zuerst in kleine Töpfe (Mathe, Informatik, Wirtschaft) und wendet `COUNT(*)` danach auf jeden Topf einzeln an.',
                   pitfall: 'In `SELECT` dürfen neben Aggregaten (`COUNT`, `SUM`) nur Spalten stehen, nach denen auch in `GROUP BY` gruppiert wird!',
                   takeaway: 'Merksatz: `WHERE` filtert **vor** der Gruppierung einzelne Zeilen; `GROUP BY` fasst sie danach zusammen.',
                   check: {
@@ -798,7 +798,7 @@ export function buildNetworkMini(now: number): Skill {
               bites: [
                 {
                   title: 'DNS: Das Telefonbuch des Internets',
-                  text: 'Computer finden sich im Netz nicht über Namen wie `merkora.app`, sondern über numerische **IP-Adressen**. Als allererstes fragt dein Browser deshalb einen **DNS-Server** (*Domain Name System*, das Adressbuch des Internets), welche IP zu diesem Namen gehört.',
+                  text: 'Computer finden eine Web-Adresse (URL wie `merkora.app`) nicht direkt über den Namen, sondern über numerische **IP-Adressen**. Als allererstes fragt dein Browser deshalb einen **DNS-Server** (*Domain Name System*, das Adressbuch des Internets), welche IP zu diesem Namen gehört.',
                   analogy: 'Wie die Kontaktliste im Handy: Du tippst auf „Lena“ (Domainname), aber im Hintergrund wählt das Netz die eigentliche Telefonnummer (IP).',
                   takeaway: 'Ohne DNS-Auflösung weiß dein Gerät gar nicht, an welche IP das erste Paket geschickt werden soll.',
                   check: {
@@ -981,7 +981,7 @@ export function buildNetworkMini(now: number): Skill {
               bites: [
                 {
                   title: 'Die 5 Gruppen auf einen Blick',
-                  text: 'Jede HTTP-Antwort beginnt mit einem 3-stelligen Statuscode. Schon die **erste Ziffer** verrät die Bedeutung: `2xx` = hat geklappt (`200 OK`, `201 Created`), `3xx` = woanders suchen (Weiterleitung), `4xx` = Fehler auf **Client-Seite**, `5xx` = Fehler auf **Server-Seite**.',
+                  text: 'Jede HTTP-Antwort (z. B. von einer Website oder Schnittstelle / API) beginnt mit einem 3-stelligen Statuscode. Schon die **erste Ziffer** verrät die Bedeutung: `2xx` = hat geklappt (`200 OK`, `201 Created`), `3xx` = woanders suchen (Weiterleitung), `4xx` = Fehler auf **Client-Seite**, `5xx` = Fehler auf **Server-Seite**.',
                   analogy: 'Wie im Restaurant: `200` = Essen wird serviert, `404` = Gericht gibt es auf der Karte nicht (deine Bestellung), `500` = Herd in der Küche ausgefallen (Serverproblem).',
                   takeaway: '`2xx` gut · `3xx` Umleitung · `4xx` Anfrage/Client-Problem · `5xx` Server-Problem.',
                   check: {

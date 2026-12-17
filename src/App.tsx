@@ -102,7 +102,7 @@ export default function App() {
           <Route path="/library/:ws/:course" element={<AppLayout><Library /></AppLayout>} />
           <Route path="/library/:ws/:course/:deck" element={<AppLayout><DeckPage /></AppLayout>} />
           <Route path="/settings" element={<AppLayout><Settings /></AppLayout>} />
-          <Route path="/calendar" element={<Navigate to="/planner?tab=semester" replace />} />
+          <Route path="/calendar" element={<Navigate to="/planner?tab=calendar" replace />} />
           <Route path="/planner" element={<AppLayout><Planner /></AppLayout>} />
           <Route path="/stats" element={<AppLayout><Stats /></AppLayout>} />
           <Route path="/skills" element={<AppLayout><Skills /></AppLayout>} />

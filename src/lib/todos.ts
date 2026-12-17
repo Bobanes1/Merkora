@@ -314,3 +314,91 @@ export function todayPlan<T extends Pick<Todo, 'due' | 'doneAt' | 'phase' | 'tim
   const endsAt = end >= 0 ? `${String(Math.floor(Math.min(end, 1439) / 60)).padStart(2, '0')}:${String(Math.min(end, 1439) % 60).padStart(2, '0')}` : undefined;
   return { steps, done, total: steps.length, endsAt };
 }
+
+export type ParsedQuickEvent = {
+  title: string;
+  date: string;
+  startMin: number;
+  endMin: number;
+  allDay: boolean;
+  deckId?: string;
+  isExamHint: boolean;
+};
+
+/** Parses natural-language quick event input like "Lerngruppe morgen 14:00-15:30" or "Statistik Fr 10:00 90min". */
+export function parseQuickEvent(
+  raw: string,
+  decks: { id: string; name: string }[] = [],
+  now = Date.now(),
+): ParsedQuickEvent {
+  let working = raw;
+  let rangeStart: number | undefined;
+  let rangeEnd: number | undefined;
+  const rangeMatch = /\b(\d{1,2})(?::(\d{2}))?\s*[-–]\s*(\d{1,2})(?::(\d{2}))?\b/.exec(working);
+  if (rangeMatch) {
+    const sh = Math.min(23, Number(rangeMatch[1]));
+    const sm = Math.min(59, Number(rangeMatch[2] ?? 0));
+    const eh = Math.min(23, Number(rangeMatch[3]));
+    const em = Math.min(59, Number(rangeMatch[4] ?? 0));
+    if (eh * 60 + em > sh * 60 + sm) {
+      rangeStart = sh * 60 + sm;
+      rangeEnd = eh * 60 + em;
+      working = working.replace(rangeMatch[0], ' ');
+    }
+  }
+  const base = parseQuickTodo(working, decks, now);
+  const date = base.due ?? dayKey(now);
+  let startMin = 0;
+  let endMin = 23 * 60 + 59;
+  let allDay = true;
+
+  if (rangeStart !== undefined && rangeEnd !== undefined) {
+    startMin = rangeStart;
+    endMin = rangeEnd;
+    allDay = false;
+  } else if (base.time) {
+    const [hh, mm] = base.time.split(':').map(Number);
+    startMin = Math.min(23 * 60 + 40, Math.max(0, hh * 60 + mm));
+    endMin = Math.min(23 * 60 + 59, startMin + (base.minutes ?? 45));
+    allDay = false;
+  }
+
+  const title = base.text || raw.trim();
+  const isExamHint = /\b(klausur|pr[üu]fung|exam|testat|kolloquium)\b/i.test(title);
+  return { title, date, startMin, endMin, allDay, deckId: base.deckId, isExamHint };
+}
+
+export type ClipboardSuggestion =
+  | { kind: 'link'; url: string; title: string }
+  | { kind: 'card'; front: string; back: string }
+  | { kind: 'text'; text: string };
+
+/** Inspects clipboard text and suggests a Quicklink, a Flashcard front/back split, or plain text. */
+export function detectClipboardSuggestion(raw: string): ClipboardSuggestion {
+  const clean = raw.trim();
+  if (!clean) return { kind: 'text', text: '' };
+  if (/^https?:\/\/\S+$/i.test(clean)) {
+    try {
+      const u = new URL(clean);
+      const host = u.hostname.replace(/^www\./i, '');
+      const label = host.split('.')[0];
+      const title = label ? label[0].toUpperCase() + label.slice(1) : host;
+      return { kind: 'link', url: u.href, title };
+    } catch {
+      /* fall through */
+    }
+  }
+  const qaMatch = /^(?:frage|question|q)\s*:\s*([^\n]+)\n+(?:antwort|answer|a)\s*:\s*([\s\S]+)$/i.exec(clean);
+  if (qaMatch) {
+    return { kind: 'card', front: qaMatch[1].trim(), back: qaMatch[2].trim() };
+  }
+  const sepMatch = /^([^\n]{2,110}?)\s*(?:::|—|–|->|=>)\s*([\s\S]{3,})$/.exec(clean);
+  if (sepMatch) {
+    return { kind: 'card', front: sepMatch[1].trim(), back: sepMatch[2].trim() };
+  }
+  const lines = clean.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  if (lines.length >= 2 && lines.length <= 5 && lines[0].length <= 120) {
+    return { kind: 'card', front: lines[0], back: lines.slice(1).join('\n') };
+  }
+  return { kind: 'text', text: clean };
+}

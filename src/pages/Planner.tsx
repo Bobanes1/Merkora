@@ -6,8 +6,8 @@ import { nextPlannerEvent } from '../lib/planner';
 import { fmtMin } from '../lib/timetable';
 import { useData } from '../lib/store';
 
-const WeekPlannerTab = lazy(() =>
-  import('../components/planner/WeekPlannerTab').then((m) => ({ default: m.WeekPlannerTab })),
+const PlannerCalendarTab = lazy(() =>
+  import('../components/planner/PlannerCalendarTab').then((m) => ({ default: m.PlannerCalendarTab })),
 );
 const SemesterTab = lazy(() =>
   import('../components/planner/SemesterTab').then((m) => ({ default: m.SemesterTab })),
@@ -19,20 +19,20 @@ const PlannerGradesTab = lazy(() =>
   import('../components/planner/PlannerGradesTab').then((m) => ({ default: m.PlannerGradesTab })),
 );
 
-export type PlannerTab = 'week' | 'semester' | 'todos' | 'grades';
+export type PlannerTab = 'todos' | 'calendar' | 'semester' | 'grades';
 
 const TABS: { id: PlannerTab; label: string }[] = [
-  { id: 'week', label: 'Woche & Stundenplan' },
-  { id: 'semester', label: 'Semester & Prüfungen' },
-  { id: 'todos', label: 'Aufgaben & Abgaben' },
+  { id: 'todos', label: 'To-dos & Aufgaben' },
+  { id: 'calendar', label: 'Kalender' },
+  { id: 'semester', label: 'Semester & Module' },
   { id: 'grades', label: 'Noten & Prognose' },
 ];
 
 function resolvePlannerTab(raw: string | null): PlannerTab {
-  if (raw === 'semester' || raw === 'exams') return 'semester';
-  if (raw === 'todos' || raw === 'tasks') return 'todos';
+  if (raw === 'calendar' || raw === 'exams' || raw === 'week') return 'calendar';
+  if (raw === 'semester') return 'semester';
   if (raw === 'grades') return 'grades';
-  return 'week';
+  return 'todos';
 }
 
 export default function Planner() {
@@ -46,7 +46,7 @@ export default function Planner() {
 
   const setTab = (nextTab: PlannerTab) => {
     const next = new URLSearchParams(params);
-    if (nextTab === 'week') next.delete('tab');
+    if (nextTab === 'todos') next.delete('tab');
     else next.set('tab', nextTab);
     if (nextTab !== 'todos') next.delete('sub');
     setParams(next);
@@ -66,24 +66,24 @@ export default function Planner() {
             </span>
             <div>
               <h1>Planer</h1>
-              <p className="muted small">Wochenzeitplan, Semester-ECTS, Prüfungen, Aufgaben &amp; Noten an einem Ort.</p>
+              <p className="muted small">To-dos, Kalender, Prüfungen, Semester &amp; Noten an einem Ort.</p>
             </div>
           </div>
 
           <div className="pl-head-pills">
-            {nextEv && (
-              <span className={`pill${nextEv.activeNow ? ' on' : ''}`}>
-                <IconClock size={12} /> {nextEv.activeNow ? 'Läuft:' : 'Nächstes:'} {nextEv.title} ({fmtMin(nextEv.startMin)})
-              </span>
-            )}
-            {nextExam && (
-              <button type="button" className="pill" onClick={() => setTab('semester')}>
-                <IconCalendar size={12} /> {nextExam.title} · {countdownText(nextExam)}
-              </button>
-            )}
             {openTodos > 0 && (
               <button type="button" className="pill" onClick={() => setTab('todos')}>
                 <IconChecklist size={12} /> {openTodos} {openTodos === 1 ? 'Aufgabe' : 'Aufgaben'}
+              </button>
+            )}
+            {nextExam && (
+              <button type="button" className="pill" onClick={() => setTab('calendar')}>
+                <IconCalendar size={12} /> {nextExam.title} · {countdownText(nextExam)}
+              </button>
+            )}
+            {nextEv && (
+              <button type="button" className={`pill${nextEv.activeNow ? ' on' : ''}`} onClick={() => setTab('calendar')}>
+                <IconClock size={12} /> {nextEv.activeNow ? 'Läuft:' : 'Nächstes:'} {nextEv.title} ({fmtMin(nextEv.startMin)})
               </button>
             )}
           </div>
@@ -99,9 +99,9 @@ export default function Planner() {
               className={`pl-tab${tab === t.id ? ' on' : ''}`}
               onClick={() => setTab(t.id)}
             >
-              {t.id === 'week' && <IconClock size={14} />}
-              {t.id === 'semester' && <IconCalendar size={14} />}
               {t.id === 'todos' && <IconChecklist size={14} />}
+              {t.id === 'calendar' && <IconCalendar size={14} />}
+              {t.id === 'semester' && <IconClock size={14} />}
               {t.id === 'grades' && <IconTarget size={14} />}
               <span>{t.label}</span>
             </button>
@@ -117,9 +117,9 @@ export default function Planner() {
           </section>
         }
       >
-        {tab === 'week' && <WeekPlannerTab />}
-        {tab === 'semester' && <SemesterTab />}
         {tab === 'todos' && <PlannerTasksTab />}
+        {tab === 'calendar' && <PlannerCalendarTab />}
+        {tab === 'semester' && <SemesterTab />}
         {tab === 'grades' && <PlannerGradesTab />}
       </Suspense>
     </div>

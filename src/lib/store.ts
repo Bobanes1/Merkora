@@ -386,6 +386,8 @@ export type Settings = {
   soundVolume?: number;
   /** Pip shows a short tip per page now and then (on by default). */
   pipTips?: boolean;
+  /** Floating "Markieren & Pip fragen" toolbar when selecting learning text (on by default). */
+  selectionPipBar?: boolean;
   /** Glass look: sidebar, bars and windows slightly see-through (on by default). */
   glass?: boolean;
   /** Audio player visual style on Start & in Popup: practical Hi-Fi deck ('compact', default) or full FM dial ('retro'). */
@@ -1594,12 +1596,38 @@ export function addStudyBlock(block: Omit<StudyBlock, 'id' | 'updatedAt'> & { id
   update((d) => ({ ...d, studyBlocks: [...(d.studyBlocks ?? []), full] }));
   return full;
 }
+export function addStudyBlocks(blocks: (Omit<StudyBlock, 'id' | 'updatedAt'> & { id?: string })[]): StudyBlock[] {
+  const now = Date.now();
+  const full = blocks.map((b) => ({ ...b, id: b.id ?? `sb_${uid()}`, updatedAt: now }));
+  if (!full.length) return [];
+  update((d) => ({ ...d, studyBlocks: [...(d.studyBlocks ?? []), ...full] }));
+  return full;
+}
 export function updateStudyBlock(id: string, patch: Partial<StudyBlock>) {
   const now = Date.now();
   update((d) => ({
     ...d,
     studyBlocks: (d.studyBlocks ?? []).map((b) => (b.id === id ? { ...b, ...patch, updatedAt: now } : b)),
   }));
+}
+export function updateStudyBlockSeries(seriesId: string, patch: Partial<Omit<StudyBlock, 'id' | 'date' | 'seriesId'>>) {
+  const now = Date.now();
+  update((d) => ({
+    ...d,
+    studyBlocks: (d.studyBlocks ?? []).map((b) => (b.seriesId === seriesId ? { ...b, ...patch, updatedAt: now } : b)),
+  }));
+}
+export function deleteStudyBlockSeries(seriesId: string) {
+  update((d) => {
+    const prev = d.studyBlocks ?? [];
+    const removed = prev.filter((b) => b.seriesId === seriesId).map((b) => b.id);
+    if (!removed.length) return d;
+    return {
+      ...d,
+      studyBlocks: prev.filter((b) => b.seriesId !== seriesId),
+      deleted: tomb(d, removed),
+    };
+  });
 }
 export function toggleStudyBlockDone(id: string) {
   const now = Date.now();

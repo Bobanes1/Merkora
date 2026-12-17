@@ -4923,6 +4923,7 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const TK2 = await import('../src/lib/tasks');
   const SH2 = await import('../src/lib/sheet');
   const MU2 = await import('../src/lib/music');
+  const TC2 = await import('../src/lib/taskCheck');
   const fullStarters = SS.STARTER_SKILLS.filter((x) => !x.mini);
   const miniStarters = SS.STARTER_SKILLS.filter((x) => x.mini);
   const starterIssues: string[] = [];
@@ -4943,6 +4944,10 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
       const hasVisualOrLab =
         (set.figures?.length ?? 0) > 0 || !!set.program || !!set.score || set.labs.length > 0;
       if (!hasVisualOrLab) starterIssues.push(`${label}: missing visual, program, score, or lab`);
+      for (let bi = 0; bi < bites.length; bi++) {
+        const msg = TC2.unexplainedBiteCheck(bites[bi], bites.slice(0, bi));
+        if (msg) starterIssues.push(`${label}/bite${bi}: ${msg}`);
+      }
     }
     for (const fig of set.figures ?? []) {
       const svg = DG2.renderDiagram(fig.diagram);
@@ -9066,6 +9071,180 @@ console.log('Komplexe Software- & IDE-Skills (domain software, workspace, hotspo
       health.totalIssues === 4 &&
       health.score < 100,
     'analyzeDeckHealth meldet Leeches, überlange Karten (>40 Wörter), Duplikate und leere Karten exakt',
+  );
+
+  // Systemic guard against unexplained bite checks & shortcut tasks
+  const badBiteGap = {
+    title: 'Breakpoint-Gutter',
+    text: 'Ein Klick neben die Zeilennummer setzt einen Breakpoint.',
+    check: {
+      type: 'gap' as const,
+      prompt: 'Mit ___ + B blendest du die linke Seitenleiste blitzschnell ein oder aus.',
+      answer: ['Strg', 'Ctrl'],
+      options: ['Strg', 'Alt', 'Tab'],
+    },
+  };
+  const badBiteChoice = {
+    title: 'Zonen',
+    text: 'Links liegt der Explorer, in der Mitte der Editor.',
+    check: {
+      type: 'choice' as const,
+      q: 'Wo findest du den aktuellen Git-Branch auf einen Blick?',
+      options: ['In der Statusleiste ganz unten', 'Im Explorer'],
+      correct: 0,
+    },
+  };
+  const goodBiteGap = {
+    ...badBiteGap,
+    text: badBiteGap.text + ' Mit `Strg+B` blendest du die linke Seitenleiste ein oder aus.',
+  };
+  const sanitized = TC_SW.sanitizeBiteChecks([badBiteGap, badBiteChoice, goodBiteGap]);
+  const scTaskUnexplained = TK_SW.parseActive({
+    type: 'shortcut',
+    mode: 'keys',
+    prompt: 'Blende die Seitenleiste aus.',
+    keys: ['Ctrl', 'B'],
+    context: 'VS Code',
+  })!;
+  const setMissingSc = PR_SW.parsePractice(
+    { kind: 'software', topic: 'VS Code', bites: [{ title: 'Editor', text: 'Hier schreibst du Code.' }], problems: [scTaskUnexplained] },
+    'sc-miss',
+    Date.now(),
+  )!;
+  const setWithSc = PR_SW.parsePractice(
+    { kind: 'software', topic: 'VS Code', bites: [{ title: 'Sidebar', text: 'Mit Strg+B blendest du die Seitenleiste aus.' }], problems: [scTaskUnexplained] },
+    'sc-ok',
+    Date.now(),
+  )!;
+  ok(
+    TC_SW.unexplainedBiteCheck(badBiteGap, []) !== null &&
+      TC_SW.unexplainedBiteCheck(badBiteChoice, []) !== null &&
+      TC_SW.unexplainedBiteCheck(goodBiteGap, []) === null &&
+      sanitized[0].check === undefined &&
+      sanitized[1].check === undefined &&
+      sanitized[2].check !== undefined &&
+      TC_SW.unexplainedTaskTerms(scTaskUnexplained, setMissingSc) !== null &&
+      TC_SW.unexplainedTaskTerms(scTaskUnexplained, setWithSc) === null,
+    'unexplainedBiteCheck, sanitizeBiteChecks & unexplainedTaskTerms verhindern unerklärte Shortcuts und UI-Checks',
+  );
+}
+
+console.log('Kalender (.ics Import & Serien), Quick-Capture 2.0 & Notizbuch 2.0');
+{
+  const ICS = await import('../src/lib/icsImport');
+  const sampleIcs = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:ev-1',
+    'SUMMARY:Vorlesung Statistik',
+    ' I',
+    'DTSTART:20261102T100000',
+    'DTEND:20261102T113000',
+    'LOCATION:HS 4',
+    'RRULE:FREQ=WEEKLY;COUNT=3',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:ev-2',
+    'SUMMARY:Klausur Medienrecht',
+    'DTSTART;VALUE=DATE:20261215',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  const parsedIcs = ICS.parseIcsText(sampleIcs);
+  ok(
+    parsedIcs.length === 4 &&
+      parsedIcs[0].title === 'Vorlesung StatistikI' &&
+      parsedIcs[0].date === '2026-11-02' &&
+      parsedIcs[1].date === '2026-11-09' &&
+      parsedIcs[2].date === '2026-11-16' &&
+      parsedIcs[0].startMin === 600 &&
+      parsedIcs[0].endMin === 690 &&
+      parsedIcs[0].seriesId === parsedIcs[2].seriesId &&
+      parsedIcs[3].suggestedType === 'exam' &&
+      parsedIcs[3].allDay === true &&
+      parsedIcs[3].date === '2026-12-15',
+    '.ics Import parst gefaltete Zeilen, wöchentliche RRULE-Serien und erkennt Klausuren',
+  );
+
+  const PL = await import('../src/lib/planner');
+  const expanded = PL.expandRecurringBlockPayloads(
+    { title: 'Tutorium', date: '2026-11-02', startMin: 840, endMin: 930, kind: 'custom' },
+    'biweekly',
+    3,
+    'ser_test',
+  );
+  const customDays = PL.expandRecurringBlockPayloads(
+    { title: 'Vokabeln', date: '2026-11-01', startMin: 600, endMin: 630, kind: 'custom' },
+    'custom',
+    10,
+    'ser_days',
+    { every: 3, unit: 'days', untilDate: '2026-11-10' },
+  );
+  const monthlyClamp = PL.expandRecurringBlockPayloads(
+    { title: 'Miete', date: '2026-01-31', startMin: 540, endMin: 600, kind: 'custom' },
+    'monthly',
+    3,
+    'ser_mon',
+  );
+  ok(
+    expanded.length === 3 &&
+      expanded[0].date === '2026-11-02' &&
+      expanded[1].date === '2026-11-16' &&
+      expanded[2].date === '2026-11-30' &&
+      expanded.every((b) => b.seriesId === 'ser_test' && b.repeat === 'biweekly') &&
+      customDays.map((b) => b.date).join(',') === '2026-11-01,2026-11-04,2026-11-07,2026-11-10' &&
+      monthlyClamp.map((b) => b.date).join(',') === '2026-01-31,2026-02-28,2026-03-31',
+    'expandRecurringBlockPayloads unterstützt 2-wöchentlich, freie Tages-/Wochen-/Monats-Intervalle, Bis-Datum und Monatsende-Clamping',
+  );
+
+  const TD = await import('../src/lib/todos');
+  const nowRef = new Date(2026, 10, 2, 10, 0, 0).getTime();
+  const qe = TD.parseQuickEvent('Lerngruppe morgen 14:00-15:30', [], nowRef);
+  const qeExam = TD.parseQuickEvent('Klausur Statistik morgen 09:00', [], nowRef);
+  const clipUrl = TD.detectClipboardSuggestion('https://moodle.uni-beispiel.de/course/1');
+  const clipQa = TD.detectClipboardSuggestion('Frage: Was ist Osmose?\nAntwort: Diffusion durch semipermeable Membran.');
+  const clipDash = TD.detectClipboardSuggestion('Mitose – Zellteilung mit identischen Tochterzellen');
+  ok(
+    qe.title === 'Lerngruppe' &&
+      qe.date === '2026-11-03' &&
+      !qe.allDay &&
+      qe.startMin === 840 &&
+      qe.endMin === 930 &&
+      !qe.isExamHint &&
+      qeExam.isExamHint &&
+      clipUrl.kind === 'link' &&
+      clipUrl.title === 'Moodle' &&
+      clipQa.kind === 'card' &&
+      clipQa.front === 'Was ist Osmose?' &&
+      clipDash.kind === 'card' &&
+      clipDash.front === 'Mitose',
+    'Quick-Capture 2.0 erkennt Termin-Zeitspannen, Klausuren sowie Clipboard-Links und Karten-Paare',
+  );
+
+  const CN = await import('../src/lib/courseNotes');
+  const noteObj = {
+    id: 'n1',
+    courseId: 'c1',
+    title: 'Kapitel 1',
+    mode: 'markdown' as const,
+    body: 'Siehe [[Skript.pdf#p12]]\n- [ ] Punkt A\n- [x] Punkt B',
+    cues: '',
+    summary: '',
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const links = CN.resolveWikiLinks(noteObj, [noteObj], [], [{ id: 'mat:1', name: 'Skript.pdf' }]);
+  const toggled = CN.toggleMarkdownChecklistAt(noteObj.body, 0);
+  const toggledBack = CN.toggleMarkdownChecklistAt(toggled, 1);
+  ok(
+    links.length === 1 &&
+      links[0].kind === 'pdf' &&
+      links[0].page === 12 &&
+      links[0].targetId === 'mat:1' &&
+      toggled.includes('- [x] Punkt A') &&
+      toggledBack.includes('- [ ] Punkt B'),
+    'Notizbuch 2.0 löst [[Skript.pdf#p12]] auf Seite 12 auf und schaltet Checklisten-Items um',
   );
 }
 

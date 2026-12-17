@@ -402,8 +402,8 @@ export function SearchPalette({
         id: 'act-planner',
         group: gNav,
         title: l('Planer (Woche, Semester & Noten)', 'Planner (Week, Semester & Grades)', 'Agenda (Semaine & Notes)'),
-        sub: l('Stundenplan, Timeblocking, Prüfungen, Todos & ECTS', 'Timetable, timeblocking, exams, to-dos & credits', 'Emploi du temps, examens & notes'),
-        keywords: 'planer woche stundenplan semester ects noten prüfungen todos planner',
+        sub: l('To-dos, Kalender, Prüfungen, ECTS & Noten', 'To-dos, calendar, exams, credits & grades', 'Tâches, calendrier, examens & notes'),
+        keywords: 'planer to-dos todos kalender prüfungen semester ects noten planner',
         color: 'nav-c4',
         icon: <IconCalendar size={16} />,
         run: () => navigate('/planner'),
@@ -412,11 +412,11 @@ export function SearchPalette({
         id: 'act-exams',
         group: gNav,
         title: l('Prüfungen & Kalender', 'Exams & Calendar', 'Examens & Calendrier'),
-        sub: l('Termine, Semester-ECTS und Probeprüfungen', 'Dates, semester credits & mock exams', 'Dates et examens blancs'),
-        keywords: 'prüfungen kalender klausur exams semester',
+        sub: l('Termine, Prüfungen, To-dos & Hausaufgaben im Kalender', 'Dates, exams, to-dos & homework in calendar', 'Dates, examens & devoirs au calendrier'),
+        keywords: 'prüfungen kalender klausur termine exams',
         color: 'nav-c1',
         icon: <IconCalendar size={16} />,
-        run: () => navigate('/planner?tab=semester'),
+        run: () => navigate('/planner?tab=calendar'),
       },
       {
         id: 'act-stats',
@@ -516,9 +516,9 @@ export function SearchPalette({
       }
       navigate(`/skills/${h.skillId}?v=handbook`);
     } else if (h.kind === 'exam') {
-      navigate('/planner?tab=semester');
+      navigate('/planner?tab=calendar');
     } else if (h.kind === 'todo') {
-      navigate('/planner?tab=todos');
+      navigate('/planner');
     } else if (h.kind === 'tool') {
       navigate(h.route);
     } else {

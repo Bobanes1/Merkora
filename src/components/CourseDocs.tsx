@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { aiConfig, hasKey } from '../lib/ai';
 import type { CardDensity } from '../lib/cardCount';
@@ -42,7 +42,7 @@ const PhotoScannerModal = lazy(() => import('./PhotoScannerModal').then((m) => (
 export function CourseDocs({ course }: { course: Course }) {
   const data = useData();
   const navigate = useNavigate();
-  const [, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { persist: persistHomework } = useHomeworkDocs();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -55,7 +55,22 @@ export function CourseDocs({ course }: { course: Course }) {
   const [noteTitle, setNoteTitle] = useState('');
   const [noteText, setNoteText] = useState('');
 
-  const [openFile, setOpenFile] = useState<{ file: DeckFile; deckId?: string } | null>(null);
+  const [openFile, setOpenFile] = useState<{ file: DeckFile; deckId?: string; initialPage?: number } | null>(null);
+
+  const jumpDocKey = searchParams.get('docKey');
+  const jumpPage = Number(searchParams.get('page') ?? 0) || undefined;
+  useEffect(() => {
+    if (!jumpDocKey) return;
+    const hit = items.find((it) => it.key === jumpDocKey) ?? items.find((it) => it.name.toLowerCase().includes(jumpDocKey.toLowerCase()));
+    const df = hit ? materialAsDeckFile(hit) : null;
+    if (hit && df) {
+      setOpenFile({ file: df, deckId: hit.deckId, initialPage: jumpPage });
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('docKey');
+    next.delete('page');
+    setSearchParams(next, { replace: true });
+  }, [jumpDocKey, jumpPage, items, searchParams, setSearchParams]);
   const [aiDeckItems, setAiDeckItems] = useState<ModuleMaterialItem[] | null>(null);
   const [deckChoice, setDeckChoice] = useState<ModuleMaterialItem[] | null>(null);
   const [skillItems, setSkillItems] = useState<ModuleMaterialItem[] | null>(null);
@@ -355,7 +370,15 @@ export function CourseDocs({ course }: { course: Course }) {
         </p>
       )}
 
-      {openFile && <FileViewer file={openFile.file} deck={openDeck} courseId={course.id} onClose={() => setOpenFile(null)} />}
+      {openFile && (
+        <FileViewer
+          file={openFile.file}
+          deck={openDeck}
+          courseId={course.id}
+          initialPage={openFile.initialPage}
+          onClose={() => setOpenFile(null)}
+        />
+      )}
 
       {aiDeckItems && (
         <CreateWithAI

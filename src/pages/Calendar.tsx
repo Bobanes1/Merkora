@@ -19,7 +19,7 @@ import { homeworkChecklistProgress, updateHomeworkDocs, type HomeworkDoc } from 
 
 const WEEK = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
-function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: () => void; onDelete: () => void; onPractice: () => void }) {
+export function ExamCard({ exam, onEdit, onDelete, onPractice }: { exam: Exam; onEdit: () => void; onDelete: () => void; onPractice: () => void }) {
   const data = useData();
   const { locale } = useT();
   const [open, setOpen] = useState(false);

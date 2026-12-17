@@ -45,9 +45,9 @@ const GROUP_NAME = Object.fromEntries(TOOL_GROUPS.map((g) => [g.id, g.label]));
 const PARENT_GROUP = Object.fromEntries(TOOL_CATALOG.map((t) => [t.id, t.group]));
 
 export const SEARCHABLE_TOOLS: SearchToolItem[] = [
-  { id: 'planner', title: 'Planer · Woche & Stundenplan', sub: 'Planer', keywords: 'planer woche stundenplan lernblock timeblocking vorlesung ics', route: '/planner?tab=week' },
-  { id: 'planner-semester', title: 'Planer · Semester & Prüfungen', sub: 'Planer', keywords: 'semester ects module prüfungen klausur kalender termin', route: '/planner?tab=semester' },
-  { id: 'planner-todos', title: 'Planer · Aufgaben & Abgaben', sub: 'Planer', keywords: 'aufgaben todos arbeitsplanung abgaben hausaufgaben', route: '/planner?tab=todos' },
+  { id: 'planner', title: 'Planer · Kalender & Termine', sub: 'Planer', keywords: 'kalender termin prüfung klausur lernblock ics', route: '/planner?tab=calendar' },
+  { id: 'planner-semester', title: 'Planer · Semester & Module', sub: 'Planer', keywords: 'semester ects module kurse zielnote', route: '/planner?tab=semester' },
+  { id: 'planner-todos', title: 'Planer · To-dos & Aufgaben', sub: 'Planer', keywords: 'aufgaben todos arbeitsplanung abgaben hausaufgaben', route: '/planner' },
   { id: 'planner-grades', title: 'Planer · Noten & Prognose', sub: 'Planer', keywords: 'noten notenrechner ects schnitt pluspunkte was wäre wenn simulator', route: '/planner?tab=grades' },
   ...TOOL_CATALOG.map((t) => ({
     id: t.id,

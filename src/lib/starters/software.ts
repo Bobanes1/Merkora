@@ -40,8 +40,8 @@ export function buildVsCodeGitSkill(now: number): Skill {
           bites: [
             {
               title: 'Sechs feste Zonen im Fenster',
-              text: 'Ganz links sitzt die schmale **Activity Bar** (Explorer, Suche, Git, Extensions). Daneben liegt der **Explorer** für Ordner & Dateien. In der Mitte arbeitest du im **Editor**, und unten öffnest du das **integrierte Terminal**.',
-              takeaway: 'Activity Bar wählt die Ansicht, Explorer zeigt Dateien, Editor bearbeitet Code, Terminal führt Befehle aus.',
+              text: 'Ganz links sitzt die schmale **Activity Bar** (Explorer, Suche, Git, Extensions). Daneben liegt der **Explorer** für Ordner & Dateien. In der Mitte arbeitest du im **Editor**, darunter öffnest du das **integrierte Terminal**, und ganz unten zeigt die **Statusleiste** auf einen Blick deinen aktiven Git-Branch, Fehler/Warnungen und die Cursorzeile.',
+              takeaway: 'Activity Bar wählt die Ansicht, Explorer zeigt Dateien, Editor bearbeitet Code, Terminal führt Befehle aus und die Statusleiste ganz unten zeigt Git-Branch & Warnungen.',
               figure: 0,
               check: {
                 type: 'choice',
@@ -52,10 +52,10 @@ export function buildVsCodeGitSkill(now: number): Skill {
               },
             },
             {
-              title: 'Breakpoint-Gutter & Command Palette',
-              text: 'Links neben den Zeilennummern im Editor liegt der Klick-Rand (Gutter): Ein Klick setzt dort einen roten **Breakpoint** für den Debugger. Oben in der Mitte sitzt die **Command Palette** (`Strg+Shift+P`), über die du jeden Befehl per Tastatur startest.',
+              title: 'Breakpoint-Gutter, Sidebar-Kürzel & Command Palette',
+              text: 'Links neben den Zeilennummern im Editor liegt der Klick-Rand (Gutter): Ein Klick setzt dort einen roten **Breakpoint** für den Debugger. Mit `Strg+B` blendest du die linke Seitenleiste (Explorer) blitzschnell ein oder aus, mit `Strg+J` öffnest du das Terminal unten. Oben in der Mitte sitzt die **Command Palette** (`Strg+Shift+P`), über die du jeden Befehl per Tastatur startest.',
               pitfall: 'Viele suchen ewig in Menüs – dabei findet `Strg+Shift+P` plus 2–3 Buchstaben jeden Befehl sofort.',
-              takeaway: 'Klick links neben die Zeilennummer = Breakpoint; Strg+Shift+P = Alle Befehle.',
+              takeaway: 'Klick links neben die Zeilennummer = Breakpoint; `Strg+B` = Sidebar ein/aus; `Strg+J` = Terminal; `Strg+Shift+P` = Alle Befehle.',
               check: {
                 type: 'gap',
                 prompt: 'Mit ___ + B blendest du die linke Seitenleiste blitzschnell ein oder aus.',
@@ -133,8 +133,8 @@ export function buildVsCodeGitSkill(now: number): Skill {
           bites: [
             {
               title: 'Ein Kürzel für hunderte Funktionen',
-              text: 'Statt verschachtelte Menüs auswendig zu lernen, öffnest du mit `Strg+Shift+P` die **Command Palette** (`> …`). Tippst du `format`, schlägt VS Code sofort **`Format Document`** vor; `wrap` schaltet Zeilenumbruch um (`Toggle Word Wrap`).',
-              takeaway: '`Strg+Shift+P` + Stichwort findet nahezu jeden VS-Code-Befehl.',
+              text: 'Statt verschachtelte Menüs auswendig zu lernen, öffnest du mit `Strg+Shift+P` die **Command Palette** (erkennbar am `>` ganz links für Befehle – ohne `>` suchst du mit `Strg+P` nur Dateien). Tippst du `format`, schlägt VS Code sofort **`Format Document`** vor; `wrap` schaltet Zeilenumbruch um (`Toggle Word Wrap`).',
+              takeaway: '`Strg+Shift+P` (mit `>`) + Stichwort findet jeden Befehl; `Strg+P` (ohne `>`) sucht Dateien.',
               check: {
                 type: 'reveal',
                 q: 'Woran erkennst du, dass die Command Palette im Befehlsmodus statt in der Dateisuche ist?',
@@ -593,9 +593,9 @@ export function buildRStudioSkill(now: number): Skill {
           bites: [
             {
               title: 'Linke Hälfte: Schreiben vs. Ausführen',
-              text: 'Oben links im **Source-Editor** schreibst du dein `.R`-Skript, damit du es später speichern und erneut abspielen kannst. Unten links in der **Console** läuft der Code sofort und zeigt das Ergebnis.',
+              text: 'Oben links im **Source-Editor** schreibst du dein `.R`-Skript, damit du es später speichern und erneut abspielen kannst. Mit `Strg+Enter` (macOS: `⌘+Enter`) schickst du die aktuelle Codezeile direkt nach unten links in die **Console**, die den Code sofort ausführt und das Ergebnis anzeigt.',
               pitfall: 'Wer Code nur direkt in die Console tippt, verliert ihn beim Schließen – alles Wichtige gehört zuerst ins **Source**-Skript!',
-              takeaway: 'Links oben schreiben (Source), links unten ausführen & prüfen (Console).',
+              takeaway: 'Links oben schreiben (Source), mit `Strg+Enter` links unten ausführen (Console).',
               figure: 0,
               check: {
                 type: 'choice',
@@ -947,8 +947,8 @@ export function buildRStudioSkill(now: number): Skill {
             },
             {
               title: 'Besen-Symbol oder Neustart',
-              text: 'Im Environment rechts oben löscht das Besen-Symbol (entspricht `rm(list = ls())`) alle Variablen. Noch gründlicher ist **Session → Restart R** (`Strg+Shift+F10`), weil es auch alte geladene Pakete zurücksetzt.',
-              takeaway: '`Strg+Shift+F10` startet R blitzschnell sauber neu.',
+              text: 'Im Environment rechts oben löscht das Besen-Symbol (entspricht `rm(list = ls())`) alle Variablen; mit `getwd()` prüfst du bei Bedarf sofort dein aktuelles Working Directory. Noch gründlicher ist **Session → Restart R** (`Strg+Shift+F10`), weil es auch alte geladene Pakete zurücksetzt.',
+              takeaway: '`rm(list = ls())` leert Variablen, `getwd()` prüft den Arbeitsordner, `Strg+Shift+F10` startet R sauber neu.',
             },
           ],
           example: {
