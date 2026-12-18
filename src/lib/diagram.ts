@@ -862,6 +862,8 @@ const SVG_ALLOWED_TAGS = new Set([
   'text', 'tspan', 'defs', 'marker', 'lineargradient', 'radialgradient', 'stop',
 ]);
 const SVG_SHAPE_TAGS = new Set(['path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon']);
+/** Leaf SVG tags that cannot contain any allowed child elements — always self-closed so an unclosed `<rect>` never swallows subsequent shapes/text. */
+const SVG_LEAF_TAGS = new Set(['path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon', 'stop']);
 const SVG_ALLOWED_ATTRS = new Set([
   'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'points',
   'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin',
@@ -913,11 +915,11 @@ export function sanitizeSvg(raw: unknown, widthHint?: unknown, heightHint?: unkn
       .trim();
     if (!stripped) return null;
 
-    let next = stripped.replace(/<(\/?)([a-zA-Z][\w:-]*)([^<>]*)(\/?)>/g, (_m, close: string, rawTag: string, rawAttrs: string, selfClose: string) => {
+    let next = stripped.replace(/<(\/?)([a-zA-Z][\w:-]*)([^<>]*?)(\/?)>/g, (_m, close: string, rawTag: string, rawAttrs: string, selfClose: string) => {
       const tag = rawTag.toLowerCase();
       if (!SVG_ALLOWED_TAGS.has(tag)) return '';
       const canonTag = SVG_TAG_CASE[tag] ?? tag;
-      if (close) return `</${canonTag}>`;
+      if (close) return SVG_LEAF_TAGS.has(tag) ? '' : `</${canonTag}>`;
       const safeAttrs: string[] = [];
       let hasEmptyPath = false;
       const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -946,7 +948,8 @@ export function sanitizeSvg(raw: unknown, widthHint?: unknown, heightHint?: unkn
       }
       if (tag === 'path' && !safeAttrs.some((a) => a.startsWith('d="'))) hasEmptyPath = true;
       if (SVG_SHAPE_TAGS.has(tag) && !hasEmptyPath) passShapes++;
-      return `<${canonTag}${safeAttrs.length ? ' ' + safeAttrs.join(' ') : ''}${selfClose ? '/' : ''}>`;
+      const isSelfClosing = Boolean(selfClose) || SVG_LEAF_TAGS.has(tag);
+      return `<${canonTag}${safeAttrs.length ? ' ' + safeAttrs.join(' ') : ''}${isSelfClosing ? '/' : ''}>`;
     });
 
     // Remove dangling `<` immediately before another tag and strip unclosed trailing tags

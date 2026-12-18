@@ -631,7 +631,7 @@ export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) 
       />
       {drag &&
         createPortal(
-          <div className={'label-ghost' + (isCode ? ' code-ghost' : '')} style={{ left: drag.x, top: drag.y }}>
+          <div className={'label-ghost' + (isCode ? ' cloze-code-ghost' : '')} style={{ left: drag.x, top: drag.y }}>
             {mono ? <span dangerouslySetInnerHTML={{ __html: highlightCode(bank[drag.w], detectedLang) }} /> : <CardContent text={bank[drag.w]} className="inline" />}
           </div>,
           document.body,

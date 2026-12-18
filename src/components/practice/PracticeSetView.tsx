@@ -797,7 +797,7 @@ function formatEst(v: number, unit: string) {
 }
 
 /** Interactive check inside a bite or discovery hook: choice, true/false, mini-gap, reveal, or slider estimate. */
-function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { check: BiteCheck; done: boolean; onDone: () => void; hookMode?: boolean; actions: { current: CheckActions }; onAccept?: (answer: string) => void }) {
+function BiteCheckView({ check, onDone, hookMode, actions, onAccept }: { check: BiteCheck; done?: boolean; onDone: () => void; hookMode?: boolean; actions: { current: CheckActions }; onAccept?: (answer: string) => void }) {
   const [pick, setPick] = useState<number | null>(null);
   const [tfPick, setTfPick] = useState<boolean | null>(null);
   const [gapVal, setGapVal] = useState('');
@@ -865,8 +865,9 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
   }
 
   if (check.type === 'gap') {
+    const gapDone = gapState === 'right' || gapState === 'shown';
     const submit = async (val = gapVal) => {
-      if (!val.trim() || done || gapState === 'checking') return;
+      if (!val.trim() || gapDone || gapState === 'checking') return;
       let ok = checkBiteGap(check, val);
       // not in the list: Pip looks once more whether it is right in content too (only typed answers – tapped words are clear)
       if (!ok && hasKey() && !check.options) {
@@ -913,7 +914,7 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
                 key={o}
                 type="button"
                 className={'label-chip' + (gapVal === o ? (gapState === 'right' ? ' ok' : gapState === 'wrong' || gapState === 'shown' ? ' bad' : ' picked') : '')}
-                disabled={done || gapState === 'checking'}
+                disabled={gapDone || gapState === 'checking'}
                 onClick={() => {
                   setGapVal(o);
                   void submit(o);
@@ -922,7 +923,7 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
                 <CardContent text={o} className="inline" />
               </button>
             ))}
-            {gapState === 'wrong' && !done && (
+            {gapState === 'wrong' && !gapDone && (
               <button type="button" className="btn ghost sm" onClick={show}>
                 Lösung zeigen
               </button>
@@ -940,19 +941,19 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
             type="text"
             className="input"
             value={gapVal}
-            disabled={done}
+            disabled={gapDone}
             placeholder={check.placeholder || 'Antwort eingeben …'}
             onChange={(e) => {
               setGapVal(e.target.value);
               if (gapState === 'wrong') setGapState('idle');
             }}
           />
-          {!done && (
+          {!gapDone && (
             <button type="submit" className="btn primary sm" disabled={!gapVal.trim() || gapState === 'checking'}>
               {gapState === 'checking' ? 'Pip prüft …' : 'Prüfen'}
             </button>
           )}
-          {gapState === 'wrong' && !done && (
+          {gapState === 'wrong' && !gapDone && (
             <button type="button" className="btn ghost sm" onClick={show}>
               Lösung zeigen
             </button>
@@ -1083,8 +1084,9 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
   }
 
   // Default: choice (backwards compatible with bites without `type`)
+  const choiceDone = pick !== null && (pick === check.correct || !!hookMode);
   const choose = (j: number) => {
-    if (done || j < 0 || j >= check.options.length) return;
+    if (choiceDone || j < 0 || j >= check.options.length) return;
     setPick(j);
     const ok = j === check.correct;
     playUi(ok ? 'right' : 'wrong');
@@ -1098,14 +1100,14 @@ function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { c
       </p>
       <div className="bite-options">
         {check.options.map((o, j) => {
-          const isRight = (j === pick && j === check.correct) || (done && j === check.correct);
+          const isRight = (j === pick && j === check.correct) || (choiceDone && j === check.correct);
           const isWrong = j === pick && j !== check.correct;
           return (
             <button
               key={j}
               type="button"
               className={'choice-card bite-opt' + (isRight ? ' right' : isWrong ? ' wrong' : '')}
-              disabled={done && j !== check.correct}
+              disabled={choiceDone && j !== check.correct}
               onClick={() => choose(j)}
             >
               <span className="choice-key">{j + 1}</span>

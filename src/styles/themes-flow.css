@@ -2746,16 +2746,16 @@ body.learn-focus .practice-tasks { min-height: calc(100vh - 220px); }
 .unit-banner.passed small { opacity: 0.8; }
 .unit-banner.unlocked { animation: unit-glow 1.4s ease 0.6s 2; }
 @keyframes unit-glow { 50% { box-shadow: 0 4px 0 var(--primary-deep), 0 0 0 6px color-mix(in srgb, var(--primary) 35%, transparent); } }
-.path-node-wrap.just-done .path-node { animation: node-flip 0.7s ease both; }
-@keyframes node-flip { 0% { transform: scale(0.85) rotateY(90deg); } 60% { transform: scale(1.12) rotateY(0); } 100% { transform: none; } }
-.path-node-wrap.just-done .node-stars svg { animation: star-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
-.path-node-wrap.just-done .node-stars svg:nth-child(1) { animation-delay: 0.55s; }
-.path-node-wrap.just-done .node-stars svg:nth-child(2) { animation-delay: 0.75s; }
-.path-node-wrap.just-done .node-stars svg:nth-child(3) { animation-delay: 0.95s; }
-.path-link.filling path { animation: link-fill 1s ease 0.9s both; }
+.path-node-wrap.just-done .path-node { animation: node-flip 0.32s ease both; }
+@keyframes node-flip { 0% { transform: scale(0.88) rotateY(90deg); } 60% { transform: scale(1.08) rotateY(0); } 100% { transform: none; } }
+.path-node-wrap.just-done .node-stars svg { animation: star-pop 0.26s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+.path-node-wrap.just-done .node-stars svg:nth-child(1) { animation-delay: 0.16s; }
+.path-node-wrap.just-done .node-stars svg:nth-child(2) { animation-delay: 0.24s; }
+.path-node-wrap.just-done .node-stars svg:nth-child(3) { animation-delay: 0.32s; }
+.path-link.filling path { animation: link-fill 0.42s ease 0.28s both; }
 @keyframes link-fill { from { stroke: color-mix(in srgb, var(--scene-accent) 35%, #ffffff); opacity: 0.5; stroke-dashoffset: 28; } to { stroke-dashoffset: 0; } }
-.path-node-wrap.arrived .node-mascot { animation: pip-arrive 0.8s cubic-bezier(0.3, 1.4, 0.5, 1) 1.5s both; }
-.path-node-wrap.arrived .node-bubble { animation: bite-in 0.3s ease 2.1s both; }
+.path-node-wrap.arrived .node-mascot { animation: pip-arrive 0.38s cubic-bezier(0.3, 1.3, 0.5, 1) 0.45s both; }
+.path-node-wrap.arrived .node-bubble { animation: bite-in 0.22s ease 0.68s both; }
 @keyframes pip-arrive { 0% { transform: translateY(-70px) scale(0.6); opacity: 0; } 70% { transform: translateY(6px) scale(1.05); opacity: 1; } 100% { transform: none; } }
 .skill-below { display: grid; gap: 14px; margin-top: 18px; }
 @media (prefers-reduced-motion: reduce) {
@@ -3204,7 +3204,7 @@ body.learn-focus .practice-tasks { min-height: calc(100vh - 220px); }
 .label-chip:hover { border-color: var(--primary); transform: translateY(-1px); }
 .label-chip:active { cursor: grabbing; }
 .label-chip.picked { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent); }
-.label-ghost { position: fixed; z-index: 2000; pointer-events: none; transform: translate(-50%, -60%) rotate(-2deg); padding: 8px 14px; border-radius: 999px; border: 1px solid var(--primary); background: var(--white); color: var(--ink); font-weight: 700; font-size: 14px; box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.45); }
+.label-ghost { position: fixed; right: auto; width: max-content; z-index: 2000; pointer-events: none; transform: translate(-50%, -60%) rotate(-2deg); padding: 8px 14px; border-radius: 999px; border: 1px solid var(--primary); background: var(--white); color: var(--ink); font-weight: 700; font-size: 14px; box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.45); }
 .label-help { display: block; margin-top: -4px; }
 @media (prefers-reduced-motion: reduce) { .label-diagram.dnd.picking .dg-slot rect { animation: none; } }
 
@@ -5016,7 +5016,7 @@ html.no-anim .snd-radio-needle {
 .cloze-code-line { padding: 2px 14px 2px 12px; white-space: pre; display: flex; align-items: center; flex-wrap: nowrap; min-height: 28px; }
 .cloze-code-seg { white-space: pre; }
 .cloze-slot.code-slot { min-height: 24px; height: 24px; margin: 0 4px; padding: 0 8px; border-radius: 6px; font: 600 13px/1 ui-monospace, 'Cascadia Code', Consolas, monospace; vertical-align: middle; }
-.cloze-bank.code-bank .label-chip, .label-ghost.code-ghost { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 13px; font-weight: 600; }
+.cloze-bank.code-bank .label-chip, .label-ghost.cloze-code-ghost { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 13px; font-weight: 600; }
 .cloze-bank, .bite-gap-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
 .cloze-bank { padding: 10px; border: 1px dashed var(--line); border-radius: var(--r-lg); background: var(--surface-2); }
 .label-chip.ok { border-color: #1f9d6b; background: color-mix(in srgb, #1f9d6b 16%, var(--surface)); }
@@ -8307,6 +8307,73 @@ html.no-anim .snd-radio-needle {
   border: 1px solid var(--line);
   font-size: 0.88rem;
   margin-bottom: 10px;
+}
+.spot-instruction {
+  margin: -2px 0 8px;
+}
+.spot-code {
+  margin-bottom: 12px;
+}
+.spot-code-hint {
+  margin-left: auto;
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+.spot-code-lines {
+  display: grid;
+  padding: 6px 0;
+}
+.spot-code-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  padding: 6px 14px 6px 0;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.spot-code-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  border-left-color: var(--primary);
+}
+.spot-code-row:disabled {
+  cursor: default;
+}
+.spot-code-ln {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 12px;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.78rem;
+  color: var(--muted);
+  user-select: none;
+}
+.spot-code-text {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.spot-code-row.right {
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+  border-left-color: var(--ok);
+}
+.spot-code-row.right .spot-code-ln {
+  color: var(--ok);
+  font-weight: 700;
+}
+.spot-code-row.wrong {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  border-left-color: var(--danger);
+  opacity: 0.72;
 }
 .spot-steps {
   display: grid;

@@ -9971,6 +9971,25 @@ console.log('Kalender (.ics Import & Serien), Quick-Capture 2.0 & Notizbuch 2.0'
         withBadMedia.media?.length === 2,
       'FEAT-09: buildShare / parseShare Medien-Roundtrip (inkl. extractShareMediaIds, frontLang/backLang & siblingGroup) korrekt',
     );
+
+    // SVG-Illustrationen: Selbstschließende Leaf-Shapes (<rect/>) behalten ihr `/` und bereits ungeschlossen gespeicherte <rect> verschlucken keine nachfolgenden <g>/<text>-Elemente
+    const DG_FIX = await import('../src/lib/diagram');
+    const byteSvgFresh = DG_FIX.sanitizeSvg(
+      '<rect x="0" y="0" width="600" height="320" rx="14" fill="{{soft}}"/><g data-part="vorzeichenbit"><rect x="20" y="60" width="64" height="64" rx="8" fill="{{berry}}"/><text x="52" y="96" fill="{{text}}">-128</text></g>',
+    );
+    const byteSvgBrokenSaved = DG_FIX.sanitizeSvg(
+      '<rect x="0" y="0" width="600" height="320" rx="14" fill="{{soft}}"><g data-part="vorzeichenbit"><rect x="20" y="60" width="64" height="64" rx="8" fill="{{berry}}"><text x="52" y="96" fill="{{text}}">-128</text></g>',
+    );
+    ok(
+      !!byteSvgFresh &&
+        byteSvgFresh.svg.includes('fill="{{soft}}"/>') &&
+        byteSvgFresh.svg.includes('fill="{{berry}}"/>') &&
+        byteSvgFresh.svg.includes('<g data-part="vorzeichenbit">') &&
+        byteSvgFresh.svg.includes('>-128</text>') &&
+        !!byteSvgBrokenSaved &&
+        byteSvgBrokenSaved.svg === byteSvgFresh.svg,
+      'sanitizeSvg schließt Leaf-Shapes (<rect/>, <circle/>, <path/>) sauber selbst, sodass Hintergrund-Rechtecke keine Inhalte mehr verschlucken',
+    );
   }
 }
 

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { CardContent, sanitizeDiagramSvg } from '../CardContent';
 import { completeJson, LANG_RULE } from '../../lib/ai';
 import { PALETTES, renderDiagram } from '../../lib/diagram';
+import { CODE_LANG_LABEL, detectCodeLang, highlightCode } from '../../lib/javaHighlight';
 import { cellName, isErr, showValue } from '../../lib/sheet';
 import {
   caseGradePrompt,
@@ -694,7 +695,9 @@ export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotError
   const [fixPick, setFixPick] = useState<number | null>(() => (prog.solved && hasFixes ? (task.correctFix ?? null) : null));
   const [wrongFixes, setWrongFixes] = useState<number[]>([]);
 
-  const isCodeLike = task.steps.some((st) => /\b(def|return|if|elif|else|for|while|SELECT|class|function)\b|=>|;\s*$/.test(st));
+  const detectedLang = useMemo(() => detectCodeLang(task.steps.join('\n')), [task.steps]);
+  const isCodeLike = detectedLang !== 'plain' || task.steps.some((st) => /\b(def|return|if|elif|else|for|while|SELECT|class|function)\b|=>|;\s*$/.test(st));
+  const unitWord = isCodeLike ? 'Zeile' : 'Schritt';
 
   const pickStep = (idx: number) => {
     if (prog.solved || stepFound) return;
@@ -750,31 +753,71 @@ export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotError
     <div className="practice-task spot-task">
       <CardContent text={task.prompt} className="practice-problem" />
       {task.context && <CardContent text={task.context} className="spot-context" />}
-      <div className="spot-steps" role="group" aria-label="Schritte zur Fehlersuche">
-        {task.steps.map((st, idx) => {
-          const isRight = (stepFound || prog.solved) && idx === task.errorIndex;
-          const isWrong = wrongSteps.includes(idx);
-          return (
-            <button
-              key={idx}
-              type="button"
-              className={`spot-step${isCodeLike ? ' code-step' : ''}${isRight ? ' right' : isWrong ? ' wrong' : ''}`}
-              disabled={prog.solved || stepFound}
-              onClick={() => pickStep(idx)}
-            >
-              <span className="spot-step-no">{isRight ? <IconCheck size={12} /> : idx + 1}</span>
-              <span className="spot-step-text">
-                <CardContent text={st} className="inline" />
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {!prog.solved && !stepFound && (
+        <p className="muted small spot-instruction">
+          {hasFixes
+            ? `Schritt 1 von 2: Klicke auf die fehlerhafte ${isCodeLike ? 'Code-Zeile' : 'Stelle'}.`
+            : `Klicke auf ${isCodeLike ? 'die fehlerhafte Code-Zeile' : 'den fehlerhaften Schritt'}.`}
+        </p>
+      )}
+      {isCodeLike ? (
+        <div className="rich-code spot-code" role="group" aria-label="Code zur Fehlersuche – fehlerhafte Zeile anklicken">
+          <div className="rich-code-head">
+            <span className="rich-code-lang">{CODE_LANG_LABEL[detectedLang] ?? 'Code'}</span>
+            {!prog.solved && !stepFound && <span className="spot-code-hint">Zeile anklicken</span>}
+          </div>
+          <div className="spot-code-lines">
+            {task.steps.map((st, idx) => {
+              const isRight = (stepFound || prog.solved) && idx === task.errorIndex;
+              const isWrong = wrongSteps.includes(idx);
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  className={`spot-code-row${isRight ? ' right' : isWrong ? ' wrong' : ''}`}
+                  disabled={prog.solved || stepFound}
+                  onClick={() => pickStep(idx)}
+                  aria-label={`Zeile ${idx + 1}: ${st}`}
+                >
+                  <span className="spot-code-ln" aria-hidden="true">
+                    {isRight ? <IconCheck size={12} /> : idx + 1}
+                  </span>
+                  <span
+                    className="spot-code-text"
+                    dangerouslySetInnerHTML={{ __html: st ? highlightCode(st, detectedLang) : '&nbsp;' }}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="spot-steps" role="group" aria-label="Schritte zur Fehlersuche">
+          {task.steps.map((st, idx) => {
+            const isRight = (stepFound || prog.solved) && idx === task.errorIndex;
+            const isWrong = wrongSteps.includes(idx);
+            return (
+              <button
+                key={idx}
+                type="button"
+                className={`spot-step${isRight ? ' right' : isWrong ? ' wrong' : ''}`}
+                disabled={prog.solved || stepFound}
+                onClick={() => pickStep(idx)}
+              >
+                <span className="spot-step-no">{isRight ? <IconCheck size={12} /> : idx + 1}</span>
+                <span className="spot-step-text">
+                  <CardContent text={st} className="inline" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {hasFixes && stepFound && (
         <div className="spot-fixes">
           <p className="muted small" style={{ margin: '2px 0 6px' }}>
-            <b>Schritt {task.errorIndex + 1}</b> erkannt — warum ist er falsch bzw. wie behebst du ihn?
+            <b>{unitWord} {task.errorIndex + 1}</b> erkannt — warum ist {isCodeLike ? 'sie' : 'er'} falsch bzw. wie behebst du {isCodeLike ? 'sie' : 'ihn'}?
           </p>
           <div className="choice-grid">
             {task.fixes!.map((fx, idx) => {
@@ -803,7 +846,7 @@ export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotError
 
       {prog.solved && <Verdict ok ctx={ctx} text="Fehler gefunden & verstanden!" explain={task.explain} />}
       {!prog.solved && wrongSteps.length > 0 && !stepFound && (
-        <Verdict ok={false} ctx={ctx} text={`Schritt ${wrongSteps[wrongSteps.length - 1] + 1} ist korrekt – schau genau nach dem eigentlichen Fehler.`} />
+        <Verdict ok={false} ctx={ctx} text={`${unitWord} ${wrongSteps[wrongSteps.length - 1] + 1} ist korrekt – schau genau nach dem eigentlichen Fehler.`} />
       )}
       {hintsOf(ctx, task.hints)}
       <TaskFooter

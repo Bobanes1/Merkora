@@ -4294,12 +4294,12 @@ a.deck-row:hover {
   }
 }
 .path-node-wrap {
-  animation: node-in 0.45s cubic-bezier(0.3, 1.4, 0.6, 1) both;
+  animation: node-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes node-in {
   from {
     opacity: 0;
-    scale: 0.4;
+    scale: 0.88;
   }
 }
 .tab-body {

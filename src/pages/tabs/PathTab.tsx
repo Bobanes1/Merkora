@@ -186,7 +186,7 @@ export default function PathTab({ deck }: { deck: Deck }) {
                 if (st === 'current') decoSide = mascotSide === 'left' ? 'right' : 'left';
                 const Icon = n.kind === 'review' ? IconGift : n.kind === 'final' ? IconTrophy : st === 'done' ? IconCheck : st === 'locked' ? IconLock : IconStar;
                 return (
-                  <div key={n.key} className={`path-node-wrap ${st}`} style={{ transform: `translateX(${off}px)`, animationDelay: `${Math.min(i, 24) * 45}ms`, zIndex: 200 - k }}>
+                  <div key={n.key} className={`path-node-wrap ${st}`} style={{ transform: `translateX(${off}px)`, animationDelay: `${Math.min(i, 8) * 14}ms`, zIndex: 200 - k }}>
                     {dx !== null && <PathLink dx={dx} height={st === 'current' ? 88 : 58} done={st === 'done' || st === 'current'} />}
                     <NodeDecor theme={theme} index={k + u.index * 2} side={decoSide} />
                     {st === 'current' && <span className="node-bubble">{n.kind === 'lesson' ? 'Start' : 'Los!'}</span>}

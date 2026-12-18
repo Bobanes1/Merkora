@@ -2205,7 +2205,7 @@ function Path({ skill }: { skill: Skill }) {
                     <div
                       key={n.key}
                       className={`path-node-wrap ${state}${l && l.id === justDone && lessonDone(l) ? ' just-done' : ''}${justDone && state === 'current' ? ' arrived' : ''}`}
-                      style={{ transform: `translateX(${off}px)`, animationDelay: `${Math.min(offIndex, 24) * 45}ms`, zIndex: 200 - k }}
+                      style={{ transform: `translateX(${off}px)`, animationDelay: `${Math.min(offIndex, 8) * 14}ms`, zIndex: 200 - k }}
                     >
                       {dx !== null && <PathLink dx={dx} height={state === 'current' ? 88 : 58} done={state === 'done' || state === 'current'} fill={!!justDone && state === 'current'} />}
                       <NodeDecor theme={theme} index={k + si * 2} side={decoSide} />
