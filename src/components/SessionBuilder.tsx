@@ -15,18 +15,30 @@ const WHICH: { id: Which; label: string; hint: string }[] = [
 ];
 
 /** Put together a study round over several decks, filtered by tags and card state. */
-export function SessionBuilder({ onClose, onStart }: { onClose: () => void; onStart: (title: string, items: SessionItem[]) => void }) {
+export function SessionBuilder({
+  initialCourseId,
+  onClose,
+  onStart,
+}: {
+  initialCourseId?: string;
+  onClose: () => void;
+  onStart: (title: string, items: SessionItem[]) => void;
+}) {
   const data = useData();
-  const [deckIds, setDeckIds] = useState<string[]>(() => data.decks.map((d) => d.id));
+  const [deckIds, setDeckIds] = useState<string[]>(() =>
+    data.decks
+      .filter((d) => !d.archived && (!initialCourseId || d.courseId === initialCourseId))
+      .map((d) => d.id),
+  );
   const [tags, setTags] = useState<string[]>([]);
   const [which, setWhich] = useState<Which>('due');
   const [limit, setLimit] = useState(50);
   const [shuffle, setShuffle] = useState(true);
   const [onlyMarked, setOnlyMarked] = useState(false);
 
-  const decks = data.decks.filter((d) => deckIds.includes(d.id));
-  const markedCount = decks.reduce((n, d) => n + d.cards.filter((c) => c.marked).length, 0);
-  const tagList = useMemo(() => allTags(decks.flatMap((d) => d.cards)), [decks]);
+  const decks = data.decks.filter((d) => !d.archived && deckIds.includes(d.id));
+  const markedCount = decks.reduce((n, d) => n + d.cards.filter((c) => !c.suspended && c.marked).length, 0);
+  const tagList = useMemo(() => allTags(decks.flatMap((d) => d.cards.filter((c) => !c.suspended))), [decks]);
   const now = Date.now();
   // cards rated "Nochmal"/"Schwer" in the last 30 days
   const recentlyHard = useMemo(
@@ -35,6 +47,7 @@ export function SessionBuilder({ onClose, onStart }: { onClose: () => void; onSt
   );
   const items = decks.flatMap((d) =>
     d.cards
+      .filter((c) => !c.suspended)
       .filter((c) => !tags.length || tags.some((t) => hasTag(c, t)))
       .filter((c) => !onlyMarked || c.marked)
       .filter((c) =>

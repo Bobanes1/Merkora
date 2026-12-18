@@ -175,8 +175,15 @@ export default function Skills() {
   const big = filterAndSort(allBig);
   const small = filterAndSort(allSmall);
 
+  const [noAiHint, setNoAiHint] = useState(false);
+
   const start = () => {
-    if (!topic.trim() || !hasKey()) return;
+    if (!hasKey()) {
+      setNoAiHint(true);
+      return;
+    }
+    if (!topic.trim()) return;
+    setNoAiHint(false);
     setSettings({ skillLevel: level });
     const combinedMaterial = [
       material.trim(),
@@ -329,7 +336,7 @@ export default function Skills() {
         </div>
         {!aiOk && (
           <Link to="/settings#ki" className="sk-studio-key-pill">
-            <IconKey size={13} /> {l('API-Key einrichten ›', 'Set up API key ›', 'Configurer clé API ›')}
+            <IconKey size={13} /> {l('KI-Verbindung einrichten ›', 'Set up AI connection ›', 'Configurer l’IA ›')}
           </Link>
         )}
       </div>
@@ -346,10 +353,39 @@ export default function Skills() {
             placeholder={l('Was möchtest du meistern? z. B. Lineare Algebra, BGB AT, Python …', 'What do you want to master? e.g. Linear Algebra, Python, Spanish …', 'Que souhaitez-vous maîtriser ? ex. Algèbre, Python …')}
             aria-label={l('Thema', 'Topic', 'Sujet')}
           />
-          <button type="button" className="sk-composer-go" onClick={start} disabled={!topic.trim() || !aiOk}>
+          <button type="button" className="sk-composer-go" onClick={start} disabled={aiOk && !topic.trim()}>
             <IconSparkle size={14} /> {l('Planen', 'Plan', 'Planifier')}
           </button>
         </div>
+        {noAiHint && !aiOk && (
+          <div
+            role="status"
+            style={{
+              marginTop: 10,
+              padding: '10px 12px',
+              borderRadius: 'var(--r-md, 12px)',
+              background: 'var(--surface-2)',
+              border: '1px solid var(--line)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <p className="small" style={{ margin: 0, lineHeight: 1.45 }}>
+              <b>Eigene Lernpfade nutzen KI</b> – für maßgeschneiderte Lektionen zu „{topic.trim() || 'deinem Thema'}“ braucht Merkora eine KI-Verbindung.
+              Die <b>12 Offline-Skills weiter oben</b> kannst du sofort und komplett kostenlos ohne KI starten!
+              Tipp: In der Desktop-App funktioniert auch eine <b>kostenlose lokale PC-KI</b> direkt auf deinem Gerät.
+            </p>
+            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+              <Link to="/settings#ki" className="btn primary sm">
+                <IconKey size={13} /> KI-Verbindung oder lokale PC-KI einrichten
+              </Link>
+              <button type="button" className="btn ghost sm" onClick={() => setNoAiHint(false)}>
+                Schließen
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="sk-composer-rail">
           <div className="sk-composer-tools">
@@ -559,7 +595,7 @@ export default function Skills() {
         <div>
           <div className="sk-starter-title-row">
             <h2>{l('Sofort starten – kostenlos & offline', 'Start now – free & offline', 'Commencer gratuitement hors ligne')}</h2>
-            <span className="sk-free-pill">{l('Ohne API-Key', 'No API key', 'Sans clé API')}</span>
+            <span className="sk-free-pill">{l('100 % offline & kostenlos', '100% offline & free', '100 % hors ligne')}</span>
           </div>
           <p className="muted small" style={{ margin: '2px 0 0' }}>
             {l(
@@ -790,8 +826,8 @@ export default function Skills() {
               <h2>{l('Noch keine eigenen Skills', 'No custom skills yet', 'Aucune compétence encore')}</h2>
               <p className="muted">
                 {l(
-                  'Starte direkt einen kostenlosen Offline-Starter-Skill (ohne API-Key) oder plane mit Pip deinen eigenen Lernpfad aus Skripten & Folien.',
-                  'Start a free offline starter skill right away (no API key needed) or plan a custom path from your slides.',
+                  'Starte direkt einen kostenlosen Offline-Starter-Skill (ohne KI-Verbindung) oder plane mit Pip deinen eigenen Lernpfad aus Skripten & Folien.',
+                  'Start a free offline starter skill right away (no AI needed) or plan a custom path from your slides.',
                   'Démarrez une compétence hors ligne gratuite ou créez votre parcours avec l’IA.',
                 )}
               </p>
@@ -937,8 +973,17 @@ export default function Skills() {
             />
           )}
 
-          {studioSection}
-          {showcaseSection}
+          {aiOk ? (
+            <>
+              {studioSection}
+              {showcaseSection}
+            </>
+          ) : (
+            <>
+              {showcaseSection}
+              {studioSection}
+            </>
+          )}
 
           {/* 3. AI Mini-Skills (20 Min.) */}
           {aiOk && (

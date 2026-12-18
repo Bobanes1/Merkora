@@ -153,14 +153,19 @@ export function buildDailyPlan(data: Data, hwDocs: HomeworkDoc[] = [], budget: D
       return kindPrio[a.kind] - kindPrio[b.kind];
     });
 
-  const reserveForHw = dueHw.length > 0 ? Math.min(10, Math.floor(budget * 0.35)) : 0;
-  const reserveForSkill = skillChecks.length > 0 ? Math.min(7, Math.floor(budget * 0.25)) : 0;
-  const cardBudget = Math.max(5, budget - reserveForHw - reserveForSkill);
+  const isShort = budget <= 15;
+  const reserveForHw = dueHw.length > 0 ? (isShort ? 3 : Math.min(10, Math.floor(budget * 0.35))) : 0;
+  const reserveForSkill = skillChecks.length > 0 ? (isShort ? 3 : Math.min(7, Math.floor(budget * 0.25))) : 0;
+  // On a 15-minute budget, clearly prioritize due flashcards first so daily reviews always fit
+  const cardBudget = isShort
+    ? Math.max(10, budget - reserveForHw - reserveForSkill)
+    : Math.max(5, budget - reserveForHw - reserveForSkill);
   const autopilotBudget: AutopilotBudget = cardBudget >= 45 ? 60 : cardBudget >= 25 ? 30 : 15;
 
   const cardPlan = buildAutopilotPlan(data, autopilotBudget, now);
   if (cardPlan.cards.length > 0) {
-    const cards: SessionItem[] = cardPlan.cards.slice(0, Math.max(4, cardBudget * 2)).map(({ deckId, cardId }) => ({ deckId, cardId }));
+    const maxCards = isShort ? Math.max(12, Math.round(cardBudget * 2.5)) : Math.max(4, cardBudget * 2);
+    const cards: SessionItem[] = cardPlan.cards.slice(0, maxCards).map(({ deckId, cardId }) => ({ deckId, cardId }));
     const est = Math.max(1, Math.min(cardBudget, Math.round(estimateStudyMinutes(cards.length, data.reviews)) || Math.ceil(cards.length * 0.25)));
     usedMin += est;
     steps.push({

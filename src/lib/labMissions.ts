@@ -403,27 +403,39 @@ export function pickDailyMission(domains: LearnerDomain[], daySeed: number): Lab
 }
 
 /** Matches a skill/lesson topic to a hands-on offline Lab Mission, or `null` when unrelated. */
-export function matchLabMissionForTopic(topic: string): LabMissionSpec | null {
+export function matchLabMissionForTopic(topic: string, domain?: string): LabMissionSpec | null {
   const t = topic.trim().toLowerCase();
   if (!t) return null;
-  if (/firewall|https|ssh|port\s*(22|443|80)/.test(t)) return getMissionById('m-net-https-ssh');
-  if (/kabelbruch|switch|router|netzwerk.*fehler|ping/.test(t)) return getMissionById('m-net-cable-fix');
-  if (/subnetz|arp|broadcast|gateway/.test(t)) return getMissionById('m-net-broadcast');
-  if (/wurf|ballistik|mond.*grav|parabel.*wurf/.test(t)) return getMissionById('m-phy-moon-shot');
-  if (/sammellinse|optik|brennweite|linsengleichung|vergrößerung/.test(t)) return getMissionById('m-phy-lens-2x');
-  if (/federpendel|hooke|federkonstante|harmonisch.*schwing/.test(t)) return getMissionById('m-phy-pendulum-1s');
-  if (/knallgas|wasserstoff.*sauerstoff/.test(t)) return getMissionById('m-chem-water');
-  if (/eisenoxid|rosten|reaktionsgleichung.*ausgleich/.test(t)) return getMissionById('m-chem-rust');
-  if (/titration|neutralpunkt|äquivalenzpunkt|säure.*base.*ph/.test(t)) return getMissionById('m-chem-titration');
-  if (/zellorganell|tierzelle|mitochondri|golgi/.test(t)) return getMissionById('m-3d-cell');
-  if (/herz.*kammer|kardiolog|aorta|vorhof/.test(t)) return getMissionById('m-3d-heart');
-  if (/dna|doppelhelix|basenpaar|genetik/.test(t)) return getMissionById('m-3d-dna');
-  if (/halbaddierer|half.*adder|carry.*sum/.test(t)) return getMissionById('m-log-halfadder');
-  if (/xor|entweder.*oder|logikgatter/.test(t)) return getMissionById('m-log-nand');
-  if (/xnor|komparator|äquivalenz.*gatter/.test(t)) return getMissionById('m-log-nor');
-  if (/c-dur|dur-dreiklang|dreiklang/.test(t)) return getMissionById('m-mus-cmaj');
-  if (/moll-dreiklang|a-moll/.test(t)) return getMissionById('m-mus-amin');
-  if (/quinte|intervall.*klavier|akkord.*klavier/.test(t)) return getMissionById('m-mus-fifth');
+  const allow = (...ds: string[]) => !domain || domain === 'general' || ds.includes(domain);
+
+  if (allow('java', 'software')) {
+    if (/\b(firewall|https|ssh|port\s*(22|443|80))\b/.test(t)) return getMissionById('m-net-https-ssh');
+    if (/\b(kabelbruch|netzwerk[- ]?switch|router|netzwerk.*fehler|ping[- ]?(test|befehl|paket))\b/.test(t)) return getMissionById('m-net-cable-fix');
+    if (/\b(subnetz|arp|broadcast|standard[- ]?gateway|netzwerk[- ]?gateway)\b/.test(t)) return getMissionById('m-net-broadcast');
+  }
+  if (allow('math')) {
+    if (/\b(schiefer\s+wurf|waagerechter\s+wurf|wurfparabel|ballistik|mond[- ]?ballistik|mond.*grav|parabel.*wurf)\b/.test(t)) return getMissionById('m-phy-moon-shot');
+    if (/\b(sammellinse|strahlenoptik|brennweite|linsengleichung)\b/.test(t)) return getMissionById('m-phy-lens-2x');
+    if (/\b(federpendel|hooke|federkonstante|harmonische[rn]?\s+schwingung)\b/.test(t)) return getMissionById('m-phy-pendulum-1s');
+    if (/\b(knallgas|wasserstoff.*sauerstoff)\b/.test(t)) return getMissionById('m-chem-water');
+    if (/\b(eisenoxid|reaktionsgleichung.*ausgleich)\b/.test(t)) return getMissionById('m-chem-rust');
+    if (/\b(titration|neutralpunkt|äquivalenzpunkt|säure.*base.*ph)\b/.test(t)) return getMissionById('m-chem-titration');
+  }
+  if (!domain || domain === 'general') {
+    if (/\b(zellorganell\w*|tierzelle|mitochondri\w*|golgi)\b/.test(t)) return getMissionById('m-3d-cell');
+    if (/\b(herz.*kammer|herzanatomie|kardiolog\w*|aorta|vorhof|herz\s+aorta)\b/.test(t)) return getMissionById('m-3d-heart');
+    if (/\b(dna|doppelhelix|basenpaar\w*|genetik)\b/.test(t)) return getMissionById('m-3d-dna');
+  }
+  if (allow('java', 'math')) {
+    if (/\b(halbaddierer|half[- ]?adder|carry.*sum)\b/.test(t)) return getMissionById('m-log-halfadder');
+    if (/\b(xor[- ]?gatter|nand[- ]?gatter|logikgatter)\b/.test(t)) return getMissionById('m-log-nand');
+    if (/\b(xnor[- ]?gatter|komparator[- ]?gatter|äquivalenz[- ]?gatter)\b/.test(t)) return getMissionById('m-log-nor');
+  }
+  if (allow('music')) {
+    if (/\b(c-dur|dur-dreiklang|dreiklang)\b/.test(t)) return getMissionById('m-mus-cmaj');
+    if (/\b(moll-dreiklang|a-moll)\b/.test(t)) return getMissionById('m-mus-amin');
+    if (/\b(quinte|intervall.*klavier|akkord.*klavier)\b/.test(t)) return getMissionById('m-mus-fifth');
+  }
   return null;
 }
 

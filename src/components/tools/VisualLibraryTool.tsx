@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { VISUAL_PRESETS, type VisualPreset } from '../../lib/visualPresets';
 import { BuildFigure } from '../practice/Visuals';
 import { IconSearch } from '../Icons';
+import { SaveCardButton } from '../SaveCardButton';
 
 type Cat = 'all' | 'space' | 'bio' | 'phys' | 'tech' | 'soc';
 
@@ -106,6 +107,16 @@ export function VisualLibraryTool() {
               key={active.id}
               diagram={{ type: 'preset', preset: active.id, title: active.title }}
               caption={active.summary}
+            />
+          </div>
+          <div className="row-gap between" style={{ marginTop: 10, flexWrap: 'wrap' }}>
+            <small className="muted">
+              <b>{active.title}</b> · {active.parts.length} interaktive Bestandteile
+            </small>
+            <SaveCardButton
+              compact
+              front={`${active.title} – Aufbau & Funktion?`}
+              back={`${active.summary}${active.parts.length ? `\n\nBestandteile:\n${active.parts.slice(0, 8).map((p) => `- **${p.label}**: ${p.note}`).join('\n')}` : ''}`}
             />
           </div>
         </div>

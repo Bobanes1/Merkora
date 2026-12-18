@@ -3927,7 +3927,6 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
 
   const M3D = await import('../src/lib/models3d');
   const MIMP = await import('../src/lib/modelImport');
-  const WGL = await import('../src/lib/webgl3d');
   ok(
     M3D.MODELS_3D.length >= 12 &&
       M3D.MODELS_3D.some((m) => m.id === 'brain' && (m.layers?.length ?? 0) >= 5) &&
@@ -3943,9 +3942,8 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     objScene.primitives.length === 2 &&
       xyzScene.primitives.filter((p) => p.kind === 'sphere').length === 3 &&
       xyzScene.primitives.filter((p) => p.kind === 'bond').length === 2 &&
-      pdbScene.primitives.filter((p) => p.kind === 'sphere').length === 2 &&
-      WGL.applyExplode([1, 0, 0], [0, 2, 0], 0.5)[1] === 1,
-    '3D-Studio Pro: .obj/.xyz/.pdb-Import & Explosionsansicht funktionieren sauber',
+      pdbScene.primitives.filter((p) => p.kind === 'sphere').length === 2,
+    '3D-Studio Pro: .obj/.xyz/.pdb-Import funktioniert sauber',
   );
   const PR = await import('../src/lib/practice');
   const mLab = PR.parseLab({ type: 'model3d', modelId: 'brain', focusPart: 'limbic', ask: 'Finde den Hippocampus' });
@@ -7681,13 +7679,28 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
   const legLayout = HL.resolveHomeLayout({ cockpitHidden: true, homeOrder: ['todos', 'pomodoro'] });
   const pHideTodos = HL.buildHomeWidgetPatch({ cockpitHidden: true }, 'todos', false);
   const pShowCockpit = HL.buildHomeWidgetPatch(pHideTodos, 'cockpit', true);
+  const todosIdx = HL.DEFAULT_HOME_ORDER.indexOf('todos');
+  const prevWidget = HL.DEFAULT_HOME_ORDER[todosIdx - 1];
   const movedUp = HL.moveHomeWidget([...HL.DEFAULT_HOME_ORDER], 'todos', -1);
   const clamped = HL.moveHomeWidget([...HL.DEFAULT_HOME_ORDER], 'weekReview', -1);
   const reordered = HL.reorderHomeWidget([...HL.DEFAULT_HOME_ORDER], 'todos', 1);
   const reorderedClamp = HL.reorderHomeWidget([...HL.DEFAULT_HOME_ORDER], 'weekReview', 99);
+  const presetDefault = HL.HOME_PRESETS.find((p) => p.id === 'default');
+  const presetAll = HL.HOME_PRESETS.find((p) => p.id === 'all');
   ok(
     defLayout.order.join(',') === HL.DEFAULT_HOME_ORDER.join(',') &&
-      defLayout.hidden.size === 0 &&
+      defLayout.hidden.size === HL.DEFAULT_HOME_HIDDEN.length &&
+      HL.DEFAULT_HOME_HIDDEN.every((id) => defLayout.hidden.has(id)) &&
+      !defLayout.hidden.has('dailyPlan') &&
+      !defLayout.hidden.has('dueDecks') &&
+      !defLayout.hidden.has('tiles') &&
+      defLayout.hidden.has('aquarium') &&
+      !!presetDefault &&
+      presetDefault.hidden.join(',') === HL.DEFAULT_HOME_HIDDEN.join(',') &&
+      !!presetAll &&
+      !presetAll.hidden.includes('cockpit') &&
+      !presetAll.hidden.includes('dueDecks') &&
+      presetAll.hidden.includes('aquarium') &&
       legLayout.hidden.has('cockpit') &&
       legLayout.order[0] === 'todos' &&
       legLayout.order.length === HL.DEFAULT_HOME_ORDER.length &&
@@ -7695,17 +7708,22 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
       pHideTodos.homeHidden?.includes('todos') === true &&
       pShowCockpit.cockpitHidden === false &&
       pShowCockpit.homeHidden?.includes('cockpit') === false &&
-      movedUp[4] === 'todos' &&
-      movedUp[5] === 'pomodoro' &&
+      todosIdx > 0 &&
+      movedUp[todosIdx - 1] === 'todos' &&
+      movedUp[todosIdx] === prevWidget &&
       clamped[0] === 'weekReview' &&
       reordered.length === HL.DEFAULT_HOME_ORDER.length &&
       reordered[1] === 'todos' &&
       reorderedClamp[HL.DEFAULT_HOME_ORDER.length - 1] === 'weekReview' &&
       HL.DEFAULT_HOME_ORDER.includes('sounds') &&
+      HL.DEFAULT_HOME_ORDER.includes('dueDecks') &&
+      HL.DEFAULT_HOME_ORDER.includes('aquarium') &&
       HL.homeWidgetCopy('sounds', 'de').label.length > 0 &&
       HL.homeWidgetCopy('sounds', 'en').label.length > 0 &&
-      HL.homeWidgetCopy('sounds', 'fr').label.length > 0,
-    'homeLayout: resolveHomeLayout (inkl. cockpitHidden & sounds), buildHomeWidgetPatch, moveHomeWidget & reorderHomeWidget korrekt',
+      HL.homeWidgetCopy('sounds', 'fr').label.length > 0 &&
+      HL.homeWidgetCopy('dueDecks', 'de').label.length > 0 &&
+      HL.homeWidgetCopy('aquarium', 'en').label.length > 0,
+    'homeLayout: resolveHomeLayout (ruhiger Default, cockpitHidden, dueDecks, aquarium & Preset all), buildHomeWidgetPatch, moveHomeWidget & reorderHomeWidget korrekt',
   );
 
   // ---------- lessonTimeline: Brilliant-style hook + interleaved afterBite + legacy compatibility ----------
@@ -9246,6 +9264,714 @@ console.log('Kalender (.ics Import & Serien), Quick-Capture 2.0 & Notizbuch 2.0'
       toggledBack.includes('- [ ] Punkt B'),
     'Notizbuch 2.0 löst [[Skript.pdf#p12]] auf Seite 12 auf und schaltet Checklisten-Items um',
   );
+
+  // Cross-domain Visual Preset & Lab Matcher Regression Suite (no REST-API on Java Modulo, no DNS->DNA, no switch-case->network)
+  const VP2 = await import('../src/lib/visualPresets');
+  const PR2 = await import('../src/lib/practice');
+  const LM2 = await import('../src/lib/labMissions');
+  const M3D2 = await import('../src/lib/models3d');
+  const PHY2 = await import('../src/lib/physicsSim');
+  const TML2 = await import('../src/lib/timelines');
+  ok(
+    VP2.matchVisualPresetForTopic('java', 'Modulo: der Rest, der übrig bleibt') === null &&
+      VP2.matchVisualPresetForTopic('java', 'Vorzeichen bei int und Ganzzahldivision') === null &&
+      VP2.matchVisualPresetForTopic('java', 'Java lernen: Variablen, Schleifen und positive Positionen') === null &&
+      VP2.matchVisualPresetForTopic('java', 'String.join und boolean wahr oder falsch') === null &&
+      VP2.matchVisualPresetForTopic('java', 'Taschenrechner programmieren und Pflicht-Aufgaben') === null &&
+      VP2.matchVisualPresetForTopic('java', 'DNS-Auflösung im Netzwerk')?.id !== 'dna' &&
+      VP2.matchVisualPresetForTopic('java', 'Client-Server & REST-API mit GET und POST')?.id === 'rest_api' &&
+      VP2.matchVisualPresetForTopic('java', 'HTTP-Anfragen, Statuscode und JSON-Antworten')?.id === 'rest_api' &&
+      VP2.presetPromptHint('java', 'Modulo: der Rest, der übrig bleibt').includes('KEIN passendes') &&
+      !VP2.presetPromptHint('java', 'Modulo: der Rest, der übrig bleibt').includes('rest_api') &&
+      VP2.presetPromptHint('java', 'REST-API & HTTP-Methoden').includes('rest_api'),
+    'Visual-Preset-Matcher & Prompt-Hint blockieren Fehlzuordnungen (Modulo/Rest, Vorzeichen, lernen, DNS) und finden echte Treffer',
+  );
+
+  const moduloWithBogusPreset = PR2.parsePractice(
+    {
+      kind: 'java',
+      topic: 'Modulo und Ganzzahldivision',
+      figures: [{ diagram: { type: 'preset', preset: 'rest_api', title: 'Client-Server & REST-API' }, caption: 'HTTP' }],
+      bites: [{ title: 'Modulo: der Rest, der übrig bleibt', text: '% ist der Rest der Ganzzahldivision.', figure: 0 }],
+      problems: [{ type: 'calc', problem: '17 % 5', answer: { type: 'number', value: '2' }, hints: ['Rest'] }],
+    },
+    'set-modulo-clean',
+    1,
+  );
+  const legacyModuloSet = {
+    kind: 'java' as const,
+    topic: 'Modulo und Ganzzahldivision',
+    intro: 'Ganzzahldivision und Modulo in Java.',
+    bites: [{ title: 'Modulo: der Rest, der übrig bleibt', text: '% ist der Rest der Ganzzahldivision.', figure: 0 }],
+    figures: [{ diagram: { type: 'preset' as const, preset: 'rest_api', title: 'Client-Server & REST-API' }, caption: 'HTTP-Methoden' }],
+  };
+  const realRestSet = {
+    kind: 'java' as const,
+    topic: 'Client-Server & REST-API',
+    intro: 'HTTP-Anfragen mit GET und POST.',
+    bites: [{ title: 'REST-API Grundprinzip', text: 'Client sendet HTTP-Request und erhält JSON.', figure: 0 }],
+    figures: [{ diagram: { type: 'preset' as const, preset: 'rest_api', title: 'Client-Server & REST-API' }, caption: 'HTTP-Methoden' }],
+  };
+  ok(
+    !!moduloWithBogusPreset &&
+      (moduloWithBogusPreset.figures?.length ?? 0) === 0 &&
+      moduloWithBogusPreset.bites?.[0]?.figure === undefined &&
+      !PR2.isFigurePlausibleForSet(legacyModuloSet.figures[0], legacyModuloSet) &&
+      PR2.isFigurePlausibleForSet(realRestSet.figures[0], realRestSet),
+    'parsePractice & Plausibilitäts-Guard filtern fachfremde Presets (neu & gespeichert) und behalten echte Presets',
+  );
+
+  ok(
+    LM2.matchLabMissionForTopic('Verzweigungen: if-else und switch-case', 'java') === null &&
+      LM2.matchLabMissionForTopic('Daten-Mapping, Looping und Software-Entwurf', 'java') === null &&
+      LM2.matchLabMissionForTopic('Bitweise Operatoren: AND, OR, XOR', 'java') === null &&
+      M3D2.matchModel3DForTopic('DNS und IP-Adressen im Netzwerk', 'java') === null &&
+      M3D2.matchModel3DForTopic('Zellen und Formeln in Excel', 'software') === null &&
+      PHY2.matchPhysicsLabForTopic('UI-Optik und Farbharmonie', 'software') === null &&
+      TML2.matchTimelineLabForTopic('Barock in der Musikgeschichte', 'music') === null &&
+      TML2.matchTimelineLabForTopic('Evolutionäre Algorithmen in Java', 'java') === null,
+    'Alle 6 Labor-/Missions-Matcher sind wortgrenzen- und domain-gesichert gegen fachfremde Fehlzuordnungen',
+  );
+
+  // Anti-Name-Dropping Regression: Math.abs barely mentioned ("Math.abs(n) % 10 tut es immer") & Integer.MIN_VALUE in hints
+  const TC2 = await import('../src/lib/taskCheck');
+  const codeTaskWithMathAbs = {
+    type: 'code' as const,
+    title: 'Letzte Ziffer, auch im Minus',
+    task: 'Schreibe lastDigit(int n), das die letzte Ziffer 0..9 liefert.',
+    starter: 'class Solution {\n  static int lastDigit(int n) {\n    return 0;\n  }\n}',
+    solution: 'class Solution {\n  static int lastDigit(int n) {\n    return Math.abs(n) % 10;\n  }\n}',
+    tests: [{ call: 'Solution.lastDigit(-37)', expected: '7' }],
+    hints: ['Math.abs(n) macht aus -37 eine 37.', 'Math.abs(Integer.MIN_VALUE) bleibt negativ.'],
+  };
+  const setBarelyMentioned = {
+    id: 'set-bare-abs',
+    createdAt: 1,
+    kind: 'java' as const,
+    topic: 'Modulo',
+    intro: 'Modulo gibt den Rest.',
+    bites: [
+      {
+        title: 'Modulo: der Rest, der übrig bleibt',
+        text: '% ist der Rest der Ganzzahldivision. Und n % 10 liefert nur für n >= 0 die letzte Ziffer; Math.abs(n) % 10 tut es immer.',
+      },
+    ],
+    labs: [],
+    tasks: [codeTaskWithMathAbs],
+    progress: [{ tries: 0, hints: 0 }],
+  };
+  const setProperlyExplained = {
+    ...setBarelyMentioned,
+    bites: [
+      {
+        title: 'Modulo & Betrag',
+        text: '% ist der Rest der Ganzzahldivision. Math.abs(x) liefert den Betrag und entfernt das Minuszeichen (z. B. Math.abs(-37) == 37).',
+      },
+    ],
+    tasks: [
+      {
+        ...codeTaskWithMathAbs,
+        hints: ['Math.abs(n) liefert den Betrag, danach ergibt % 10 die letzte Ziffer.'],
+      },
+    ],
+  };
+  const noteBare = TC2.unexplainedTaskTerms(
+    { ...codeTaskWithMathAbs, hints: ['Nutze Math.abs(n) für negative Zahlen.'] },
+    setBarelyMentioned,
+  );
+  const noteHintMissing = TC2.unexplainedTaskTerms(codeTaskWithMathAbs, setBarelyMentioned);
+  const noteExplained = TC2.unexplainedTaskTerms(setProperlyExplained.tasks[0], setProperlyExplained);
+  ok(
+    !!noteBare &&
+      noteBare.includes('Math.abs') &&
+      noteBare.includes('NICHT erklärt') &&
+      !!noteHintMissing &&
+      noteHintMissing.includes('Integer.MIN_VALUE') &&
+      noteExplained === null &&
+      TC2.verifyPrompt(setBarelyMentioned).system.includes('Name-Dropping'),
+    'taskCheck erkennt beiläufiges Name-Dropping (Math.abs) sowie unerklärte Hinweise (Integer.MIN_VALUE) und akzeptiert echte Erklärungen',
+  );
+
+  // Prompt-Hygiene & Konsistenz-Guards (schlank, 6 Sektionen, keine Widersprüche, kein fachfremder Ballast)
+  const SK_HYG = await import('../src/lib/skills');
+  const javaSkillHyg = {
+    id: 'sk-hyg-java',
+    title: 'Java Programmieren',
+    topic: 'Java Grundlagen',
+    domain: 'java' as const,
+    levels: ['1. Einstieg', '2. Basis', '3. Fortgeschritten'],
+    targetLevel: 2,
+    level: 'Einstieg',
+    status: 'active' as const,
+    plan: { questions: [] },
+    dailyGoal: 6,
+    createdAt: 1,
+    updatedAt: 1,
+    stages: [{ id: 'st1', name: 'Grundlagen', goal: 'Verstehen', lessons: [{ id: 'l1', title: 'Modulo', goal: 'Modulo nutzen' }] }],
+  };
+  const javaSys = SK_HYG.lessonPrompt(javaSkillHyg, javaSkillHyg.stages[0], javaSkillHyg.stages[0].lessons[0]).system;
+  const javaCompact = SK_HYG.lessonPrompt(javaSkillHyg, javaSkillHyg.stages[0], javaSkillHyg.stages[0].lessons[0], undefined, { compact: true }).system;
+  ok(
+    javaSys.length <= 12500 &&
+      javaCompact.length < javaSys.length &&
+      !javaCompact.includes('"illustration"') &&
+      javaSys.includes('## 1.') &&
+      javaSys.includes('## 5. Harte Qualitätsregeln') &&
+      javaSys.includes('## 6. JSON-Ausgabe') &&
+      !javaSys.includes('Optionales Pflicht') &&
+      !javaSys.includes('"intro": 3–6') &&
+      !javaSys.includes('flugzeug') &&
+      !javaSys.includes('vulkan') &&
+      !javaSys.includes('CREATE TABLE') &&
+      !javaSys.includes('def f(a)') &&
+      javaSys.includes('NUR ERKLÄRTES ABFRAGEN') &&
+      javaSys.includes('NAME-DROPPING'),
+    'lessonPrompt (java) ist strukturiert (6 Sektionen), <= 12.500 Zeichen, widerspruchsfrei und frei von fachfremdem Ballast',
+  );
+
+  // --- Audit P0/P1 Regression Suite (BUG-01, BUG-07, BUG-10, BUG-11, SEC-01, SEC-03, SEC-08, ARCH-05) ---
+  console.log('Audit-Regressionstests (P0/P1)');
+  const ST_REG = await import('../src/lib/store');
+
+  // BUG-01 & ARCH-05: normalize() roundtrip preserves all 6 collections
+  const normInput = {
+    version: 2,
+    workspaces: [{ id: 'w-norm', name: 'Uni', slug: 'uni' }],
+    courses: [{ id: 'c-norm', workspaceId: 'w-norm', name: 'Physik', slug: 'physik' }],
+    decks: [{ id: 'd-norm', courseId: 'c-norm', name: 'Mechanik', slug: 'mechanik', createdAt: 1, cards: [], source: '', chat: [] }],
+    reviews: [],
+    timetable: [{ id: 'tt-1', title: 'Vorlesung', day: 1, start: '09:00', end: '10:30', updatedAt: 10 }],
+    studyBlocks: [{ id: 'sb-1', title: 'Wiederholen', date: '2026-04-01', startMin: 540, durationMin: 45, updatedAt: 10 }],
+    timelines: [{ id: 'tl-1', title: 'Epochen', events: [], createdAt: 1, updatedAt: 10 }],
+    pdfAnnotations: [{ id: 'pa-1', fileId: 'f-1', pages: {}, updatedAt: 10 }],
+    courseNotes: [{ id: 'cn-1', courseId: 'c-norm', title: 'Skript', mode: 'markdown', body: 'Inhalt', cues: '', summary: '', createdAt: 1, updatedAt: 10 }],
+    scratchNotes: [{ id: 'sn-1', title: 'Entwurf', text: 'Notiz', updatedAt: 10 }],
+  };
+  const normalized = ST_REG.normalize(normInput);
+  ok(
+    normalized !== null &&
+      normalized.timetable?.length === 1 &&
+      normalized.timetable[0].id === 'tt-1' &&
+      normalized.studyBlocks?.length === 1 &&
+      normalized.studyBlocks[0].id === 'sb-1' &&
+      normalized.timelines?.length === 1 &&
+      normalized.timelines[0].id === 'tl-1' &&
+      normalized.pdfAnnotations?.length === 1 &&
+      normalized.pdfAnnotations[0].id === 'pa-1' &&
+      normalized.courseNotes?.length === 1 &&
+      normalized.courseNotes[0].id === 'cn-1' &&
+      normalized.scratchNotes?.length === 1 &&
+      normalized.scratchNotes[0].id === 'sn-1' &&
+      ST_REG.normalize(null) === null &&
+      ST_REG.normalize({ bad: true }) === null,
+    'BUG-01/ARCH-05: normalize() bewahrt alle 6 Sammlungen (timetable, studyBlocks, timelines, pdfAnnotations, courseNotes, scratchNotes) und lehnt ungültige Payloads ab',
+  );
+
+  // BUG-07: DST boundary test for streak() and perDay()
+  const STATS_REG = await import('../src/lib/stats');
+  const UTIL_REG = await import('../src/lib/util');
+  const mkReviewsOnDays = (year: number, monthIdx: number, days: number[]) =>
+    days.map((dom, idx) => ({
+      deckId: 'd-dst',
+      cardId: `c-${idx}`,
+      at: new Date(year, monthIdx, dom, 0, 30, 0, 0).getTime(),
+      rating: 3 as const,
+    }));
+  const springReviews = mkReviewsOnDays(2026, 2, [27, 28, 29, 30, 31]); // spans EU spring-forward (2026-03-29)
+  const springNow = new Date(2026, 2, 31, 12, 0, 0, 0).getTime();
+  const springSeries = STATS_REG.perDay(springReviews, 5, springNow);
+  const fallReviews = mkReviewsOnDays(2026, 9, [23, 24, 25, 26, 27]); // spans EU fall-back (2026-10-25)
+  const fallNow = new Date(2026, 9, 27, 12, 0, 0, 0).getTime();
+  const fallSeries = STATS_REG.perDay(fallReviews, 5, fallNow);
+  ok(
+    STATS_REG.streak(springReviews, springNow) === 5 &&
+      STATS_REG.streak(fallReviews, fallNow) === 5 &&
+      springSeries.length === 5 &&
+      new Set(springSeries.map((x) => UTIL_REG.dayKey(x.day))).size === 5 &&
+      springSeries.every((x) => x.count === 1) &&
+      fallSeries.length === 5 &&
+      new Set(fallSeries.map((x) => UTIL_REG.dayKey(x.day))).size === 5 &&
+      fallSeries.every((x) => x.count === 1),
+    'BUG-07: streak() & perDay() zählen über Sommer-/Winterzeit-Grenzen (DST) exakt ohne Doppelt- oder Sprungtage',
+  );
+
+  // BUG-10: deleteFolder records tombstones & resetProgress bumps deck and card updatedAt
+  const wsB10 = ST_REG.addWorkspace('BUG10-WS');
+  const crsB10 = ST_REG.addCourse(wsB10.id, 'BUG10-Kurs');
+  const fldB10 = ST_REG.addFolder(crsB10.id, 'BUG10-Ordner');
+  const dkB10 = ST_REG.addDeck(crsB10.id, 'BUG10-Deck', { folderId: fldB10.id });
+  ST_REG.addCards(dkB10.id, [{ front: 'F1', back: 'A1' }]);
+  ST_REG.update((d) => ({
+    ...d,
+    decks: d.decks.map((x) =>
+      x.id === dkB10.id
+        ? { ...x, updatedAt: 1000, cards: x.cards.map((c) => ({ ...c, updatedAt: 1000, srs: { ...c.srs, reps: 4 } })) }
+        : x,
+    ),
+  }));
+  ST_REG.deleteFolder(crsB10.id, fldB10.id);
+  const afterDelFolder = ST_REG.getState().data;
+  const dkAfterDelFolder = afterDelFolder.decks.find((x) => x.id === dkB10.id);
+  const folderTombstoneOk =
+    typeof afterDelFolder.deleted?.[fldB10.id] === 'number' &&
+    afterDelFolder.deleted[fldB10.id] > 0 &&
+    dkAfterDelFolder?.folderId === undefined &&
+    (dkAfterDelFolder?.updatedAt ?? 0) > 1000;
+  ST_REG.update((d) => ({
+    ...d,
+    decks: d.decks.map((x) =>
+      x.id === dkB10.id
+        ? { ...x, updatedAt: 1000, cards: x.cards.map((c) => ({ ...c, updatedAt: 1000 })) }
+        : x,
+    ),
+  }));
+  ST_REG.resetProgress(dkB10.id);
+  const dkAfterReset = ST_REG.getState().data.decks.find((x) => x.id === dkB10.id);
+  ok(
+    folderTombstoneOk &&
+      !!dkAfterReset &&
+      (dkAfterReset.updatedAt ?? 0) > 1000 &&
+      dkAfterReset.cards.length === 1 &&
+      (dkAfterReset.cards[0].updatedAt ?? 0) > 1000 &&
+      dkAfterReset.cards[0].srs.reps === 0,
+    'BUG-10: deleteFolder() speichert Tombstone & resetProgress() aktualisiert updatedAt von Deck und Karten',
+  );
+
+  // BUG-11: anki-core.ts truncated 0x80 varint terminates cleanly without hanging
+  const { zipSync } = await import('fflate');
+  const { default: initSqlJs } = await import('sql.js');
+  const { parseApkg } = await import('../src/lib/anki-core');
+  const SQL_REG = await initSqlJs();
+  const dbB11 = new SQL_REG.Database();
+  dbB11.run(`
+    CREATE TABLE col (id integer primary key, crt integer, mod integer, scm integer, ver integer, dty integer, usn integer, ls integer, conf text, models text, decks text, dconf text, tags text);
+    CREATE TABLE notes (id integer primary key, guid text, mid integer, mod integer, usn integer, tags text, flds text, sfld text, csum integer, flags integer, data text);
+    CREATE TABLE cards (id integer primary key, nid integer, did integer, ord integer, mod integer, usn integer, type integer, queue integer, due integer, ivl integer, factor integer, reps integer, lapses integer, left integer, odue integer, odid integer, flags integer, data text);
+  `);
+  const b11Models = { '1': { type: 0, flds: [{ name: 'Front', ord: 0 }, { name: 'Back', ord: 1 }], tmpls: [{ ord: 0, qfmt: '{{Front}}', afmt: '{{Back}}' }] } };
+  const b11Decks = { '1': { name: 'VarintTest' } };
+  dbB11.run('INSERT INTO col VALUES (1,0,0,0,11,0,0,0,?,?,?,?,?)', ['{}', JSON.stringify(b11Models), JSON.stringify(b11Decks), '{}', '{}']);
+  dbB11.run('INSERT INTO notes VALUES (1,"g1",1,0,0,"","Frage\x1fAntwort","Frage",0,0,"")');
+  dbB11.run('INSERT INTO cards VALUES (1,1,1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,"")');
+  const b11Bytes = dbB11.export();
+  dbB11.close();
+  const b11Zip = zipSync({
+    'collection.anki2': b11Bytes,
+    media: new Uint8Array([0x0a, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]),
+  });
+  const b11Parsed = await parseApkg(b11Zip, SQL_REG, { sanitize: (h) => h, uid: () => 'm-b11' });
+  ok(
+    b11Parsed.decks.length === 1 && b11Parsed.decks[0].cards.length === 1 && b11Parsed.decks[0].cards[0].front === 'Frage',
+    'BUG-11: anki-core.ts terminiert bei abgeschnittenem 0x80-Varint-Payload sauber ohne Endlosschleife',
+  );
+
+  // SEC-01: sanitizeSvg() blocks recombination bypass, foreignObject, javascript: hrefs, unclosed tags & materializeSkillBundle() sanitizes illustration SVGs
+  const DG_SEC = await import('../src/lib/diagram');
+  const SB_SEC = await import('../src/lib/shareBundles');
+  const svgRecomb = DG_SEC.sanitizeSvg('<svg><circle cx="10" cy="10" r="5"/><rect x="0" y="0" width="5" height="5"/><<x>img src=x onerror=alert(1)><scr<x>ipt>alert(2)</scr<x>ipt></svg>');
+  const svgForeign = DG_SEC.sanitizeSvg('<svg><circle cx="10" cy="10" r="5"/><rect x="0" y="0" width="5" height="5"/><foreignObject><body onload="alert(1)">bad</body></foreignObject></svg>');
+  const svgJsHref = DG_SEC.sanitizeSvg('<svg><circle cx="10" cy="10" r="5"/><rect x="0" y="0" width="5" height="5" onclick="alert(1)"/><a href="javascript:alert(1)"><text x="1" y="1">hi</text></a></svg>');
+  const svgUnclosed = DG_SEC.sanitizeSvg('<svg><circle cx="10" cy="10" r="5"/><rect x="0" y="0" width="5" height="5"/><img src=x onerror=alert(1)');
+  const skillBundleClean = SB_SEC.materializeSkillBundle({
+    format: 'merkora-skill',
+    version: 1,
+    exportedAt: 1,
+    skill: {
+      id: 'orig-sec',
+      title: 'SecTest',
+      topic: 'SVG',
+      domain: 'general',
+      levels: ['1'],
+      targetLevel: 0,
+      level: '1',
+      status: 'active',
+      plan: {},
+      dailyGoal: 5,
+      createdAt: 1,
+      updatedAt: 1,
+      stages: [
+        {
+          id: 'st-sec',
+          name: 'S1',
+          goal: 'G1',
+          lessons: [
+            {
+              id: 'l-sec',
+              title: 'L1',
+              goal: 'G',
+              set: {
+                id: 'ps-sec',
+                createdAt: 1,
+                kind: 'general',
+                topic: 'SVG',
+                intro: '',
+                labs: [],
+                tasks: [],
+                progress: [],
+                figures: [
+                  {
+                    caption: 'Mixed',
+                    diagram: {
+                      type: 'illustration',
+                      width: 400,
+                      height: 220,
+                      svg: '<svg><circle cx="20" cy="20" r="10"/><rect x="40" y="10" width="20" height="20"/><<x>img src=x onerror=alert(1)><script>evil()</script></svg>',
+                    },
+                  },
+                  {
+                    caption: 'PureEvil',
+                    diagram: {
+                      type: 'illustration',
+                      width: 400,
+                      height: 220,
+                      svg: '<svg><script>evil()</script><foreignObject><div>xss</div></foreignObject></svg>',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const matFigs = skillBundleClean.stages[0].lessons[0].set?.figures ?? [];
+  const matSvg = matFigs[0]?.diagram?.type === 'illustration' ? matFigs[0].diagram.svg : '';
+  ok(
+    !!svgRecomb &&
+      !/<img|onerror|<script|alert\(/i.test(svgRecomb.svg) &&
+      !!svgForeign &&
+      !/foreignobject|<body|onload/i.test(svgForeign.svg) &&
+      !!svgJsHref &&
+      !/javascript:|onclick|<a\b|href=/i.test(svgJsHref.svg) &&
+      !!svgUnclosed &&
+      !/<img|onerror/i.test(svgUnclosed.svg) &&
+      matFigs.length === 1 &&
+      matSvg.includes('<circle') &&
+      !/<img|onerror|<script|evil\(/i.test(matSvg),
+    'SEC-01: sanitizeSvg() blockt Rekombinations-Bypass, foreignObject, javascript:-Links & ungeschlossene Tags; materializeSkillBundle() bereinigt SVG-Illustrationen',
+  );
+
+  // SEC-03: quickLinks.ts rejects UNC paths and dangerous URI schemes while allowing safe schemes
+  const QL_SEC = await import('../src/lib/quickLinks');
+  ok(
+    QL_SEC.normalizeQuickLinkAppTarget('\\\\server\\share\\app.exe') === null &&
+      QL_SEC.normalizeQuickLinkAppTarget('//host/share/tool') === null &&
+      QL_SEC.normalizeQuickLinkAppTarget('javascript:alert(1)') === null &&
+      QL_SEC.normalizeQuickLinkAppTarget('cmd:/c calc') === null &&
+      QL_SEC.normalizeQuickLinkAppTarget('powershell:whoami') === null &&
+      QL_SEC.normalizeQuickLinkAppTarget('file:///etc/passwd') === null &&
+      QL_SEC.normalizeQuickLinkUrl('javascript:alert(1)') === null &&
+      QL_SEC.normalizeQuickLinkAppTarget('obsidian://open?vault=Uni') === 'obsidian://open?vault=Uni' &&
+      QL_SEC.normalizeQuickLinkAppTarget('vscode://file/c:/repo') === 'vscode://file/c:/repo' &&
+      QL_SEC.normalizeQuickLinkAppTarget('C:\\Tools\\App.exe') === 'C:\\Tools\\App.exe',
+    'SEC-03: quickLinks.ts blockt UNC-Pfade & gefährliche URI-Schemes (javascript:/cmd:/powershell:) und erlaubt sichere Schemes (obsidian:/vscode:)',
+  );
+
+  // SEC-08: buildSyncDoc() & stripExportSecrets() strip trading.finnhubKey; mergeData() preserves local & ignores remote key
+  const SYNC_SEC = await import('../src/lib/sync');
+  const TE_SEC = await import('../src/lib/tradingEngine');
+  const baseDataS8 = ST_REG.normalize(normInput)!;
+  const localS8 = {
+    ...baseDataS8,
+    trading: { ...TE_SEC.normalizeTradingState({}), finnhubKey: 'LOCAL_KEY_SECRET', updatedAt: 100 },
+  };
+  const remoteS8 = {
+    ...baseDataS8,
+    trading: { ...TE_SEC.normalizeTradingState({}), finnhubKey: 'REMOTE_KEY_ATTACKER', updatedAt: 500 },
+  };
+  const localNoKeyS8 = {
+    ...baseDataS8,
+    trading: { ...TE_SEC.normalizeTradingState({}), updatedAt: 100 },
+  };
+  const strippedS8 = ST_REG.stripExportSecrets(localS8);
+  const syncDocS8 = SYNC_SEC.buildSyncDoc(localS8);
+  const mergedWithLocalKey = SYNC_SEC.mergeData(localS8, remoteS8);
+  const mergedWithoutLocalKey = SYNC_SEC.mergeData(localNoKeyS8, remoteS8);
+  ok(
+    strippedS8.trading?.finnhubKey === undefined &&
+      localS8.trading.finnhubKey === 'LOCAL_KEY_SECRET' &&
+      syncDocS8.data.trading?.finnhubKey === undefined &&
+      mergedWithLocalKey.trading?.finnhubKey === 'LOCAL_KEY_SECRET' &&
+      mergedWithoutLocalKey.trading?.finnhubKey === undefined,
+    'SEC-08: stripExportSecrets() & buildSyncDoc() entfernen trading.finnhubKey; mergeData() bewahrt lokalen Key und ignoriert Remote-Key',
+  );
+
+  // --- UX/Produkt-Regressionstests (FEAT-01, FEAT-02, FEAT-03, FUN-07, CLEAN-01, CLEAN-08, FEAT-09) ---
+  console.log('UX/Produkt-Regressionstests (FEAT-01/02/03/09, FUN-07, CLEAN-01/08)');
+  {
+    const SRS_UX = await import('../src/lib/srs');
+    const DT_UX = await import('../src/lib/deckTools');
+    const NC_UX = await import('../src/lib/newCards');
+    const FP_UX = await import('../src/lib/focusProfiles');
+    const HL_UX = await import('../src/lib/homeLayout');
+    const SH_UX = await import('../src/lib/share');
+
+    // FEAT-01: spreadOverdueCards, shiftDueByDays, vacationUntil (+ pure shiftSrsDue / spreadDueTimestamps)
+    const nowF1 = Date.now();
+    const pureShift = SRS_UX.shiftSrsDue({ ease: 2.5, interval: 5, reps: 2, lapses: 0, due: nowF1, last: nowF1 - 5 * DAY }, 4);
+    const pureFreshUnshifted = SRS_UX.shiftSrsDue(SRS_UX.newSrs(nowF1), 4);
+    const spreadTs = SRS_UX.spreadDueTimestamps(12, 4, nowF1);
+    const spreadDays = new Set(spreadTs.map((t) => UTIL_REG.dayKey(t)));
+    // Isolate store decks to test spreadOverdueCards & shiftDueByDays deterministically
+    const wsF1 = ST_REG.addWorkspace('FEAT01-WS');
+    const crsF1 = ST_REG.addCourse(wsF1.id, 'FEAT01-Kurs');
+    const dkF1 = ST_REG.addDeck(crsF1.id, 'FEAT01-Deck');
+    const overdueDrafts = Array.from({ length: 12 }, (_, i) => ({ front: `F${i}`, back: `A${i}` }));
+    ST_REG.addCards(dkF1.id, [...overdueDrafts, { front: 'Susp', back: 'S' }, { front: 'Fresh', back: 'N' }]);
+    ST_REG.update((d) => ({
+      ...d,
+      decks: d.decks.map((dk) =>
+        dk.id !== dkF1.id
+          ? { ...dk, archived: true }
+          : {
+              ...dk,
+              archived: false,
+              cards: dk.cards.map((c, idx) => {
+                if (idx < 12) {
+                  return {
+                    ...c,
+                    srs: { ease: 2.5, interval: idx + 1, reps: 2, lapses: 0, due: nowF1 - (12 - idx) * DAY, last: nowF1 - 20 * DAY },
+                  };
+                }
+                if (idx === 12) {
+                  return {
+                    ...c,
+                    suspended: true,
+                    srs: { ease: 2.5, interval: 5, reps: 2, lapses: 0, due: nowF1 - 3 * DAY, last: nowF1 - 10 * DAY },
+                  };
+                }
+                return { ...c, srs: SRS_UX.newSrs(nowF1 - DAY) };
+              }),
+            },
+      ),
+    }));
+    const spreadCount = ST_REG.spreadOverdueCards(4);
+    const dkAfterSpread = ST_REG.getState().data.decks.find((x) => x.id === dkF1.id)!;
+    const activeLearnedSpread = dkAfterSpread.cards.slice(0, 12);
+    const dueTodayAfterSpread = activeLearnedSpread.filter((c) => c.srs.due <= Date.now() + 5_000).length;
+    const distinctBucketsSpread = new Set(activeLearnedSpread.map((c) => UTIL_REG.dayKey(c.srs.due)));
+    const suspBeforeShift = dkAfterSpread.cards[12].srs.due;
+    const freshBeforeShift = dkAfterSpread.cards[13].srs.due;
+    const firstDueBeforeShift = dkAfterSpread.cards[0].srs.due;
+    const shiftedCount = ST_REG.shiftDueByDays(5);
+    const dkAfterShift = ST_REG.getState().data.decks.find((x) => x.id === dkF1.id)!;
+    // Vacation protection: bridges gap without consuming streakFreezes
+    const vacNow = new Date(2026, 6, 15, 14, 0, 0, 0).getTime();
+    const d0 = UTIL_REG.dayKey(vacNow);
+    const d1 = UTIL_REG.dayKey(vacNow - DAY);
+    const d2 = UTIL_REG.dayKey(vacNow - 2 * DAY);
+    const d3 = UTIL_REG.dayKey(vacNow - 3 * DAY);
+    ST_REG.update((d) => ({
+      ...d,
+      reviews: [],
+      skills: [],
+      settings: { ...d.settings, vacationUntil: d0 },
+      game: { ...d.game, xpByDay: { [d3]: 25 }, minutesByDay: {}, frozenDays: [], streakFreezes: 1 },
+    }));
+    const vacRes = ST_REG.applyStreakProtection(vacNow);
+    const afterVac = ST_REG.getState().data;
+    ST_REG.setSettings({ vacationUntil: undefined });
+    ok(
+      pureShift.due === nowF1 + 4 * DAY &&
+        pureFreshUnshifted.due === nowF1 &&
+        spreadTs.length === 12 &&
+        spreadDays.size === 4 &&
+        spreadCount === 12 &&
+        dueTodayAfterSpread === 3 &&
+        distinctBucketsSpread.size === 4 &&
+        activeLearnedSpread[0].srs.due <= activeLearnedSpread[11].srs.due &&
+        shiftedCount === 12 &&
+        dkAfterShift.cards[0].srs.due === firstDueBeforeShift + 5 * DAY &&
+        dkAfterShift.cards[12].srs.due === suspBeforeShift &&
+        dkAfterShift.cards[13].srs.due === freshBeforeShift &&
+        vacRes === d1 &&
+        afterVac.game.streakFreezes === 1 &&
+        (afterVac.game.frozenDays ?? []).includes(d1) &&
+        (afterVac.game.frozenDays ?? []).includes(d2),
+      'FEAT-01: spreadOverdueCards, shiftDueByDays & vacationUntil (Urlaubspause ohne Freeze-Abzug) arbeiten exakt',
+    );
+
+    // FEAT-02: clozeIndices, renderClozeQuestion(text, activeIndex), splitClozeDraft
+    const multiText = 'Der {{c2::Hund::Tier}} und die {{c1::Katze}} treffen {{c2::nochmal}} sowie {{c3::Maus}}.';
+    const idxList = DT_UX.clozeIndices(multiText);
+    const q1 = DT_UX.renderClozeQuestion('Der {{c1::Hund::Tier}} jagt die {{c2::Katze}}.', 1);
+    const q2 = DT_UX.renderClozeQuestion('Der {{c1::Hund::Tier}} jagt die {{c2::Katze}}.', 2);
+    const q1Html = DT_UX.renderClozeQuestion('{{c1::A}} und {{c2::B}}', true, 1);
+    const splitMulti = DT_UX.splitClozeDraft('{{c1::Rom::Stadt}} liegt in {{c2::Italien}}.', 'Hinweis');
+    const splitSingle = DT_UX.splitClozeDraft('Nur {{c1::eins}}.', '');
+    ok(
+      idxList.join(',') === '1,2,3' &&
+        q1 === 'Der [ Tier ] jagt die Katze.' &&
+        q2 === 'Der Hund jagt die [ … ].' &&
+        q1Html === '<span class="cloze-blank">[ … ]</span> und B' &&
+        splitMulti.length === 2 &&
+        splitMulti[0].front === '{{c1::Rom::Stadt}} liegt in Italien.' &&
+        splitMulti[0].back === 'Hinweis' &&
+        splitMulti[1].front === 'Rom liegt in {{c1::Italien}}.' &&
+        splitMulti[1].back === 'Hinweis' &&
+        splitSingle.length === 1 &&
+        splitSingle[0].front === 'Nur {{c1::eins}}.',
+      'FEAT-02: clozeIndices, renderClozeQuestion(text, activeIndex) & splitClozeDraft arbeiten exakt',
+    );
+
+    // FEAT-03: buryCardToday, burySiblingsToday, dueCards / pickDue filtering
+    const nowF3 = Date.now();
+    const todayF3 = UTIL_REG.dayKey(nowF3);
+    const yesterdayF3 = UTIL_REG.dayKey(nowF3 - DAY);
+    const dkF3 = ST_REG.addDeck(crsF1.id, 'FEAT03-BuryDeck');
+    ST_REG.addCards(dkF3.id, [
+      { front: 'Sib 1', back: 'A1', siblingGroup: 'sg-alpha' },
+      { front: 'Sib 2', back: 'A2', siblingGroup: 'sg-alpha' },
+      { front: 'Solo', back: 'A3' },
+      { front: 'OldBuried', back: 'A4' },
+    ]);
+    ST_REG.update((d) => ({
+      ...d,
+      decks: d.decks.map((dk) =>
+        dk.id === dkF3.id
+          ? {
+              ...dk,
+              cards: dk.cards.map((c, idx) => ({
+                ...c,
+                ...(idx === 3 ? { buriedUntil: yesterdayF3 } : {}),
+                srs: { ease: 2.5, interval: 2, reps: 2, lapses: 0, due: nowF3 - 10_000, last: nowF3 - 2 * DAY },
+              })),
+            }
+          : dk,
+      ),
+    }));
+    const dkF3Init = ST_REG.getState().data.decks.find((x) => x.id === dkF3.id)!;
+    const initialDueLen = ST_REG.dueCards(dkF3Init, nowF3).length;
+    const [sib1, sib2, soloCard] = dkF3Init.cards;
+    ST_REG.buryCardToday(dkF3.id, soloCard.id);
+    ST_REG.burySiblingsToday(dkF3.id, 'sg-alpha', sib1.id);
+    const dkF3After = ST_REG.getState().data.decks.find((x) => x.id === dkF3.id)!;
+    const dueIdsToday = ST_REG.dueCards(dkF3After, nowF3).map((c) => c.id);
+    const pickIdsToday = NC_UX.pickDue(dkF3After.cards, nowF3, 20).map((c) => c.id);
+    const pickIdsTomorrow = NC_UX.pickDue(dkF3After.cards, nowF3 + DAY, 20).map((c) => c.id);
+    ok(
+      initialDueLen === 4 &&
+        dkF3After.cards[0].buriedUntil === undefined &&
+        dkF3After.cards[1].buriedUntil === todayF3 &&
+        dkF3After.cards[2].buriedUntil === todayF3 &&
+        dueIdsToday.length === 2 &&
+        dueIdsToday.includes(sib1.id) &&
+        !dueIdsToday.includes(sib2.id) &&
+        !dueIdsToday.includes(soloCard.id) &&
+        pickIdsToday.join(',') === dueIdsToday.join(',') &&
+        pickIdsTomorrow.length === 4,
+      'FEAT-03: buryCardToday, burySiblingsToday & dueCards/pickDue-Filterung (inkl. automatischer Entsperrung morgen) korrekt',
+    );
+
+    // FUN-07: checkAndAwardStreakFreeze (7-Tage-Nachschub, max. 2)
+    const nowF7 = new Date(2026, 7, 25, 15, 0, 0, 0).getTime();
+    const xpDays = (n: number) => {
+      const m: Record<string, number> = {};
+      for (let i = 0; i < n; i++) m[UTIL_REG.dayKey(nowF7 - i * DAY)] = 20;
+      return m;
+    };
+    ST_REG.update((d) => ({
+      ...d,
+      reviews: [],
+      skills: [],
+      game: { ...d.game, xpByDay: xpDays(6), minutesByDay: {}, frozenDays: [], streakFreezes: 0, lastFreezeAwardStreak: 0 },
+    }));
+    const res6 = ST_REG.checkAndAwardStreakFreeze(nowF7);
+    const freezesAfter6 = ST_REG.getState().data.game.streakFreezes;
+    ST_REG.update((d) => ({ ...d, game: { ...d.game, xpByDay: xpDays(7) } }));
+    const res7 = ST_REG.checkAndAwardStreakFreeze(nowF7);
+    const res7Dup = ST_REG.checkAndAwardStreakFreeze(nowF7);
+    const freezesAfter7 = ST_REG.getState().data.game.streakFreezes;
+    ST_REG.update((d) => ({ ...d, game: { ...d.game, xpByDay: xpDays(14) } }));
+    const res14 = ST_REG.checkAndAwardStreakFreeze(nowF7);
+    const freezesAfter14 = ST_REG.getState().data.game.streakFreezes;
+    ST_REG.update((d) => ({ ...d, game: { ...d.game, xpByDay: xpDays(21) } }));
+    const res21 = ST_REG.checkAndAwardStreakFreeze(nowF7);
+    const stateAfter21 = ST_REG.getState().data.game;
+    ok(
+      res6 === null &&
+        freezesAfter6 === 0 &&
+        res7 === 1 &&
+        res7Dup === null &&
+        freezesAfter7 === 1 &&
+        res14 === 2 &&
+        freezesAfter14 === 2 &&
+        res21 === null &&
+        stateAfter21.streakFreezes === 2 &&
+        stateAfter21.lastFreezeAwardStreak === 21,
+      'FUN-07: checkAndAwardStreakFreeze vergibt bei jedem 7er-Meilenstein +1 Schutz (ohne Doppelvergabe, gedeckelt bei max. 2)',
+    );
+
+    // CLEAN-01 / CLEAN-08: homeLayout Default-Preset & usesUniTerms
+    const cleanDefault = HL_UX.resolveHomeLayout({});
+    const cleanAllPreset = HL_UX.HOME_PRESETS.find((p) => p.id === 'all');
+    ok(
+      cleanDefault.hidden.has('cockpit') &&
+        cleanDefault.hidden.has('aquarium') &&
+        !cleanDefault.hidden.has('dailyPlan') &&
+        !cleanDefault.hidden.has('dueDecks') &&
+        !cleanDefault.hidden.has('tiles') &&
+        !!cleanAllPreset &&
+        !cleanAllPreset.hidden.includes('cockpit') &&
+        !cleanAllPreset.hidden.includes('pomodoro') &&
+        cleanAllPreset.hidden.includes('aquarium') &&
+        FP_UX.usesUniTerms(undefined) === true &&
+        FP_UX.usesUniTerms('all') === true &&
+        FP_UX.usesUniTerms('uni_stem') === true &&
+        FP_UX.usesUniTerms('school') === false &&
+        FP_UX.usesUniTerms('minimal') === false &&
+        FP_UX.usesUniTerms('languages') === false,
+      'CLEAN-01/CLEAN-08: schlankes homeLayout-Standard-Preset (+ Preset all) & usesUniTerms pro Fokus-Profil korrekt',
+    );
+
+    // FEAT-09: buildShare / parseShare Medien-Roundtrip (+ extractShareMediaIds)
+    const shareDeck = {
+      id: 'dk-share-media',
+      courseId: 'c-share',
+      name: 'Vokabeln mit Medien',
+      slug: 'vokabeln-medien',
+      createdAt: 1,
+      source: '',
+      chat: [],
+      frontLang: 'fr-FR',
+      backLang: 'de-DE',
+      cards: [
+        {
+          id: 'k-media',
+          front: 'Bonjour <img data-media="m-img-1" alt="Bild" />',
+          back: 'Hallo <audio controls data-media="m-aud-2"></audio>',
+          html: true,
+          siblingGroup: 'sg-share',
+          createdAt: 1,
+          srs: SRS_UX.newSrs(1),
+        },
+      ],
+    } as never;
+    const mediaIds = SH_UX.extractShareMediaIds(shareDeck);
+    const shareMedia = [
+      { id: 'm-img-1', name: 'pic.png', type: 'image/png', b64: 'iVBORw0KGgo=' },
+      { id: 'm-aud-2', name: 'voice.webm', type: 'audio/webm', b64: 'GkXfoA==' },
+    ];
+    const sharePack = SH_UX.buildShare(shareDeck, 'Lea', { exam: false, result: false }, 123456, shareMedia);
+    const roundtrip = SH_UX.parseShare(JSON.stringify(sharePack));
+    const withBadMedia = SH_UX.parseShare(
+      JSON.stringify({ ...sharePack, media: [...shareMedia, { id: 'broken' }] }),
+    );
+    ok(
+      mediaIds.join(',') === 'm-img-1,m-aud-2' &&
+        roundtrip.media?.length === 2 &&
+        roundtrip.media[0].id === 'm-img-1' &&
+        roundtrip.media[0].b64 === 'iVBORw0KGgo=' &&
+        roundtrip.media[1].id === 'm-aud-2' &&
+        roundtrip.media[1].type === 'audio/webm' &&
+        roundtrip.deck.frontLang === 'fr-FR' &&
+        roundtrip.deck.backLang === 'de-DE' &&
+        roundtrip.deck.cards[0].siblingGroup === 'sg-share' &&
+        withBadMedia.media?.length === 2,
+      'FEAT-09: buildShare / parseShare Medien-Roundtrip (inkl. extractShareMediaIds, frontLang/backLang & siblingGroup) korrekt',
+    );
+  }
 }
 
 console.log(failures ? `\n${failures} Test(s) fehlgeschlagen` : '\nAlle SRS-Tests bestanden');

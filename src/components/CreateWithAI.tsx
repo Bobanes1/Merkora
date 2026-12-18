@@ -18,7 +18,7 @@ import { cleanSvg, withGraphics } from '../lib/graphics';
 import { parseDiagram, PALETTES, renderDiagram } from '../lib/diagram';
 import { useResolvedTheme } from '../lib/theme';
 import { addCards, addCourse, addDeck, addWorkspace, deckUrl, getState, setSettings, updateDeck, useData, useStore, type DeckFile } from '../lib/store';
-import { IconClose, IconDoc, IconFolder, IconSparkle, IconStop, IconTrash, IconUpload } from './Icons';
+import { IconClose, IconDoc, IconFolder, IconGlobe, IconSparkle, IconStop, IconTrash, IconUpload } from './Icons';
 import { MaterialFolderPicker } from './MaterialFolderPicker';
 import { Modal } from './Modal';
 import { NoKeyNotice } from './NoKey';
@@ -259,9 +259,10 @@ export function CreateWithAI({
     const made: { front: string; back: string; svg?: string; diagram?: unknown; figure?: unknown }[] = [];
     const set = prepareFigures();
     setFigSet(set);
+    // only the most recent cards of the deck (the AI need not see hundreds of unrelated questions)
+    const before = existing ? existing.cards.slice(-60).map(cardFrontText) : [];
+    const results: (typeof made)[] = new Array(parts.length);
     try {
-      // only the most recent cards of the deck (the AI need not see hundreds of unrelated questions)
-      const before = existing ? existing.cards.slice(-60).map(cardFrontText) : [];
       const n = parts.length;
       let done = 0;
       if (n > 1) setBusy(`${n} Teile werden gleichzeitig bearbeitet …`);
@@ -307,7 +308,6 @@ export function CreateWithAI({
         return got;
       };
       // up to 3 parts at the same time (much faster than one after another)
-      const results: (typeof made)[] = new Array(n);
       let next = 0;
       await Promise.all(
         Array.from({ length: Math.min(MAX_PARALLEL, n) }, async () => {
@@ -318,7 +318,7 @@ export function CreateWithAI({
         }),
       );
       // parts side by side may make the same card: keep the first
-      made.push(...dropDuplicates(results.flat(), before));
+      made.push(...dropDuplicates(results.filter(Boolean).flat(), before));
       // long material, number left to the AI: duplicates and unimportant cards come unticked (you can tick them again)
       let drop = new Set<number>();
       if (!counts.some((c) => c > 0) && shouldCurate(made.length, parts.map((x) => x.text.length), density) && !ac.signal.aborted) {
@@ -340,6 +340,7 @@ export function CreateWithAI({
       else if (!ac.signal.aborted) setError('Die KI hat in diesem Material nichts Prüfungsrelevantes gefunden und keine Karten erstellt.');
     } catch (e) {
       // a later part failed: keep what is there so far for review
+      if (!made.length) made.push(...dropDuplicates(results.filter(Boolean).flat(), before));
       if (made.length) setDrafts(made.map((c) => ({ ...c, keep: true })));
       setError(made.length ? `Ein Teil hat nicht geklappt (${(e as Error).message}). Die ${made.length} Karten aus den vorherigen Teilen kannst du trotzdem prüfen und speichern.` : (e as Error).message);
     } finally {
@@ -375,8 +376,59 @@ export function CreateWithAI({
 
   if (!hasKey())
     return (
-      <Modal title="Mit KI erstellen" onClose={onClose}>
-        <NoKeyNotice />
+      <Modal
+        title="Karten mit KI erstellen"
+        onClose={onClose}
+        footer={
+          <>
+            {onBack ? (
+              <button type="button" className="btn outline" onClick={onBack}>
+                ← Karten selbst anlegen / importieren
+              </button>
+            ) : existing ? (
+              <button
+                type="button"
+                className="btn outline"
+                onClick={() => {
+                  onClose();
+                  navigate(deckUrl(data, existing, 'cards'));
+                }}
+              >
+                Karten selbst anlegen
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn outline"
+                onClick={() => {
+                  onClose();
+                  navigate('/library');
+                }}
+              >
+                Zur Bibliothek (Offline)
+              </button>
+            )}
+            <button type="button" className="btn ghost" onClick={onClose}>
+              Schließen
+            </button>
+          </>
+        }
+      >
+        <NoKeyNotice
+          offlineAction={
+            onBack
+              ? { label: 'Karten selbst anlegen / Text importieren', onClick: onBack }
+              : existing
+                ? {
+                    label: 'Karten selbst anlegen',
+                    onClick: () => {
+                      onClose();
+                      navigate(deckUrl(data, existing, 'cards'));
+                    },
+                  }
+                : undefined
+          }
+        />
       </Modal>
     );
 
@@ -608,7 +660,7 @@ export function CreateWithAI({
           {files.length ? 'Eigene Notizen (optional)' : 'Oder füge deine Notizen ein'}
         </label>
         <button type="button" className="btn ghost sm" onClick={() => setWebImportOpen(true)}>
-          🌐 YouTube / Web-URL
+          <IconGlobe size={14} /> YouTube / Web-URL
         </button>
       </div>
       {webImportOpen && (

@@ -15,7 +15,8 @@ import { Markdown } from '../Markdown';
 import { Mascot, PipFace } from '../Mascot';
 import { NoKeyNotice } from '../NoKey';
 import { SpeakButton } from '../SpeakButton';
-import type { SetHost } from './PracticeSetView';
+import { useFocusTrap } from '../useFocusTrap';
+import type { SetHost } from './TaskPrimitives';
 
 const QUICK_FOLLOWUPS = [
   { label: 'Einfacher', prompt: 'Erklär mir das noch einmal deutlich einfacher mit einem kurzen Beispiel.' },
@@ -69,6 +70,12 @@ export function LessonTutorDrawer({
   const pinnedRef = useRef(true);
   const [showJumpDown, setShowJumpDown] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
+
+  useFocusTrap(drawerRef, open, onClose, {
+    capture: true,
+    isTop: () => !document.querySelector('.modal-backdrop, .mk-select-menu'),
+  });
 
   const commitChat = (next: ChatMsg[]) => {
     msgsRef.current = next;
@@ -110,19 +117,10 @@ export function LessonTutorDrawer({
   useEffect(() => {
     if (!open) return;
     const t = window.setTimeout(() => inputRef.current?.focus(), 60);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
     return () => {
       window.clearTimeout(t);
-      window.removeEventListener('keydown', onKey, true);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   useEffect(() => {
     return () => {
@@ -241,7 +239,7 @@ export function LessonTutorDrawer({
   return createPortal(
     <>
       <div className="lt-backdrop" onClick={onClose} aria-hidden="true" />
-      <aside className="chat-panel lt-drawer" role="dialog" aria-label={`KI-Tutor ${pipName} zur Lektion`}>
+      <aside ref={drawerRef} tabIndex={-1} className="chat-panel lt-drawer" role="dialog" aria-modal="true" aria-label={`KI-Tutor ${pipName} zur Lektion`}>
         <div className="chat-head">
           <PipFace size={26} />
           <b>{l(`Tutor ${pipName}`, `Tutor ${pipName}`, `Tuteur ${pipName}`)}</b>

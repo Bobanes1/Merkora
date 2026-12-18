@@ -1345,14 +1345,23 @@ export class ThreeStudioEngine {
   private currentCustomId = '';
   private targetCameraLook: THREE.Vector3 | null = null;
   private raf = 0;
+  private disposed = false;
+  private dirty = true;
+  private autoSpin = false;
+  private controlsActive = false;
+  private cachedW = 600;
+  private cachedH = 380;
+  private resizeObserver: ResizeObserver | null = null;
+  private lastCamPos = new THREE.Vector3();
+  private lastCamTarget = new THREE.Vector3();
   private startMs = performance.now();
   private reducedMotion =
     typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  private onHotspotsProjected?: (spots: ProjectedHotspot[]) => void;
+  private onHotspotsProjected?: (spots: ProjectedHotspot[], width?: number, height?: number) => void;
 
   static create(
     host: HTMLElement,
-    onHotspotsProjected?: (spots: ProjectedHotspot[]) => void,
+    onHotspotsProjected?: (spots: ProjectedHotspot[], width?: number, height?: number) => void,
   ): ThreeStudioEngine | null {
     try {
       return new ThreeStudioEngine(host, onHotspotsProjected);
@@ -1361,7 +1370,7 @@ export class ThreeStudioEngine {
     }
   }
 
-  private constructor(host: HTMLElement, onHotspotsProjected?: (spots: ProjectedHotspot[]) => void) {
+  private constructor(host: HTMLElement, onHotspotsProjected?: (spots: ProjectedHotspot[], width?: number, height?: number) => void) {
     this.onHotspotsProjected = onHotspotsProjected;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -1374,16 +1383,35 @@ export class ThreeStudioEngine {
 
     this.scene = new THREE.Scene();
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envRT = this.pmrem.fromScene(new RoomEnvironment(), 0.04);
+    const env = new RoomEnvironment();
+    this.envRT = this.pmrem.fromScene(env, 0.04);
+    env.dispose();
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = 0.72;
 
     const rect = host.getBoundingClientRect();
-    const w = Math.max(240, rect.width || 600);
-    const h = Math.max(220, rect.height || 380);
-    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
+    this.cachedW = Math.max(240, Math.round(rect.width || 600));
+    this.cachedH = Math.max(220, Math.round(rect.height || 380));
+    this.camera = new THREE.PerspectiveCamera(40, this.cachedW / this.cachedH, 0.1, 100);
     this.camera.position.set(0, 0.5, 5.4);
-    this.renderer.setSize(w, h, false);
+    this.renderer.setSize(this.cachedW, this.cachedH, false);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        const rw = Math.max(240, Math.round(entry.contentRect.width || 600));
+        const rh = Math.max(220, Math.round(entry.contentRect.height || 380));
+        if (rw === this.cachedW && rh === this.cachedH) return;
+        this.cachedW = rw;
+        this.cachedH = rh;
+        this.camera.aspect = rw / rh;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(rw, rh, false);
+        this.markDirty();
+      });
+      this.resizeObserver.observe(host);
+    }
 
     // 3-point key + cool fill + rim lighting
     const key = new THREE.DirectionalLight(0xfff8ed, 1.35);
@@ -1410,38 +1438,71 @@ export class ThreeStudioEngine {
     this.controls.autoRotateSpeed = 0.85;
     this.controls.addEventListener('start', () => {
       this.targetCameraLook = null;
+      this.controlsActive = true;
+      this.markDirty();
+    });
+    this.controls.addEventListener('change', () => {
+      this.markDirty();
+    });
+    this.controls.addEventListener('end', () => {
+      this.controlsActive = false;
+      this.markDirty();
     });
 
-    const tick = (nowMs: number) => {
-      this.raf = requestAnimationFrame(tick);
-      const t = this.reducedMotion ? 0 : (nowMs - this.startMs) / 1000;
-
-      const r = host.getBoundingClientRect();
-      const rw = Math.max(240, Math.round(r.width));
-      const rh = Math.max(220, Math.round(r.height));
-      if (this.renderer.domElement.width !== Math.round(rw * this.renderer.getPixelRatio()) ||
-          this.renderer.domElement.height !== Math.round(rh * this.renderer.getPixelRatio())) {
-        this.camera.aspect = rw / rh;
-        this.camera.updateProjectionMatrix();
-        this.renderer.setSize(rw, rh, false);
-      }
-
-      for (const hook of this.dynamicHooks) hook(t);
-      if (this.targetCameraLook) {
-        this.controls.target.lerp(this.targetCameraLook, 0.1);
-        if (this.controls.target.distanceTo(this.targetCameraLook) < 0.01) {
-          this.targetCameraLook = null;
-        }
-      }
-      this.controls.update();
-      this.renderer.render(this.scene, this.camera);
-
-      if (this.onHotspotsProjected) {
-        this.projectHotspots(rw, rh);
-      }
-    };
-    this.raf = requestAnimationFrame(tick);
+    this.markDirty();
   }
+
+  private scheduleFrame() {
+    if (this.raf || this.disposed) return;
+    this.raf = requestAnimationFrame(this.tick);
+  }
+
+  private markDirty() {
+    this.dirty = true;
+    this.scheduleFrame();
+  }
+
+  private tick = (nowMs: number) => {
+    this.raf = 0;
+    if (this.disposed) return;
+    const t = this.reducedMotion ? 0 : (nowMs - this.startMs) / 1000;
+    const continuous = (this.autoSpin && !this.reducedMotion) || (this.dynamicHooks.length > 0 && !this.reducedMotion);
+
+    if (this.dynamicHooks.length > 0) {
+      for (const hook of this.dynamicHooks) hook(t);
+    }
+    if (this.targetCameraLook) {
+      this.controls.target.lerp(this.targetCameraLook, 0.1);
+      if (this.controls.target.distanceTo(this.targetCameraLook) < 0.01) {
+        this.controls.target.copy(this.targetCameraLook);
+        this.targetCameraLook = null;
+      }
+      this.dirty = true;
+    }
+
+    this.lastCamPos.copy(this.camera.position);
+    this.lastCamTarget.copy(this.controls.target);
+    const prevZoom = this.camera.zoom;
+
+    this.controls.update();
+
+    const camMoved =
+      this.lastCamPos.distanceToSquared(this.camera.position) > 1e-8 ||
+      this.lastCamTarget.distanceToSquared(this.controls.target) > 1e-8 ||
+      Math.abs(prevZoom - this.camera.zoom) > 1e-6;
+
+    if (this.dirty || continuous || camMoved || this.controlsActive || this.targetCameraLook) {
+      this.dirty = false;
+      this.renderer.render(this.scene, this.camera);
+      if (this.onHotspotsProjected) {
+        this.projectHotspots(this.cachedW, this.cachedH);
+      }
+    }
+
+    if (continuous || camMoved || this.controlsActive || this.targetCameraLook || this.dirty) {
+      this.scheduleFrame();
+    }
+  };
 
   get domElement(): HTMLCanvasElement {
     return this.renderer.domElement;
@@ -1454,6 +1515,7 @@ export class ThreeStudioEngine {
     offset.setLength(dist);
     this.camera.position.copy(this.controls.target).add(offset);
     this.controls.update();
+    this.markDirty();
   }
 
   resetCamera(defaultRot: [number, number] = [0.28, 0.5]) {
@@ -1468,10 +1530,12 @@ export class ThreeStudioEngine {
       Math.cos(ry) * Math.cos(rx) * dist,
     );
     this.controls.update();
+    this.markDirty();
   }
 
   focusHotspot(pos: Vec3) {
     this.targetCameraLook = new THREE.Vector3(pos[0] * 0.42, pos[1] * 0.42, pos[2] * 0.42);
+    this.markDirty();
   }
 
   private clearRoot() {
@@ -1494,6 +1558,7 @@ export class ThreeStudioEngine {
   }
 
   updateState(st: ThreeViewState) {
+    this.autoSpin = st.autoSpin;
     this.controls.autoRotate = st.autoSpin && !this.reducedMotion;
     const modelKey = st.custom ? `custom:${st.custom.id}` : `${st.modelId}:${st.variantId ?? ''}`;
 
@@ -1605,6 +1670,7 @@ export class ThreeStudioEngine {
     for (const meta of this.materials) {
       if (meta.isWire) continue;
       const m = meta.mat as THREE.MeshPhysicalMaterial;
+      const prevTransparent = m.transparent;
       if (st.xray && meta.baseOpacity > 0.45) {
         m.transparent = true;
         m.opacity = 0.24;
@@ -1616,7 +1682,9 @@ export class ThreeStudioEngine {
         m.depthWrite = meta.baseDepthWrite;
         m.emissiveIntensity = meta.baseEmissiveIntensity;
       }
-      m.needsUpdate = true;
+      if (m.transparent !== prevTransparent) {
+        m.needsUpdate = true;
+      }
     }
 
     for (const am of this.atomMeshes) {
@@ -1634,6 +1702,7 @@ export class ThreeStudioEngine {
       this.clipPlane.constant = 100;
       this.renderer.localClippingEnabled = false;
     }
+    this.markDirty();
   }
 
   private projectHotspots(w: number, h: number) {
@@ -1655,11 +1724,15 @@ export class ThreeStudioEngine {
         visible,
       });
     }
-    this.onHotspotsProjected(out);
+    this.onHotspotsProjected(out, w, h);
   }
 
   dispose() {
+    this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.clearRoot();
     this.controls.dispose();
     this.envRT.dispose();

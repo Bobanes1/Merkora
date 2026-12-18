@@ -53,9 +53,18 @@ const WEB_SCHEME_RE = /^https?:/i;
 const HAS_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 const IPV4_RE = /^\d+\.\d+\.\d+\.\d+$/;
 const WIN_DRIVE_PATH_RE = /^[a-zA-Z]:[\\/]/;
-const UNC_PATH_RE = /^\\\\[^\\]+\\/;
+const UNC_OR_NET_PATH_RE = /^(?:\\\\|\/\/)/;
 const POSIX_PATH_RE = /^\//;
-const APP_URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]{1,30}:/;
+const APP_URI_SCHEME_RE = /^([a-zA-Z][a-zA-Z0-9+.-]{1,30}:)/;
+const SAFE_APP_URI_SCHEMES = new Set([
+  'calculator:',
+  'obsidian:',
+  'onenote:',
+  'spotify:',
+  'vscode:',
+  'ms-settings:',
+  'mailto:',
+]);
 
 /**
  * Validates and normalizes a user-entered website URL.
@@ -86,19 +95,22 @@ export function normalizeQuickLinkUrl(raw: string): string | null {
 
 /**
  * Validates and normalizes a local desktop application path or custom app URI scheme.
- * Accepts Windows paths (`C:\...`), UNC paths (`\\...`), macOS/Linux paths (`/...`),
- * and desktop app URI schemes (`spotify:`, `obsidian:`, `calculator:`).
+ * Accepts local Windows paths (`C:\...`), local macOS/Linux paths (`/...`),
+ * and explicitly allowlisted desktop app URI schemes (`calculator:`, `obsidian:`, `onenote:`, `spotify:`, `vscode:`, `ms-settings:`, `mailto:`).
+ * Rejects UNC/network share paths (`\\...` or `//...`) and arbitrary URI schemes.
  */
 export function normalizeQuickLinkAppTarget(raw: string): string | null {
   const clean = raw.trim().replace(/^["']+|["']+$/g, '').trim();
   // eslint-disable-next-line no-control-regex
   if (!clean || /[\x00-\x1f]/.test(clean)) return null;
   if (UNSAFE_SCHEME_RE.test(clean) || WEB_SCHEME_RE.test(clean)) return null;
+  if (UNC_OR_NET_PATH_RE.test(clean)) return null;
 
-  if (WIN_DRIVE_PATH_RE.test(clean) || UNC_PATH_RE.test(clean) || POSIX_PATH_RE.test(clean)) {
+  if (WIN_DRIVE_PATH_RE.test(clean) || POSIX_PATH_RE.test(clean)) {
     return clean;
   }
-  if (APP_URI_SCHEME_RE.test(clean)) {
+  const schemeMatch = APP_URI_SCHEME_RE.exec(clean);
+  if (schemeMatch && SAFE_APP_URI_SCHEMES.has(schemeMatch[1].toLowerCase())) {
     return clean;
   }
   return null;
@@ -121,7 +133,7 @@ export function quickLinkHost(url: string): string {
 /** Derives a friendly fallback title from a website URL or local app path/URI. */
 export function quickLinkDefaultTitle(target: string, kind: QuickLinkKind = 'web'): string {
   if (kind !== 'app') return quickLinkHost(target);
-  if (WIN_DRIVE_PATH_RE.test(target) || UNC_PATH_RE.test(target) || POSIX_PATH_RE.test(target)) {
+  if (WIN_DRIVE_PATH_RE.test(target) || POSIX_PATH_RE.test(target)) {
     const base = target.split(/[\\/]/).filter(Boolean).pop() ?? target;
     return base.replace(/\.(exe|lnk|app|desktop|bat|cmd)$/i, '') || base;
   }

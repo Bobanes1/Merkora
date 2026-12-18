@@ -10,8 +10,6 @@ import { GlobalSelectEnhancer } from './components/GlobalSelectEnhancer';
 import { SparkLayer } from './components/SparkLayer';
 import { HistoryTracker } from './lib/navHistory';
 import Dashboard from './pages/Dashboard';
-import Library from './pages/Library';
-import Setup from './pages/Setup';
 import { useStore } from './lib/store';
 import { useApplyTheme } from './lib/theme';
 import { setTrayMode } from './lib/desktop';
@@ -28,6 +26,8 @@ function lazyWithRetry<T extends ComponentType<any>>(factory: () => Promise<{ de
   );
 }
 
+const Library = lazyWithRetry(() => import('./pages/Library'));
+const Setup = lazyWithRetry(() => import('./pages/Setup'));
 const DeckPage = lazyWithRetry(() => import('./pages/Deck'));
 const ForgotKey = lazyWithRetry(() => import('./pages/ForgotKey'));
 const Settings = lazyWithRetry(() => import('./pages/Settings'));
@@ -62,6 +62,17 @@ function useMotionSetting() {
   }, [on]);
 }
 
+function useFontScaleSetting() {
+  const fontScale = useStore((s) => s.data.settings.fontScale);
+  useEffect(() => {
+    if (fontScale === 'large') {
+      document.documentElement.setAttribute('data-font-scale', 'large');
+    } else {
+      document.documentElement.removeAttribute('data-font-scale');
+    }
+  }, [fontScale]);
+}
+
 /** The to-do list lives in Planner now; old links (also with ?view= or ?todo=) land in that tab. */
 function TodosRedirect() {
   const { search } = useLocation();
@@ -72,6 +83,7 @@ function TodosRedirect() {
 
 export default function App() {
   useMotionSetting();
+  useFontScaleSetting();
   useApplyTheme();
   const location = useLocation();
   const isPopup = location.pathname.startsWith('/popup/');

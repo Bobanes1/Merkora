@@ -382,6 +382,65 @@
   50% { opacity: 1; }
 }
 
+@keyframes mk-rate-hit {
+  0% {
+    transform: scale(0.95);
+    filter: brightness(1.1);
+  }
+  55% {
+    transform: scale(1.04);
+    filter: brightness(1.08);
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 28%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes mk-plant-grow {
+  0% {
+    opacity: 0.72;
+    transform: translateY(4px) scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.07);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mk-boss-dmg-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.84);
+  }
+  22% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.08);
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(-14px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.94);
+  }
+}
+
+@keyframes mk-boss-heart-shake {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  20% { transform: translateX(-4px) rotate(-8deg); }
+  45% { transform: translateX(4px) rotate(7deg); }
+  70% { transform: translateX(-2px) rotate(-4deg); }
+  88% { transform: translateX(2px) rotate(2deg); }
+}
+
 @keyframes mk-pip-dive-in {
   0% {
     opacity: 0;
@@ -971,6 +1030,20 @@
   :root:not(.no-anim) .rate-row .rate:nth-child(2) { animation-delay: 32ms; }
   :root:not(.no-anim) .rate-row .rate:nth-child(3) { animation-delay: 64ms; }
   :root:not(.no-anim) .rate-row .rate:nth-child(4) { animation-delay: 96ms; }
+  :root:not(.no-anim) .rate.rate-hit,
+  :root:not(.no-anim) .rate-row .rate.rate-hit {
+    animation: mk-rate-hit 80ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .plant-grow {
+    transform-origin: center bottom;
+    animation: mk-plant-grow 460ms var(--ease-spring) both;
+  }
+  :root:not(.no-anim) .boss-dmg-pop {
+    animation: mk-boss-dmg-pop 520ms var(--ease-out) both;
+  }
+  :root:not(.no-anim) .boss-heart-shake {
+    animation: mk-boss-heart-shake 320ms var(--ease-out) both;
+  }
   :root:not(.no-anim) .lesson-streak-pill,
   :root:not(.no-anim) .session-streak-badge {
     animation: mk-streak-pop 340ms var(--ease-spring);
@@ -1381,7 +1454,8 @@
   }
 
   /* 13. Creative Wave 5 — Stats Heatmap Wave & ToolsHub Pin Star */
-  :root[data-experience='playful']:not(.no-anim) .heatmap .hm {
+  :root[data-experience='playful']:not(.no-anim) .heatmap .hm,
+  :root[data-experience='playful']:not(.no-anim) .heatmap .hm-cell {
     animation: mk-hm-wave 220ms var(--ease-out) var(--hm-delay, 0ms) both;
     transition: transform 130ms var(--ease-spring), filter 130ms ease;
   }
@@ -1389,8 +1463,12 @@
     :root[data-experience='playful']:not(.no-anim) .heatmap .hm.l1:hover,
     :root[data-experience='playful']:not(.no-anim) .heatmap .hm.l2:hover,
     :root[data-experience='playful']:not(.no-anim) .heatmap .hm.l3:hover,
-    :root[data-experience='playful']:not(.no-anim) .heatmap .hm.l4:hover {
-      transform: scale(1.34);
+    :root[data-experience='playful']:not(.no-anim) .heatmap .hm.l4:hover,
+    :root[data-experience='playful']:not(.no-anim) .heatmap .hm-cell.l1:hover,
+    :root[data-experience='playful']:not(.no-anim) .heatmap .hm-cell.l2:hover,
+    :root[data-experience='playful']:not(.no-anim) .heatmap .hm-cell.l3:hover,
+    :root[data-experience='playful']:not(.no-anim) .heatmap .hm-cell.l4:hover {
+      transform: scale(1.28);
       filter: brightness(1.15);
       z-index: 2;
     }
@@ -1502,6 +1580,13 @@
 .no-anim .match-penalty-pop,
 .no-anim .path-node.current,
 .no-anim .heatmap .hm,
+.no-anim .heatmap .hm-cell,
+.no-anim .mk-skel-line,
+.no-anim .mk-panel-skel-line,
+.no-anim .rate-hit,
+.no-anim .plant-grow,
+.no-anim .boss-dmg-pop,
+.no-anim .boss-heart-shake,
 .no-anim .tool-pin-ico,
 .no-anim .scene-waves .sw-wave-front,
 .no-anim .scene-waves .sw-wave-back,

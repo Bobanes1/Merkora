@@ -1,10 +1,12 @@
 use serde::Serialize;
 use std::io::Read;
 use std::net::UdpSocket;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use tiny_http::{Header, Method, Response, Server, StatusCode};
+
+pub(crate) const MAX_FAILED_PIN_ATTEMPTS: u32 = 5;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LanSyncInfo {
@@ -38,27 +40,39 @@ fn detect_lan_ip() -> String {
 }
 
 pub fn generate_pin() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .subsec_nanos() as u64;
-    let seed = nanos.wrapping_mul(6364136223846793005).wrapping_add(std::process::id() as u64);
-    format!("{:06}", seed % 1_000_000)
-}
-
-pub fn check_pin(expected: &str, provided: Option<&str>) -> bool {
-    match provided {
-        Some(p) => p.trim() == expected,
-        None => false,
+    // OS CSPRNG via uuid v4 (getrandom) with rejection sampling for uniform 6-digit distribution.
+    const LIMIT: u32 = u32::MAX - (u32::MAX % 1_000_000);
+    loop {
+        let bytes = uuid::Uuid::new_v4().into_bytes();
+        for chunk in bytes.chunks_exact(4) {
+            let n = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            if n < LIMIT {
+                return format!("{:06}", n % 1_000_000);
+            }
+        }
     }
 }
 
+pub fn check_pin(expected: &str, provided: Option<&str>) -> bool {
+    let Some(p) = provided else {
+        return false;
+    };
+    let a = expected.as_bytes();
+    let b = p.trim().as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 fn cors_headers(content_type: Option<&str>) -> Vec<Header> {
-    let mut out = vec![
-        Header::from_bytes("Access-Control-Allow-Origin", "*").unwrap(),
-        Header::from_bytes("Access-Control-Allow-Methods", "GET, POST, OPTIONS").unwrap(),
-        Header::from_bytes("Access-Control-Allow-Headers", "Content-Type, X-Merkora-Pin").unwrap(),
-    ];
+    // Do NOT emit Access-Control-Allow-Origin: * — Merkora peers connect via native Rust HTTP,
+    // not cross-origin browser pages.
+    let mut out = Vec::new();
     if let Some(ct) = content_type {
         if let Ok(h) = Header::from_bytes("Content-Type", ct) {
             out.push(h);
@@ -91,14 +105,14 @@ fn sanitize_media_id(raw: &str) -> Option<&str> {
     }
 }
 
-struct TestableServer {
-    info: LanSyncInfo,
-    stop: Arc<AtomicBool>,
-    payload: Arc<Mutex<String>>,
-    incoming: Arc<Mutex<Option<String>>>,
+pub(crate) struct TestableServer {
+    pub(crate) info: LanSyncInfo,
+    pub(crate) stop: Arc<AtomicBool>,
+    pub(crate) payload: Arc<Mutex<String>>,
+    pub(crate) incoming: Arc<Mutex<Option<String>>>,
 }
 
-fn spawn_server(
+pub(crate) fn spawn_server(
     bind_addr: &str,
     advertise_ip: String,
     pin: String,
@@ -121,10 +135,12 @@ fn spawn_server(
     let stop = Arc::new(AtomicBool::new(false));
     let payload = Arc::new(Mutex::new(initial_payload));
     let incoming = Arc::new(Mutex::new(None));
+    let failed_attempts = Arc::new(AtomicU32::new(0));
 
     let stop_t = Arc::clone(&stop);
     let payload_t = Arc::clone(&payload);
     let incoming_t = Arc::clone(&incoming);
+    let failed_t = Arc::clone(&failed_attempts);
     std::thread::spawn(move || {
         while !stop_t.load(Ordering::Relaxed) {
             let mut req = match server.recv_timeout(Duration::from_millis(200)) {
@@ -133,10 +149,7 @@ fn spawn_server(
                 Err(_) => break,
             };
             if req.method() == &Method::Options {
-                let mut res = Response::empty(StatusCode(204));
-                for h in cors_headers(None) {
-                    res = res.with_header(h);
-                }
+                let res = Response::empty(StatusCode(405));
                 let _ = req.respond(res);
                 continue;
             }
@@ -146,15 +159,38 @@ fn spawn_server(
                 continue;
             }
 
+            if failed_t.load(Ordering::SeqCst) >= MAX_FAILED_PIN_ATTEMPTS {
+                stop_t.store(true, Ordering::SeqCst);
+                respond_text(
+                    req,
+                    429,
+                    r#"{"error":"Zu viele falsche PIN-Versuche – LAN-Sync wurde gesperrt."}"#.to_string(),
+                    "application/json",
+                );
+                break;
+            }
+
             let provided_pin = req
                 .headers()
                 .iter()
                 .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case("X-Merkora-Pin"))
                 .map(|h| h.value.as_str().to_string());
             if !check_pin(&pin, provided_pin.as_deref()) {
+                let attempts = failed_t.fetch_add(1, Ordering::SeqCst) + 1;
+                if attempts >= MAX_FAILED_PIN_ATTEMPTS {
+                    stop_t.store(true, Ordering::SeqCst);
+                    respond_text(
+                        req,
+                        429,
+                        r#"{"error":"Zu viele falsche PIN-Versuche – LAN-Sync wurde beendet."}"#.to_string(),
+                        "application/json",
+                    );
+                    break;
+                }
                 respond_text(req, 401, r#"{"error":"Falscher Sync-PIN"}"#.to_string(), "application/json");
                 continue;
             }
+            failed_t.store(0, Ordering::SeqCst);
 
             if req.method() == &Method::Get && path == "/sync/state" {
                 let body = payload_t.lock().map(|g| g.clone()).unwrap_or_default();
@@ -269,7 +305,15 @@ pub fn stop() {
 }
 
 pub fn status() -> Option<LanSyncInfo> {
-    LAN_SERVER.lock().ok().and_then(|g| g.as_ref().map(|h| h.info.clone()))
+    LAN_SERVER.lock().ok().and_then(|g| {
+        g.as_ref().and_then(|h| {
+            if h.stop.load(Ordering::Relaxed) {
+                None
+            } else {
+                Some(h.info.clone())
+            }
+        })
+    })
 }
 
 #[cfg(test)]

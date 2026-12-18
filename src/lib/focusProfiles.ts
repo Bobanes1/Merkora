@@ -93,3 +93,9 @@ export function visibleToolsForProfile(
 ): ToolMeta[] {
   return TOOL_CATALOG.filter((tool) => isToolVisible(tool.id, profile, hiddenTools));
 }
+
+/** Returns whether university terminology (e.g. ECTS, Semester, Module) fits the active focus profile. */
+export function usesUniTerms(profile?: string): boolean {
+  if (!profile) return true;
+  return profile !== 'school' && profile !== 'minimal' && profile !== 'languages';
+}

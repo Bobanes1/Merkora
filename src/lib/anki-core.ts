@@ -56,7 +56,7 @@ function readProto(buf: Uint8Array): Map<number, (number | Uint8Array)[]> {
   const varint = () => {
     let result = 0;
     let mul = 1;
-    for (;;) {
+    for (let step = 0; step < 10 && i < buf.length; step++) {
       const b = buf[i++];
       result += (b & 0x7f) * mul;
       if (b < 0x80) break;
@@ -72,6 +72,7 @@ function readProto(buf: Uint8Array): Map<number, (number | Uint8Array)[]> {
     if (wire === 0) val = varint();
     else if (wire === 2) {
       const len = varint();
+      if (len < 0 || i + len > buf.length) break;
       val = buf.subarray(i, i + len);
       i += len;
     } else if (wire === 1) {

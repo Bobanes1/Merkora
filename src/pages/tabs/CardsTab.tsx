@@ -47,9 +47,12 @@ import { RichField } from '../../components/RichField';
 import { cardBackText, cardFrontText, htmlToText, textToHtml } from '../../lib/content';
 import {
   analyzeDeckHealth,
+  clozeIndices,
   findDuplicateGroups,
+  hasCloze,
   matchesCardStatus,
   sortCardList,
+  splitClozeDraft,
   type CardSort,
   type CardStatusFilter,
 } from '../../lib/deckTools';
@@ -66,7 +69,7 @@ import {
   type CardAction,
   type Deck,
 } from '../../lib/store';
-import { formatDue } from '../../lib/util';
+import { formatDue, uid } from '../../lib/util';
 import { LAB_MISSIONS, MISSION_KIND_META } from '../../lib/labMissions';
 import { CASE_DOMAIN_META, OFFLINE_CASES } from '../../lib/caseSim';
 
@@ -121,7 +124,9 @@ export function CardEditor({
         ? `c:${card.action.caseId}`
         : '',
   );
-  const ok = !empty.front && !empty.back;
+  const frontHasCloze = hasCloze(front);
+  const clozeNums = useMemo(() => (frontHasCloze ? clozeIndices(front) : []), [front, frontHasCloze]);
+  const ok = !empty.front && (!empty.back || frontHasCloze);
   const save = (again: boolean) => {
     if (!ok) return;
     const tags = parseTags(tagText);
@@ -131,8 +136,26 @@ export function CardEditor({
       : actionVal.startsWith('c:')
         ? { type: 'case', caseId: actionVal.slice(2) }
         : undefined;
-    if (card) updateCard(deck.id, card.id, { front, back, hint: cleanHint, html: true, tags: tags.length ? tags : undefined, action });
-    else addCards(deck.id, [{ front, back, hint: cleanHint, html: true, tags, action }]);
+    if (card) {
+      updateCard(deck.id, card.id, { front, back, hint: cleanHint, html: true, tags: tags.length ? tags : undefined, action });
+    } else if (frontHasCloze) {
+      const drafts = splitClozeDraft(front, back);
+      const siblingGroup = drafts.length > 1 ? uid() : undefined;
+      addCards(
+        deck.id,
+        drafts.map((d) => ({
+          front: d.front,
+          back: d.back,
+          hint: cleanHint,
+          html: true,
+          tags,
+          action,
+          ...(siblingGroup ? { siblingGroup } : {}),
+        })),
+      );
+    } else {
+      addCards(deck.id, [{ front, back, hint: cleanHint, html: true, tags, action }]);
+    }
     if (again) {
       setFront('');
       setBack('');
@@ -223,7 +246,7 @@ export function CardEditor({
         />
         <RichField
           id="card-back"
-          label="Rückseite (Antwort)"
+          label={frontHasCloze ? 'Rückseite (Zusatz / Erklärung – bei Lückentext optional)' : 'Rückseite (Antwort)'}
           initialHtml={back}
           minHeight={110}
           contextText={() => htmlToText(front)}
@@ -232,6 +255,11 @@ export function CardEditor({
             setEmpty((s) => ({ ...s, back: e }));
           }}
         />
+        {!card && clozeNums.length > 1 && (
+          <small className="muted" style={{ display: 'block', marginTop: 4 }}>
+            Erzeugt {clozeNums.length} einzelne Lückenkarten (Geschwister werden beim Lernen automatisch auf verschiedene Tage verteilt).
+          </small>
+        )}
       </div>
       <label className="field-label" htmlFor="card-hint">
         Hinweis / Eselsbrücke (optional – vor dem Umdrehen aufklappbar)
@@ -369,6 +397,7 @@ export default function CardsTab({
   const [exporting, setExporting] = useState(false);
   const [limit, setLimit] = useState(100);
   const [tag, setTag] = useState('');
+  const [tagQuery, setTagQuery] = useState('');
   const [status, setStatus] = useState<CardStatusFilter>('all');
   const [sortBy, setSortBy] = useState<CardSort>('order');
   const [onlyMarked, setOnlyMarked] = useState(false);
@@ -426,6 +455,7 @@ export default function CardsTab({
   const resetChipFilters = () => {
     setStatus('all');
     setTag('');
+    setTagQuery('');
     setOnlyMarked(false);
     setOnlyLeech(false);
   };
@@ -649,28 +679,44 @@ export default function CardsTab({
             </div>
           </div>
 
-          {tags.length > 0 && (
-            <>
-              <div className="cards-menu-sep" />
-              <div className="cards-view-section">
-                <div className="cards-view-label">
-                  <IconTag size={12} /> Tags
+          {tags.length > 0 && (() => {
+            const tq = tagQuery.trim().toLowerCase();
+            const shownTags = tq ? tags.filter((t) => t.toLowerCase().includes(tq)) : tags;
+            return (
+              <>
+                <div className="cards-menu-sep" />
+                <div className="cards-view-section">
+                  <div className="cards-view-label">
+                    <IconTag size={12} /> Tags ({tags.length})
+                  </div>
+                  {tags.length > 8 && (
+                    <input
+                      type="search"
+                      className="input sm"
+                      placeholder="Tags suchen …"
+                      aria-label="Tags durchsuchen"
+                      value={tagQuery}
+                      onChange={(e) => setTagQuery(e.target.value)}
+                      style={{ width: '100%', marginBottom: 6 }}
+                    />
+                  )}
+                  <div className="cards-view-chips" aria-label="Nach Tag filtern" style={{ maxHeight: 180, overflowY: 'auto' }}>
+                    {shownTags.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        className={`tag ${tag === t ? 'on' : ''}`}
+                        onClick={() => setTag(tag === t ? '' : t)}
+                      >
+                        #{t}
+                      </button>
+                    ))}
+                    {shownTags.length === 0 && <small className="muted">Kein passendes Tag gefunden.</small>}
+                  </div>
                 </div>
-                <div className="cards-view-chips" aria-label="Nach Tag filtern">
-                  {tags.slice(0, 24).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      className={`tag ${tag === t ? 'on' : ''}`}
-                      onClick={() => setTag(tag === t ? '' : t)}
-                    >
-                      #{t}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
+              </>
+            );
+          })()}
 
           {(isFiltered || activeFilterCount > 0) && (
             <>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IconPause, IconPlay, IconRefresh } from '../Icons';
+import { SaveCardButton } from '../SaveCardButton';
 import {
   GRAVITY_PRESETS,
   PHYSICS_FORMULAS,
@@ -213,6 +214,13 @@ export function PhysicsLabTool({ compact = false, initialTab }: { compact?: bool
               <div className="phy-metric"><small>Flugdauer</small><b>{proj.flightTime.toFixed(2)} s</b></div>
               <div className="phy-metric"><small>Aufprall v</small><b>{proj.impactSpeed.toFixed(2)} m/s</b></div>
             </div>
+            <div className="row-gap" style={{ marginTop: 8 }}>
+              <SaveCardButton
+                compact
+                front={`Schiefer Wurf (v₀ = ${v0} m/s, α = ${angle}°, h₀ = ${h0} m, g = ${gPreset} m/s²)`}
+                back={`Wurfweite: ${proj.range.toFixed(2)} m · Max. Höhe: ${proj.maxHeight.toFixed(2)} m · Flugdauer: ${proj.flightTime.toFixed(2)} s · Aufprall v = ${proj.impactSpeed.toFixed(2)} m/s`}
+              />
+            </div>
           </div>
 
           <div className="phy-controls">
@@ -305,6 +313,13 @@ export function PhysicsLabTool({ compact = false, initialTab }: { compact?: bool
                 strokeWidth="2"
               />
             </svg>
+            <div className="row-gap" style={{ marginTop: 8 }}>
+              <SaveCardButton
+                compact
+                front={`${pendMode === 'string' ? `Fadenpendel (L = ${pendLength.toFixed(2)} m)` : `Federpendel (k = ${pendK} N/m, m = ${pendMass.toFixed(1)} kg)`} – Periodendauer T?`}
+                back={`T ≈ ${pend.period.toFixed(2)} s · E_ges = ${curPendPt.eTot.toFixed(2)} J (${pendMode === 'string' ? 'T = 2π·√(L/g)' : 'T = 2π·√(m/k)'})`}
+              />
+            </div>
           </div>
           <div className="phy-controls">
             <div className="seg compact">
@@ -361,7 +376,14 @@ export function PhysicsLabTool({ compact = false, initialTab }: { compact?: bool
                 />
               ))}
             </svg>
-            <p className="muted small">Blau: Welle 1 · Gelb: Welle 2 · Grün: Überlagerung (y₁ + y₂)</p>
+            <div className="row-gap between" style={{ flexWrap: 'wrap', marginTop: 6 }}>
+              <p className="muted small" style={{ margin: 0 }}>Blau: Welle 1 · Gelb: Welle 2 · Grün: Überlagerung (y₁ + y₂)</p>
+              <SaveCardButton
+                compact
+                front={`Wellenüberlagerung (${standing ? 'Stehende Welle' : 'Interferenz'}, f₁ = ${f1.toFixed(1)} Hz, f₂ = ${f2.toFixed(1)} Hz, Δφ = ${phi2}°)`}
+                back={`Überlagerung nach Superpositionsprinzip: y(x,t) = y₁(x,t) + y₂(x,t) (A₁ = ${a1.toFixed(1)}, A₂ = ${a2.toFixed(1)})`}
+              />
+            </div>
           </div>
           <div className="phy-controls">
             <button type="button" className="btn outline sm" onClick={() => setWavePlay((p) => !p)}>
@@ -418,6 +440,13 @@ export function PhysicsLabTool({ compact = false, initialTab }: { compact?: bool
               <div className="phy-metric"><small>Maßstab β</small><b>{lens.magnification !== null ? lens.magnification.toFixed(2) : '–'}</b></div>
               <div className="phy-metric"><small>Bildart</small><b>{lens.b === null ? 'Kein Bild' : `${lens.real ? 'Reell' : 'Virtuell'}, ${lens.inverted ? 'umgekehrt' : 'aufrecht'}`}</b></div>
             </div>
+            <div className="row-gap" style={{ marginTop: 8 }}>
+              <SaveCardButton
+                compact
+                front={`Dünne Linse (f = ${focal} cm, g = ${objG} cm) – Bildweite & Bildart?`}
+                back={`1/f = 1/g + 1/b → b = ${lens.b !== null ? `${lens.b.toFixed(1)} cm` : '∞ (Brennpunkt)'} · β = ${lens.magnification !== null ? lens.magnification.toFixed(2) : '–'} · ${lens.b === null ? 'Kein Bild' : `${lens.real ? 'Reell' : 'Virtuell'}, ${lens.inverted ? 'umgekehrt' : 'aufrecht'}`}`}
+              />
+            </div>
           </div>
           <div className="phy-controls">
             <label className="field-label">Brennweite f: {focal} cm</label>
@@ -465,9 +494,16 @@ export function PhysicsLabTool({ compact = false, initialTab }: { compact?: bool
               ))}
             </div>
             {formulaSolved && (
-              <div className="form-ok" style={{ marginTop: 10 }}>
-                <b>{formulaSolved.target} = {Number(formulaSolved.value.toPrecision(5))}</b>{' '}
-                <small>({formulaSolved.note})</small>
+              <div className="form-ok row-gap between" style={{ marginTop: 10, flexWrap: 'wrap' }}>
+                <span>
+                  <b>{formulaSolved.target} = {Number(formulaSolved.value.toPrecision(5))}</b>{' '}
+                  <small>({formulaSolved.note})</small>
+                </span>
+                <SaveCardButton
+                  compact
+                  front={`${curFormula.title} (${curFormula.equation}) – gesucht: ${formulaSolved.target}`}
+                  back={`${formulaSolved.target} = ${Number(formulaSolved.value.toPrecision(5))} (${formulaSolved.note})`}
+                />
               </div>
             )}
           </div>

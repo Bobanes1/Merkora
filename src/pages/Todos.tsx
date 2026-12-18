@@ -324,7 +324,7 @@ export default function Todos({ embedded = false }: { embedded?: boolean }) {
             </button>
           )}
           {counts.all > 0 && (
-            <Link to="/planner?tab=todos&sub=plan&from=today" className="btn ghost sm" title={l('Die To-dos von heute in der Arbeitsplanung zu einem Ablauf mit Pausen ordnen', 'Schedule today’s to-dos in Work Planner', 'Planifier la journée')}>
+            <Link to="/planner?tab=calendar&plan=1&from=today" className="btn ghost sm" title={l('Die To-dos von heute im Kalender zu Lernblöcken mit Pausen ordnen', 'Schedule today’s to-dos in the calendar planner', 'Planifier la journée')}>
               <IconSparkle size={14} /> {l('Tag planen', 'Plan day', 'Planifier')}
             </Link>
           )}

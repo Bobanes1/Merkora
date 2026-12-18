@@ -16,6 +16,7 @@ import { addXp } from '../../lib/store';
 import { playUi } from '../../lib/uiSound';
 import { BuildFigure } from '../practice/Visuals';
 import { IconCheck, IconSearch, IconSparkle } from '../Icons';
+import { SaveCardButton } from '../SaveCardButton';
 
 const HEATMAP_OPTIONS: Array<{ id: HeatmapMetric; label: string }> = [
   { id: 'category', label: 'Kategorien' },
@@ -179,7 +180,13 @@ export function PeriodicTableTool() {
               Orbitale: {fullCfg}
             </small>
             <p className="ptable-note">{selected.note}</p>
-            <div className="row-gap" style={{ marginTop: 6 }}>
+            <div className="row-gap" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+              <SaveCardButton
+                compact
+                front={`${selected.name} (${selected.sym}) – Ordnungszahl, Masse & Gruppe?`}
+                back={`Ordnungszahl Z = ${selected.z} · Atommasse: ${selected.mass.toString().replace('.', ',')} u · Gruppe: ${ELEMENT_CAT_LABEL[selected.cat]} · Zustand: ${selected.state}${selected.en !== undefined ? ` · EN: ${selected.en.toString().replace('.', ',')}` : ''} · Konfig: ${nobleCfg}\n${selected.note}`}
+                hint={`Schalen: ${selected.shells.join(' · ')}`}
+              />
               <Link className="btn outline sm" to="/tools?tab=models3d">
                 <IconSparkle size={13} /> 3D-Atommodell
               </Link>

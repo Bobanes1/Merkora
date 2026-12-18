@@ -10,8 +10,10 @@
   ],
   "remote": {
     "urls": [
-      "http://localhost:*",
-      "http://127.0.0.1:*"
+      "http://localhost:47318",
+      "http://127.0.0.1:47318",
+      "http://localhost:5173",
+      "http://127.0.0.1:5173"
     ]
   },
   "permissions": [
@@ -29,6 +31,7 @@
     "allow-media-delete",
     "allow-import-apkg",
     "allow-import-apkg-path",
+    "allow-pick-apkg",
     "allow-take-open-files",
     "allow-http-fetch",
     "allow-http-abort",

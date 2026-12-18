@@ -2,14 +2,14 @@ import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties, type R
 import { createPortal } from 'react-dom';
 import { diagramHtml } from '../../lib/diagram';
 import { playUi } from '../../lib/uiSound';
-import { computeSessionStats, extractCalcUnit, pipReactionFor } from '../../lib/practiceFlow';
+import { computeSessionStats, extractCalcUnit } from '../../lib/practiceFlow';
 import { buildLessonTimeline } from '../../lib/lessonTimeline';
 import { CardContent } from '../CardContent';
 import { CodeEditor } from '../CodeEditor';
 import { Confetti, Mascot } from '../Mascot';
 import { Markdown } from '../Markdown';
 import { JavaSetup } from '../JavaSetup';
-import { IconBulb, IconChat, IconCheck, IconChevron, IconClose, IconHelp, IconPlay, IconPlus, IconPopout, IconSparkle, IconSpeaker, IconSpeakerOff, IconStar, IconTarget } from '../Icons';
+import { IconBulb, IconChat, IconCheck, IconChevron, IconClose, IconPlay, IconPlus, IconPopout, IconSparkle, IconSpeaker, IconSpeakerOff, IconStar, IconTarget } from '../Icons';
 import { buildLessonCompanionSession, setCompanionSession } from '../../lib/companion';
 import { toolWindows } from '../../lib/toolWindows';
 import type { LessonTutorFocus } from '../../lib/lessonTutor';
@@ -28,13 +28,15 @@ import { matchTimelineLabForTopic } from '../../lib/timelines';
 import { completeJson, gradeAnswer, hasKey } from '../../lib/ai';
 import { gapCheckPrompt, parseGapCheck } from '../../lib/tasks';
 import { buildHarness, harnessOffset, localJava, mapErrors, parseResults, runJavaLocal, runJavaOnline, type RunResult, type TestResult } from '../../lib/javaRun';
-import { bitesFrom, checkAnswer, checkBiteGap, cleanSolve, goingWell, harderPrompt, insertTaskAfter, insertTaskLater, isSettled, nextOpen, parseHarder, pickNext, settledCount, mistakePrompt, parseMistake, parseSimpler, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeFigure, type PracticeSet, type ProblemProgress, type SkillDepth } from '../../lib/practice';
+import { bitesFrom, checkAnswer, checkBiteGap, isFigurePlausibleForSet, isSettled, nextOpen, pickNext, settledCount, parseSimpler, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeSet, type ProblemProgress } from '../../lib/practice';
 import { setSettings, useStore } from '../../lib/store';
+import { CheckButton, Figures, Hints, TaskFooter, Verdict, type SetHost, type TaskCtx } from './TaskPrimitives';
+export { CheckButton, Hints, TaskFooter, Verdict, type SetHost, type TaskCtx } from './TaskPrimitives';
 import { CaseTaskView, ClassifyTaskView, ClozeTaskView, MultiTaskView, OrderTaskView } from './ActiveTasks';
 import { LanguageTaskView } from './LanguageTask';
 import { MusicTaskView } from './MusicTask';
 import { WebCodeTask } from './WebCodeTask';
-import { BuildFigure, ProgramView, ScoreView, SketchView, SyntaxView, TablesView } from './Visuals';
+import { ProgramView, ScoreView, SketchView, SyntaxView, TablesView } from './Visuals';
 import { EstimateTaskView, LabelTaskView, RoleplayTaskView, ExplainTaskView, ScenarioTaskView, SheetTaskView, SpotErrorTaskView } from './MoreTasks';
 import { HotspotTaskView, ShortcutTaskView, TerminalTaskView } from './SoftwareTasks';
 import { BrilliantLessonView } from './BrilliantLessonView';
@@ -65,35 +67,6 @@ const TASK_ARCHETYPE: Record<string, TaskArchetypeMeta> = {
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-/** What a set view needs from its owner (a deck or a skill). */
-export type SetHost = {
-  /** Saves the progress of task i. */
-  progress: (i: number, patch: Partial<ProblemProgress>) => void;
-  /** Saves a task as a flashcard (front/back, HTML or plain). Returns a short note to show. */
-  saveCard: (front: string, back: string, html?: boolean) => string;
-  /** Changes the set itself (e.g. stores the simpler explanation or tutor chat). */
-  updateSet?: (patch: Partial<PracticeSet>) => void;
-  /** Education level of the person (for simpler explanations & tutor). */
-  level?: string;
-  /** Parent skill title & depth (optional, for the in-lesson AI tutor). */
-  skillTitle?: string;
-  depth?: SkillDepth;
-};
-
-/** Shared by all task views: progress of this task, saving it, going on. */
-export type TaskCtx = {
-  set: PracticeSet;
-  i: number;
-  prog: ProblemProgress;
-  host: SetHost;
-  onNext: () => void;
-  isLast: boolean;
-  streak?: number;
-  isBoss?: boolean;
-  /** True inside BrilliantLessonView where a bottom sticky "Weiter" dock button is already rendered. */
-  hasExternalNext?: boolean;
-};
 
 const READ_ALL_KEY = 'merkora.readAll';
 
@@ -147,7 +120,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
   const effectiveLabs: LabSpec[] = (() => {
     const extras: LabSpec[] = [];
     if (!set.labs.some((l) => l.type === 'model3d')) {
-      const matched = matchModel3DForTopic(set.topic);
+      const matched = matchModel3DForTopic(set.topic, set.kind);
       if (matched) {
         extras.push({
           type: 'model3d',
@@ -158,7 +131,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
       }
     }
     if (!set.labs.some((l) => l.type === 'logic')) {
-      const logicMatch = matchLogicPresetForTopic(set.topic);
+      const logicMatch = matchLogicPresetForTopic(set.topic, set.kind);
       if (logicMatch) {
         extras.push({
           type: 'logic',
@@ -169,11 +142,11 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
       }
     }
     if (!set.labs.some((l) => l.type === 'physics')) {
-      const phyMatch = matchPhysicsLabForTopic(set.topic);
+      const phyMatch = matchPhysicsLabForTopic(set.topic, set.kind);
       if (phyMatch) extras.push({ type: 'physics', tab: phyMatch.tab, ask: phyMatch.ask });
     }
     if (!set.labs.some((l) => l.type === 'chemistry')) {
-      const chemMatch = matchChemistryLabForTopic(set.topic);
+      const chemMatch = matchChemistryLabForTopic(set.topic, set.kind);
       if (chemMatch) {
         extras.push({
           type: 'chemistry',
@@ -185,7 +158,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
       }
     }
     if (!set.labs.some((l) => l.type === 'timeline')) {
-      const tlMatch = matchTimelineLabForTopic(set.topic);
+      const tlMatch = matchTimelineLabForTopic(set.topic, set.kind);
       if (tlMatch) extras.push({ type: 'timeline', presetId: tlMatch.presetId, mode: tlMatch.mode, ask: tlMatch.ask });
     }
     return extras.length ? [...extras, ...set.labs] : set.labs;
@@ -193,8 +166,8 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
   const biteFigIdx = new Set([
     ...bites.map((b) => b.figure),
     ...(set.hook?.figure !== undefined ? [set.hook.figure] : []),
-  ].filter((n): n is number => n !== undefined && !!set.figures?.[n]));
-  const extraFigures = (set.figures ?? []).filter((_, idx) => !biteFigIdx.has(idx));
+  ].filter((n): n is number => n !== undefined && isFigurePlausibleForSet(set.figures?.[n], set)));
+  const extraFigures = (set.figures ?? []).filter((f, idx) => !biteFigIdx.has(idx) && isFigurePlausibleForSet(f, set));
   const hasWorkedExample = !!(set.example || extraFigures.length || set.score || set.sketch || set.syntax?.length || set.tables?.length || set.program);
   const embeddedLabIdx = new Set(
     bites
@@ -207,7 +180,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
   const [vocabSavedNote, setVocabSavedNote] = useState('');
   const [missionOpen, setMissionOpen] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
-  const matchedMission = matchLabMissionForTopic(set.topic);
+  const matchedMission = matchLabMissionForTopic(set.topic, set.kind);
   const t = tasks[i];
   const arch = t
     ? t.type === 'lang'
@@ -751,6 +724,25 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
                       </li>
                     );
                   })}
+                </ul>
+              </div>
+            )}
+            {set.commands && set.commands.length > 0 && (
+              <div className="cheat-vocab">
+                <div className="cheat-vocab-head">
+                  <span className="bite-callout-head">Befehle &amp; Methoden</span>
+                </div>
+                <ul className="cheat-vocab-list">
+                  {set.commands.map((c, k) => (
+                    <li key={k} className="cheat-vocab-item">
+                      <div className="cheat-vocab-top">
+                        <code className="cheat-vocab-term">{c.cmd}</code>
+                        {c.shortcut && <kbd className="kbd">{c.shortcut}</kbd>}
+                      </div>
+                      <span className="cheat-vocab-tr">{c.desc}</span>
+                      {c.where && <small className="muted">{c.where}</small>}
+                    </li>
+                  ))}
                 </ul>
               </div>
             )}
@@ -1298,7 +1290,7 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
   const intro = simple ? set.simple!.intro : hideText ? '' : set.intro;
   const example = simple ? set.simple!.example : set.example;
   const code = !simple ? set.example?.code : undefined;
-  const shownFigures = (set.figures ?? []).filter((_, idx) => !skipFigures?.has(idx));
+  const shownFigures = (set.figures ?? []).filter((f, idx) => !skipFigures?.has(idx) && isFigurePlausibleForSet(f, set));
   useEffect(() => () => stopSpeaking(), []);
   useEffect(() => {
     stopSpeaking();
@@ -1398,243 +1390,6 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
         </div>
       )}
     </>
-  );
-}
-
-/** „Prüfen“ – and once the answer is right, the same button takes you on to the next task. */
-export function CheckButton({ ctx, right, onCheck, disabled, busy }: { ctx: TaskCtx; right: boolean; onCheck: () => void; disabled?: boolean; busy?: boolean }) {
-  if (right) {
-    if (ctx.hasExternalNext) return null;
-    return ctx.isLast ? (
-      <button type="button" className="btn primary" disabled>
-        <IconCheck size={15} /> Gelöst
-      </button>
-    ) : (
-      <button type="button" className="btn primary next-btn" data-primary onClick={ctx.onNext}>
-        Weiter <IconChevron size={15} />
-      </button>
-    );
-  }
-  return (
-    <button type="button" className="btn primary" data-primary onClick={onCheck} disabled={disabled || busy}>
-      {busy ? 'Wird geprüft …' : 'Prüfen'}
-    </button>
-  );
-}
-
-export function Hints({ hints, used, onMore }: { hints: string[]; used: number; onMore: () => void }) {
-  if (!hints.length) return null;
-  return (
-    <div className="practice-hints">
-      {hints.slice(0, used).map((h, k) => (
-        <div key={k} className="practice-hint">
-          <b>Hinweis {k + 1}:</b> <CardContent text={h} className="inline" />
-        </div>
-      ))}
-      {used < hints.length && (
-        <button type="button" className="btn ghost sm" onClick={onMore}>
-          <IconBulb size={15} /> {used ? 'Noch ein Hinweis' : 'Hinweis'} ({used}/{hints.length})
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** The row under every task: show solution, save as card, next task. */
-export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: TaskCtx; solution?: ReactNode; card: () => [string, string, boolean?]; canShow?: boolean; noNext?: boolean }) {
-  const [show, setShow] = useState(!!ctx.prog.shown);
-  const [note, setNote] = useState('');
-  const [why, setWhy] = useState<'' | 'busy' | string>('');
-  // „Warum falsch?“: Pip explains the last wrong answer and adds a similar, easier task right after this one
-  const canExplain = !ctx.prog.solved && !!ctx.prog.last && !ctx.prog.dunno && !!ctx.host.updateSet;
-  const explain = async (dunno = false) => {
-    const task = taskList(ctx.set)[ctx.i];
-    if (!task || (!dunno && !ctx.prog.last)) return;
-    setWhy('busy');
-    try {
-      const p = mistakePrompt(ctx.set, task, ctx.prog.last ?? '', ctx.host.level, dunno);
-      const r = parseMistake(await completeJson(p.system, p.user, p.maxTokens));
-      if (!r) throw new Error('Pip konnte gerade keine Erklärung schreiben. Bitte nochmal versuchen.');
-      // one update for both, so the explanation is not overwritten by the older progress
-      const mark = dunno ? { dunno: true, shown: true, last: '(weiß nicht)' } : {};
-      // one follow-up per task, placed a little later – none for a follow-up itself (no chains)
-      if (r.similar && ctx.host.updateSet && !ctx.prog.extra) {
-        const next = insertTaskLater(ctx.set, ctx.i, r.similar);
-        next.progress[ctx.i] = { ...next.progress[ctx.i], ...mark, mistake: r.explain };
-        ctx.host.updateSet(next);
-      } else ctx.host.progress(ctx.i, { ...mark, mistake: r.explain });
-      setWhy('');
-    } catch (e) {
-      setWhy((e as Error).message);
-    }
-  };
-  // it goes very well and nothing harder is left: once per set a bonus task, one level harder
-  const [bonus, setBonus] = useState<'' | 'busy' | string>('');
-  const curLevel = taskList(ctx.set)[ctx.i]?.level ?? 2;
-  const harderLeft = taskList(ctx.set).some((t, k) => !isSettled(ctx.set.progress[k]) && (t.level ?? 0) > curLevel);
-  const canBonus = !!ctx.host.updateSet && cleanSolve(ctx.prog) && !ctx.prog.extra && !ctx.set.bonusAsked && goingWell(ctx.set) && !harderLeft;
-  const addBonus = async () => {
-    const task = taskList(ctx.set)[ctx.i];
-    if (!task || !ctx.host.updateSet) return;
-    setBonus('busy');
-    try {
-      const p = harderPrompt(ctx.set, task, ctx.host.level);
-      const t = parseHarder(await completeJson(p.system, p.user, p.maxTokens));
-      if (!t) throw new Error('Pip konnte gerade keine Bonus-Aufgabe erstellen.');
-      const next = insertTaskAfter(ctx.set, ctx.i, { ...t, level: Math.min(3, (task.level ?? 2) + 1) });
-      next.progress[ctx.i + 1] = { ...next.progress[ctx.i + 1], extra: true, bonus: true };
-      ctx.host.updateSet({ ...next, bonusAsked: true });
-      setBonus('');
-    } catch (e) {
-      setBonus((e as Error).message);
-    }
-  };
-  // „Weiß nicht“: show the solution at once, Pip explains the way and adds a similar, easier task after this one
-  const dunno = () => {
-    setShow(true);
-    ctx.host.progress(ctx.i, { dunno: true, shown: true, last: '(weiß nicht)' });
-    if (ctx.host.updateSet) void explain(true);
-  };
-  return (
-    <>
-      {ctx.prog.mistake && !ctx.prog.solved && (
-        <div className={'mistake-box' + (ctx.prog.dunno ? ' dunno' : '')}>
-          <b>{ctx.prog.dunno ? 'So geht’s – Schritt für Schritt' : 'Warum es nicht gepasst hat'}</b>
-          <Markdown text={ctx.prog.mistake} />
-          {ctx.prog.mistakeFigure && (
-            <Figures
-              figures={[ctx.prog.mistakeFigure]}
-              onSaveCard={(f) => ctx.host.saveCard(`${ctx.set.topic} – Merksatz`, `${f.caption ? `<p>${esc(f.caption)}</p>` : ''}${diagramHtml(f.diagram)}`, true)}
-            />
-          )}
-          {!ctx.prog.extra && <small className="muted">Etwas später wartet eine ähnliche Aufgabe in anderer Form zum Üben.</small>}
-        </div>
-      )}
-      {canBonus && (
-        <div className="bonus-offer">
-          <span className="grow">
-            <b>Läuft super!</b> Lust auf eine Bonus-Aufgabe, eine Stufe schwerer? Sie zählt nicht gegen dich.
-          </span>
-          <button type="button" className="btn outline sm" onClick={() => void addBonus()} disabled={bonus === 'busy'}>
-            <IconStar size={14} /> {bonus === 'busy' ? 'Pip denkt sich etwas aus …' : 'Bonus-Aufgabe'}
-          </button>
-          <button type="button" className="link-btn small" onClick={() => ctx.host.updateSet?.({ bonusAsked: true })}>
-            Nein danke
-          </button>
-          {bonus && bonus !== 'busy' && <small className="err-msg">{bonus}</small>}
-        </div>
-      )}
-      <div className="task-util-bar">
-        {!ctx.prog.solved && !ctx.prog.dunno && !ctx.prog.shown && (
-          <button type="button" className="btn ghost sm dunno-btn" onClick={dunno} disabled={why === 'busy'} title="Lösung ansehen – Pip erklärt den Weg und gibt dir eine ähnliche Aufgabe">
-            <IconHelp size={14} /> Weiß nicht
-          </button>
-        )}
-        {ctx.prog.dunno && why === 'busy' && <small className="muted">Pip erklärt dir den Lösungsweg …</small>}
-        {canExplain && !ctx.prog.mistake && (
-          <button type="button" className="btn outline sm" onClick={() => void explain()} disabled={why === 'busy'}>
-            <IconSparkle size={14} /> {why === 'busy' ? 'Pip schaut es sich an …' : 'Warum falsch?'}
-          </button>
-        )}
-        {why && why !== 'busy' && <small className="err-msg">{why}</small>}
-        {solution && (canShow ?? (ctx.prog.tries >= 1 || ctx.prog.solved)) && (
-          <button type="button" className="btn ghost sm" onClick={() => (setShow(!show), ctx.host.progress(ctx.i, { shown: true }))}>
-            {show ? 'Lösung ausblenden' : 'Lösung zeigen'}
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn ghost sm"
-          disabled={!!note}
-          onClick={() => {
-            const [f, b, h] = card();
-            setNote(ctx.host.saveCard(f, b, h));
-          }}
-        >
-          <IconPlus size={14} /> {note || 'Als Karte speichern'}
-        </button>
-        {ctx.prog.solved && !ctx.prog.shown && !ctx.prog.dunno && (
-          <button
-            type="button"
-            className={'btn sm ' + (ctx.prog.guessed ? 'soft' : 'ghost')}
-            onClick={() => ctx.host.progress(ctx.i, { guessed: !ctx.prog.guessed })}
-            title="Als unsicher markieren – kommt beim Fehler-Drill und in der Wiederholung wieder dran"
-          >
-            {ctx.prog.guessed ? 'Geraten ✓' : 'War geraten'}
-          </button>
-        )}
-        {ctx.prog.solved && !noNext && !ctx.hasExternalNext && (
-          <button type="button" className="btn outline sm" data-primary onClick={ctx.onNext}>
-            Nächste Aufgabe ›
-          </button>
-        )}
-        {(ctx.prog.dunno || ctx.prog.shown) && !ctx.prog.solved && !ctx.hasExternalNext && (
-          <button type="button" className="btn primary sm next-btn" data-primary onClick={ctx.onNext}>
-            Weiter <IconChevron size={14} />
-          </button>
-        )}
-      </div>
-      {show && solution}
-    </>
-  );
-}
-
-/** Right / wrong feedback sheet after checking: shows Pip reaction, concise explanation, and single next CTA when `ctx` is passed. */
-export function Verdict({
-  ok,
-  text,
-  ctx,
-  explain,
-}: {
-  ok: boolean | null;
-  text?: string;
-  ctx?: TaskCtx;
-  explain?: string;
-}) {
-  // only for a fresh answer – not when an already solved task is opened again
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) return void (first.current = false);
-    if (ok !== null) playUi(ok ? ((ctx?.streak ?? 0) >= 2 ? 'combo' : 'right') : 'wrong');
-  }, [ok, ctx?.streak]);
-  if (ok === null) return null;
-  const reaction = pipReactionFor(ok ? 'right' : 'wrong', ctx?.streak ?? 0, !!ctx?.isBoss, ctx?.prog.tries ?? 1);
-  if (ok) {
-    return (
-      <div className="task-feedback-sheet ok" role="status">
-        <Mascot mood={reaction.mood} size={42} />
-        <div className="tf-copy min0 grow">
-          <div className="tf-title-row">
-            <b>{reaction.title}</b>
-            {(ctx?.streak ?? 0) >= 2 && <span className="tf-streak-tag">🔥 {ctx!.streak}× Serie</span>}
-          </div>
-          {text && (
-            <p className="tf-sub">
-              <CardContent text={text} className="inline" />
-            </p>
-          )}
-          {explain && (
-            <div className="tf-explain">
-              <CardContent text={explain} />
-            </div>
-          )}
-        </div>
-        {ctx && !ctx.isLast && !ctx.hasExternalNext && (
-          <button type="button" className="btn primary tf-next" data-primary onClick={ctx.onNext}>
-            Weiter <IconChevron size={15} />
-          </button>
-        )}
-      </div>
-    );
-  }
-  return (
-    <div className="task-feedback-sheet bad" role="status">
-      <Mascot mood={reaction.mood} size={42} />
-      <div className="tf-copy min0 grow">
-        <b>{reaction.title}</b>
-        <p className="tf-sub">{text ? <CardContent text={text} className="inline" /> : reaction.line}</p>
-      </div>
-    </div>
   );
 }
 
@@ -1951,29 +1706,6 @@ function CodeTask({ ctx, p }: { ctx: TaskCtx; p: JavaProblem }) {
         solution={p.solution ? <pre className="code" dangerouslySetInnerHTML={{ __html: esc(p.solution) }} /> : undefined}
         card={() => [`<b>${esc(p.title)}</b><br>${esc(p.task)}`, `<pre class="code"><code>${esc(p.solution || code)}</code></pre>`, true]}
       />
-    </div>
-  );
-}
-
-/** The pictures of an explanation, drawn by Merkora from the AI's description (light or dark). */
-function Figures({
-  figures,
-  onSaveCard,
-}: {
-  figures: NonNullable<PracticeSet['figures']>;
-  onSaveCard?: (f: PracticeFigure) => string | void;
-}) {
-  return (
-    <div className="practice-figures">
-      {figures.map((f, k) => (
-        <BuildFigure
-          key={k}
-          diagram={f.diagram}
-          caption={f.caption}
-          narration={f.narration}
-          onSaveCard={onSaveCard ? () => onSaveCard(f) : undefined}
-        />
-      ))}
     </div>
   );
 }

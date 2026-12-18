@@ -24,7 +24,7 @@ import {
   type MultiTask,
   type OrderTask,
 } from '../../lib/tasks';
-import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './PracticeSetView';
+import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './TaskPrimitives';
 
 const seedOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 /** Points with a German decimal comma (4,5). */

@@ -4,7 +4,7 @@ import { DeckSettingsModal } from '../components/DeckSettingsModal';
 import { coverOf } from '../lib/look';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ExamDialog } from '../components/ExamDialog';
-import { countdownText, nextExamForDeck } from '../lib/exams';
+import { countdownText, daysUntil, nextExamForDeck } from '../lib/exams';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
 import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconChevronDown, IconDoc, IconFlame, IconHeadphones, IconMatch, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget } from '../components/Icons';
 import { hasKey } from '../lib/ai';
@@ -52,6 +52,7 @@ const TABS = [
 ] as const;
 const PRACTICE_TABS = ['path', 'match', 'quiz', 'practice', 'feynman', 'exam'] as const;
 const UNDERSTAND_TABS = ['summary', 'podcast', 'mindmap'] as const;
+const AI_TABS = new Set<string>(['feynman', 'exam', 'summary', 'podcast', 'mindmap']);
 /** Phone: "Übersicht" plus these two tabs stay visible, everything else is under "Mehr". */
 const PHONE_TABS = ['cards', 'learn'] as const;
 /** Progress lives inside "Lernen" (switch on top) – and is reachable from the header ring. */
@@ -73,9 +74,17 @@ export default function DeckPage() {
   const { workspace, course: crs, deck } = findPath(data, ws, course, deckSlug);
   const goBack = useGoBack(workspace && crs ? `/library/${workspace.slug}/${crs.slug}` : '/library');
   const tabParam = params.get('tab') as TabId | null;
-  // phone: a deck opens on its overview with all modes; on the PC on the card list
+  // phone: a deck opens on its overview with all modes; on the PC directly on 'learn' if cards are due
   const phone = usePhone();
-  const tab: TabId = tabParam && VALID.includes(tabParam) && !(tabParam === 'overview' && !phone) ? tabParam : phone ? 'overview' : 'cards';
+  const due = deck ? dueCards(deck).length : 0;
+  const tab: TabId =
+    tabParam && VALID.includes(tabParam) && !(tabParam === 'overview' && !phone)
+      ? tabParam
+      : phone
+        ? 'overview'
+        : due > 0
+          ? 'learn'
+          : 'cards';
   const barTab = tab === 'mastery' ? 'learn' : tab;
   const setTab = (t: TabId) => {
     setOpenGroup(null);
@@ -142,10 +151,13 @@ export default function DeckPage() {
       </div>
     );
 
-  const due = dueCards(deck).length;
   const deckReviews = data.reviews.filter((r) => r.deckId === deck.id);
   const est = due > 0 ? formatEstMinutes(estimateStudyMinutes(due, deckReviews)) : '';
   const exam = nextExamForDeck(data, deck.id);
+  const canBossDeck = deck.cards.filter((c) => !c.suspended).length >= 2;
+  const examSoon = !!exam && daysUntil(exam) <= 14;
+  const aiAvailable = hasKey();
+  const chatAvailable = hasKey('chat');
 
   const launchCustom = (ids: string[], label: string) => {
     setCustomRound({ ids, label });
@@ -190,8 +202,19 @@ export default function DeckPage() {
                 <IconCalendar size={14} /> {countdownText(exam)}
               </Link>
             )}
+            {examSoon && canBossDeck && (
+              <button
+                type="button"
+                className="exam-chip"
+                title={l('Prüfungs-Bosskampf starten (5-Minuten-Sprint)', 'Start Exam Boss Rush (5-minute sprint)', 'Lancer le défi Boss')}
+                onClick={() => setBossOpen(true)}
+              >
+                <IconFlame size={14} /> {l('Bosskampf', 'Boss Rush', 'Défi Boss')}
+              </button>
+            )}
             <button type="button" className={`btn ${chat ? 'soft' : 'ghost'} sm`} aria-pressed={chat} aria-label="Tutor" title="Tutor Pip" onClick={() => setChat(!chat)}>
               <IconChat size={15} /> <span className="act-label">Tutor</span>
+              {!chatAvailable && <span className="tab-badge" style={{ marginLeft: 2, fontSize: 10 }}>KI</span>}
             </button>
             <div className="deck-more-wrap">
               <button
@@ -343,6 +366,11 @@ export default function DeckPage() {
                           <b>{tabLabel(t.id, t.label)}</b>
                           {t.sub && <small>{t.sub}</small>}
                         </span>
+                        {!aiAvailable && AI_TABS.has(t.id) && (
+                          <span className="tab-badge" title={l('Nutzt KI-Funktionen', 'Uses AI features', 'Utilise l’IA')} style={{ fontSize: 10 }}>
+                            KI
+                          </span>
+                        )}
                         {hasContent(t.id) && <i className="tab-presence-dot" title="Inhalt vorhanden" />}
                       </button>
                     ))}
@@ -407,7 +435,7 @@ export default function DeckPage() {
         )}
         <div className="tab-body">
           <Suspense fallback={<div className="tool-skeleton" aria-busy="true" />}>
-            {tab === 'overview' && <OverviewTab deck={deck} onOpen={(t) => setTab(t as TabId)} />}
+            {tab === 'overview' && <OverviewTab deck={deck} onOpen={(t) => setTab(t as TabId)} onBoss={canBossDeck ? () => setBossOpen(true) : undefined} />}
             {tab === 'cards' && <CardsTab deck={deck} onLearn={() => (setCustomRound(null), setTab('learn'))} onPracticeIds={launchCustom} />}
             {tab === 'learn' && <LearnTab deck={deck} onDone={() => setTab('mastery')} customRound={customRound} onClearCustom={() => setCustomRound(null)} />}
             {tab === 'path' && <PathTab key={deck.id} deck={deck} />}

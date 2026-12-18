@@ -10,6 +10,7 @@ import { startJob } from '../../lib/jobs';
 import { DOMAIN_LABEL, problemCount, solvedCount, type PracticeKind, type PracticeSet } from '../../lib/practice';
 import { addCards, updateDeck, type Deck } from '../../lib/store';
 import { useTrackStudyTime } from '../../lib/studyTime';
+import { undoable } from '../../lib/undo';
 import { useAiReady } from './SummaryTab';
 
 const KINDS: [PracticeKind, string][] = [
@@ -49,7 +50,12 @@ export default function PracticeTab({ deck }: { deck: Deck }) {
       progress: (i, patch) =>
         updateDeck(deck.id, (d) => ({ practice: (d.practice ?? []).map((s) => (s.id === open.id ? { ...s, progress: s.progress.map((p, k) => (k === i ? { ...p, ...patch } : p)) } : s)) })),
       saveCard: (front, back, html) => (addCards(deck.id, [{ front, back, ...(html ? { html: true } : {}) }]), 'Als Karte gespeichert'),
-      updateSet: (patch) => updateDeck(deck.id, (d) => ({ practice: (d.practice ?? []).map((s) => (s.id === open.id ? { ...s, ...patch } : s)) })),
+      updateSet: (patch: Partial<PracticeSet> | ((cur: PracticeSet) => Partial<PracticeSet>)) =>
+        updateDeck(deck.id, (d) => ({
+          practice: (d.practice ?? []).map((s) =>
+            s.id === open.id ? { ...s, ...(typeof patch === 'function' ? patch(s) : patch) } : s,
+          ),
+        })),
     };
     return (
       <div className="practice">
@@ -100,7 +106,16 @@ export default function PracticeTab({ deck }: { deck: Deck }) {
       {sets.length > 0 && (
         <section className="panel">
           <h2>Deine Aufgaben</h2>
-          <PracticeList sets={sets} onOpen={setOpenId} onDelete={(id) => updateDeck(deck.id, (d) => ({ practice: (d.practice ?? []).filter((x) => x.id !== id) }))} />
+          <PracticeList
+            sets={sets}
+            onOpen={setOpenId}
+            onDelete={(id) => {
+              const target = sets.find((x) => x.id === id);
+              undoable(`Aufgaben „${target?.topic ?? 'Übung'}“ gelöscht`, () =>
+                updateDeck(deck.id, (d) => ({ practice: (d.practice ?? []).filter((x) => x.id !== id) })),
+              );
+            }}
+          />
         </section>
       )}
       <p className="muted small">

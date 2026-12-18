@@ -5,13 +5,14 @@ import { CostHint } from '../../components/CostHint';
 import { estimate } from '../../lib/costs';
 import { materialFrom } from '../../lib/ai';
 import { buildOfflineQuiz } from '../../lib/appExtras';
-import { IconCheck, IconClose, IconPlay, IconRefresh, IconSparkle } from '../../components/Icons';
+import { IconCheck, IconClose, IconPlay, IconPlus, IconRefresh, IconSparkle } from '../../components/Icons';
 import { isActive, JobBanner, JobError, useJob } from '../../components/Jobs';
 import { Confetti, Mascot } from '../../components/Mascot';
 import { NoKeyNotice } from '../../components/NoKey';
 import { startJob } from '../../lib/jobs';
 import { noteStudyActivity, useTrackStudyTime } from '../../lib/studyTime';
-import type { Deck, QuizQuestion } from '../../lib/store';
+import { addCards, useStore, type Deck, type QuizQuestion } from '../../lib/store';
+import { notify } from '../../lib/undo';
 import { useAiReady } from './SummaryTab';
 
 export default function QuizTab({ deck }: { deck: Deck }) {
@@ -22,6 +23,8 @@ export default function QuizTab({ deck }: { deck: Deck }) {
   const [index, setIndex] = useState(0);
   // Local override for offline card-based quiz or "retry wrong questions" rounds
   const [localQuiz, setLocalQuiz] = useState<{ label: string; items: QuizQuestion[] } | null>(null);
+  const [savedWrongCards, setSavedWrongCards] = useState(false);
+  const calmMode = useStore((s) => s.data.settings.experienceMode === 'calm');
   const ready = useAiReady();
   const aiQuiz = deck.quiz;
   const activeQuiz = localQuiz ? localQuiz.items : aiQuiz;
@@ -33,6 +36,7 @@ export default function QuizTab({ deck }: { deck: Deck }) {
     setLocalQuiz(null);
     setAnswers({});
     setIndex(0);
+    setSavedWrongCards(false);
   }, [aiQuiz]);
 
   const runAi = () => {
@@ -45,6 +49,7 @@ export default function QuizTab({ deck }: { deck: Deck }) {
     setLocalQuiz({ label: 'Sofort-Quiz aus deinen Karten', items });
     setAnswers({});
     setIndex(0);
+    setSavedWrongCards(false);
   };
 
   const finished = !!activeQuiz && activeQuiz.length > 0 && index >= activeQuiz.length;
@@ -129,7 +134,7 @@ export default function QuizTab({ deck }: { deck: Deck }) {
       <div className="quiz">
         {status}
         <div className="empty">
-          {right / activeQuiz.length >= 0.8 && <Confetti />}
+          {right / activeQuiz.length >= 0.8 && !calmMode && <Confetti />}
           <Mascot
             who="pip"
             mood={right / activeQuiz.length >= 0.8 ? 'cheer' : right / activeQuiz.length >= 0.5 ? 'happy' : 'wave'}
@@ -148,17 +153,40 @@ export default function QuizTab({ deck }: { deck: Deck }) {
           </p>
           <div className="row-gap center" style={{ flexWrap: 'wrap' }}>
             {wrongQuestions.length > 0 && (
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => {
-                  setLocalQuiz({ label: `Wiederholung (${wrongQuestions.length} Fehler)`, items: wrongQuestions });
-                  setAnswers({});
-                  setIndex(0);
-                }}
-              >
-                <IconRefresh size={16} /> Nur falsche wiederholen ({wrongQuestions.length})
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    setLocalQuiz({ label: `Wiederholung (${wrongQuestions.length} Fehler)`, items: wrongQuestions });
+                    setAnswers({});
+                    setIndex(0);
+                    setSavedWrongCards(false);
+                  }}
+                >
+                  <IconRefresh size={16} /> Nur falsche wiederholen ({wrongQuestions.length})
+                </button>
+                <button
+                  type="button"
+                  className="btn outline"
+                  disabled={savedWrongCards}
+                  onClick={() => {
+                    const drafts = wrongQuestions.map((wq) => ({
+                      front: wq.question.trim(),
+                      back: (wq.options[wq.answer] + (wq.explanation ? `\n\n${wq.explanation}` : '')).trim(),
+                      tags: ['Quiz-Fehler'],
+                    }));
+                    addCards(deck.id, drafts);
+                    setSavedWrongCards(true);
+                    notify(`${drafts.length} ${drafts.length === 1 ? 'Karte' : 'Karten'} aus Quiz-Fehlern ins Deck gelegt!`);
+                  }}
+                >
+                  {savedWrongCards ? <IconCheck size={16} /> : <IconPlus size={16} />}{' '}
+                  {savedWrongCards
+                    ? 'Karten erstellt'
+                    : `Aus Fehlern ${wrongQuestions.length === 1 ? '1 Karte' : `${wrongQuestions.length} Karten`} erstellen`}
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -166,6 +194,7 @@ export default function QuizTab({ deck }: { deck: Deck }) {
               onClick={() => {
                 setAnswers({});
                 setIndex(0);
+                setSavedWrongCards(false);
               }}
             >
               <IconRefresh size={16} /> Nochmal versuchen

@@ -1,16 +1,15 @@
 import { Suspense, lazy, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { PanelSkeleton } from '../components/EmptyState';
 import { IconCalendar, IconChecklist, IconClock, IconPlanner, IconTarget } from '../components/Icons';
 import { countdownText, upcomingExams } from '../lib/exams';
+import { usesUniTerms } from '../lib/focusProfiles';
 import { nextPlannerEvent } from '../lib/planner';
 import { fmtMin } from '../lib/timetable';
 import { useData } from '../lib/store';
 
 const PlannerCalendarTab = lazy(() =>
   import('../components/planner/PlannerCalendarTab').then((m) => ({ default: m.PlannerCalendarTab })),
-);
-const SemesterTab = lazy(() =>
-  import('../components/planner/SemesterTab').then((m) => ({ default: m.SemesterTab })),
 );
 const PlannerTasksTab = lazy(() =>
   import('../components/planner/PlannerTasksTab').then((m) => ({ default: m.PlannerTasksTab })),
@@ -19,26 +18,28 @@ const PlannerGradesTab = lazy(() =>
   import('../components/planner/PlannerGradesTab').then((m) => ({ default: m.PlannerGradesTab })),
 );
 
-export type PlannerTab = 'todos' | 'calendar' | 'semester' | 'grades';
+export type PlannerTab = 'todos' | 'calendar' | 'grades';
 
-const TABS: { id: PlannerTab; label: string }[] = [
-  { id: 'todos', label: 'To-dos & Aufgaben' },
-  { id: 'calendar', label: 'Kalender' },
-  { id: 'semester', label: 'Semester & Module' },
-  { id: 'grades', label: 'Noten & Prognose' },
-];
-
-function resolvePlannerTab(raw: string | null): PlannerTab {
+function resolvePlannerTab(raw: string | null, sub: string | null): PlannerTab {
   if (raw === 'calendar' || raw === 'exams' || raw === 'week') return 'calendar';
-  if (raw === 'semester') return 'semester';
-  if (raw === 'grades') return 'grades';
+  if (raw === 'todos' && sub === 'plan') return 'calendar';
+  if (raw === 'grades' || raw === 'semester') return 'grades';
   return 'todos';
 }
 
 export default function Planner() {
   const [params, setParams] = useSearchParams();
   const data = useData();
-  const tab = resolvePlannerTab(params.get('tab'));
+  const rawTab = params.get('tab');
+  const rawSub = params.get('sub');
+  const tab = resolvePlannerTab(rawTab, rawSub);
+  const uniTerms = usesUniTerms(data.settings.focusProfile);
+
+  const tabs: { id: PlannerTab; label: string }[] = [
+    { id: 'todos', label: 'Aufgaben' },
+    { id: 'calendar', label: 'Kalender' },
+    { id: 'grades', label: uniTerms ? 'Module & Noten' : 'Fächer & Noten' },
+  ];
 
   useEffect(() => {
     document.title = 'Planer – Merkora';
@@ -48,7 +49,8 @@ export default function Planner() {
     const next = new URLSearchParams(params);
     if (nextTab === 'todos') next.delete('tab');
     else next.set('tab', nextTab);
-    if (nextTab !== 'todos') next.delete('sub');
+    next.delete('sub');
+    next.delete('plan');
     setParams(next);
   };
 
@@ -66,7 +68,11 @@ export default function Planner() {
             </span>
             <div>
               <h1>Planer</h1>
-              <p className="muted small">To-dos, Kalender, Prüfungen, Semester &amp; Noten an einem Ort.</p>
+              <p className="muted small">
+                {uniTerms
+                  ? 'Aufgaben, Kalender, Prüfungen, Module & Noten an einem Ort.'
+                  : 'Aufgaben, Kalender, Prüfungen, Fächer & Noten an einem Ort.'}
+              </p>
             </div>
           </div>
 
@@ -90,7 +96,7 @@ export default function Planner() {
         </div>
 
         <nav className="pl-tabs" role="tablist" aria-label="Planer-Bereiche">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
@@ -101,7 +107,6 @@ export default function Planner() {
             >
               {t.id === 'todos' && <IconChecklist size={14} />}
               {t.id === 'calendar' && <IconCalendar size={14} />}
-              {t.id === 'semester' && <IconClock size={14} />}
               {t.id === 'grades' && <IconTarget size={14} />}
               <span>{t.label}</span>
             </button>
@@ -109,17 +114,9 @@ export default function Planner() {
         </nav>
       </header>
 
-      <Suspense
-        fallback={
-          <section className="panel tool-skel" role="status" aria-label="Planer wird geladen">
-            <div className="tool-skel-bar w40" />
-            <div className="tool-skel-bar w75" />
-          </section>
-        }
-      >
+      <Suspense fallback={<PanelSkeleton lines={4} label="Planer wird geladen" />}>
         {tab === 'todos' && <PlannerTasksTab />}
         {tab === 'calendar' && <PlannerCalendarTab />}
-        {tab === 'semester' && <SemesterTab />}
         {tab === 'grades' && <PlannerGradesTab />}
       </Suspense>
     </div>

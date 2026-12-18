@@ -61,6 +61,7 @@ import {
   IconTrend,
   IconTrophy,
 } from '../Icons';
+import { EmptyState } from '../EmptyState';
 import { MerkoraCandleChart } from './MerkoraCandleChart';
 import { TradingViewWidget } from './TradingViewWidget';
 
@@ -562,11 +563,22 @@ export function TradingSimTool() {
   const activeRangeSpec = RANGES.find((r) => r.id === liveRange) ?? RANGES[2];
 
   return (
-    <div className="ts-page">
+    <div
+      className="ts-page"
+      style={{
+        ['--c3' as string]: 'var(--primary)',
+        ['--c3-soft' as string]: 'var(--primary-soft)',
+        ['--c3-ink' as string]: 'var(--primary-ink)',
+      }}
+    >
       {/* Top Hero Header */}
-      <header className="ts-head">
+      <header className="panel ts-head">
         <div className="ts-head-title">
-          <span className="ts-head-ico nav-c3" aria-hidden="true">
+          <span
+            className="ts-head-ico"
+            style={{ background: 'var(--primary-soft)', color: 'var(--primary-ink)' }}
+            aria-hidden="true"
+          >
             <IconTrend size={18} />
           </span>
           <div>
@@ -581,17 +593,17 @@ export function TradingSimTool() {
         </div>
 
         <div className="ts-head-right">
-          <div className="ts-mode-switch" role="group" aria-label="Marktmodus wählen">
+          <div className="seg compact" style={{ margin: 0 }} role="group" aria-label="Marktmodus wählen">
             <button
               type="button"
-              className={mode === 'live' ? 'ts-seg-btn active' : 'ts-seg-btn'}
+              className={mode === 'live' ? 'on' : ''}
               onClick={() => setMode('live')}
             >
               Echte Börse
             </button>
             <button
               type="button"
-              className={mode === 'sim' ? 'ts-seg-btn active' : 'ts-seg-btn'}
+              className={mode === 'sim' ? 'on' : ''}
               onClick={() => {
                 setMode('sim');
                 setChartKind('merkora');
@@ -611,14 +623,14 @@ export function TradingSimTool() {
         </div>
       </header>
 
-      {/* Main Navigation Tabs (Sidebar pill style) */}
+      {/* Main Navigation Tabs (Standard Merkora .tabs) */}
       <div className="ts-tabs-bar">
-        <div className="ts-tabs" role="tablist" aria-label="Simulator-Bereiche">
+        <div className="tabs" style={{ margin: 0 }} role="tablist" aria-label="Simulator-Bereiche">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'trade'}
-            className={tab === 'trade' ? 'ts-tab active' : 'ts-tab'}
+            className={`tab${tab === 'trade' ? ' on' : ''}`}
             onClick={() => setTab('trade')}
           >
             <IconTrend size={15} /> Handeln
@@ -627,23 +639,23 @@ export function TradingSimTool() {
             type="button"
             role="tab"
             aria-selected={tab === 'portfolio'}
-            className={tab === 'portfolio' ? 'ts-tab active' : 'ts-tab'}
+            className={`tab${tab === 'portfolio' ? ' on' : ''}`}
             onClick={() => setTab('portfolio')}
           >
             <IconChart size={15} /> Depot &amp; Journal
             {Object.keys(trading.positions).length > 0 && (
-              <span className="ts-tab-count">{Object.keys(trading.positions).length}</span>
+              <span className="tab-badge">{Object.keys(trading.positions).length}</span>
             )}
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'academy'}
-            className={tab === 'academy' ? 'ts-tab active' : 'ts-tab'}
+            className={`tab${tab === 'academy' ? ' on' : ''}`}
             onClick={() => setTab('academy')}
           >
             <IconBulb size={15} /> Börsen-Akademie
-            <span className="ts-tab-count">
+            <span className="tab-badge">
               {trading.completedLessons.length}/{ACADEMY_LESSONS.length}
             </span>
           </button>
@@ -658,7 +670,7 @@ export function TradingSimTool() {
       {tab === 'trade' && (
         <div className="ts-trade-grid">
           {/* Left: Watchlist & Ticker Search */}
-          <aside className="ts-panel ts-watchlist">
+          <aside className="panel ts-panel ts-watchlist">
             <div className="ts-panel-head">
               <b>Watchlist</b>
               {mode === 'live' && (
@@ -746,7 +758,7 @@ export function TradingSimTool() {
           </aside>
 
           {/* Center: Chart & Mode Controls */}
-          <section className="ts-panel ts-chart-panel">
+          <section className="panel ts-panel ts-chart-panel">
             <div className="ts-asset-head">
               <div>
                 <div className="ts-asset-title">
@@ -783,17 +795,17 @@ export function TradingSimTool() {
 
             {mode === 'live' ? (
               <div className="ts-chart-toolbar">
-                <div className="ts-seg-small">
+                <div className="seg compact" style={{ margin: 0 }}>
                   <button
                     type="button"
-                    className={chartKind === 'tv' ? 'ts-seg-btn active' : 'ts-seg-btn'}
+                    className={chartKind === 'tv' ? 'on' : ''}
                     onClick={() => setChartKind('tv')}
                   >
                     TradingView
                   </button>
                   <button
                     type="button"
-                    className={chartKind === 'merkora' ? 'ts-seg-btn active' : 'ts-seg-btn'}
+                    className={chartKind === 'merkora' ? 'on' : ''}
                     onClick={() => setChartKind('merkora')}
                   >
                     Analyse-Chart
@@ -805,7 +817,7 @@ export function TradingSimTool() {
                     <button
                       key={r.id}
                       type="button"
-                      className={liveRange === r.id ? 'ts-chip on' : 'ts-chip'}
+                      className={liveRange === r.id ? 'chip sm on' : 'chip sm'}
                       onClick={() => setLiveRange(r.id)}
                     >
                       {r.label}
@@ -814,7 +826,7 @@ export function TradingSimTool() {
                   {chartKind === 'merkora' && (
                     <button
                       type="button"
-                      className={showSma ? 'ts-chip on' : 'ts-chip'}
+                      className={showSma ? 'chip sm on' : 'chip sm'}
                       onClick={() => setShowSma((s) => !s)}
                     >
                       SMA-20
@@ -847,7 +859,7 @@ export function TradingSimTool() {
                     <button
                       key={sp}
                       type="button"
-                      className={simSpeed === sp ? 'ts-chip on' : 'ts-chip'}
+                      className={simSpeed === sp ? 'chip sm on' : 'chip sm'}
                       onClick={() => setSimSpeed(sp)}
                       title={sp === 0 ? 'Pause' : `Zeitraffer ${sp}×`}
                     >
@@ -942,7 +954,7 @@ export function TradingSimTool() {
           </section>
 
           {/* Right: Order Ticket */}
-          <aside className="ts-panel ts-ticket">
+          <aside className="panel ts-panel ts-ticket">
             <div className="ts-panel-head">
               <b>Order aufgeben</b>
               {currentPosition && (
@@ -981,7 +993,7 @@ export function TradingSimTool() {
                     <button
                       key={id}
                       type="button"
-                      className={orderType === id ? 'ts-chip on' : 'ts-chip'}
+                      className={orderType === id ? 'chip sm on' : 'chip sm'}
                       onClick={() => setOrderType(id)}
                     >
                       {label}
@@ -1138,7 +1150,7 @@ export function TradingSimTool() {
           </div>
 
           <div className="ts-two-col">
-            <section className="ts-panel">
+            <section className="panel ts-panel">
               <div className="ts-panel-head">
                 <b>Depot-Entwicklung</b>
                 <span className="muted small">Start: {fmtMoney(trading.startingCash, curLabel)}</span>
@@ -1150,7 +1162,7 @@ export function TradingSimTool() {
               />
             </section>
 
-            <section className="ts-panel">
+            <section className="panel ts-panel">
               <div className="ts-panel-head">
                 <b>Branchen-Verteilung</b>
                 {metrics.largestPositionPct > 35 && (
@@ -1178,14 +1190,21 @@ export function TradingSimTool() {
           </div>
 
           {/* Open Positions */}
-          <section className="ts-panel">
+          <section className="panel ts-panel">
             <div className="ts-panel-head">
               <b>Offene Positionen ({Object.keys(trading.positions).length})</b>
             </div>
             {Object.keys(trading.positions).length === 0 ? (
-              <p className="muted small">
-                Dein Depot ist noch leer — starte im Tab „Handeln“ deinen ersten virtuellen Kauf.
-              </p>
+              <EmptyState
+                icon={<IconTrend size={20} />}
+                title="Dein Depot ist noch leer"
+                text="Starte im Reiter „Handeln“ deinen ersten virtuellen Kauf – völlig ohne Risiko."
+                action={
+                  <button type="button" className="btn primary sm" onClick={() => setTab('trade')}>
+                    Zum Handel
+                  </button>
+                }
+              />
             ) : (
               <div className="ts-table-wrap">
                 <table className="ts-table">
@@ -1243,7 +1262,7 @@ export function TradingSimTool() {
 
           {/* Pending Orders & Journal */}
           <div className="ts-two-col">
-            <section className="ts-panel">
+            <section className="panel ts-panel">
               <div className="ts-panel-head">
                 <b>Offene Limit- &amp; Stop-Orders ({trading.pendingOrders.length})</b>
               </div>
@@ -1277,7 +1296,7 @@ export function TradingSimTool() {
               )}
             </section>
 
-            <section className="ts-panel">
+            <section className="panel ts-panel">
               <div className="ts-panel-head">
                 <b>Trade-Journal ({trading.trades.length})</b>
               </div>
@@ -1312,7 +1331,7 @@ export function TradingSimTool() {
           </div>
 
           {/* Depot Settings & 2-Step Safe Reset */}
-          <section className="ts-panel ts-settings-panel">
+          <section className="panel ts-panel ts-settings-panel">
             <div className="ts-panel-head">
               <b>Einstellungen &amp; Depot zurücksetzen</b>
             </div>
@@ -1420,7 +1439,7 @@ export function TradingSimTool() {
       {/* TAB 3: BÖRSEN-AKADEMIE */}
       {tab === 'academy' && (
         <div className="ts-academy-wrap">
-          <div className="ts-academy-banner ts-panel">
+          <div className="panel ts-academy-banner ts-panel">
             <div>
               <b>Börsen-Akademie &amp; Lernmissionen</b>
               <p className="muted small" style={{ margin: '2px 0 0' }}>
@@ -1443,7 +1462,7 @@ export function TradingSimTool() {
 
           <div className="ts-academy-grid">
             {/* Module Sidebar List */}
-            <aside className="ts-panel ts-lesson-nav">
+            <aside className="panel ts-panel ts-lesson-nav">
               {ACADEMY_LESSONS.map((l, idx) => {
                 const done = trading.completedLessons.includes(l.id);
                 return (
@@ -1501,7 +1520,7 @@ export function TradingSimTool() {
             </aside>
 
             {/* Active Lesson Content */}
-            <article className="ts-panel ts-lesson-body">
+            <article className="panel ts-panel ts-lesson-body">
               <div className="ts-lesson-head">
                 <div>
                   <h2>{activeLesson.title}</h2>

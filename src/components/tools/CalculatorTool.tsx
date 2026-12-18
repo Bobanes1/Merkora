@@ -35,7 +35,7 @@ const QUICK_SNIPPETS = [
   { label: '|x|', val: 'abs(' },
 ];
 
-const PLOT_COLORS = ['#14b8a6', '#f59e0b', '#6366f1'] as const;
+const PLOT_COLORS = ['var(--primary)', 'var(--c4, #f59e0b)', 'var(--c3, #6366f1)'] as const;
 
 const PLOT_PRESETS = [
   { label: 'Parabel & Gerade', fns: ['x^2 - 4', '2*x - 1', ''], xMin: -6, xMax: 6 },
@@ -527,8 +527,8 @@ export function CalculatorTool({ compact = false }: { compact?: boolean }) {
                     cx={toPlotX(rx)}
                     cy={toPlotY(0)}
                     r={4.5}
-                    fill="#14b8a6"
-                    stroke="#0f172a"
+                    fill="var(--primary)"
+                    stroke="var(--white)"
                     strokeWidth={1.5}
                   />
                 ))}
@@ -546,7 +546,7 @@ export function CalculatorTool({ compact = false }: { compact?: boolean }) {
                     opacity={0.45}
                   />
                   {hoverStats.fx >= plotBounds.yMin && hoverStats.fx <= plotBounds.yMax && (
-                    <circle cx={toPlotX(hoverStats.x)} cy={toPlotY(hoverStats.fx)} r={5} fill="#14b8a6" />
+                    <circle cx={toPlotX(hoverStats.x)} cy={toPlotY(hoverStats.fx)} r={5} fill="var(--primary)" />
                   )}
                 </g>
               )}

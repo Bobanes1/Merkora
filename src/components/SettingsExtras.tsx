@@ -34,12 +34,14 @@ import {
   type TtsProgress,
   type TtsVoiceInfo,
 } from '../lib/desktop';
-import { flush, replaceAll, setDailyGoal, setSettings, useStore } from '../lib/store';
+import { flush, replaceAll, setDailyGoal, setSettings, shiftDueByDays, useStore } from '../lib/store';
 import { mediaDeleteMany, mediaGet, mediaKeys } from '../lib/db';
 import { loadHomeworkDocs } from '../lib/homework';
+import { holisticStreak } from '../lib/holisticStats';
 import { useT } from '../lib/i18n';
 import { createSnapshot, listSnapshots, restoreSnapshot, type SnapshotMeta } from '../lib/snapshots';
-import { IconCheck, IconDownload, IconSpeaker, IconTrash } from './Icons';
+import { DAY, dayKey } from '../lib/util';
+import { IconCalendar, IconCheck, IconDownload, IconShield, IconSpeaker, IconTrash } from './Icons';
 import { ConfirmModal } from './Modal';
 import { TimePicker } from './TimePicker';
 
@@ -301,27 +303,27 @@ export function LearningPanel() {
         )}
       </p>
       <h3 className="settings-sub">{l('Planung der Wiederholungen', 'Spaced Repetition Scheduler', 'Planification des révisions')}</h3>
-      <div className="row-gap" role="radiogroup" aria-label={l('Planung', 'Scheduler', 'Algorithme')}>
+      <div className="row-gap" role="radiogroup" aria-label={l('Planung', 'Scheduler', 'Planification')}>
         <button type="button" role="radio" aria-checked={!fsrs} className={`tag ${!fsrs ? 'on' : ''}`} onClick={() => setSettings({ fsrs: false })}>
-          {l('Klassisch', 'Classic (SM-2)', 'Classique')}
+          {l('Einfacher Rhythmus', 'Simple rhythm', 'Rythme simple')}
         </button>
         <button type="button" role="radio" aria-checked={fsrs} className={`tag ${fsrs ? 'on' : ''}`} onClick={() => setSettings({ fsrs: true })}>
-          {l('FSRS (empfohlen)', 'FSRS (recommended)', 'FSRS (recommandé)')}
+          {l('Intelligenter Lernplan (empfohlen)', 'Smart schedule (recommended)', 'Plan intelligent (recommandé)')}
         </button>
       </div>
       <p className="muted small">
         {fsrs
           ? l(
-              'FSRS ist der moderne Algorithmus: Er schätzt für jede Karte die Gedächtnisstabilität und spart bei gleichem Behalten meist 20–30 % Wiederholungen.',
-              'FSRS estimates memory stability per card, typically reducing review load by 20–30% at the same retention target.',
-              'FSRS estime la stabilité de chaque carte pour réduire les révisions à rétention égale.',
+              'Der intelligente Lernplan merkt sich für jede Karte, wie sicher sie sitzt, und spart bei gleichem Behalten meist 20–30 % Wiederholungen.',
+              'The smart schedule adapts to each card’s memory strength, usually saving 20–30% reviews for the same recall.',
+              'Le plan intelligent s’adapte à chaque carte et réduit les révisions de 20 à 30 % à rétention égale.',
             )
-          : l('Feste Faktoren: Gut verlängert den Abstand ungefähr um das 2,5-Fache.', 'Fixed multipliers: Good scales intervals by roughly 2.5×.', 'Facteurs fixes : Bien multiplie l’intervalle par ~2,5.')}
+          : l('Feste Schritte: „Gut“ verlängert den Abstand ungefähr um das 2,5-Fache.', 'Fixed multipliers: Good scales intervals by roughly 2.5×.', 'Facteurs fixes : Bien multiplie l’intervalle par ~2,5.')}
       </p>
       {fsrs && (
         <>
           <label className="field-label" htmlFor="retention">
-            {l('Gewünschte Behaltensquote', 'Target retention', 'Taux de rétention souhaité')}
+            {l('Gewünschte Merk-Sicherheit', 'Target recall', 'Taux de mémorisation souhaité')}
           </label>
           <select id="retention" className="input" value={retention} onChange={(e) => setSettings({ retention: Number(e.target.value) })}>
             <option value={0.8}>{l('80 % – am wenigsten Wiederholungen', '80% – fewest reviews', '80 % – le moins de révisions')}</option>
@@ -506,8 +508,8 @@ function SpeechSettings() {
             <b>KI-Studio-Stimmen {aiInfo ? `(${aiInfo.provider === 'openai' ? 'OpenAI' : 'Google Gemini'})` : '(OpenAI / Gemini)'}</b>
             <p className="muted small" style={{ margin: '2px 0 0' }}>
               {aiInfo
-                ? 'Klingt wie echte Muttersprachler – ideal für Spanisch, Französisch & Englisch. Bereits gehörte Sätze werden lokal im Browser zwischengespeichert.'
-                : 'Optional: Sobald oben ein OpenAI- oder Gemini-Key hinterlegt ist, kann Merkora echte Studio-KI-Stimmen mit lokalem Cache für Fremdsprachen nutzen.'}
+                ? 'Klingt wie echte Muttersprachler – ideal für Spanisch, Französisch & Englisch. Bereits gehörte Sätze werden lokal zwischengespeichert.'
+                : 'Optional: Sobald oben eine OpenAI- oder Gemini-Verbindung aktiv ist, kann Merkora besonders natürliche Stimmen für Fremdsprachen nutzen.'}
             </p>
           </div>
         </div>
@@ -562,7 +564,7 @@ function SpeechSettings() {
                     window.setTimeout(() => setCacheCleared(false), 2000);
                   }}
                 >
-                  {cacheCleared ? 'Cache geleert ✓' : 'Audio-Cache leeren'}
+                  {cacheCleared ? 'Zwischenspeicher geleert ✓' : 'Audio-Zwischenspeicher leeren'}
                 </button>
               </div>
             )}
@@ -574,7 +576,7 @@ function SpeechSettings() {
         <div className="tts-box">
           <div className="tts-head">
             <div>
-              <b>{isDesktopNeural ? 'Offline Neural-Stimmen (Piper)' : 'Offline Neural-Stimmen im Browser (Piper WASM)'}</b>
+              <b>{isDesktopNeural ? 'Natürliche Offline-Stimmen (lokal)' : 'Natürliche Offline-Stimmen im Browser'}</b>
               <p className="muted small" style={{ margin: '2px 0 0' }}>
                 {isDesktopNeural
                   ? 'Natürliche KI-Stimmen direkt auf deinem PC – einmalig geladen, danach 100 % offline, kostenlos & ohne Systemstimme.'
@@ -722,7 +724,7 @@ function SpeechSettings() {
           {!isDesktopNeural && sorted.length > 0 && (
             <>
               <label className="field-label" htmlFor="speech-voice">
-                Fallback Geräte-Stimme (wenn keine Neural-/KI-Stimme genutzt wird)
+                Geräte-Stimme (Standard, wenn keine Offline- oder KI-Stimme genutzt wird)
               </label>
               <div className="input-row">
                 <select id="speech-voice" className="input" value={voice} onChange={(e) => setSettings({ speechVoice: e.target.value || undefined })}>
@@ -745,8 +747,8 @@ function SpeechSettings() {
           )}
           <p className="muted small">
             {isDesktopNeural
-              ? 'Vorgelesen wird lokal über Piper Neural-TTS (mit nativem Tempo, Satz-Vorladen & Audio-Cache) sowie optional über KI-Studio-Stimmen.'
-              : 'Priorität im Browser: KI-Studio-Stimme (falls aktiv) → geladene Browser-Neural-Stimme (Piper WASM) → passende Systemstimme.'}
+              ? 'Vorgelesen wird lokal über deine geladenen Offline-Stimmen sowie optional über KI-Studio-Stimmen.'
+              : 'Reihenfolge im Browser: KI-Studio-Stimme (falls aktiv) → geladene Offline-Stimme → passende Geräte-Stimme.'}
           </p>
         </>
       )}
@@ -789,8 +791,11 @@ export function GoalSettings() {
 /** Automatic streak freeze protection panel. */
 export function StreakProtectionPanel() {
   const { l } = useT();
-  const game = useStore((x) => x.data.game);
+  const data = useStore((x) => x.data);
+  const game = data.game;
   const freezes = game?.streakFreezes ?? 1;
+  const curStreak = holisticStreak(data);
+  const daysUntilNext = 7 - (curStreak % 7);
 
   return (
     <section className="panel streak-protection-panel">
@@ -802,9 +807,134 @@ export function StreakProtectionPanel() {
           'Tous les 7 jours actifs, vous gagnez un gel de série (max. 2) qui protège votre série automatiquement.',
         )}
       </p>
-      <div className="row-gap" style={{ alignItems: 'center', marginTop: 8 }}>
-        <span className="streak-shield-pill">🛡️ {l('Verfügbarer Streak-Schutz:', 'Available streak freezes:', 'Gels disponibles :')} {freezes}/2</span>
+      <div className="row-gap" style={{ alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+        <span className="streak-shield-pill">
+          <IconShield size={14} /> {l('Verfügbarer Streak-Schutz:', 'Available streak freezes:', 'Gels disponibles :')} {freezes}/2
+        </span>
+        <span className="muted small">
+          {freezes >= 2
+            ? l('Maximaler Schutz aktiv (2/2 voll).', 'Maximum protection active (2/2 full).', 'Protection maximale active (2/2).')
+            : daysUntilNext === 1
+              ? l('Noch 1 Lerntag bis zum nächsten Schutz.', '1 study day left until the next freeze.', 'Encore 1 jour avant le prochain gel.')
+              : l(
+                  `Noch ${daysUntilNext} Tage in Folge bis zum nächsten Schutz.`,
+                  `${daysUntilNext} more consecutive days until the next freeze.`,
+                  `Encore ${daysUntilNext} jours consécutifs avant le prochain gel.`,
+                )}
+        </span>
       </div>
+    </section>
+  );
+}
+
+/** Vacation pause: protects the streak without spending freezes and optionally shifts due cards forward. */
+export function VacationPanel() {
+  const { locale, l } = useT();
+  const vacationUntil = useStore((x) => x.data.settings.vacationUntil);
+  const [shiftMsg, setShiftMsg] = useState('');
+  const todayStr = dayKey(Date.now());
+  const isActive = Boolean(vacationUntil && vacationUntil >= todayStr);
+
+  const daysDiff = (() => {
+    if (!vacationUntil || vacationUntil <= todayStr) return 0;
+    const targetMs = new Date(`${vacationUntil}T00:00:00`).getTime();
+    const todayMs = new Date(`${todayStr}T00:00:00`).getTime();
+    return Math.max(1, Math.round((targetMs - todayMs) / DAY));
+  })();
+
+  const setPresetDays = (days: number) => {
+    const target = dayKey(Date.now() + days * DAY);
+    setSettings({ vacationUntil: target });
+    setShiftMsg('');
+  };
+
+  const handleShift = () => {
+    const days = Math.max(1, daysDiff || 7);
+    const moved = shiftDueByDays(days);
+    setShiftMsg(
+      moved > 0
+        ? l(
+            `${moved} ${moved === 1 ? 'Karte' : 'Karten'} entspannt um ${days} ${days === 1 ? 'Tag' : 'Tage'} verschoben.`,
+            `Shifted ${moved} ${moved === 1 ? 'card' : 'cards'} forward by ${days} ${days === 1 ? 'day' : 'days'}.`,
+            `${moved} carte(s) décalée(s) de ${days} jour(s).`,
+          )
+        : l('Aktuell sind keine geplanten Karten zum Verschieben vorhanden.', 'No scheduled cards to shift right now.', 'Aucune carte planifiée à décaler.'),
+    );
+  };
+
+  return (
+    <section className="panel" id="urlaubspause">
+      <h2>
+        <IconCalendar size={18} style={{ verticalAlign: '-3px', marginRight: 6 }} />
+        {l('Urlaubspause', 'Vacation Pause', 'Mode vacances')}
+      </h2>
+      <p className="muted">
+        {l(
+          'In den Ferien, im Urlaub oder bei Krankheit: Lege ein Datum fest – deine Lernserie bleibt bis dahin geschützt, ohne Streak-Schutz zu verbrauchen.',
+          'Away on holiday or sick? Pick a date – your streak stays protected without spending streak freezes.',
+          'En vacances ou malade ? Choisissez une date pour protéger votre série sans dépenser de gel.',
+        )}
+      </p>
+      <label className="field-label" htmlFor="vacation-until">
+        {l('Pause einlegen bis Datum', 'Pause until date', 'Mettre en pause jusqu’au')}
+      </label>
+      <div className="input-row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+        <input
+          id="vacation-until"
+          type="date"
+          min={todayStr}
+          className="input"
+          style={{ width: 'auto', minWidth: 170 }}
+          value={vacationUntil ?? ''}
+          onChange={(e) => {
+            setSettings({ vacationUntil: e.target.value || undefined });
+            setShiftMsg('');
+          }}
+        />
+        <div className="row-gap">
+          {[3, 7, 14].map((d) => (
+            <button key={d} type="button" className="tag" onClick={() => setPresetDays(d)}>
+              +{d} {l('Tage', 'days', 'j.')}
+            </button>
+          ))}
+        </div>
+        {vacationUntil && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => {
+              setSettings({ vacationUntil: undefined });
+              setShiftMsg('');
+            }}
+          >
+            {l('Pause beenden', 'End pause', 'Terminer la pause')}
+          </button>
+        )}
+      </div>
+      {isActive && vacationUntil && (
+        <div className="form-ok" style={{ marginTop: 10 }}>
+          {l(
+            `Urlaubspause aktiv bis ${new Date(`${vacationUntil}T00:00:00`).toLocaleDateString(locale, { dateStyle: 'medium' })} – deine Lernserie ist bis dahin geschützt.`,
+            `Vacation pause active until ${new Date(`${vacationUntil}T00:00:00`).toLocaleDateString(locale, { dateStyle: 'medium' })} – your streak is protected.`,
+            `Pause active jusqu’au ${new Date(`${vacationUntil}T00:00:00`).toLocaleDateString(locale, { dateStyle: 'medium' })}.`,
+          )}
+        </div>
+      )}
+      {isActive && daysDiff > 0 && (
+        <div className="row-gap" style={{ marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button type="button" className="btn outline sm" onClick={handleShift}>
+            {l(
+              `Fällige Karten entspannt um ${daysDiff} ${daysDiff === 1 ? 'Tag' : 'Tage'} verschieben`,
+              `Relaxed shift: move due cards by ${daysDiff} ${daysDiff === 1 ? 'day' : 'days'}`,
+              `Décaler les cartes dues de ${daysDiff} jour(s)`,
+            )}
+          </button>
+          <small className="muted">
+            {l('Optional – verhindert einen Kartenberg nach deiner Rückkehr.', 'Optional – avoids a backlog when you return.', 'Optionnel – évite l’accumulation au retour.')}
+          </small>
+        </div>
+      )}
+      {shiftMsg && <p className="muted small" style={{ marginTop: 8, marginBottom: 0 }}>{shiftMsg}</p>}
     </section>
   );
 }
@@ -826,7 +956,7 @@ export function SnapshotsPanel() {
 
   return (
     <div className="backups">
-      <h3>{l('Lokale Sicherheits-Snapshots (max. 5)', 'Local Safety Snapshots (max 5)', 'Instantanés locaux (max. 5)')}</h3>
+      <h3>{l('Lokale Sicherungspunkte (max. 5)', 'Local Restore Points (max 5)', 'Points de restauration locaux (max. 5)')}</h3>
       <p className="muted small">
         {l(
           'Merkora legt vor jedem Sync, Import und wöchentlich automatisch einen lokalen Rückfallpunkt im App-Speicher ab – funktioniert auf Desktop, Android & Web.',
@@ -845,7 +975,7 @@ export function SnapshotsPanel() {
             })
           }
         >
-          {l('Jetzt Snapshot erstellen', 'Create snapshot now', 'Créer un instantané')}
+          {l('Jetzt Sicherungspunkt erstellen', 'Create restore point now', 'Créer un point de restauration')}
         </button>
       </div>
       {list.length > 0 ? (

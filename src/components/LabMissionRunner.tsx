@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createAudioContext } from '../lib/audioCtx';
 import {
   balanceEquation,
   titrationCurve,
@@ -53,9 +54,7 @@ const PIANO_KEYS: { note: string; label: string; black?: boolean; freq: number }
 
 function playTone(freq: number, delaySec = 0, dur = 0.42) {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = createAudioContext();
     const t0 = ctx.currentTime + delaySec;
     const osc = ctx.createOscillator();
     const osc2 = ctx.createOscillator();

@@ -4,7 +4,9 @@ import { aiReady, completeJson } from '../../lib/ai';
 import { analyzeChronotype } from '../../lib/chronotype';
 import { examDecks } from '../../lib/exams';
 import { pomodoro } from '../../lib/pomodoro';
-import { addTodo, dueCards, updateTodo, useStore } from '../../lib/store';
+import { addStudyBlocks, addTodo, dueCards, updateTodo, useStore } from '../../lib/store';
+import type { StudyBlock, StudyBlockKind } from '../../lib/planner';
+import { notify } from '../../lib/undo';
 import { planCandidates, todayPlan, type Todo } from '../../lib/todos';
 import { toolWindows } from '../../lib/toolWindows';
 import { DAY, dayKey } from '../../lib/util';
@@ -83,7 +85,19 @@ const sizeFor = (minutes?: number): TaskSize => (!minutes ? 'm' : minutes <= 20 
  * 3) Merkora builds a structured plan (Einstieg → Hauptteil → Abschluss) with clock times; long tasks are split with breaks
  * 4) Hand it over to the to-do list or launch the step-by-step Session-Runner right away.
  */
-export function WorkPlanner() {
+function parseHmMinutes(hm: string | undefined, fallback: number): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec((hm ?? '').trim());
+  if (!m) return fallback;
+  return Math.min(23 * 60 + 55, Math.max(0, Number(m[1]) * 60 + Number(m[2])));
+}
+
+export function WorkPlanner({
+  defaultDate,
+  onApplied,
+}: {
+  defaultDate?: string;
+  onApplied?: (date: string) => void;
+} = {}) {
   const navigate = useNavigate();
   const data = useStore((s) => s.data);
   const canAi = useStore((s) => aiReady(s, 'chat'));
@@ -168,7 +182,9 @@ export function WorkPlanner() {
   useEffect(() => {
     if (params.get('from') !== 'today') return;
     takeToday();
-    setParams({ tab: 'plan' }, { replace: true });
+    const next = new URLSearchParams(params);
+    next.delete('from');
+    setParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -296,6 +312,42 @@ export function WorkPlanner() {
     } finally {
       setAiBusy(false);
     }
+  };
+
+  const applyToCalendar = () => {
+    if (taskSteps.length === 0) return;
+    const todayKey = dayKey(Date.now());
+    const targetDate = defaultDate || todayKey;
+    let cursor = parseHmMinutes(start, 9 * 60);
+    const blocks: Omit<StudyBlock, 'id' | 'updatedAt'>[] = taskSteps.map((step) => {
+      const src = tasks.find((t) => t.id === step.taskId);
+      const startMin = parseHmMinutes(step.from, cursor);
+      const dur = Math.max(5, step.minutes);
+      const endMin = Math.max(startMin + 5, parseHmMinutes(step.to, Math.min(23 * 60 + 59, startMin + dur)));
+      cursor = endMin;
+      const kind: StudyBlockKind = step.deckId ? 'deck' : src?.todoId ? 'todo' : 'custom';
+      const titleLabel = step.parts ? `${step.title} (${step.part}/${step.parts})` : step.title;
+      const note = (!step.part || step.part === 1 ? aiTips[step.taskId] : undefined) ?? step.reason;
+      return {
+        title: titleLabel,
+        date: targetDate,
+        startMin,
+        endMin,
+        kind,
+        auto: true,
+        ...(step.deckId ? { deckId: step.deckId } : {}),
+        ...(src?.todoId ? { todoId: src.todoId } : {}),
+        ...(note ? { note } : {}),
+      };
+    });
+    addStudyBlocks(blocks);
+    clearAll();
+    saveDraft({ totalMin, withBreaks, energy, tasks: [], overrides: {}, start, startDay: todayKey });
+    notify(
+      `${blocks.length} ${blocks.length === 1 ? 'Lernblock' : 'Lernblöcke'} in den Kalender übernommen`,
+    );
+    if (onApplied) onApplied(targetDate);
+    else navigate('/planner?tab=calendar');
   };
 
   const applyToTodos = (startFirstTimer: boolean) => {
@@ -758,17 +810,20 @@ export function WorkPlanner() {
               )}
 
               <div className="wp-actions">
-                <button type="button" className="btn primary" onClick={() => launchSessionStep(0)}>
+                <button type="button" className="btn primary" onClick={applyToCalendar}>
+                  <IconCalendar size={14} /> Als Lernblöcke in den Kalender übernehmen
+                </button>
+                <button type="button" className="btn outline" onClick={() => launchSessionStep(0)}>
                   <IconPlay size={14} /> Plan jetzt starten
                 </button>
-                <button type="button" className="btn outline" onClick={() => applyToTodos(false)}>
+                <button type="button" className="btn ghost" onClick={() => applyToTodos(false)}>
                   <IconCheck size={15} /> Als To-dos übernehmen
                 </button>
                 <button type="button" className="btn ghost" onClick={() => applyToTodos(true)}>
-                  Übernehmen &amp; Timer starten
+                  To-dos &amp; Timer starten
                 </button>
               </div>
-              <p className="muted small">To-dos, die du aus der Liste übernommen hast, werden aktualisiert – nicht doppelt angelegt.</p>
+              <p className="muted small">Lernblöcke erscheinen direkt im Kalender und im Startseiten-Hinweis; übernommene To-dos werden nicht doppelt angelegt.</p>
             </>
           )}
         </section>

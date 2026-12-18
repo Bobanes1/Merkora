@@ -20,8 +20,8 @@ export type DesktopBridge = {
   saveDataNow: (json: string) => Promise<void>;
   dataFolder: () => Promise<string>;
   openDataFolder: () => void;
-  /** Calls back with paths of .apkg files opened with the app (double-click, "Öffnen mit", second start). */
-  onOpenFile: (cb: (path: string) => void) => void;
+  /** Calls back with paths of .apkg files opened with the app (double-click, "Öffnen mit", second start). Returns an unsubscribe function. */
+  onOpenFile: (cb: (path: string) => void) => () => void;
   /** Runs before the window closes. */
   onClose: (cb: () => Promise<void> | void) => void;
 };
@@ -47,6 +47,9 @@ function makeBridge(): DesktopBridge {
         void import('@tauri-apps/api/event').then(({ listen }) => listen('open-file', take));
       }
       void take();
+      return () => {
+        if (openFileCb === cb) openFileCb = null;
+      };
     },
     onClose: (cb) => {
       // The app asks the page to save before it closes (or hides in the tray); after 2 s it closes anyway.
@@ -282,10 +285,9 @@ export const setBackupDir = (dir: string | null) => invoke('set_backup_dir', { d
 export const listBackups = () => invoke<BackupInfo[]>('list_backups');
 export const readBackup = (path: string) => invoke<string>('read_backup', { path });
 export const backupNow = () => invoke<string>('backup_now');
-export async function pickFolder(): Promise<string | null> {
-  const { open } = await import('@tauri-apps/plugin-dialog');
-  const r = await open({ directory: true, multiple: false, title: 'Ordner für Sicherungen wählen' });
-  return typeof r === 'string' ? r : null;
+export async function pickFolder(title = 'Ordner für Sicherungen wählen'): Promise<string | null> {
+  if (!inTauri) return null;
+  return invoke<string | null>('pick_sync_folder', { title });
 }
 
 // ---------- offline Neural-TTS (Piper, desktop) ----------
@@ -348,9 +350,8 @@ export type LocalDiskEntry = {
 };
 
 export async function pickLocalFolder(title = 'Ordner mit Folien oder Aufgaben wählen'): Promise<string | null> {
-  const { open } = await import('@tauri-apps/plugin-dialog');
-  const r = await open({ directory: true, multiple: false, title });
-  return typeof r === 'string' ? r : null;
+  if (!inTauri) return null;
+  return invoke<string | null>('pick_local_folder', { title });
 }
 
 export const scanLocalFolder = (path: string, recursive = true) =>

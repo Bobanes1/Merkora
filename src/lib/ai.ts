@@ -1,4 +1,6 @@
+import { FORMULA_RULE, LANG_RULE, TERM_RULE, type Prompt } from './aiRules';
 import { localAiEnsureReady, localAiStatus, netFetch } from './desktop';
+export { FORMULA_RULE, LANG_RULE, TERM_RULE, type Prompt };
 import { recordAiUsage } from './aiUsage';
 import { SLIDE_IMAGE_RULE } from './slideImages';
 import { cardBackText, sideText } from './content';
@@ -86,9 +88,9 @@ export const PROVIDERS: Record<
     keyHint: 'bei lokalen Servern oft beliebig',
     baseUrl: 'http://localhost:11434/v1',
     steps: [
-      'Starte einen OpenAI-kompatiblen Server, z. B. Ollama oder LM Studio.',
-      'Trage in den Einstellungen die Adresse ein (z. B. http://localhost:11434/v1).',
-      'Als Key reicht bei lokalen Servern meist ein beliebiger Text.',
+      'Starte einen lokalen KI-Server (z. B. Ollama oder LM Studio).',
+      'Trage in den Einstellungen die Server-Adresse ein.',
+      'Ein Zugangsschlüssel ist bei lokalen Servern meist nicht nötig.',
     ],
   },
   local: {
@@ -97,7 +99,7 @@ export const PROVIDERS: Record<
     defaultModel: 'qwen3.5-4b-q4',
     models: ['qwen3.5-2b-q4', 'qwen3.5-4b-q4', 'ministral-3-8b-q4', 'gemma-4-12b-q4', 'gemma-4-26b-a4b-q4', 'qwen3.8-27b-q4'],
     keyUrl: '',
-    keyHint: 'kein API-Key nötig (läuft lokal auf deinem Gerät)',
+    keyHint: 'kein Zugangsschlüssel nötig (läuft lokal auf deinem Gerät)',
     baseUrl: 'http://127.0.0.1',
     steps: [
       'Lade direkt unten unter „Merkora Lokale KI“ mit 1 Klick ein Modell herunter (Desktop-App).',
@@ -169,6 +171,14 @@ function enrichSystemPrompt(system: string | undefined, skipProfile = false): st
   return base ? `${base}\n\n[LERNPROFIL]\n${profile}` : profile;
 }
 
+function friendlyNetworkError(err: unknown): string {
+  const raw = String((err as Error)?.message ?? err ?? '');
+  if (/11434|localhost|127\.0\.0\.1|ECONNREFUSED|CONNECTION_REFUSED/i.test(raw)) {
+    return 'Der lokale KI-Server antwortet gerade nicht. Prüfe, ob er gestartet ist, oder wechsle in den Einstellungen zu „Merkora Lokal“.';
+  }
+  return 'Keine Verbindung zum KI-Anbieter. Bitte prüfe deine Internetverbindung und die Einstellungen.';
+}
+
 function failBody(status: number, statusText: string, raw: string): never {
   let msg = `${status} ${statusText}`;
   try {
@@ -177,8 +187,28 @@ function failBody(status: number, statusText: string, raw: string): never {
   } catch {
     if (raw.trim() && raw.trim().length < 240) msg = `${msg} (${raw.trim()})`;
   }
-  if (status === 401 || status === 403) msg = `Der API-Key wurde abgelehnt (${msg}).`;
-  if (status === 429) msg = `Zu viele Anfragen oder kein Guthaben beim Anbieter (${msg}).`;
+  if (status === 401 || status === 403 || /invalid[_ ]?api[_ ]?key|unauthorized|authentication|incorrect api key/i.test(msg)) {
+    throw new AiError('Die KI-Verbindung wurde abgelehnt. Bitte prüfe deinen Zugangsschlüssel in den Einstellungen.');
+  }
+  if (status === 429 || /rate[_ ]?limit|too many requests|insufficient[_ ]?quota|quota exceeded|billing/i.test(msg)) {
+    throw new AiError('Gerade sind zu viele Anfragen aktiv oder dein Guthaben beim KI-Anbieter ist aufgebraucht. Versuch es in einem Moment noch einmal.');
+  }
+  // Keep model image-rejection hints intact so `imagesRejected()` can retry with text-only automatically
+  if (/image|vision|multimodal|modalit/i.test(msg)) {
+    throw new AiError(msg);
+  }
+  if (status === 404) {
+    throw new AiError('Das gewählte KI-Modell wurde beim Anbieter nicht gefunden. Bitte wähle in den Einstellungen ein anderes Modell.');
+  }
+  if (status === 408) {
+    throw new AiError('Die Antwort der KI hat zu lange gedauert. Bitte versuche es noch einmal.');
+  }
+  if (status >= 500 || /overloaded|service unavailable|bad gateway|internal server error/i.test(msg)) {
+    throw new AiError('Der KI-Anbieter ist gerade kurz überlastet. Bitte versuche es in einigen Sekunden noch einmal.');
+  }
+  if (/^\d{3}\b|bad request|unprocessable/i.test(msg)) {
+    throw new AiError('Die KI konnte diese Anfrage leider nicht verarbeiten. Bitte versuche es noch einmal oder kürze das Material etwas.');
+  }
   throw new AiError(msg);
 }
 
@@ -342,7 +372,7 @@ export function supportsImages(c: { provider: string; model: string } = aiConfig
 
 /** The provider refused the pictures (model without image input) – then it is tried with text only. */
 export const imagesRejected = (e: unknown) =>
-  e instanceof AiError && !/API-Key|Anfragen|Guthaben/.test(e.message) && /image|vision|multimodal|modalit|bild/i.test(e.message);
+  e instanceof AiError && !/API-Key|Zugangsschlüssel|KI-Verbindung|Anfragen|Guthaben/.test(e.message) && /image|vision|multimodal|modalit|bild/i.test(e.message);
 
 export const isSubqModel = (model: string) => /\bsubq\b|savant/i.test(model);
 
@@ -449,12 +479,26 @@ export function systemFor(kind: 'anthropic' | 'openrouter' | 'openai', model: st
   return system;
 }
 
+const asRecord = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const asStr = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const extractApiErr = (err: unknown, fallback: string): string => {
+  if (typeof err === 'string' && err) return err;
+  const r = asRecord(err);
+  return asStr(r?.message) || asStr(r?.type) || asStr(r?.status) || fallback;
+};
+
 /** Did the provider stop the answer at the length limit? Pure – tested. */
 export function wasCut(kind: ApiKind, j: unknown): boolean {
-  const o = (j ?? {}) as Record<string, any>;
+  const o = asRecord(j) ?? {};
   if (kind === 'anthropic') return o.stop_reason === 'max_tokens';
-  if (kind === 'gemini') return o.candidates?.[0]?.finishReason === 'MAX_TOKENS';
-  return o.choices?.[0]?.finish_reason === 'length';
+  if (kind === 'gemini') {
+    const first = asRecord(asArray(o.candidates)[0]);
+    return first?.finishReason === 'MAX_TOKENS';
+  }
+  const first = asRecord(asArray(o.choices)[0]);
+  return first?.finish_reason === 'length';
 }
 
 /** Parses an OpenAI-compatible Server-Sent Events stream into assembled text + length-cut flag. */
@@ -466,19 +510,20 @@ export function parseOpenAiSse(raw: string): { text: string; cut: boolean } {
     if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) continue;
     const payload = trimmed.slice(5).trim();
     if (!payload || payload === '[DONE]') continue;
-    let j: Record<string, any>;
+    let j: Record<string, unknown> | null;
     try {
-      j = JSON.parse(payload) as Record<string, any>;
+      j = asRecord(JSON.parse(payload));
     } catch {
       continue;
     }
-    if (j?.error) {
-      throw new AiError(j.error?.message || j.error?.type || (typeof j.error === 'string' ? j.error : 'KI-Fehler im Stream'));
+    if (!j) continue;
+    if (j.error) {
+      throw new AiError(extractApiErr(j.error, 'KI-Fehler im Stream'));
     }
-    const ch = j?.choices?.[0];
-    const delta = ch?.delta?.content ?? ch?.message?.content;
+    const ch = asRecord(asArray(j.choices)[0]);
+    const delta = asRecord(ch?.delta)?.content ?? asRecord(ch?.message)?.content;
     if (typeof delta === 'string') parts.push(delta);
-    else if (Array.isArray(delta)) parts.push(delta.map((c: { text?: string }) => c?.text ?? '').join(''));
+    else if (Array.isArray(delta)) parts.push(delta.map((c) => asStr(asRecord(c)?.text) ?? '').join(''));
     if (ch?.finish_reason) finishReason = String(ch.finish_reason);
   }
   return { text: parts.join(''), cut: finishReason === 'length' };
@@ -493,19 +538,23 @@ export function parseGeminiSse(raw: string): { text: string; cut: boolean } {
     if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) continue;
     const payload = trimmed.slice(5).trim();
     if (!payload || payload === '[DONE]') continue;
-    let j: Record<string, any>;
+    let j: Record<string, unknown> | null;
     try {
-      j = JSON.parse(payload) as Record<string, any>;
+      j = asRecord(JSON.parse(payload));
     } catch {
       continue;
     }
-    if (j?.error) {
-      throw new AiError(j.error?.message || j.error?.status || (typeof j.error === 'string' ? j.error : 'KI-Fehler im Gemini-Stream'));
+    if (!j) continue;
+    if (j.error) {
+      throw new AiError(extractApiErr(j.error, 'KI-Fehler im Gemini-Stream'));
     }
-    const cand = j?.candidates?.[0];
-    const p = cand?.content?.parts;
+    const cand = asRecord(asArray(j.candidates)[0]);
+    const p = asRecord(cand?.content)?.parts;
     if (Array.isArray(p)) {
-      for (const item of p) if (typeof item?.text === 'string') parts.push(item.text);
+      for (const item of p) {
+        const txt = asStr(asRecord(item)?.text);
+        if (txt !== undefined) parts.push(txt);
+      }
     }
     if (cand?.finishReason) finishReason = String(cand.finishReason);
   }
@@ -518,9 +567,11 @@ async function readGeminiResponse(res: Response): Promise<{ text: string; cut: b
   if (ct.includes('text/event-stream') || /^(?::|event:|id:|retry:|data:)/i.test(raw.trimStart())) {
     return parseGeminiSse(raw);
   }
-  const j = JSON.parse(raw) as Record<string, any>;
-  if (j?.error) throw new AiError(j.error?.message || j.error?.status || 'KI-Fehler');
-  return { text: (j.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || '').join(''), cut: wasCut('gemini', j) };
+  const j = asRecord(JSON.parse(raw)) ?? {};
+  if (j.error) throw new AiError(extractApiErr(j.error, 'KI-Fehler'));
+  const cand = asRecord(asArray(j.candidates)[0]);
+  const p = asArray(asRecord(cand?.content)?.parts);
+  return { text: p.map((item) => asStr(asRecord(item)?.text) ?? '').join(''), cut: wasCut('gemini', j) };
 }
 
 /** Parses an Anthropic Messages API SSE stream into assembled text + cut flag. */
@@ -532,19 +583,20 @@ export function parseAnthropicSse(raw: string): { text: string; cut: boolean } {
     if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) continue;
     const payload = trimmed.slice(5).trim();
     if (!payload || payload === '[DONE]') continue;
-    let j: Record<string, any>;
+    let j: Record<string, unknown> | null;
     try {
-      j = JSON.parse(payload) as Record<string, any>;
+      j = asRecord(JSON.parse(payload));
     } catch {
       continue;
     }
-    if (j?.type === 'error' || j?.error) {
-      const err = j?.error ?? j;
-      throw new AiError(err?.message || err?.type || 'KI-Fehler im Anthropic-Stream');
+    if (!j) continue;
+    if (j.type === 'error' || j.error) {
+      throw new AiError(extractApiErr(j.error ?? j, 'KI-Fehler im Anthropic-Stream'));
     }
-    if (j?.type === 'content_block_delta' && j?.delta?.type === 'text_delta' && typeof j.delta.text === 'string') {
-      parts.push(j.delta.text);
-    } else if (j?.type === 'message_delta' && j?.delta?.stop_reason === 'max_tokens') {
+    const delta = asRecord(j.delta);
+    if (j.type === 'content_block_delta' && delta?.type === 'text_delta' && typeof delta.text === 'string') {
+      parts.push(delta.text);
+    } else if (j.type === 'message_delta' && delta?.stop_reason === 'max_tokens') {
       cut = true;
     }
   }
@@ -557,9 +609,9 @@ async function readAnthropicResponse(res: Response): Promise<{ text: string; cut
   if (ct.includes('text/event-stream') || /^(?::|event:|id:|retry:|data:)/i.test(raw.trimStart())) {
     return parseAnthropicSse(raw);
   }
-  const j = JSON.parse(raw) as Record<string, any>;
-  if (j?.error) throw new AiError(j.error?.message || j.error?.type || 'KI-Fehler');
-  return { text: (j.content || []).map((b: { text?: string }) => b.text || '').join(''), cut: wasCut('anthropic', j) };
+  const j = asRecord(JSON.parse(raw)) ?? {};
+  if (j.error) throw new AiError(extractApiErr(j.error, 'KI-Fehler'));
+  return { text: asArray(j.content).map((b) => asStr(asRecord(b)?.text) ?? '').join(''), cut: wasCut('anthropic', j) };
 }
 
 async function readOpenAiResponse(res: Response): Promise<{ text: string; cut: boolean }> {
@@ -568,10 +620,11 @@ async function readOpenAiResponse(res: Response): Promise<{ text: string; cut: b
   if (ct.includes('text/event-stream') || /^(?::|event:|id:|retry:|data:)/i.test(raw.trimStart())) {
     return parseOpenAiSse(raw);
   }
-  const j = JSON.parse(raw) as Record<string, any>;
-  if (j?.error) throw new AiError(j.error?.message || j.error?.type || 'KI-Fehler');
-  const content = j.choices?.[0]?.message?.content;
-  const text = Array.isArray(content) ? content.map((c: { text?: string }) => c?.text ?? '').join('') : String(content ?? '');
+  const j = asRecord(JSON.parse(raw)) ?? {};
+  if (j.error) throw new AiError(extractApiErr(j.error, 'KI-Fehler'));
+  const first = asRecord(asArray(j.choices)[0]);
+  const content = asRecord(first?.message)?.content;
+  const text = Array.isArray(content) ? content.map((c) => asStr(asRecord(c)?.text) ?? '').join('') : String(content ?? '');
   return { text, cut: wasCut('openai', j) };
 }
 
@@ -723,7 +776,8 @@ function withTimeoutSignal(external?: AbortSignal, timeoutMs = 180_000) {
 async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ text: string; cut: boolean }> {
   const purpose = opts.purpose ?? 'gen';
   const cfg = aiConfig(purpose);
-  if (!cfg.key && cfg.provider !== 'custom' && cfg.provider !== 'local') throw new AiError('Kein API-Key hinterlegt. Trage ihn in den Einstellungen ein.');
+  if (!cfg.key && cfg.provider !== 'custom' && cfg.provider !== 'local')
+    throw new AiError('Es ist noch keine KI-Verbindung eingerichtet. Du kannst sie in den Einstellungen aktivieren – oder einfach offline weiterlernen.');
   const maxTokens = opts.maxTokens ?? 4000;
   const effort = getState().data.settings.reasoningEffort ?? 'auto';
   // Resolve/load local GGUF engine before starting the generation timeout timer
@@ -872,9 +926,7 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
     }
     if (e instanceof AiError) throw e;
     if ((e as Error).name === 'AbortError' || opts.signal?.aborted) throw e;
-    throw new AiError(
-      `Keine Verbindung zum KI-Anbieter (${(e as Error).message}). Prüfe Internet und Adresse.`,
-    );
+    throw new AiError(friendlyNetworkError(e));
   } finally {
     tSig.cleanup();
   }
@@ -949,9 +1001,6 @@ export async function completeJson<T>(
 }
 
 export const currentLangRule = () => langRuleFor(getState().data.settings.uiLang ?? 'de');
-
-export const LANG_RULE =
-  'Antworte in der Sprache des Lernmaterials (falls unklar: Deutsch). Sei fachlich korrekt, klar und prägnant.';
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '\n[…gekürzt]' : s);
 
@@ -1047,7 +1096,6 @@ export async function makeQuiz(material: string, count: number, signal?: AbortSi
 }
 
 // ---------- prompts for the bigger tasks (run as background jobs) ----------
-export type Prompt = { system: string; user: string; maxTokens: number; json: boolean; /** Slide pictures (data addresses) sent along. */ images?: string[] };
 const JSON_RULE = '\nAntworte ausschließlich mit gültigem JSON, ohne Erklärtext und ohne Markdown-Codeblock.';
 
 /** For long material processed in steps: which part this is, and the questions of the cards made so far. */
@@ -1588,7 +1636,7 @@ export async function streamTutorReply(
 export async function transcribeAudio(file: Blob, fileName: string): Promise<string> {
   const cfg = aiConfig('gen');
   if (!cfg.key && cfg.provider !== 'custom') {
-    throw new AiError('Für Audio-Transkription wird ein OpenAI- oder eigener Whisper-kompatibler API-Key benötigt.');
+    throw new AiError('Für die automatische Audio-Abschrift wird eine OpenAI-Verbindung oder ein eigener Sprachserver benötigt.');
   }
   if (cfg.provider === 'gemini' || cfg.provider === 'anthropic' || cfg.provider === 'openrouter' || cfg.provider === 'local') {
     throw new AiError('Direkte Whisper-Transkription wird über OpenAI oder einen lokalen Whisper-Server („Eigener Server“) unterstützt. Nutze sonst das kostenlose Live-Diktat.');
@@ -1642,7 +1690,7 @@ export async function listModels(purpose: Purpose = 'gen'): Promise<string[]> {
     return cfg.provider === 'openai' ? ids.filter((id) => /^(gpt|o\d|chatgpt)/.test(id) && !/audio|realtime|tts|transcribe|image|search/.test(id)).sort() : ids.sort();
   } catch (e) {
     if (e instanceof AiError) throw e;
-    throw new AiError(`Keine Verbindung (${(e as Error).message}).`);
+    throw new AiError(friendlyNetworkError(e));
   }
 }
 
@@ -1755,15 +1803,6 @@ Format: {"front":"...","back":"..."${graphic ? ',"diagram":{…} (optional)' : '
   const diagram = graphic && r.diagram ? (parseDiagram(r.diagram) ?? undefined) : undefined;
   return { front: f, back: b, diagram };
 }
-
-/** Real formulas as LaTeX – the card shows them typeset (KaTeX). In JSON the backslash is doubled. */
-export const FORMULA_RULE =
-  String.raw`Schreibe echte Formeln (Mathe, Statistik, Physik, Chemie, Ökonomie) in LaTeX zwischen \\( und \\), z. B. "\\( s^2 = \\frac{1}{n-1}\\sum (x_i-\\bar{x})^2 \\)" – im JSON mit doppeltem Backslash. Einfache Zahlen, Einheiten und Prozentwerte schreibst du normal, ohne LaTeX.` +
-  ' Programmcode schreibst du als Codeblock mit drei Backticks (z. B. ```java … ```, Zeilenumbrüche im JSON als \\n), kurze Bezeichner im Text als `name`.';
-
-/** Single terms: a short, still understandable definition – the 2–3 sentences are for explanations. */
-export const TERM_RULE =
-  'Geht es um einen einzelnen Begriff, antworte mit einer klaren Definition in eigenen, verständlichen Worten (meist ein Satz). Ist der Begriff ohne Vorwissen schwer greifbar, ergänze einen kurzen Halbsatz zur Bedeutung oder ein kleines Beispiel („z. B. …“). Lass Füllwörter, Einleitungen und die Wiederholung der Frage weg – die Antwort soll knapp, aber für jemanden ohne das Lernmaterial verständlich sein. Die 2–3 Sätze sind für Erklärungen und Zusammenhänge gedacht.';
 
 /** A short explanation of a term of the mind map, in the context of the deck and its branch. */
 export async function explainTerm(term: string, branch: string, deckName: string, material: string): Promise<string> {

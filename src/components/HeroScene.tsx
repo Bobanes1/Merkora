@@ -1,22 +1,47 @@
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
+import { AQUA_ITEMS } from '../lib/aquarium';
+import { normalizeExperienceMode } from '../lib/learnerProfile';
 import type { TimeOfDay } from '../lib/look';
+import { useStore } from '../lib/store';
+import { AQUA_ART } from './Aquarium';
 import { NIGHT_STARS, SURFACE_LOOK } from './PathDecor';
 
-/** Underwater accent colours for fish & seafloor weed per time of day. */
-const REEF_LOOK: Record<TimeOfDay, { weed: string; fish: string }> = {
-  morning: { weed: '#2bb673', fish: '#ffb14e' },
-  day: { weed: '#2bb673', fish: '#ffd166' },
-  evening: { weed: '#2f9e7a', fish: '#ff9fb6' },
-  night: { weed: '#1f7a6a', fish: '#7fd3ee' },
+/** Underwater accent colours for seafloor weed per time of day. */
+const REEF_LOOK: Record<TimeOfDay, { weed: string }> = {
+  morning: { weed: '#2bb673' },
+  day: { weed: '#2bb673' },
+  evening: { weed: '#2f9e7a' },
+  night: { weed: '#1f7a6a' },
 };
+
+/** Calm depth slots in the 200×160 underwater overlay for up to 4 unlocked swimming/floating creatures. */
+const SWIM_SLOTS = [
+  { x: 26, y: 54, scale: 0.56, dur: '13s', delay: '0s', opacity: 0.92 },
+  { x: 96, y: 72, scale: 0.48, dur: '16s', delay: '-4s', opacity: 0.86 },
+  { x: 46, y: 100, scale: 0.45, dur: '14s', delay: '-8s', opacity: 0.82 },
+  { x: 120, y: 104, scale: 0.42, dur: '18s', delay: '-2s', opacity: 0.78 },
+] as const;
 
 /**
  * Pip's sea behind the start-page greeting, harmonized with the learning-path ocean surface:
  * full unclipped sun/moon with halo, time-of-day sky gradient, clouds/stars, dual rolling wave
- * layers, shimmering crest, descending light rays, rising bubbles, seaweed and swimming fish.
+ * layers, shimmering crest, descending light rays, rising bubbles, seaweed and your own unlocked aquarium swimmers.
  */
 export function HeroScene({ tod }: { tod: TimeOfDay }) {
   const uid = useId().replace(/:/g, '');
+  const aquarium = useStore((st) => st.data.game.aquarium);
+  const experienceMode = useStore((st) => normalizeExperienceMode(st.data.settings.experienceMode));
+  const animations = useStore((st) => st.data.settings.animations);
+  const playful = experienceMode === 'playful';
+  const motionOk = playful && animations !== false;
+
+  const swimmers = useMemo(() => {
+    if (!playful || !aquarium) return [];
+    return AQUA_ITEMS.filter((item) => (item.kind === 'swim' || item.kind === 'float') && Boolean(aquarium[item.id]) && Boolean(AQUA_ART[item.id]))
+      .sort((a, b) => (aquarium[b.id] ?? 0) - (aquarium[a.id] ?? 0))
+      .slice(0, 4);
+  }, [playful, aquarium]);
+
   const s = SURFACE_LOOK[tod];
   const r = REEF_LOOK[tod];
   const skyGrad = `hs-sky-${uid}`;
@@ -127,10 +152,20 @@ export function HeroScene({ tod }: { tod: TimeOfDay }) {
           ].map(([x, y], k) => (
             <circle key={k} cx={x} cy={y} r={1.2} fill="#9ff3ff" className="hs-glow" style={{ animationDelay: `${(k % 4) * 0.7}s` }} />
           ))}
-        <g className="hs-fish" fill={r.fish}>
-          <path d="M70 76c6-5 14-5 18 0-4 5-12 5-18 0zm18 0l6-4v8z" />
-          <path d="M100 98c4-3 9-3 12 0-3 3-8 3-12 0zm12 0l4-3v6z" opacity="0.8" />
-        </g>
+        {swimmers.map((item, idx) => {
+          const slot = SWIM_SLOTS[idx];
+          if (!slot) return null;
+          return (
+            <g
+              key={item.id}
+              className={motionOk ? 'hs-fish' : undefined}
+              opacity={slot.opacity}
+              style={motionOk ? { animationDuration: slot.dur, animationDelay: slot.delay } : undefined}
+            >
+              <g transform={`translate(${slot.x} ${slot.y}) scale(${slot.scale})`}>{AQUA_ART[item.id]}</g>
+            </g>
+          );
+        })}
         <g fill="none" stroke={r.weed} strokeLinecap="round" className="hs-weed">
           <path d="M160 160c-8-14 8-22 0-36s6-20 0-30" strokeWidth="4" />
           <path d="M176 160c6-12-6-20 2-32" strokeWidth="3.5" opacity="0.85" />

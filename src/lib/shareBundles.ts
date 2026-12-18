@@ -5,6 +5,7 @@
  */
 import { fromBase64, toBase64 } from './desktop';
 import { mediaGet, mediaPutMany } from './db';
+import { parseDiagram } from './diagram';
 import { newSrs } from './srs';
 import type { Skill } from './skills';
 import type { Card, Course, Data, Deck, Exam } from './store';
@@ -248,13 +249,44 @@ export function buildSkillBundle(skill: Skill, includeProgress = false, now = Da
   };
 }
 
+/** Recursively re-validates all `diagram` / `figures` payloads in an imported skill, dropping invalid or malicious diagrams. */
+function sanitizeDiagramsDeep(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(sanitizeDiagramsDeep);
+  }
+  if (!node || typeof node !== 'object') return node;
+  const obj = node as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === 'diagram') {
+      const clean = parseDiagram(v);
+      if (clean) out[k] = clean;
+    } else if (k === 'figures' && Array.isArray(v)) {
+      const cleanFigs = v
+        .map((f): Record<string, unknown> | null => {
+          if (!f || typeof f !== 'object') return null;
+          const fig = f as Record<string, unknown>;
+          const cleanDiag = parseDiagram(fig.diagram);
+          if (!cleanDiag) return null;
+          return { ...(sanitizeDiagramsDeep(fig) as Record<string, unknown>), diagram: cleanDiag };
+        })
+        .filter((f): f is Record<string, unknown> => f !== null);
+      out[k] = cleanFigs;
+    } else {
+      out[k] = sanitizeDiagramsDeep(v);
+    }
+  }
+  return out;
+}
+
 export function materializeSkillBundle(raw: unknown, now = Date.now()): Skill {
   const b = raw as Partial<SkillBundle>;
   if (!b || b.format !== 'merkora-skill' || !b.skill?.title || !Array.isArray(b.skill.stages)) {
     throw new Error('Ungültiges Skill-Paket (.merkora-skill).');
   }
+  const cleanSkill = sanitizeDiagramsDeep(b.skill) as Skill;
   return {
-    ...b.skill,
+    ...cleanSkill,
     id: uid(),
     status: 'active',
     createdAt: now,

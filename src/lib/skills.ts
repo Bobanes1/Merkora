@@ -4,8 +4,8 @@
  * (practice sets with active tasks), a test per level, mixed reviews.
  * Pure – tested in scripts/test-srs.mts. Running the AI requests: lib/skillRun.ts.
  */
-import { FORMULA_RULE, LANG_RULE, type Prompt } from './ai';
-import { cleanSolve, FIGURE_RULE, LESSON_FORMAT_META, problemCount, setFrame, settledCount, solvedCount, taskList, toDomain, type Domain, type LessonFormat, type LessonStyle, type PracticeSet, type ProblemProgress, type SkillDepth, type Task } from './practice';
+import { FORMULA_RULE, LANG_RULE, type Prompt } from './aiRules';
+import { cleanSolve, figureRuleFor, LESSON_FORMAT_META, problemCount, setFrame, settledCount, solvedCount, taskList, toDomain, type Domain, type LessonFormat, type LessonStyle, type PracticeSet, type ProblemProgress, type SetFrameOpts, type SkillDepth, type Task } from './practice';
 import { DAY, dayKey, startOfDay } from './util';
 import { spreadClip } from './sample';
 import type { DeckFile } from './store';
@@ -314,9 +314,13 @@ export function numericTopic(skill: Pick<Skill, 'domain' | 'title' | 'topic' | '
 /** No numbers in the topic: no spreadsheet tasks and no invented statistics. */
 export const NO_NUMBERS_RULE =
   'Das Thema handelt NICHT von Zahlen: keine Rechen- oder Tabellenaufgaben und keine erfundenen Zahlen, Studien oder Statistiken. "estimate" nur bei echten, bekannten Größen (z. B. Jahreszahlen); "calc" nur als Auswahl- oder Textantwort.';
-const kindRule = (skill: Skill, depth: SkillDepth = skillDepth(skill)) => {
+const CODE_FORMAT_RULE = 'Programmcode als Markdown-Codeblock mit Sprache (z. B. ```java … ```, Zeilenumbrüche im JSON als \\n), kurze Bezeichner im Text als `name`.';
+
+const kindRule = (skill: Skill, depth: SkillDepth = skillDepth(skill), opts?: SetFrameOpts) => {
   const plain = skill.domain === 'general' && !numericTopic(skill);
-  return `${LANG_RULE}\n${FORMULA_RULE}\n${setFrame(skill.domain, plain ? ['sheet'] : [], depth)}${plain ? '\n' + NO_NUMBERS_RULE : ''}`;
+  const fmt = skill.domain === 'math' || skill.domain === 'general' ? FORMULA_RULE : skill.domain === 'java' || skill.domain === 'software' ? CODE_FORMAT_RULE : '';
+  const frame = setFrame(skill.domain, plain ? ['sheet'] : [], depth, { ...opts, topicHint: `${skill.title} ${skill.topic}` });
+  return [LANG_RULE, fmt, frame, plain ? NO_NUMBERS_RULE : ''].filter(Boolean).join('\n');
 };
 const JSON_ONLY = 'Antworte ausschließlich mit gültigem JSON, ohne Erklärtext und ohne Markdown-Codeblock.';
 
@@ -725,11 +729,11 @@ export function beginnerRule(skill: Skill, stageIndex: number, lessonIndex: numb
   const code =
     skill.domain === 'java'
       ? `
-PROGRAMMIER-ANFÄNGER: Die Person hat vielleicht noch nie programmiert. Werkzeuge (JDK, Compiler, IDE, Kommandozeile) erklärst du höchstens kurz mit Alltagsvergleich – frag sie NICHT ab. In Merkora läuft der Code direkt in der App, man muss nichts installieren.
-Mindestens die Hälfte der Aufgaben sind "code"-Aufgaben, bei denen man selbst ein kleines, lauffähiges Programm schreibt – ganz klein anfangen (z. B. den eigenen Namen ausgeben, zwei Zahlen addieren), immer mit Startcode und klarer Anleitung, welche Zeile man ändert.`
+PROGRAMMIER-ANFÄNGER: Die Person hat vielleicht noch nie programmiert. Werkzeuge (JDK, Compiler, IDE, Kommandozeile) höchstens kurz einordnen – NICHT abfragen. Code läuft direkt in Merkora – man muss nichts installieren.
+Etwa 2–3 der Aufgaben sind "code"-Aufgaben (ganz klein anfangen, immer mit Startcode und klarer Anleitung), abgewechselt mit anderen erlaubten Typen ("spotError", "cloze", "order", "calc") – nie zwei "code"-Aufgaben direkt hintereinander.`
       : '';
   return `ANFÄNGER-LEKTION – setze KEIN Vorwissen voraus.
-Hole ganz am Anfang mit einer einfachen Alltagsidee ab und erkläre jeden neuen Fachbegriff sofort kurz, bevor er im Beispiel oder in den Aufgaben vorkommt. Nutze lebendige, zum Thema passende Überschriften statt starrer Standard-Titel. Die ersten Aufgaben geben ein schnelles Erfolgserlebnis, danach wird selbst angewendet.${code}`;
+Starte mit einer einfachen Alltagsidee, nutze lebendige Überschriften und gib zu Beginn ein schnelles Erfolgserlebnis vor dem freien Anwenden.${code}`;
 }
 
 const DOMAIN_DEPTH_HINT: Record<Domain, string> = {
@@ -824,35 +828,28 @@ export function suggestsPlacement(skill: Pick<Skill, 'plan'>): boolean {
   return !/^(keine?s?\b|noch nichts\b|nichts\b|gar nicht|gar keine|null\b|anfänger\b|blutiger anfänger\b|einsteiger ohne)/i.test(ans);
 }
 
-/** Skill lessons explain in structured, memorable bites (Goldilocks length) with varied mini-checks. */
-export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (echter Brilliant-Stil: ultrakompakt, visuell zuerst, direkt aktiv!) – niemals eine Textwand!
-- Optionales Pflicht-Einstiegsrätsel "hook" (empfohlen vor Häppchen 1): {"title":"Erst mal tippen","text":"Alltagssituation oder kleine Knobelfrage OHNE unerklärten Fachbegriff","check":{…}} – weckt Neugier („Discover by Doing“) bevor die Erklärung beginnt.
-- Feld "bites": 3–4 ultraklare, knackige Häppchen (je ca. 45–85 Wörter, gesamt ~180–280 Wörter – jeder Satz zählt!):
-[{"title":"kurzer, themenspezifischer Titel","text":"Markdown, ~45–85 Wörter, ein klarer Gedanke (alle Befehle/Regeln für spätere Aufgaben vollständig einführen!)","analogy":"(optional, 1 Satz) anschauliches Alltagsbild („Stell dir vor …“)","takeaway":"(empfohlen, 1 knackiger Satz) der Merksatz zum Behalten","pitfall":"(optional, 1 Satz) typische Falle","figure":0,"check":{…}}]
-- Klarer 3–4-Schritte-Bogen:
-  1. Häppchen 1 (Ankommen & Grundidee): wozu man das Thema braucht und der erste Kernbegriff verständlich erklärt + starkes "analogy" + "takeaway" (wenn kein "hook" existiert, darf Häppchen 1 bereits einen leichten "check" haben).
-  2. Häppchen 2 (So funktioniert es, MIT bildhafter Grafik "figure": 0): der Kernmechanismus Schritt für Schritt, jeder neue Begriff sofort erklärt + "takeaway" – hier passt 1 kurzer aktiver "check" zum gerade Gelesenen.
-  3. Häppchen 3 (Vertiefung, Abgrenzung oder typische Stolperfalle, gern mit 2. Grafik "figure": 1): Unterschiede, Regeln, Grenzen + "pitfall" + "takeaway" – optional mit 2. kurzem "check".
-  4. Optional Häppchen 4 (Kurz-Merksatz „Auf einen Blick“, OHNE "check"): nur wenn das Thema es braucht, 2–3 knackige Merkpunkte.
-- VERZAHNUNG VON THEORIE & PRAXIS ("afterBite"): Merkora verzahnt Theorie und Übung direkt Schritt für Schritt! Gib den ersten 1–2 schnellen Einstiegsaufgaben im Array "problems" optional "afterBite": 0 (direkt nach Häppchen 1) bzw. "afterBite": 1 (direkt nach Häppchen 2), damit direkt nach jedem Baustein aktiv geübt wird! WICHTIG: Eine Aufgabe mit "afterBite": k darf AUSSCHLIESSLICH Begriffe, Befehle & Regeln nutzen, die bis einschließlich Häppchen k schon ausdrücklich erklärt wurden. KEIN "afterBite" bei Reihenfolge- ("order"), Fall- ("case") oder Erklär-Aufgaben ("explain") – die gehören immer erst ans Ende nach allen Häppchen und dem Beispiel!
-- Keine Doppelung: Was du in "analogy", "takeaway" oder "pitfall" schreibst, wiederholst du nicht nochmal wörtlich im "text".
-- Höchstens 2 Häppchen pro Lektion bekommen einen "check" (wenn es einen "hook" gibt, bekommt Häppchen 1 keinen "check"; KEIN "check", wenn auf das Häppchen direkt eine Übung via "afterBite" folgt, und KEIN "type":"tf"/„Stimmt oder Irrtum?“ auf Theorie-Häppchen) – "check" Formate abwechslungsreich mischen (höchstens 1× "choice"):
-  • Mini-Lücke: {"type":"gap","prompt":"Merksatz mit ___ für das Schlüsselwort","answer":["Wort","Synonym"],"options":["Wort","Ablenker 1","Ablenker 2"],"why":"ein Satz"}
-  • Kurz überlegen & aufdecken: {"type":"reveal","q":"kurze Denkfrage zum Häppchen","answer":"knappe Antwort in 1–2 Sätzen","why":"optionaler Zusatz"}
-  • Kurz schätzen (nur wenn die Größenordnung im Häppchen eingeordnet wurde): {"type":"estimate","q":"Schätzfrage","min":0,"max":100,"answer":37,"tolerance":5,"unit":"%","why":"ein Satz"}
-  • Auswahl (höchstens 1×): {"type":"choice","q":"leichte Frage","options":["…","…","…"],"correct":1,"why":"ein Satz"}
-- Mindestens ein Häppchen zeigt eine bildhafte Studyflix-Grafik ("figure": Index in "figures").
-- Jeder Check prüft ausschließlich, was genau in DIESEM Häppchen (oder einem früheren Häppchen) ausdrücklich erklärt wurde – niemals ein neues Tastenkürzel, UI-Element oder einen Fachbegriff erst im Check einführen!
-- "intro" ist nur EIN Satz Zusammenfassung; "theory" lässt du weg.`;
+/** Skill lessons explain in structured, memorable bites with varied mini-checks (concise, zero contradictions). */
+export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (Brilliant-Stil: klar, bildhaft, keine Textwand):
+- Optionales Einstiegsrätsel "hook" (nur im "classic"-Stil, vor Häppchen 1): {"title":"Erst mal tippen","text":"Alltagssituation oder kleine Knobelfrage OHNE unerklärten Fachbegriff","check":{…}}.
+- Feld "bites": 3–4 klare Häppchen (je ca. 55–95 Wörter; bei Fortgeschrittenen 70–110 Wörter – genug Platz, damit jeder Befehl mit Wirkung + kurzem Beispiel erklärt wird):
+  [{"title":"themenspezifischer Titel","text":"Markdown, ein klarer Gedanke","analogy":"(optional, 1 Satz) Alltagsbild","takeaway":"(empfohlen, 1 Satz) Merksatz","pitfall":"(optional, 1 Satz) typische Falle","figure":0,"check":{…}}]
+  Bogen: 1. Grundidee + "analogy"/"takeaway" → 2. Mechanismus mit Grafik ("figure": 0) → 3. Vertiefung/Grenzfälle/Falle ("pitfall", gern "figure": 1) → optional 4. Kurz-Überblick ohne "check".
+- Mindestens ein Häppchen zeigt eine bildhafte Grafik ("figure": 0/1). Keine Doppelung zwischen "text" und "analogy"/"takeaway"/"pitfall". "intro" ist nur EIN Satz Zusammenfassung; "theory" weglassen.
+- Verzahnung ("afterBite"): Den ersten 1–2 schnellen Einstiegsaufgaben optional "afterBite": 0 oder 1 geben (nur mit bis dort erklärten Inhalten; KEIN "afterBite" bei Reihenfolge- ("order"), Fall- ("case") oder Erklär-Aufgaben ("explain")).
+- Mini-Checks: Höchstens 2 Häppchen pro Lektion bekommen einen "check" (kein "check" in Häppchen 1 bei vorhandenem "hook", kein "check" vor "afterBite", kein "type":"tf" auf Theorie-Häppchen; höchstens 1× "choice"):
+  • "gap": {"type":"gap","prompt":"Merksatz mit ___","answer":["Wort","Synonym"],"options":["Wort","Ablenker 1","Ablenker 2"],"why":"1 Satz"}
+  • "reveal": {"type":"reveal","q":"Denkfrage","answer":"Antwort in 1–2 Sätzen","why":"optional"}
+  • "estimate" (nur bei erklärter Größenordnung): {"type":"estimate","q":"Schätzfrage","min":0,"max":100,"answer":37,"tolerance":5,"unit":"%","why":"1 Satz"}
+  • "choice" (höchstens 1×): {"type":"choice","q":"leichte Frage","options":["…","…","…"],"correct":1,"why":"1 Satz"}`;
 
 const BITE_DOMAIN_HINT: Record<Domain, string> = {
-  math: 'Bei Mathe passen als Häppchen-Checks besonders "gap" (Zahl oder Begriff), "reveal" und "estimate" (nur wenn die Größenordnung im Häppchen erklärt wurde).',
-  java: 'Bei Programmieren passen als Häppchen-Checks besonders "gap" (Ausgabe/Codewort tippen), "choice" und "reveal".',
-  law: 'Bei Recht passen als Häppchen-Checks besonders "choice", "reveal" (kurze Fallfrage) und "gap" (Tatbestandsmerkmal).',
-  language: 'Bei Sprachen passen als Häppchen-Checks besonders "gap" (Wort/Endung mit Wort-Chips) und "reveal" (Bedeutung testen) – kein "tf".',
-  music: 'Bei Musik passen als Häppchen-Checks besonders "reveal", "choice" und "gap" (Intervall/Notenname); Häppchen mit Notenblatt brauchen keinen Check.',
-  software: 'Bei Software & Tools passen als Häppchen-Checks besonders "gap" (Befehl/Menüpfad/Tastenkürzel tippen), "reveal" (Was passiert nach diesem Klick/Befehl?) und "choice" – immer nur zu im Häppchen gezeigten Elementen.',
-  general: 'Wähle die Häppchen-Checks passend zum Thema: bei Begriffen und Abläufen "gap", "choice" oder "reveal" – kein blindes Zahlen-Raten und kein "tf" auf Theorie-Häppchen.',
+  math: 'Häppchen-Checks für Mathe: bevorzugt "gap", "reveal" und "estimate" (nur bei eingeordneter Größenordnung).',
+  java: 'Häppchen-Checks für Programmieren: bevorzugt "gap" (Ausgabe/Codewort), "choice" und "reveal".',
+  law: 'Häppchen-Checks für Recht: bevorzugt "choice", "reveal" (kurze Fallfrage) und "gap" (Tatbestandsmerkmal).',
+  language: 'Häppchen-Checks für Sprachen: bevorzugt "gap" (Wort/Endung) und "reveal" – kein "tf".',
+  music: 'Häppchen-Checks für Musik: bevorzugt "reveal", "choice" und "gap"; Häppchen mit Notenblatt brauchen keinen Check.',
+  software: 'Häppchen-Checks für Software: bevorzugt "gap" (Befehl/Shortcut), "reveal" und "choice" – nur zu im Häppchen erklärten UI-Elementen.',
+  general: 'Häppchen-Checks: bevorzugt "gap", "choice" oder "reveal" – kein blindes Zahlen-Raten.',
 };
 
 const OPENERS: Record<Domain, string[]> = {
@@ -906,24 +903,27 @@ export function lessonStyleOf(skill: Skill, stageIndex: number, lessonIndex: num
   return 'classic';
 }
 
-const CREATIVE_ARCS = [
-  {
-    name: 'Detektiv-Mix',
-    flow: 'Erst einen Fehler oder Widerspruch im Ablauf aufspüren ("spotError"), dann Struktur/Kontext selbst zusammensetzen ("order"/"cloze"), danach eine Entscheidung im Mini-Szenario treffen und als Finale ein eigener Transfer-Check.',
-  },
-  {
-    name: 'Werkstatt-Fokus',
-    flow: 'Mit direkter aktiver Anwendung starten ("code"/"sheet"/"calc"/"music"), über ein Schaubild oder Gegenüberstellung vertiefen ("label"/"order") und mit einer kniffligen Alltagsfalle abschließen.',
-  },
-  {
-    name: 'Entscheidungs-Labor',
-    flow: 'Mitten in einer realen Konsequenz-Entscheidung starten ("scenario"/"roleplay"), die zugrundeliegende Regel per Lücke oder Check festklopfen und am Ende in eigenen Worten einem Laien erklären ("explain").',
-  },
-  {
-    name: 'Transfer-Studio',
-    flow: 'Praxis-Fall oder Beratungssituation anpacken ("case"/"scenario"), eine fehlerhafte fremde Lösung prüfen ("spotError"), sauber ordnen und als Abschluss auf ein neues Beispiel übertragen.',
-  },
-];
+const CREATIVE_ARC_NAMES = ['Detektiv-Mix', 'Werkstatt-Fokus', 'Entscheidungs-Labor', 'Transfer-Studio'] as const;
+
+function arcFlowFor(domain: Domain, idx: number): { name: string; flow: string } {
+  const name = CREATIVE_ARC_NAMES[Math.abs(idx) % CREATIVE_ARC_NAMES.length];
+  if (domain === 'java') {
+    const flows = [
+      'Erst einen Bug im Code aufspüren ("spotError"), dann Ablauf/Syntax festigen ("order"/"cloze"), dann selbst programmieren ("code") und Ausgaben vorhersagen ("calc").',
+      'Mit einer eigenen "code"-Aufgabe starten, über Fehlersuche ("spotError") und Code-Lücke ("cloze") vertiefen und mit einer anspruchsvollen "code"-Transfer-Aufgabe abschließen.',
+      'Ausgabe/Verhalten analysieren ("calc"/"spotError"), Struktur zusammensetzen ("cloze"/"order") und im Finale eine knifflige "code"-Aufgabe lösen.',
+      'Code-Lücke oder Ablauf prüfen ("cloze"/"order"), selbst implementieren ("code"), einen Randfall-Bug finden ("spotError") und im Finale kombinieren ("code").',
+    ];
+    return { name, flow: flows[Math.abs(idx) % flows.length] };
+  }
+  const flows = [
+    'Erst einen Fehler aufspüren ("spotError"), dann Struktur zusammensetzen ("order"/"cloze"), danach anwenden und als Finale ein Transfer-Check.',
+    'Mit direkter aktiver Anwendung starten, über eine Grafik oder Gegenüberstellung vertiefen und mit einer kniffligen Praxis-Falle abschließen.',
+    'Mit einer realistischen Praxis-Entscheidung starten, die Regel per Lücke/Check festklopfen und am Ende vertiefen oder frei anwenden.',
+    'Konkreten Praxis-Fall anpacken, eine fehlerhafte Lösung prüfen ("spotError"), sauber ordnen und auf ein neues Beispiel übertragen.',
+  ];
+  return { name, flow: flows[Math.abs(idx) % flows.length] };
+}
 
 const NON_SPRINT_FORMATS: Exclude<LessonFormat, 'sprint'>[] = ['story', 'detective', 'workshop', 'deepdive'];
 
@@ -960,7 +960,7 @@ export type LessonVariety = {
  */
 export function lessonVariety(skill: Skill, stageIndex: number, lessonIndex: number, inStageIndex: number): LessonVariety {
   const style = lessonStyleOf(skill, stageIndex, lessonIndex, inStageIndex);
-  const arc = CREATIVE_ARCS[Math.abs(lessonIndex) % CREATIVE_ARCS.length];
+  const arc = arcFlowFor(skill.domain, lessonIndex);
   const all = skill.stages.flatMap((st) => st.lessons);
   const prevSets = all
     .slice(0, Math.max(0, lessonIndex))
@@ -1075,7 +1075,13 @@ MINI-SKILL-AUFGABEN (direkt anspruchsvoller starten):
   • Aufgabe 4 ("level": 3): kleiner Höhepunkt / Synthese (z. B. "explain" in eigenen Worten, realistischer Fall, "scenario" oder "roleplay").`;
 }
 
-export function lessonPrompt(skill: Skill, stage: Stage, lesson: Lesson, count = skill.mini ? 4 : 5): Prompt {
+export function lessonPrompt(
+  skill: Skill,
+  stage: Stage,
+  lesson: Lesson,
+  count = skill.mini ? 4 : 5,
+  opts?: { compact?: boolean },
+): Prompt {
   const all = skill.stages.flatMap((st) => st.lessons);
   const i = all.findIndex((l) => l.id === lesson.id);
   const stageIndex = Math.max(0, skill.stages.findIndex((st) => st.id === stage.id));
@@ -1084,26 +1090,28 @@ export function lessonPrompt(skill: Skill, stage: Stage, lesson: Lesson, count =
   const variety = lessonVariety(skill, stageIndex, Math.max(0, i), inStageIndex);
   const depth = skillDepth(skill, stageIndex);
   const taskArc = skill.mini
-    ? 'starte nach der ausführlichen Theorie direkt mit echter Anwendung auf level 2 statt einer leichten Aufwärmfrage, danach weiter anwenden und Transfer auf level 3'
+    ? 'direkt mit echter Anwendung auf level 2 starten, dann Transfer auf level 3'
     : depth === 'advanced'
-      ? 'starte ohne leichte Aufwärmfrage direkt auf level 2 (Analyse / Anwendung in komplexem Kontext) und steigere auf level 3 (Transfer & Synthese)'
+      ? 'direkt auf level 2 starten (Analyse/Anwendung) und auf level 3 steigern'
       : depth === 'intermediate'
-        ? 'solider Einstieg direkt in der Anwendung auf level 2, danach vertiefen und Transfer auf level 3'
-        : 'gestuft: Aufgabe 1 = sicherer Einstieg direkt zum Erklärten, danach anwenden, am Ende Transfer';
+        ? 'solider Einstieg auf level 2, dann vertiefen & Transfer auf level 3'
+        : 'gestuft: sicherer Einstieg → anwenden → Transfer';
+  const domainExtra =
+    skill.domain === 'language'
+      ? `\n${LANGUAGE_PEDAGOGY_RULE}`
+      : skill.domain === 'software'
+        ? `\n${SOFTWARE_PEDAGOGY_RULE}`
+        : '';
+  const system = [
+    `## 1. Rolle, Niveau & Rahmen\nDu bist ein geduldiger Tutor und erstellst eine Lektion: klare, bildhafte Theorie, dann ein konkretes Beispiel, dann ${count} Aufgaben (${taskArc}).\n${skill.mini ? miniLessonRule(variety.style) : depthLessonRule(skill, stageIndex, Math.max(0, i))}`,
+    `## 2. Erklärung in Häppchen (bites) & Roter Faden\n${BITE_RULE}\n${BITE_DOMAIN_HINT[skill.domain]}${domainExtra}\n${variety.formatRule}\n${variety.styleRule}`,
+    `## 3. Grafiken (figures)\n${figureRuleFor(skill.domain, { compact: opts?.compact })}\n${presetPromptHint(skill.domain, `${skill.title} ${stage.name} ${lesson.title} ${lesson.goal}`)}`,
+    `## 4. Fach-Regeln & Aufgaben (problems)\n${kindRule(skill, depth, { forBites: true, omitRamp: true })}\n${variety.taskRule}\nBOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} für die letzte Aufgabe ("level": 3), die genau "mission.goal" abschließt.`,
+    `## 5. Harte Qualitätsregeln (Pflicht!)\n- NUR ERKLÄRTES ABFRAGEN & KEIN NAME-DROPPING (100%-Abdeckungspflicht): Jede Aufgabe – inkl. Musterlösung ("solution") UND Hinweisen ("hints") – darf AUSSCHLIESSLICH Begriffe, Befehle, Bibliotheksfunktionen, Konstanten, Imports und Regeln nutzen, die vorher in "bites" oder "example" mit Wirkung + kurzem Beispiel erklärt wurden (oder aus einer früheren Lektion bekannt sind). Eine beiläufige Erwähnung im Halbsatz (z. B. „Math.abs(n) % 10 tut es immer“, ohne zu erklären, was Math.abs macht) zählt NICHT als Erklärung – entweder richtig erklären oder nicht verwenden!\n- Keine ungenutzten/kontextlosen Variablen in Code-Beispielen oder Aufgaben.\n- Jeder "bites[].check" und jede "afterBite"-Aufgabe nutzt nur Inhalte bis einschließlich dieses Häppchens.`,
+    `## 6. JSON-Ausgabe\nReihenfolge im JSON: zuerst "figures", dann "bites" (die vollständige Erklärung) mit "figure": 0/1, "example", und ERST DANACH "problems":\n{"kind":"${skill.domain}","topic":"…","style":"${variety.style}","format":"${variety.format}","mission":{"title":"…","role":"…","setting":"…","goal":"…"},"bossIndex":${Math.max(0, count - 1)},"intro":"1 Satz Zusammenfassung","figures":[…],"bites":[…],"example":{"problem":"…","steps":["…"],"answer":"…"${skill.domain === 'java' ? ',"code":"…"' : ''}},${skill.domain === 'java' ? '"program":{…},"commands":[…],' : skill.domain === 'software' ? '"commands":[…],' : ''}"problems":[…],"labs":[…]}\n${JSON_ONLY}`,
+  ].join('\n\n');
   return {
-    system: `Du bist ein geduldiger Tutor. Du erstellst eine Lektion mit idealer Balance aus klarer Theorie und eigenem Tun: zuerst eine gut merkbare, bildhafte Erklärung (genug Substanz zum echten Verstehen, aber nie überladen), dann ein konkretes durchgespieltes Beispiel, dann ${count} Aufgaben, die man selbst löst (${taskArc}). ${kindRule(skill, depth)}
-${BITE_RULE}
-${BITE_DOMAIN_HINT[skill.domain]}
-${skill.domain === 'language' ? LANGUAGE_PEDAGOGY_RULE + '\n' : ''}${skill.domain === 'software' ? SOFTWARE_PEDAGOGY_RULE + '\n' : ''}${variety.formatRule}
-${variety.styleRule}
-${variety.taskRule}
-${skill.mini ? miniLessonRule(variety.style) : depthLessonRule(skill, stageIndex, Math.max(0, i))}
-${FIGURE_RULE}
-${presetPromptHint(skill.domain, `${skill.title} ${stage.name} ${lesson.title} ${lesson.goal}`)}
-BOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} und gestalte die letzte Aufgabe als spannendes Synthese-Finale ("level": 3), das genau das Ziel aus "mission.goal" abschließt.
-NUR ERKLÄRTES ABFRAGEN (streng!): Jede einzelne Aufgabe darf AUSSCHLIESSLICH Begriffe, Befehle/Methoden/Imports (z. B. import …, Klassen.methode(), Parameter), Abkürzungen (z. B. IPv4, DNS, Fachkürzel), Zahlen, Regeln und Zusammenhänge abfragen, die vorher ausdrücklich in deinen "bites" oder im "example" erklärt wurden (oder nachweislich aus einer früheren Lektion bekannt sind). Besonders bei Reihenfolge-Aufgaben ("order"), Lücken ("cloze"), Fehlersuche ("spotError") und "code" gilt 100%-Abdeckungspflicht: JEDER Schritt und JEDER Befehl samt Begründung der Reihenfolge muss vorher in "bites" erklärt worden sein! Keine Fakten-, Syntax- oder Schätzfragen zu Dingen, die nicht im Text standen – die Person soll Gelerntes anwenden, niemals blind raten!
-REIHENFOLGE IM JSON: zuerst "kind", "topic", "style", "format", "mission", "bossIndex", "intro", "figures" (und ggf. Fach-Visuals/"labs"), danach "bites" (die vollständige Erklärung) mit passendem "figure": 0/1 auf die fertigen Grafiken, "example", und ERST DANACH "problems" – schreibe die Aufgaben erst, wenn deine gesamte Erklärung feststeht, und prüfe bei jeder Aufgabe, ob wirklich jeder abgefragte Begriff vorher in "bites" erklärt wurde. Halte Texte knapp und klar.
-${JSON_ONLY}`,
+    system,
     user: `${context(skill)}\n\nSTUFE: ${stage.name} – ${stage.goal}\nLEKTION ${i + 1} von ${all.length}: ${lesson.title} – Ziel: ${lesson.goal}${before.length ? `\nVorher gelernt: ${before.slice(-8).join('; ')}` : ''}`,
     maxTokens: Math.min(16000, (skill.mini ? 9500 : 8500) + count * (skill.domain === 'java' || skill.domain === 'law' ? 900 : 700)),
     json: true,

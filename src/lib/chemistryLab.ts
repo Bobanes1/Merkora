@@ -354,7 +354,8 @@ export function titrationCurve(opts: {
 export type ChemistryLabTab = 'balance' | 'molar' | 'stoich' | 'titration';
 
 /** Automatically matches a chemistry lab tab (titration, stoichiometry, molar mass, balancer) for a topic. Pure – tested. */
-export function matchChemistryLabForTopic(topic: string): { tab: ChemistryLabTab; equation?: string; formula?: string; ask: string } | null {
+export function matchChemistryLabForTopic(topic: string, domain?: string): { tab: ChemistryLabTab; equation?: string; formula?: string; ask: string } | null {
+  if (domain && domain !== 'general' && domain !== 'math') return null;
   const t = topic.toLowerCase();
   if (/\b(titration|titrationskurve|ph[- ]?wert|säure[- ]?base|pufferlösung|pks|pka|neutralisation|äquivalenzpunkt)\b/.test(t)) {
     return { tab: 'titration', ask: 'Verändere pKs-Wert und Konzentrationen und beobachte Äquivalenzpunkt sowie Pufferbereich.' };

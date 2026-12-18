@@ -166,6 +166,40 @@ export function symbolPresentInText(symbol: string, haystack: string): boolean {
   return false;
 }
 
+const EXPLAIN_CLAUSE_RE =
+  /\b(bedeutet|heißt|heisst|macht|machst|liefert|gibt|berechnet|entfernt|entfernst|wandelt|konvertiert|prüft|prueft|ersetzt|sortiert|erzeugt|erstellt|öffnet|oeffnet|zeichnet|malst|malt|setzt|holt|liest|schreibt|speichert|löscht|loescht|fügt|fuegt|startet|stoppt|rundet|vergleicht|zählt|zaehlt|sucht|trennt|verbindet|zeigt|ermittelt|bestimmt|betrag|absolutwert|beispiel|z\.\s*b\.)\b|→|->|:=|\s=\s|==/i;
+
+/**
+ * Checks whether a qualified API/library symbol (e.g. `Math.abs`, `Integer.MIN_VALUE`, `Arrays.sort`)
+ * is genuinely explained in `haystack` (or `commands`), rather than merely name-dropped in a throwaway clause
+ * like „Math.abs(n) % 10 tut es immer“. Pure – tested.
+ */
+export function symbolExplainedInText(
+  symbol: string,
+  haystack: string,
+  commands?: { cmd: string; desc?: string }[],
+): boolean {
+  const s = symbol.trim().toLowerCase();
+  if (!s) return true;
+  if (commands?.some((c) => c.cmd.toLowerCase().includes(s) && (c.desc ?? '').trim().length >= 8)) {
+    return true;
+  }
+  if (!haystack) return false;
+  // Split into clauses without breaking qualified identifiers like Math.abs
+  const clauses = haystack
+    .split(/\n+|;\s*|[!?]+\s*|\.(?:\s+|$)/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+  const esc = s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const literalCallRe = new RegExp(`${esc}\\s*\\(\\s*(?:-?\\d|["'\`])`, 'i');
+  for (const clause of clauses) {
+    if (!clause.toLowerCase().includes(s)) continue;
+    if (EXPLAIN_CLAUSE_RE.test(clause)) return true;
+    if (literalCallRe.test(clause) && clause.length >= s.length + 12) return true;
+  }
+  return false;
+}
+
 const GENERIC_CHECK_WORDS = new Set([
   'richtig', 'falsch', 'stimmt', 'beides', 'keines', 'allem', 'immer', 'niemals', 'später', 'sofort',
   'vorher', 'nachher', 'dadurch', 'deshalb', 'einfach', 'schneller', 'weniger', 'größer', 'kleiner',

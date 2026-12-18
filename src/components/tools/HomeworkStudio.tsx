@@ -34,8 +34,10 @@ import { useTrackStudyTime } from '../../lib/studyTime';
 import { notify, undoable } from '../../lib/undo';
 import { accentFor, dayKey } from '../../lib/util';
 import { DatePicker } from '../DatePicker';
+import { EmptyState } from '../EmptyState';
 import { LocalFoldersPanel } from '../LocalFoldersPanel';
 import { MaterialFolderPicker } from '../MaterialFolderPicker';
+import { SaveCardButton } from '../SaveCardButton';
 import { SelectMenu } from '../SelectMenu';
 import {
   IconBulb,
@@ -1211,15 +1213,22 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
             </div>
           </div>
         ) : visibleDocs.length === 0 ? (
-          <div className="chw-empty">
-            <IconCheck size={24} />
-            <b>{openCount === 0 ? 'Alle Hausaufgaben erledigt!' : 'Keine offenen Hausaufgaben in dieser Auswahl'}</b>
-            <p className="muted small">
-              {doneCount > 0 && !showDone
-                ? `Du hast ${doneCount} erledigte Hausaufgaben – klicke oben auf „Erledigte“, um sie anzuzeigen.`
-                : 'Lege oben eine neue Aufgabe an oder ziehe ein Arbeitsblatt direkt hier hinein.'}
-            </p>
-          </div>
+          <EmptyState
+            icon={<IconCheck size={24} />}
+            title={openCount === 0 ? 'Alle Hausaufgaben erledigt!' : 'Keine offenen Hausaufgaben in dieser Auswahl'}
+            text={
+              doneCount > 0 && !showDone
+                ? `Du hast ${doneCount} erledigte Hausaufgaben – klicke auf „Erledigte anzeigen“, um sie einzublenden.`
+                : 'Lege oben eine neue Aufgabe an oder ziehe ein Arbeitsblatt direkt hier hinein.'
+            }
+            action={
+              doneCount > 0 && !showDone ? (
+                <button type="button" className="btn outline sm" onClick={() => setShowDone(true)}>
+                  Erledigte anzeigen ({doneCount})
+                </button>
+              ) : undefined
+            }
+          />
         ) : courseId ? (
           <div className="chw-list">{visibleDocs.map((d) => renderHwRow(d, false))}</div>
         ) : groupBy === 'course' ? (
@@ -1278,6 +1287,26 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
   const isTask = activeDoc.kind === 'task';
   const allSheetItems = draft ? [...pageAnns, draft] : pageAnns;
   const textItems = pageAnns.filter((a): a is Extract<SheetAnnotation, { kind: 'text' }> => a.kind === 'text');
+  const worksheetCardFront =
+    isSheet && activeDoc.pageCount > 1 ? `${activeDoc.title} (Seite ${page})` : activeDoc.title;
+  const worksheetCardBack = (() => {
+    if (isSheet) {
+      const typed = textItems.map((t) => t.text.trim()).filter(Boolean).join('\n');
+      if (typed) return typed;
+      const pt = activeDoc.pageTexts[page]?.trim();
+      if (pt) return pt.slice(0, 600);
+      return activeDoc.notes?.trim() || `Arbeitsblatt: ${activeDoc.title}`;
+    }
+    if (isTask) {
+      const notes = activeDoc.notes?.trim();
+      if (notes) return notes;
+      const steps = (activeDoc.checklist ?? []).map((x) => `- ${x.text}`).join('\n');
+      return steps || activeDoc.title;
+    }
+    const rawHtml = docEditRef.current?.innerHTML ?? activeDoc.docHtml ?? '';
+    const plain = rawHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return plain.slice(0, 600) || activeDoc.title;
+  })();
 
   return (
     <section className={`panel hw-workspace${courseId ? ' embedded' : ''}`}>
@@ -1375,6 +1404,12 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
               </button>
             </>
           )}
+          <SaveCardButton
+            compact
+            defaultCourseId={activeDoc.courseId}
+            front={worksheetCardFront}
+            back={worksheetCardBack}
+          />
           <button
             type="button"
             className={`btn sm ${tutorOpen ? 'outline' : 'ghost'}`}
@@ -1898,20 +1933,35 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
                       </p>
                     </div>
                   ) : (
-                    activeDoc.chat.map((m, idx) => (
-                      <div key={idx} className={`hw-msg role-${m.role}`}>
-                        {m.role === 'assistant' ? (
-                          <>
-                            <Markdown text={m.text} />
-                            <button type="button" className="btn ghost sm hw-insert-btn" onClick={() => insertReplyIntoWorksheet(m.text)}>
-                              <IconPlus size={12} /> Ins Blatt einfügen
-                            </button>
-                          </>
-                        ) : (
-                          <span>{m.text}</span>
-                        )}
-                      </div>
-                    ))
+                    activeDoc.chat.map((m, idx) => {
+                      const prevMsg = idx > 0 ? activeDoc.chat[idx - 1] : undefined;
+                      const tutorFront =
+                        prevMsg && prevMsg.role === 'user'
+                          ? `${activeDoc.title}: ${prevMsg.text}`
+                          : activeDoc.title;
+                      return (
+                        <div key={idx} className={`hw-msg role-${m.role}`}>
+                          {m.role === 'assistant' ? (
+                            <>
+                              <Markdown text={m.text} />
+                              <div className="row-gap" style={{ flexWrap: 'wrap', marginTop: 6 }}>
+                                <button type="button" className="btn ghost sm hw-insert-btn" onClick={() => insertReplyIntoWorksheet(m.text)}>
+                                  <IconPlus size={12} /> Ins Blatt einfügen
+                                </button>
+                                <SaveCardButton
+                                  compact
+                                  defaultCourseId={activeDoc.courseId}
+                                  front={tutorFront}
+                                  back={m.text}
+                                />
+                              </div>
+                            </>
+                          ) : (
+                            <span>{m.text}</span>
+                          )}
+                        </div>
+                      );
+                    })
                   )}
                   {tutorBusy && <div className="hw-msg role-assistant muted small">Tutor denkt nach …</div>}
                 </div>

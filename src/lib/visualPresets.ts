@@ -59,8 +59,28 @@ const normAscii = (s?: string) =>
     .replace(/ö/g, 'oe')
     .replace(/ü/g, 'ue')
     .replace(/ß/g, 'ss');
+const normPhrase = (s?: string) => normAscii(s).replace(/[^a-z0-9]+/g, ' ').trim();
 const norm = (s?: string) => normAscii(s).replace(/[^a-z0-9]/g, '');
-const tokenize = (s?: string) => new Set(normAscii(s).split(/[^a-z0-9]+/).filter(Boolean));
+const tokenize = (s?: string) => new Set(normPhrase(s).split(' ').filter(Boolean));
+
+/** Word-boundary-safe term matching (supports multi-word phrases, exact tokens, and long German compound words >= 6 chars). */
+function matchesTerm(phrase: string, tokens: Set<string>, term: string): boolean {
+  const tp = normPhrase(term);
+  if (!tp) return false;
+  if (tp.includes(' ')) {
+    if (` ${phrase} `.includes(` ${tp} `)) return true;
+    const compact = tp.replace(/ /g, '');
+    if (compact.length >= 4 && tokens.has(compact)) return true;
+    return false;
+  }
+  if (tokens.has(tp)) return true;
+  if (tp.length >= 6) {
+    for (const tok of tokens) {
+      if (tok.startsWith(tp) || (tp.length >= 7 && tok.endsWith(tp))) return true;
+    }
+  }
+  return false;
+}
 
 /** Helper: marks an interactive SVG group for a preset part (highlights active part, dims others slightly). */
 function partAttrs(id: string, highlight?: string, extraClass = ''): string {
@@ -161,8 +181,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'mondphasen',
     title: 'Mondphasen',
     summary: 'Sonnenlicht, Erde & 4 Phasen des Mondes',
-    aliases: ['mond', 'vollmond', 'neumond', 'gezeiten', 'mondzyklus'],
-    tags: ['mond', 'mondphasen', 'astronomie', 'vollmond', 'neumond', 'erde', 'sonne', 'schatten'],
+    aliases: ['mondphasen', 'vollmond', 'neumond', 'gezeiten', 'mondzyklus'],
+    tags: ['mondphasen', 'astronomie', 'vollmond', 'neumond', 'mondzyklus', 'gezeiten', 'schatten'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -239,8 +259,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'erdschichten',
     title: 'Aufbau der Erde',
     summary: 'Erdkruste, Mantel mit Konvektion & Kern',
-    aliases: ['erde', 'plattentektonik', 'tektonik', 'erdkruste', 'erdmantel', 'erdkern', 'geologie'],
-    tags: ['erde', 'erdschichten', 'geografie', 'geologie', 'tektonik', 'vulkan', 'erdbeben', 'kern', 'mantel', 'kruste'],
+    aliases: ['plattentektonik', 'tektonik', 'erdkruste', 'erdmantel', 'erdkern', 'geologie', 'aufbau der erde'],
+    tags: ['erdschichten', 'geografie', 'geologie', 'tektonik', 'vulkan', 'erdbeben', 'erdkern', 'erdmantel', 'erdkruste'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -288,8 +308,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'wasserkreislauf',
     title: 'Der Wasserkreislauf',
     summary: 'Verdunstung, Wolkenbildung, Regen & Rückfluss',
-    aliases: ['wasserzyklus', 'niederschlag', 'verdunstung', 'kondensation', 'regen'],
-    tags: ['wasser', 'wasserkreislauf', 'klima', 'wetter', 'regen', 'wolke', 'verdunstung', 'geografie', 'natur'],
+    aliases: ['wasserzyklus', 'niederschlag', 'verdunstung', 'kondensation'],
+    tags: ['wasserkreislauf', 'klima', 'wetter', 'niederschlag', 'wolke', 'verdunstung', 'geografie', 'kondensation'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -345,8 +365,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'anatomie',
     title: 'Anatomie des Menschen',
     summary: 'Wichtigste Organe im Überblick (anklickbar)',
-    aliases: ['koerper', 'mensch', 'organe', 'menschlicherkoerper', 'humanbody', 'organ'],
-    tags: ['anatomie', 'organ', 'organe', 'koerper', 'mensch', 'medizin', 'biologie', 'herz', 'lunge', 'gehirn', 'magen', 'leber', 'darm', 'niere'],
+    aliases: ['menschlicher koerper', 'menschlicherkoerper', 'humanbody', 'organe des menschen', 'koerperbau'],
+    tags: ['anatomie', 'organe', 'medizin', 'biologie', 'herz', 'lunge', 'gehirn', 'magen', 'leber', 'darm', 'niere'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -423,8 +443,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'blutkreislauf',
     title: 'Der Blutkreislauf',
     summary: 'Lungen- & Körperkreislauf mit O₂-reichem/armem Blut',
-    aliases: ['herz', 'herzkreislauf', 'arterie', 'vene', 'blut', 'kreislaufsystem'],
-    tags: ['blut', 'blutkreislauf', 'herz', 'arterie', 'vene', 'lunge', 'sauerstoff', 'medizin', 'biologie'],
+    aliases: ['herzkreislauf', 'arterie', 'vene', 'kreislaufsystem', 'koerperkreislauf'],
+    tags: ['blutkreislauf', 'herz', 'arterie', 'vene', 'lunge', 'sauerstoff', 'medizin', 'biologie'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -609,8 +629,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'dna',
     title: 'DNA-Doppelhelix',
     summary: 'Zucker-Phosphat-Stränge & komplementäre Basenpaare',
-    aliases: ['dns', 'doppelhelix', 'genetik', 'basenpaare', 'chromosom', 'erbgut'],
-    tags: ['dna', 'dns', 'genetik', 'biologie', 'basen', 'adenin', 'thymin', 'cytosin', 'guanin', 'vererbung', 'helix'],
+    aliases: ['doppelhelix', 'genetik', 'basenpaare', 'chromosom', 'erbgut', 'dna replikation'],
+    tags: ['dna', 'genetik', 'biologie', 'basenpaare', 'adenin', 'thymin', 'cytosin', 'guanin', 'vererbung', 'helix'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -723,8 +743,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'fotosynthese',
     title: 'Fotosynthese',
     summary: 'Sonnenlicht + CO₂ + H₂O → Glukose + O₂',
-    aliases: ['photosynthese', 'pflanze', 'chloroplast', 'blatt', 'chlorophyll'],
-    tags: ['fotosynthese', 'photosynthese', 'pflanze', 'blatt', 'sauerstoff', 'glukose', 'co2', 'biologie', 'natur'],
+    aliases: ['photosynthese', 'chloroplast', 'chlorophyll', 'lichtreaktion'],
+    tags: ['fotosynthese', 'photosynthese', 'pflanze', 'chloroplast', 'sauerstoff', 'glukose', 'co2', 'biologie'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -780,8 +800,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'stromkreis',
     title: 'Elektrischer Stromkreis',
     summary: 'Batterie, Schalter, Widerstand & Glühlampe (umschaltbar)',
-    aliases: ['schaltung', 'elektrizitaet', 'ohm', 'strom', 'elektronen', 'spannung'],
-    tags: ['stromkreis', 'strom', 'spannung', 'widerstand', 'physik', 'elektro', 'elektronen', 'ohm', 'batterie', 'lampe'],
+    aliases: ['schaltkreis', 'elektrizitaet', 'ohmsches gesetz', 'stromstaerke', 'gleichstromkreis'],
+    tags: ['stromkreis', 'widerstand', 'physik', 'elektro', 'elektronen', 'ohm', 'batterie', 'stromstaerke'],
     domains: ['general', 'math'],
     width: 600,
     height: 340,
@@ -895,8 +915,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'optik',
     title: 'Optik: Lichtbrechung an Linsen',
     summary: 'Sammellinse vs. Zerstreuungslinse mit Brennpunkt',
-    aliases: ['linse', 'sammellinse', 'lichtbrechung', 'brennpunkt', 'prisma', 'licht'],
-    tags: ['optik', 'linse', 'licht', 'brechung', 'brennpunkt', 'physik', 'auge', 'brille', 'strahl'],
+    aliases: ['sammellinse', 'zerstreuungslinse', 'lichtbrechung', 'brennpunkt', 'prisma', 'linsengleichung'],
+    tags: ['optik', 'linse', 'brechung', 'brennpunkt', 'physik', 'strahlenoptik', 'sammellinse'],
     domains: ['general', 'math'],
     width: 600,
     height: 340,
@@ -950,8 +970,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'atom',
     title: 'Bohr’sches Atommodell',
     summary: 'Atomkern (Protonen/Neutronen) & kreisende Elektronen',
-    aliases: ['atommodell', 'bohr', 'elektronen', 'protonen', 'schalenmodell', 'kern'],
-    tags: ['atom', 'chemie', 'physik', 'elektron', 'proton', 'neutron', 'schale', 'kern', 'periodensystem'],
+    aliases: ['atommodell', 'bohr', 'schalenmodell', 'atomkern', 'elektronenschale'],
+    tags: ['atom', 'atommodell', 'chemie', 'physik', 'elektron', 'proton', 'neutron', 'elektronenschale', 'periodensystem'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -996,8 +1016,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'computer',
     title: 'Aufbau eines Computers',
     summary: 'CPU, Arbeitsspeicher (RAM), Speicher & Datenbus',
-    aliases: ['vonneumann', 'cpu', 'ram', 'rechner', 'hardware', 'prozessor'],
-    tags: ['computer', 'informatik', 'cpu', 'ram', 'speicher', 'hardware', 'programmieren', 'daten', 'bus', 'prozessor'],
+    aliases: ['vonneumann', 'von neumann', 'cpu', 'prozessor', 'rechnerarchitektur', 'hauptspeicher'],
+    tags: ['computer', 'cpu', 'ram', 'hardware', 'prozessor', 'steuerwerk', 'rechenwerk', 'bus'],
     domains: ['java', 'general'],
     width: 600,
     height: 340,
@@ -1057,8 +1077,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'internet',
     title: 'Internet & Paket-Routing',
     summary: 'Datenpakete finden verschiedene Wege durch Router',
-    aliases: ['paketvermittlung', 'routing', 'netzwerk', 'router'],
-    tags: ['internet', 'netzwerk', 'paket', 'router', 'tcp', 'ip', 'informatik', 'server', 'daten'],
+    aliases: ['paketvermittlung', 'paket routing', 'internet routing', 'router'],
+    tags: ['internet', 'netzwerk', 'paketvermittlung', 'router', 'routing', 'tcp', 'ip'],
     domains: ['java', 'general'],
     width: 600,
     height: 340,
@@ -1185,8 +1205,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'angebot_nachfrage',
     title: 'Angebot & Nachfrage',
     summary: 'Marktgleichgewicht & Verschiebung des Preises',
-    aliases: ['marktgleichgewicht', 'markt', 'preisbildung', 'nachfrage', 'angebot'],
-    tags: ['angebot', 'nachfrage', 'markt', 'preis', 'gleichgewicht', 'vwl', 'wirtschaft', 'oekonomie'],
+    aliases: ['marktgleichgewicht', 'preisbildung', 'angebotskurve', 'nachfragekurve'],
+    tags: ['marktgleichgewicht', 'angebot', 'nachfrage', 'preisbildung', 'gleichgewicht', 'vwl', 'wirtschaft', 'oekonomie'],
     domains: ['general', 'math'],
     width: 600,
     height: 340,
@@ -1364,8 +1384,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'motor',
     title: '4-Takt-Ottomotor',
     summary: 'Kolben, Ventile & Zündung in 4 Takten',
-    aliases: ['ottomotor', 'viertaktmotor', 'verbrennungsmotor', 'kolbenmotor', 'zylinder'],
-    tags: ['motor', 'ottomotor', 'viertakt', 'kolben', 'zylinder', 'zuendung', 'technik', 'physik', 'verbrennung'],
+    aliases: ['ottomotor', 'viertaktmotor', 'verbrennungsmotor', 'kolbenmotor'],
+    tags: ['ottomotor', 'viertakt', 'kolben', 'verbrennungsmotor', 'zuendung', 'motor', 'physik'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -1499,8 +1519,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'aggregatzustaende',
     title: 'Aggregatzustände & Teilchenmodell',
     summary: 'Fest, flüssig, gasförmig – Bewegung der Teilchen',
-    aliases: ['teilchenmodell', 'festfluessiggasfoermig', 'phasenuebergang', 'schmelzen', 'verdampfen'],
-    tags: ['aggregatzustand', 'aggregatzustaende', 'fest', 'fluessig', 'gasfoermig', 'teilchen', 'chemie', 'physik', 'waerme'],
+    aliases: ['teilchenmodell', 'festfluessiggasfoermig', 'phasenuebergang', 'aggregatzustand'],
+    tags: ['aggregatzustand', 'aggregatzustaende', 'fluessig', 'gasfoermig', 'teilchenmodell', 'chemie', 'physik', 'phasenuebergang'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -1559,8 +1579,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'saeure_base',
     title: 'pH-Skala: Säuren & Basen',
     summary: 'pH 0–14, H⁺/OH⁻-Ionen & Neutralisation',
-    aliases: ['phskala', 'phwert', 'saeuren', 'basen', 'laugen', 'neutralisation'],
-    tags: ['ph', 'saeure', 'base', 'lauge', 'neutral', 'chemie', 'ionen', 'protonen', 'neutralisation'],
+    aliases: ['phskala', 'ph skala', 'ph wert', 'phwert', 'saeuren basen', 'laugen', 'neutralisation'],
+    tags: ['ph', 'saeure', 'saeuren', 'lauge', 'chemie', 'ionen', 'protonen', 'neutralisation'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -1810,8 +1830,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'musik_kreis',
     title: 'Der Quintenzirkel',
     summary: 'Dur- & Moll-Tonarten, ♯- und ♭-Vorzeichen',
-    aliases: ['quintenzirkel', 'tonarten', 'vorzeichen', 'circleoffifths', 'durmoll'],
-    tags: ['quintenzirkel', 'musik', 'tonart', 'dur', 'moll', 'vorzeichen', 'quinte', 'akkord', 'kadenz'],
+    aliases: ['quintenzirkel', 'tonarten', 'circleoffifths', 'durmoll', 'tonart vorzeichen'],
+    tags: ['quintenzirkel', 'musik', 'tonart', 'tonarten', 'dur', 'moll', 'quinte', 'akkord', 'kadenz'],
     domains: ['music', 'general'],
     width: 600,
     height: 340,
@@ -1867,8 +1887,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'datenbank',
     title: 'Relationale Datenbank & SQL-JOIN',
     summary: 'Tabellen, Primär-/Fremdschlüssel & Abfragefluss',
-    aliases: ['sql', 'relational', 'tabellen', 'fremdschluessel', 'primaerschluessel', 'join', 'database'],
-    tags: ['datenbank', 'sql', 'tabelle', 'join', 'schluessel', 'primary', 'foreign', 'informatik', 'backend', 'programmieren'],
+    aliases: ['sql', 'relational', 'fremdschluessel', 'primaerschluessel', 'sql join', 'database', 'datenbanken'],
+    tags: ['datenbank', 'sql', 'relational', 'fremdschluessel', 'primaerschluessel', 'primary', 'foreign', 'backend'],
     domains: ['java', 'general'],
     width: 600,
     height: 340,
@@ -1934,8 +1954,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'aussagenlogik',
     title: 'Aussagenlogik & Junktoren',
     summary: 'Wahrheitswerte, Negation, UND, ODER & Implikation',
-    aliases: ['logik', 'junktoren', 'wahrheitstafel', 'implikation', 'aussage'],
-    tags: ['aussagenlogik', 'logik', 'aussage', 'wahrheitswert', 'negation', 'konjunktion', 'disjunktion', 'implikation', 'und', 'oder', 'wahr', 'falsch'],
+    aliases: ['junktoren', 'wahrheitstafel', 'wahrheitstabelle', 'implikation', 'praedikatenlogik'],
+    tags: ['aussagenlogik', 'junktoren', 'wahrheitswert', 'negation', 'konjunktion', 'disjunktion', 'implikation', 'wahrheitstafel'],
     domains: ['math', 'java', 'general'],
     width: 600,
     height: 340,
@@ -2022,8 +2042,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'normalverteilung',
     title: 'Normalverteilung & Sigma-Regeln',
     summary: 'Glockenkurve um μ mit 68,3 % / 95,4 % / 99,7 %',
-    aliases: ['gauss', 'glockenkurve', 'sigma', 'standardabweichung', 'normal'],
-    tags: ['normalverteilung', 'gauss', 'glockenkurve', 'sigma', 'standardabweichung', 'statistik', 'mittelwert', 'wahrscheinlichkeit', 'varianz'],
+    aliases: ['gauss', 'glockenkurve', 'sigma regeln', 'standardabweichung', 'gaussverteilung'],
+    tags: ['normalverteilung', 'gauss', 'glockenkurve', 'sigma', 'standardabweichung', 'statistik', 'mittelwert', 'varianz'],
     domains: ['math', 'general'],
     width: 600,
     height: 340,
@@ -2094,8 +2114,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'hypothesentest',
     title: 'Hypothesentest: Fehler 1. & 2. Art',
     summary: 'H₀ vs. H₁, Signifikanzniveau α, Fehler β & Power',
-    aliases: ['signifikanz', 'fehler1art', 'fehler2art', 'alpha', 'beta', 'p_wert'],
-    tags: ['hypothesentest', 'signifikanz', 'alpha', 'beta', 'fehler', 'nullhypothese', 'statistik', 'power', 'pwert'],
+    aliases: ['signifikanz', 'signifikanztest', 'fehler1art', 'fehler2art', 'nullhypothese', 'p wert'],
+    tags: ['hypothesentest', 'signifikanz', 'nullhypothese', 'statistik', 'pwert', 'teststaerke', 'fehler1art', 'fehler2art'],
     domains: ['math', 'general'],
     width: 600,
     height: 340,
@@ -2164,8 +2184,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'ableitung',
     title: 'Ableitung als Tangentensteigung',
     summary: 'Lokale Änderungsrate f\'(x), Sekante → Tangente & Extremum',
-    aliases: ['differenzial', 'tangente', 'steigung', 'extremum', 'hochpunkt'],
-    tags: ['ableitung', 'tangente', 'steigung', 'differenzieren', 'extrempunkt', 'hochpunkt', 'analysis', 'kurvendiskussion'],
+    aliases: ['differenzial', 'differentialrechnung', 'tangente', 'extremum', 'hochpunkt', 'ableitungsfunktion'],
+    tags: ['ableitung', 'tangente', 'differenzieren', 'extrempunkt', 'hochpunkt', 'analysis', 'kurvendiskussion'],
     domains: ['math'],
     width: 600,
     height: 340,
@@ -2230,8 +2250,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'integral',
     title: 'Integral als orientierte Fläche',
     summary: 'Von der Rechtecksumme (Obersumme) zur exakten Kurvenfläche',
-    aliases: ['flaeche', 'stammfunktion', 'riemann', 'aufleitung'],
-    tags: ['integral', 'flaeche', 'stammfunktion', 'riemann', 'untersumme', 'obersumme', 'analysis'],
+    aliases: ['stammfunktion', 'riemann', 'aufleitung', 'integralrechnung'],
+    tags: ['integral', 'stammfunktion', 'riemann', 'untersumme', 'obersumme', 'analysis'],
     domains: ['math'],
     width: 600,
     height: 340,
@@ -2294,8 +2314,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'osi_paket',
     title: 'OSI-Schichten & Datenpaket-Reise',
     summary: 'OSI (7 Schichten) vs. TCP/IP (4 Schichten) & schichtweise Kapselung',
-    aliases: ['osi', 'tcpip', 'kapselung', 'datenpaket', 'netzwerkschichten', 'schichtenmodell'],
-    tags: ['osi', 'tcp', 'ip', 'netzwerk', 'protokoll', 'kapselung', 'paket', 'header', 'ethernet', 'routing'],
+    aliases: ['osi', 'osi modell', 'tcpip', 'tcp ip', 'kapselung', 'datenpaket', 'netzwerkschichten', 'schichtenmodell'],
+    tags: ['osi', 'tcp', 'ip', 'netzwerk', 'protokoll', 'kapselung', 'datenpaket', 'header', 'ethernet', 'routing'],
     domains: ['java', 'general'],
     width: 600,
     height: 340,
@@ -2388,8 +2408,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'git_branching',
     title: 'Git: Commits, Branching & Merge',
     summary: 'Sauber auf Feature-Branches entwickeln und wieder zusammenführen',
-    aliases: ['git', 'versionierung', 'branch', 'merge', 'commit'],
-    tags: ['git', 'branch', 'merge', 'commit', 'github', 'versionierung', 'informatik', 'software'],
+    aliases: ['git', 'versionierung', 'git branch', 'git merge', 'git commit', 'versionskontrolle'],
+    tags: ['git', 'branch', 'merge', 'commit', 'github', 'versionierung', 'branching'],
     domains: ['java', 'general'],
     width: 600,
     height: 340,
@@ -2445,8 +2465,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'sortieren',
     title: 'Sortierverfahren: Bubble Sort vs. Merge Sort',
     summary: 'Benachbartes Tauschen O(n²) vs. Teile-und-Herrsche O(n log n)',
-    aliases: ['sortieren', 'bubblesort', 'mergesort', 'quicksort', 'komplexitaet'],
-    tags: ['sortieren', 'sortierverfahren', 'bubblesort', 'mergesort', 'quicksort', 'algorithmus', 'komplexitaet', 'laufzeit'],
+    aliases: ['sortierverfahren', 'sortieralgorithmus', 'bubblesort', 'bubble sort', 'mergesort', 'merge sort', 'quicksort', 'quick sort'],
+    tags: ['sortieren', 'sortierverfahren', 'bubblesort', 'mergesort', 'quicksort'],
     domains: ['java', 'math'],
     width: 600,
     height: 340,
@@ -2499,8 +2519,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'rest_api',
     title: 'Client-Server & REST-API',
     summary: 'HTTP-Methoden (GET/POST), JSON-Daten & Statuscodes',
-    aliases: ['api', 'rest', 'http', 'client_server', 'json'],
-    tags: ['rest', 'api', 'http', 'client', 'server', 'json', 'get', 'post', 'statuscode', 'web'],
+    aliases: ['rest api', 'restapi', 'restful', 'client server', 'http api', 'http methoden', 'web api'],
+    tags: ['rest api', 'http', 'client', 'server', 'json', 'statuscode', 'endpunkt', 'endpoint', 'request', 'response'],
     domains: ['java', 'general'],
     width: 600,
     height: 340,
@@ -2615,8 +2635,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'zinseszins',
     title: 'Zinseszins vs. Linearer Zins',
     summary: 'Warum mitverzinste Erträge langfristig exponentiell abheben',
-    aliases: ['zins', 'zinseszins', 'exponentiell', 'rendite', 'kapital'],
-    tags: ['zinseszins', 'zins', 'exponentiell', 'rendite', 'kapital', 'wachstum', 'finanzen', 'anlage', 'sparen'],
+    aliases: ['zinsrechnung', 'zinseszins', 'rendite', 'linearer zins'],
+    tags: ['zinseszins', 'zins', 'zinsrechnung', 'rendite', 'kapital', 'finanzen', 'anlage', 'sparen'],
     domains: ['math', 'general'],
     width: 600,
     height: 340,
@@ -2672,8 +2692,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'gedaechtnismodell',
     title: 'Drei-Speicher-Modell des Gedächtnisses',
     summary: 'Wie Wissen über Aufmerksamkeit & Wiederholung im Langzeitspeicher landet',
-    aliases: ['gedaechtnis', 'lernen', 'arbeitsgedaechtnis', 'langzeitgedaechtnis', 'atkinson'],
-    tags: ['gedaechtnis', 'gedaechtnismodell', 'arbeitsgedaechtnis', 'langzeitgedaechtnis', 'kurzzeitgedaechtnis', 'psychologie', 'lernen', 'wiederholen', 'vergessen'],
+    aliases: ['gedaechtnis', 'arbeitsgedaechtnis', 'langzeitgedaechtnis', 'kurzzeitgedaechtnis', 'atkinson', 'mehrspeichermodell'],
+    tags: ['gedaechtnis', 'gedaechtnismodell', 'arbeitsgedaechtnis', 'langzeitgedaechtnis', 'kurzzeitgedaechtnis', 'psychologie', 'vergessen'],
     domains: ['general'],
     width: 600,
     height: 340,
@@ -2721,8 +2741,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'vscode-ui',
     title: 'VS Code Workbench',
     summary: 'Activity Bar, Explorer, Editor, Terminal & Statusleiste',
-    aliases: ['vscode', 'vs code', 'visual studio code', 'vscode-oberflaeche'],
-    tags: ['vscode', 'editor', 'ide', 'explorer', 'terminal', 'command palette', 'git'],
+    aliases: ['vscode', 'vs code', 'visual studio code', 'vscode oberflaeche'],
+    tags: ['vscode', 'editor', 'ide', 'explorer', 'terminal', 'command palette'],
     domains: ['software', 'java'],
     width: 600,
     height: 340,
@@ -2789,8 +2809,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'rstudio-ui',
     title: 'RStudio 4-Quadranten-Ansicht',
     summary: 'Source-Skript, Konsole, Environment & Plots/Help',
-    aliases: ['rstudio', 'r studio', 'r-studio', 'posit'],
-    tags: ['rstudio', 'r', 'statistik', 'skript', 'console', 'environment', 'plots'],
+    aliases: ['rstudio', 'r studio', 'r-studio', 'r_studio'],
+    tags: ['rstudio', 'console', 'environment', 'plots', 'r skript'],
     domains: ['software', 'math'],
     width: 600,
     height: 340,
@@ -2910,8 +2930,8 @@ export const VISUAL_PRESETS: VisualPreset[] = [
     id: 'excel-ui',
     title: 'Tabellenkalkulation (Excel)',
     summary: 'Menüband, Formelleiste, Zellraster & Blattregister',
-    aliases: ['excel', 'tabellenkalkulation', 'calc', 'google sheets'],
-    tags: ['excel', 'tabelle', 'formel', 'summe', 'menüband', 'zellen', 'sheet'],
+    aliases: ['excel', 'tabellenkalkulation', 'libreoffice calc', 'google sheets'],
+    tags: ['excel', 'tabellenkalkulation', 'menueband', 'arbeitsblatt', 'sheet', 'sverweis'],
     domains: ['software', 'math'],
     width: 600,
     height: 340,
@@ -2965,7 +2985,7 @@ export const VISUAL_PRESET_IDS = VISUAL_PRESETS.map((p) => p.id);
 
 const PRESET_BY_ID = new Map(VISUAL_PRESETS.map((p) => [norm(p.id), p]));
 
-/** Finds a visual preset by id, alias, or German keyword match. Pure – tested. */
+/** Finds a visual preset by exact id, alias, or unambiguous multi-char id token. Pure – tested. */
 export function resolveVisualPreset(raw?: string): VisualPreset | null {
   const k = norm(raw);
   if (!k) return null;
@@ -2973,38 +2993,75 @@ export function resolveVisualPreset(raw?: string): VisualPreset | null {
   for (const pr of VISUAL_PRESETS) {
     if (pr.aliases.some((a) => norm(a) === k)) return pr;
   }
+  const phrase = normPhrase(raw);
+  const tokens = tokenize(raw);
   for (const pr of VISUAL_PRESETS) {
-    const pid = norm(pr.id);
-    if (k.length >= 4 && (k.includes(pid) || pr.aliases.some((a) => a.length >= 4 && k.includes(norm(a))))) {
-      return pr;
-    }
+    if (norm(pr.id).length >= 5 && matchesTerm(phrase, tokens, pr.id)) return pr;
   }
   return null;
 }
 
-/** Scores how specifically a topic/title matches a preset's id, aliases (including 2-3 char acronyms via word boundaries), and tags. */
+/**
+ * Scores how specifically a topic/title matches a preset's id, aliases, and tags using strict
+ * word-boundary/token matching (never arbitrary substrings like "rest" in "Modulo: der Rest").
+ * Deduplicates terms so a single word never counts twice across aliases + tags.
+ */
 function presetKeywordScore(pr: VisualPreset, topic: string): number {
-  const words = norm(topic);
-  if (!words) return 0;
+  const phrase = normPhrase(topic);
+  if (!phrase) return 0;
   const tokens = tokenize(topic);
+  const seen = new Set<string>();
   let kwScore = 0;
-  if (words.includes(norm(pr.id))) kwScore += 12;
+  const pidPhrase = normPhrase(pr.id);
+  if (pidPhrase && matchesTerm(phrase, tokens, pr.id)) {
+    seen.add(pidPhrase);
+    kwScore += 12;
+  }
   for (const a of pr.aliases) {
-    const na = norm(a);
-    if (na.length >= 4 && words.includes(na)) kwScore += 8;
-    else if (na.length >= 2 && tokens.has(na)) kwScore += 9;
+    const key = normPhrase(a);
+    if (!key || seen.has(key)) continue;
+    if (matchesTerm(phrase, tokens, a)) {
+      seen.add(key);
+      kwScore += 9;
+    }
   }
   for (const t of pr.tags) {
-    const nt = norm(t);
-    if (nt.length >= 4 && words.includes(nt)) kwScore += 5;
-    else if (nt.length >= 2 && tokens.has(nt)) kwScore += 5;
+    const key = normPhrase(t);
+    if (!key || seen.has(key)) continue;
+    if (matchesTerm(phrase, tokens, t)) {
+      seen.add(key);
+      kwScore += 5;
+    }
   }
   return kwScore;
 }
 
+/** True when a preset is allowed in the given lesson domain ('general' allows all domains). */
+function presetFitsDomain(pr: VisualPreset, domain?: string): boolean {
+  if (!domain || domain === 'general') return true;
+  return pr.domains.includes(domain as VisualPreset['domains'][number]);
+}
+
+/** Returns the keyword relevance score of a preset against arbitrary text (0 if unrelated). Pure – tested. */
+export function scorePresetForText(presetId: string | undefined, text: string): number {
+  const pr = resolveVisualPreset(presetId);
+  return pr ? presetKeywordScore(pr, text) : 0;
+}
+
 /**
- * Picks the most relevant 8–10 visual presets for a given subject/topic so the AI prompt stays compact
- * while always offering the best animated scenes for the current lesson. Pure – tested.
+ * Checks whether a preset figure (either AI-generated or previously saved) is genuinely plausible
+ * for a lesson's domain + text context. Used to reject hallucinated or legacy cross-domain presets
+ * (e.g. `rest_api` attached to a Java Modulo lesson). Pure – tested.
+ */
+export function isPresetPlausibleForContext(presetId: string | undefined, domain: string, contextText: string): boolean {
+  const pr = resolveVisualPreset(presetId);
+  if (!pr) return false;
+  if (!presetFitsDomain(pr, domain)) return false;
+  return presetKeywordScore(pr, contextText) >= 5;
+}
+
+/**
+ * Picks the most relevant 8–10 visual presets for a given subject/topic. Pure – tested.
  */
 export function relevantPresetsFor(domain: string, topic = '', limit = 9): VisualPreset[] {
   const scored = VISUAL_PRESETS.map((pr, idx) => {
@@ -3017,22 +3074,39 @@ export function relevantPresetsFor(domain: string, topic = '', limit = 9): Visua
 
 /** Auto-matches the strongest animated preset for a lesson topic when the AI omitted figures. Pure – tested. */
 export function matchVisualPresetForTopic(domain: string, topic: string): VisualPreset | null {
-  const words = norm(topic);
-  if (!words) return null;
+  const phrase = normPhrase(topic);
+  if (!phrase) return null;
   let best: { pr: VisualPreset; score: number } | null = null;
   for (const pr of VISUAL_PRESETS) {
+    if (!presetFitsDomain(pr, domain)) continue;
     const kwScore = presetKeywordScore(pr, topic);
-    if (kwScore < 8) continue;
+    // Require either an exact id/alias match (>= 9) or at least 2 distinct topic tag hits (>= 10)
+    if (kwScore < 9) continue;
     const total = kwScore + (pr.domains.includes(domain as VisualPreset['domains'][number]) ? 1 : 0);
     if (!best || total > best.score) best = { pr, score: total };
   }
   return best?.pr ?? null;
 }
 
-/** Compact prompt snippet listing the best matching full-canvas animated presets for this lesson. */
+/**
+ * Compact prompt snippet listing ONLY presets that genuinely match this lesson's domain and topic.
+ * When no preset matches (e.g. Java Modulo/Loops/OOP), explicitly instructs the AI NOT to force
+ * an unrelated preset (preventing e.g. `rest_api` or `osi_paket` in basic coding lessons).
+ */
 export function presetPromptHint(domain: string, topic = ''): string {
-  const list = relevantPresetsFor(domain, topic, 10)
-    .map((p) => `${p.id} (${p.summary})`)
-    .join(' · ');
-  return `Animierte Themen-Presets ("type":"preset", z. B. {"type":"preset","preset":"sonnensystem","highlight":"erde","notes":{"erde":"…"}}): ${list} (alle ${VISUAL_PRESETS.length} Presets sind immer gültig, u.a. auch ${VISUAL_PRESET_IDS.join(',')}).`;
+  const matched = VISUAL_PRESETS
+    .map((pr, idx) => ({
+      pr,
+      score: presetFitsDomain(pr, domain) ? presetKeywordScore(pr, topic) : 0,
+      idx,
+    }))
+    .filter((x) => x.score >= 5)
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .slice(0, 4)
+    .map((x) => x.pr);
+  if (matched.length === 0) {
+    return 'Animierte Themen-Presets ("type":"preset"): Für dieses Thema gibt es KEIN passendes fertiges Themen-Preset – verwende daher NICHT "type":"preset", sondern wähle eine eigene, exakt zum Inhalt passende Grafik ("flow", "scene", "compare", "callout", "numberline", "plot", "bars", …).';
+  }
+  const list = matched.map((p) => `${p.id} (${p.summary})`).join(' · ');
+  return `Passende animierte Themen-Presets ("type":"preset", z. B. {"type":"preset","preset":"${matched[0].id}","highlight":"${matched[0].parts[0]?.id ?? ''}","notes":{"${matched[0].parts[0]?.id ?? ''}":"…"}}): ${list}. Nutze "type":"preset" NUR, wenn das Preset exakt das Kernthema dieser Lektion zeigt – sonst zeichne lieber eine eigene Grafik ("flow", "scene", "compare", "callout", "numberline", "plot", "bars").`;
 }

@@ -1,14 +1,14 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { isLeech } from '../../lib/cardLinks';
 import { pomodoro, usePomodoroMeta } from '../../lib/pomodoro';
 import { addTodo, deckUrl, deleteTodo, reorderTodos, toggleTodo, updateTodo, useStore } from '../../lib/store';
-import { dueText, groupMinutes, PRIORITY_LABEL, REPEAT_LABEL, subtaskProgress, todoGroups, todoSuggestions, type Todo } from '../../lib/todos';
+import { dueText, groupMinutes, parseQuickTodo, PRIORITY_LABEL, REPEAT_LABEL, subtaskProgress, todoGroups, todoSuggestions, type Todo } from '../../lib/todos';
 import { toolWindows } from '../../lib/toolWindows';
 import { DAY, dayKey } from '../../lib/util';
 import { PHASE_LABEL } from '../../lib/workPlan';
 import { DatePicker } from '../DatePicker';
-import { IconCheck, IconChecklist, IconPlay, IconPlus, IconPractice, IconRepeat, IconSparkle } from '../Icons';
+import { IconCalendar, IconCheck, IconChecklist, IconClock, IconFlag, IconHash, IconPlay, IconPlus, IconPractice, IconRepeat, IconSparkle } from '../Icons';
 import { SelectMenu } from '../SelectMenu';
 
 /**
@@ -46,15 +46,41 @@ export function TodoTool({ compact = false }: { compact?: boolean }) {
     todos: todos.filter((t) => !t.doneAt),
   });
 
+  const quickTargets = useMemo(() => {
+    const activeDecks = data.decks.filter((d) => !d.archived);
+    const list: { id: string; name: string }[] = activeDecks.map((d) => ({ id: d.id, name: d.name }));
+    const seen = new Set(list.map((d) => d.name.toLowerCase()));
+    for (const c of data.courses) {
+      if (c.archived || seen.has(c.name.toLowerCase())) continue;
+      const firstDeck = activeDecks.find((d) => d.courseId === c.id);
+      if (firstDeck) {
+        list.push({ id: firstDeck.id, name: c.name });
+        seen.add(c.name.toLowerCase());
+      }
+    }
+    return list;
+  }, [data.decks, data.courses]);
+  const deckNames = useMemo(() => new Map(data.decks.map((d) => [d.id, d.name])), [data.decks]);
+  const parsed = text.trim() ? parseQuickTodo(text, quickTargets, now) : null;
+  const hasParsedMeta = Boolean(
+    parsed && (parsed.due || parsed.time || parsed.priority || parsed.minutes || parsed.repeat || parsed.deckId),
+  );
+
   const add = () => {
-    if (!text.trim()) return;
+    const raw = text.trim();
+    if (!raw) return;
+    const q = parseQuickTodo(raw, quickTargets, Date.now());
     const mins = Number(minutes);
+    const resolvedMinutes = mins >= 1 ? Math.min(480, Math.round(mins)) : q.minutes;
     addTodo({
-      text: text.trim(),
-      due: due || undefined,
-      deckId: deckId || undefined,
+      text: q.text || raw,
+      due: due || q.due || undefined,
+      time: q.time,
+      priority: q.priority,
+      repeat: q.repeat,
+      deckId: deckId || q.deckId || undefined,
       skillId: skillId || undefined,
-      minutes: mins >= 1 ? Math.min(480, Math.round(mins)) : undefined,
+      minutes: resolvedMinutes,
     });
     setText('');
     setDue('');
@@ -189,7 +215,7 @@ export function TodoTool({ compact = false }: { compact?: boolean }) {
                 </Link>
               )}
               {exam && !deck && (
-                <Link to="/planner?tab=semester" className="todo-tag">
+                <Link to="/planner?tab=grades&sub=modules" className="todo-tag">
                   {exam.title}
                 </Link>
               )}
@@ -235,7 +261,7 @@ export function TodoTool({ compact = false }: { compact?: boolean }) {
         <div className="tool-todo-input-row">
           <input
             className="input"
-            placeholder={todos.length ? 'Neues To-do …' : 'Was steht als Nächstes an?'}
+            placeholder="Neues To-do (z. B. morgen !hoch 20min #Fach) …"
             aria-label="Neues To-do"
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -245,6 +271,41 @@ export function TodoTool({ compact = false }: { compact?: boolean }) {
             <IconPlus size={14} />
           </button>
         </div>
+        {hasParsedMeta && parsed && (
+          <div className="ht-parsed-preview" aria-live="polite">
+            {parsed.due && (
+              <span className="ht-chip">
+                <IconCalendar size={11} /> {dueText(parsed.due, now)}
+                {parsed.time ? ` · ${parsed.time}` : ''}
+              </span>
+            )}
+            {!parsed.due && parsed.time && (
+              <span className="ht-chip">
+                <IconClock size={11} /> {parsed.time}
+              </span>
+            )}
+            {parsed.priority && (
+              <span className={`ht-chip ht-prio-${parsed.priority}`}>
+                <IconFlag size={11} /> {PRIORITY_LABEL[parsed.priority]}
+              </span>
+            )}
+            {parsed.minutes && (
+              <span className="ht-chip">
+                <IconClock size={11} /> {parsed.minutes} Min.
+              </span>
+            )}
+            {parsed.repeat && (
+              <span className="ht-chip">
+                <IconRepeat size={11} /> {REPEAT_LABEL[parsed.repeat]}
+              </span>
+            )}
+            {parsed.deckId && deckNames.get(parsed.deckId) && (
+              <span className="ht-chip">
+                <IconHash size={11} /> {deckNames.get(parsed.deckId)}
+              </span>
+            )}
+          </div>
+        )}
         {compact && (
           <button type="button" className="link-btn small muted" onClick={() => setShowOpts((v) => !v)}>
             {showOpts ? 'Optionen ausblenden' : 'Datum, Dauer, Deck oder Skill …'}
@@ -309,8 +370,8 @@ export function TodoTool({ compact = false }: { compact?: boolean }) {
       {groups.filter((g) => g.id !== 'done').length === 0 && (
         <div className="tool-empty">
           <p className="muted small">Keine offenen To-dos.</p>
-          <Link to="/planner?tab=todos&sub=plan" className="btn outline sm">
-            <IconSparkle size={14} /> Arbeitsplanung starten
+          <Link to="/planner?tab=calendar&plan=1" className="btn outline sm">
+            <IconSparkle size={14} /> Tag automatisch planen
           </Link>
         </div>
       )}

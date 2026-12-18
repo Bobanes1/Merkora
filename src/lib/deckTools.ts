@@ -119,14 +119,20 @@ const CLOZE_RE = /\{\{(?:c(\d+)::)?([^{}]+?)(?:::([^{}]+?))?\}\}/g;
 /** True when text contains at least one Merkora cloze deletion `{{...}}`. */
 export const hasCloze = (text: string) => /\{\{(?:c\d+::)?[^{}]+?\}\}/.test(text);
 
+/** Returns all distinct sorted `cN` cloze indices found in `text` (e.g. `[1, 2, 3]`). */
+export function clozeIndices(text: string): number[] {
+  const seen = new Set<number>();
+  for (const m of text.matchAll(/\{\{c(\d+)::[^{}]+?\}\}/g)) {
+    const n = Number(m[1]);
+    if (Number.isInteger(n) && n > 0) seen.add(n);
+  }
+  return [...seen].sort((a, b) => a - b);
+}
+
 /** Finds the next free `cN` cloze index (`1` if none exist yet). */
 export function nextClozeIndex(text: string): number {
-  let max = 0;
-  for (const m of text.matchAll(/\{\{c(\d+)::/g)) {
-    const n = Number(m[1]);
-    if (n > max) max = n;
-  }
-  return max + 1;
+  const indices = clozeIndices(text);
+  return indices.length ? indices[indices.length - 1] + 1 : 1;
 }
 
 /** Wraps `[start, end]` inside `text` as `{{cN::selected}}` (or inserts `{{cN::Lücke}}` when empty). */
@@ -141,29 +147,65 @@ export function wrapSelectionAsCloze(text: string, start: number, end: number): 
   return { text: out, index, caret: lo + snippet.length };
 }
 
-/** Renders cloze placeholders for the question side (replaces `{{ans}}` / `{{c1::ans}}` with `[ … ]` or `[ hint ]`). */
-export function renderClozeQuestion(text: string, html?: boolean): string {
+/**
+ * Renders cloze placeholders for the question side (replaces `{{ans}}` / `{{c1::ans}}` with `[ … ]` or `[ hint ]`).
+ * Accepts either `(text, activeIndex?)` or `(text, html?, activeIndex?)`.
+ * When `activeIndex` is passed, ONLY `c{activeIndex}` deletions are blanked; all other `cN` deletions render as normal text.
+ */
+export function renderClozeQuestion(text: string, htmlOrActiveIndex?: boolean | number, activeIndexArg?: number): string {
   if (!hasCloze(text)) return text;
-  if (html) {
-    return text.replace(CLOZE_RE, (_m, idx: string | undefined, _ans: string, hint?: string) => {
-      const tag = idx ? `${idx}: ` : '';
-      const label = hint?.trim() ? `[ ${tag}${escapeHtml(hint.trim())} ]` : idx ? `[ …${idx} ]` : '[ … ]';
-      return `<span class="cloze-blank">${label}</span>`;
-    });
-  }
-  return text.replace(CLOZE_RE, (_m, idx: string | undefined, _ans: string, hint?: string) => {
+  const html = typeof htmlOrActiveIndex === 'boolean' ? htmlOrActiveIndex : false;
+  const activeIndex = typeof htmlOrActiveIndex === 'number' ? htmlOrActiveIndex : activeIndexArg;
+  return text.replace(CLOZE_RE, (_m, idx: string | undefined, ans: string, hint?: string) => {
+    if (activeIndex !== undefined) {
+      const n = idx ? Number(idx) : 1;
+      if (n !== activeIndex) return ans.trim();
+      const label = hint?.trim() ? `[ ${html ? escapeHtml(hint.trim()) : hint.trim()} ]` : '[ … ]';
+      return html ? `<span class="cloze-blank">${label}</span>` : label;
+    }
     const tag = idx ? `${idx}: ` : '';
-    return hint?.trim() ? `[ ${tag}${hint.trim()} ]` : idx ? `[ …${idx} ]` : '[ … ]';
+    const label = hint?.trim()
+      ? `[ ${tag}${html ? escapeHtml(hint.trim()) : hint.trim()} ]`
+      : idx
+        ? `[ …${idx} ]`
+        : '[ … ]';
+    return html ? `<span class="cloze-blank">${label}</span>` : label;
   });
 }
 
-/** Renders cloze deletions revealed for the answer side (highlights the filled-in words). */
-export function renderClozeAnswer(text: string, html?: boolean): string {
+/**
+ * Renders cloze deletions revealed for the answer side (highlights the filled-in words).
+ * When `activeIndex` is passed, only `c{activeIndex}` is highlighted while other `cN` render as normal text.
+ */
+export function renderClozeAnswer(text: string, htmlOrActiveIndex?: boolean | number, activeIndexArg?: number): string {
   if (!hasCloze(text)) return text;
-  if (html) {
-    return text.replace(CLOZE_RE, (_m, _idx: string | undefined, ans: string) => `<span class="cloze-filled">${ans.trim()}</span>`);
-  }
-  return text.replace(CLOZE_RE, (_m, _idx: string | undefined, ans: string) => `**${ans.trim()}**`);
+  const html = typeof htmlOrActiveIndex === 'boolean' ? htmlOrActiveIndex : false;
+  const activeIndex = typeof htmlOrActiveIndex === 'number' ? htmlOrActiveIndex : activeIndexArg;
+  return text.replace(CLOZE_RE, (_m, idx: string | undefined, ans: string) => {
+    if (activeIndex !== undefined) {
+      const n = idx ? Number(idx) : 1;
+      if (n !== activeIndex) return ans.trim();
+    }
+    return html ? `<span class="cloze-filled">${ans.trim()}</span>` : `**${ans.trim()}**`;
+  });
+}
+
+/**
+ * Splits a multi-cloze draft (`{{c1::...}}`, `{{c2::...}}`, …) into individual single-cloze cards,
+ * one per distinct `cN` index. On each generated card only its target index remains as `{{c1::...}}`,
+ * while all other clozes are revealed as plain context text.
+ */
+export function splitClozeDraft(front: string, back: string): { front: string; back: string }[] {
+  const indices = clozeIndices(front);
+  if (indices.length < 2) return [{ front, back }];
+  return indices.map((target) => ({
+    front: front.replace(CLOZE_RE, (_m, idx: string | undefined, ans: string, hint?: string) => {
+      const n = idx ? Number(idx) : 1;
+      if (n === target) return `{{c1::${ans}${hint !== undefined ? `::${hint}` : ''}}}`;
+      return ans;
+    }),
+    back,
+  }));
 }
 
 // ---------- 3. Duplicate detection ----------
@@ -419,7 +461,7 @@ export function analyzeDeckHealth(cards: Card[]): DeckHealthReport {
   const tooLong = cards.filter((c) => !c.suspended && (wordCount(cardFrontText(c)) > 40 || wordCount(cardBackText(c)) > 40));
   const duplicateGroups = findDuplicateGroups(cards);
   const dupExtra = duplicateGroups.reduce((sum, grp) => sum + Math.max(0, grp.length - 1), 0);
-  const empty = cards.filter((c) => !cardFrontText(c).trim() || !cardBackText(c).trim());
+  const empty = cards.filter((c) => !cardFrontText(c).trim() || (!cardBackText(c).trim() && !hasCloze(cardFrontText(c))));
   const totalIssues = leeches.length + tooLong.length + dupExtra + empty.length;
   const score = cards.length === 0 ? 100 : Math.max(0, Math.min(100, Math.round(100 - (totalIssues / cards.length) * 100)));
   return { leeches, tooLong, duplicateGroups, empty, totalIssues, score };

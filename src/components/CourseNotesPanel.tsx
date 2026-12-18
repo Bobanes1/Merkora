@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { unifiedCourseMaterials } from '../lib/courseDocs';
 import {
@@ -22,8 +22,9 @@ import {
   type Course,
 } from '../lib/store';
 import { notify, undoable } from '../lib/undo';
-import { IconCards, IconDoc, IconNote, IconPlus, IconSearch, IconStar, IconStarLine, IconTrash } from './Icons';
+import { IconCards, IconDoc, IconEye, IconNote, IconPlus, IconSearch, IconStar, IconStarLine, IconTrash } from './Icons';
 import { Markdown } from './Markdown';
+import { RsvpOverlay } from './RsvpOverlay';
 
 type ViewMode = 'edit' | 'split' | 'preview';
 
@@ -121,6 +122,7 @@ export function CourseNotesPanel({
     typeof window !== 'undefined' && window.innerWidth >= 1080 ? 'split' : 'edit',
   );
   const [linkPicker, setLinkPicker] = useState(false);
+  const [rsvpOpen, setRsvpOpen] = useState(false);
   const [targetDeckId, setTargetDeckId] = useState<string>(() => courseDecks[0]?.id ?? '');
 
   // `/` Slash-Command Menu state
@@ -142,17 +144,120 @@ export function CourseNotesPanel({
   const active: CourseNote | undefined =
     courseNotes.find((n) => n.id === selectedId) ?? filteredNotes[0] ?? courseNotes[0];
 
+  const [draftTitle, setDraftTitle] = useState(active?.title ?? '');
+  const [draftCues, setDraftCues] = useState(active?.cues ?? '');
+  const [draftBody, setDraftBody] = useState(active?.body ?? '');
+  const [draftSummary, setDraftSummary] = useState(active?.summary ?? '');
+  const draftRef = useRef({
+    id: active?.id ?? '',
+    title: active?.title ?? '',
+    cues: active?.cues ?? '',
+    body: active?.body ?? '',
+    summary: active?.summary ?? '',
+    dirty: false,
+  });
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushDraft = useCallback(() => {
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    const cur = draftRef.current;
+    if (!cur.dirty || !cur.id) return;
+    cur.dirty = false;
+    updateCourseNote(cur.id, {
+      title: cur.title,
+      cues: cur.cues,
+      body: cur.body,
+      summary: cur.summary,
+    });
+  }, []);
+
+  const scheduleFlush = useCallback(() => {
+    if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+    flushTimerRef.current = setTimeout(() => {
+      flushDraft();
+    }, 350);
+  }, [flushDraft]);
+
+  useEffect(() => {
+    const nextId = active?.id ?? '';
+    if (draftRef.current.id !== nextId) {
+      if (draftRef.current.dirty) flushDraft();
+      const t = active?.title ?? '';
+      const c = active?.cues ?? '';
+      const b = active?.body ?? '';
+      const s = active?.summary ?? '';
+      draftRef.current = { id: nextId, title: t, cues: c, body: b, summary: s, dirty: false };
+      setDraftTitle(t);
+      setDraftCues(c);
+      setDraftBody(b);
+      setDraftSummary(s);
+    } else if (active && !draftRef.current.dirty) {
+      if (draftRef.current.title !== active.title) {
+        draftRef.current.title = active.title;
+        setDraftTitle(active.title);
+      }
+      if (draftRef.current.cues !== active.cues) {
+        draftRef.current.cues = active.cues;
+        setDraftCues(active.cues);
+      }
+      if (draftRef.current.body !== active.body) {
+        draftRef.current.body = active.body;
+        setDraftBody(active.body);
+      }
+      if (draftRef.current.summary !== active.summary) {
+        draftRef.current.summary = active.summary;
+        setDraftSummary(active.summary);
+      }
+    }
+  }, [active, flushDraft]);
+
+  useEffect(() => () => flushDraft(), [flushDraft]);
+
+  const setDraftField = (field: 'title' | 'cues' | 'body' | 'summary', value: string) => {
+    if (!active) return;
+    if (field === 'title') setDraftTitle(value);
+    else if (field === 'cues') setDraftCues(value);
+    else if (field === 'body') setDraftBody(value);
+    else setDraftSummary(value);
+    draftRef.current = { ...draftRef.current, id: active.id, [field]: value, dirty: true };
+    scheduleFlush();
+  };
+
+  const commitBodyNow = (nextBody: string) => {
+    if (!active) return;
+    setDraftBody(nextBody);
+    draftRef.current = { ...draftRef.current, id: active.id, body: nextBody, dirty: false };
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    updateCourseNote(active.id, {
+      title: draftRef.current.title,
+      cues: draftRef.current.cues,
+      body: nextBody,
+      summary: draftRef.current.summary,
+    });
+  };
+
+  const activeDraft: CourseNote | undefined = useMemo(
+    () => (active ? { ...active, title: draftTitle, cues: draftCues, body: draftBody, summary: draftSummary } : undefined),
+    [active, draftTitle, draftCues, draftBody, draftSummary],
+  );
+
   const resolvedLinks = useMemo(
     () =>
-      active
+      activeDraft
         ? resolveWikiLinks(
-            active,
+            activeDraft,
             allNotes,
             data.decks,
             materials.map((m) => ({ id: m.key, name: m.name })),
           )
         : [],
-    [active, allNotes, data.decks, materials],
+    [activeDraft, allNotes, data.decks, materials],
   );
 
   const backlinks = useMemo(
@@ -170,6 +275,7 @@ export function CourseNotesPanel({
   }, [slash]);
 
   const createNote = (mode: CourseNoteMode) => {
+    flushDraft();
     const n = addCourseNote(course.id, {
       title: mode === 'cornell' ? `Cornell-Notiz ${courseNotes.length + 1}` : `Notiz ${courseNotes.length + 1}`,
       mode,
@@ -183,16 +289,16 @@ export function CourseNotesPanel({
   const insertWikiLink = (label: string) => {
     if (!active) return;
     const token = `[[${label}]]`;
-    const nextBody = active.body
-      ? `${active.body}${active.body.endsWith(' ') || active.body.endsWith('\n') ? '' : ' '}${token}`
+    const nextBody = draftBody
+      ? `${draftBody}${draftBody.endsWith(' ') || draftBody.endsWith('\n') ? '' : ' '}${token}`
       : token;
-    updateCourseNote(active.id, { body: nextBody });
+    commitBodyNow(nextBody);
     setLinkPicker(false);
   };
 
   const handleBodyChange = (val: string, caretPos: number) => {
     if (!active) return;
-    updateCourseNote(active.id, { body: val });
+    setDraftField('body', val);
     const before = val.slice(0, caretPos);
     const m = /(?:^|\s)\/([a-zA-ZäöüÄÖÜ0-9_-]{0,20})$/.exec(before);
     if (m) {
@@ -206,16 +312,16 @@ export function CourseNotesPanel({
 
   const applySlashCommand = (cmd: NoteSlashCommand) => {
     if (!active || !slash) return;
-    const before = active.body.slice(0, slash.start);
-    const after = active.body.slice(slash.end);
+    const before = draftBody.slice(0, slash.start);
+    const after = draftBody.slice(slash.end);
     setSlash(null);
     if (cmd.openLinkPicker) {
-      updateCourseNote(active.id, { body: `${before}${after}` });
+      commitBodyNow(`${before}${after}`);
       setLinkPicker(true);
       return;
     }
     const next = `${before}${cmd.insert}${after}`;
-    updateCourseNote(active.id, { body: next });
+    commitBodyNow(next);
     const nextCaret = before.length + (cmd.insert.includes('\n\n') ? cmd.insert.indexOf('\n\n') + 1 : cmd.insert.length);
     requestAnimationFrame(() => {
       const el = bodyRef.current;
@@ -243,16 +349,23 @@ export function CourseNotesPanel({
     }
   };
 
+  const rsvpText = useMemo(() => {
+    const parts = [draftTitle, draftCues, draftBody, draftSummary].map((s) => s.trim()).filter(Boolean);
+    return parts.join('\n\n').replace(/[#*_`>\[\]]+/g, ' ');
+  }, [draftTitle, draftCues, draftBody, draftSummary]);
+  const rsvpWordCount = useMemo(() => rsvpText.split(/\s+/).filter(Boolean).length, [rsvpText]);
+
   const generateCardsFromCornell = () => {
-    if (!active) return;
-    const cards = cornellToFlashcards(active);
+    if (!activeDraft) return;
+    flushDraft();
+    const cards = cornellToFlashcards(activeDraft);
     if (!cards.length) {
       notify('Bitte links mindestens 1 Leitfrage oder Stichwort eintragen.');
       return;
     }
     let deckId = targetDeckId && courseDecks.some((d) => d.id === targetDeckId) ? targetDeckId : courseDecks[0]?.id;
     if (!deckId) {
-      const created = addDeck(course.id, active.title || course.name);
+      const created = addDeck(course.id, activeDraft.title || course.name);
       deckId = created.id;
       setTargetDeckId(deckId);
     }
@@ -294,10 +407,10 @@ export function CourseNotesPanel({
                 key={n.id}
                 type="button"
                 className={`cn-item${active?.id === n.id ? ' on' : ''}`}
-                onClick={() => (setSelectedId(n.id), setSlash(null))}
+                onClick={() => (flushDraft(), setSelectedId(n.id), setSlash(null))}
               >
                 <div className="cn-item-top">
-                  <b>{n.title}</b>
+                  <b>{active?.id === n.id ? draftTitle : n.title}</b>
                   {n.pinned && <IconStar size={11} />}
                 </div>
                 <small className="muted">
@@ -331,9 +444,10 @@ export function CourseNotesPanel({
             <div className="cn-head">
               <input
                 className="input cn-title-input"
-                value={active.title}
+                value={draftTitle}
                 aria-label="Notiz-Titel"
-                onChange={(e) => updateCourseNote(active.id, { title: e.target.value })}
+                onChange={(e) => setDraftField('title', e.target.value)}
+                onBlur={flushDraft}
               />
               <div className="seg compact" role="radiogroup" aria-label="Notiz-Modus">
                 <button
@@ -383,6 +497,20 @@ export function CourseNotesPanel({
               >
                 + [[Link]]
               </button>
+              {rsvpWordCount >= 20 && (
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  title="Schnell lesen (Wort-für-Wort-Lesemodus)"
+                  aria-label="Schnell lesen starten"
+                  onClick={() => {
+                    flushDraft();
+                    setRsvpOpen(true);
+                  }}
+                >
+                  <IconEye size={15} />
+                </button>
+              )}
               <button
                 type="button"
                 className="icon-btn sm"
@@ -397,7 +525,14 @@ export function CourseNotesPanel({
                 className="icon-btn sm"
                 title="Notiz löschen"
                 aria-label="Notiz löschen"
-                onClick={() => undoable(`Notiz „${active.title}“ gelöscht`, () => deleteCourseNote(active.id))}
+                onClick={() => {
+                  if (flushTimerRef.current) {
+                    clearTimeout(flushTimerRef.current);
+                    flushTimerRef.current = null;
+                  }
+                  draftRef.current.dirty = false;
+                  undoable(`Notiz „${draftTitle || active.title}“ gelöscht`, () => deleteCourseNote(active.id));
+                }}
               >
                 <IconTrash size={15} />
               </button>
@@ -460,28 +595,28 @@ export function CourseNotesPanel({
                   <div className="cn-cornell-grid">
                     <div className="cn-cornell-cues">
                       <small className="field-label">Leitfragen &amp; Stichworte</small>
-                      <Markdown text={active.cues || '_Noch keine Leitfragen_'} />
+                      <Markdown text={draftCues || '_Noch keine Leitfragen_'} />
                     </div>
                     <div className="cn-cornell-body">
                       <small className="field-label">Notizen</small>
                       <NotePreview
-                        text={active.body}
+                        text={draftBody}
                         emptyLabel="_Noch kein Inhalt_"
-                        onToggleCheck={(idx) => updateCourseNote(active.id, { body: toggleMarkdownChecklistAt(active.body, idx) })}
+                        onToggleCheck={(idx) => commitBodyNow(toggleMarkdownChecklistAt(draftBody, idx))}
                       />
                     </div>
                   </div>
                 ) : (
                   <NotePreview
-                    text={active.body}
+                    text={draftBody}
                     emptyLabel="_Noch kein Inhalt_"
-                    onToggleCheck={(idx) => updateCourseNote(active.id, { body: toggleMarkdownChecklistAt(active.body, idx) })}
+                    onToggleCheck={(idx) => commitBodyNow(toggleMarkdownChecklistAt(draftBody, idx))}
                   />
                 )}
-                {active.summary && (
+                {draftSummary && (
                   <div className="cn-cornell-summary">
                     <small className="field-label">Zusammenfassung</small>
-                    <Markdown text={active.summary} />
+                    <Markdown text={draftSummary} />
                   </div>
                 )}
               </div>
@@ -497,8 +632,9 @@ export function CourseNotesPanel({
                       className="input cn-textarea"
                       rows={11}
                       placeholder={'Was ist das Hauptprinzip?\nWie lautet die Formel?\nWann gilt die Ausnahme?'}
-                      value={active.cues}
-                      onChange={(e) => updateCourseNote(active.id, { cues: e.target.value })}
+                      value={draftCues}
+                      onChange={(e) => setDraftField('cues', e.target.value)}
+                      onBlur={flushDraft}
                     />
                   </div>
                   <div>
@@ -511,9 +647,10 @@ export function CourseNotesPanel({
                       className="input cn-textarea"
                       rows={11}
                       placeholder={'Erklärung zu Frage 1 …\n\nTippe / für Checkliste, Formel oder [[Skript.pdf#p12]]'}
-                      value={active.body}
+                      value={draftBody}
                       onChange={(e) => handleBodyChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
                       onKeyDown={handleBodyKeyDown}
+                      onBlur={flushDraft}
                     />
                   </div>
                 </div>
@@ -526,8 +663,9 @@ export function CourseNotesPanel({
                     className="input"
                     rows={2}
                     placeholder="Kernaussage dieser Seite in 1–3 Sätzen …"
-                    value={active.summary}
-                    onChange={(e) => updateCourseNote(active.id, { summary: e.target.value })}
+                    value={draftSummary}
+                    onChange={(e) => setDraftField('summary', e.target.value)}
+                    onBlur={flushDraft}
                   />
                 </div>
                 <div className="cn-cornell-bar">
@@ -550,7 +688,7 @@ export function CourseNotesPanel({
                       <IconCards size={14} /> Aus Cornell → Karteikarten
                     </button>
                   </div>
-                  <small className="muted">Erzeugt offline FSRS-Karten aus deinen Leitfragen &amp; Notizen.</small>
+                  <small className="muted">Erzeugt offline Lernkarten aus deinen Leitfragen &amp; Notizen.</small>
                 </div>
               </div>
             ) : (
@@ -561,16 +699,17 @@ export function CourseNotesPanel({
                   rows={15}
                   aria-label="Markdown-Notiz"
                   placeholder={'# Vorlesungsnotiz\nTippe / für Überschrift, Checkliste, Formel oder Merkbox.\nVerlinke per [[Anderes Thema]] oder [[Skript.pdf#p12]] …'}
-                  value={active.body}
+                  value={draftBody}
                   onChange={(e) => handleBodyChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
                   onKeyDown={handleBodyKeyDown}
+                  onBlur={flushDraft}
                 />
                 {viewMode === 'split' && (
                   <div className="cn-preview cn-split-preview" aria-label="Live-Vorschau">
                     <NotePreview
-                      text={active.body}
+                      text={draftBody}
                       emptyLabel="_Live-Vorschau — beginne links zu schreiben oder tippe `/` …_"
-                      onToggleCheck={(idx) => updateCourseNote(active.id, { body: toggleMarkdownChecklistAt(active.body, idx) })}
+                      onToggleCheck={(idx) => commitBodyNow(toggleMarkdownChecklistAt(draftBody, idx))}
                     />
                   </div>
                 )}
@@ -618,6 +757,15 @@ export function CourseNotesPanel({
           </>
         )}
       </div>
+      {rsvpOpen && active && (
+        <RsvpOverlay
+          fileId={`note-${active.id}`}
+          fileName={draftTitle || active.title}
+          text={rsvpText}
+          courseId={course.id}
+          onClose={() => setRsvpOpen(false)}
+        />
+      )}
     </div>
   );
 }

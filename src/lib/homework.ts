@@ -5,7 +5,7 @@
  */
 import { kvGet, kvSet } from './db';
 import type { ExportAnnotation } from './pdfExport';
-import type { ChatMsg } from './store';
+import { setHomeworkDocs, type ChatMsg } from './store';
 
 export type HomeworkKind = 'task' | 'pdf' | 'image' | 'docx' | 'text';
 export type HomeworkStatus = 'open' | 'progress' | 'done';
@@ -121,9 +121,12 @@ export async function saveHomeworkDocs(docs: HomeworkDoc[]): Promise<void> {
 }
 
 export async function updateHomeworkDocs(updater: (prev: HomeworkDoc[]) => HomeworkDoc[]): Promise<HomeworkDoc[]> {
-  const cur = await loadHomeworkDocs();
-  const next = updater(cur);
-  await saveHomeworkDocs(next);
+  let next: HomeworkDoc[] = [];
+  setHomeworkDocs((prev) => {
+    next = updater(prev);
+    return next;
+  });
+  emitHomework(next);
   return next;
 }
 

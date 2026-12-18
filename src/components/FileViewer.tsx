@@ -26,6 +26,7 @@ import { IconCards, IconClose, IconDownload, IconPlay, IconPlus, IconSparkle } f
 import { Markdown } from './Markdown';
 import { RsvpOverlay } from './RsvpOverlay';
 import { SlideViewer } from './SlideViewer';
+import { useFocusTrap } from './useFocusTrap';
 
 type Content =
   | { kind: 'loading' }
@@ -535,6 +536,7 @@ export function FileViewer({
   const [aiFromSplit, setAiFromSplit] = useState<string | null>(null);
   const [rsvpText, setRsvpText] = useState<string | null>(null);
   const [rsvpBusy, setRsvpBusy] = useState(false);
+  const viewerRef = useRef<HTMLDivElement>(null);
   const kind = fileKind(file.name, file.type ?? 'application/pdf');
 
   useEffect(() => {
@@ -546,11 +548,18 @@ export function FileViewer({
       alive = false;
     };
   }, [file.id, directBlob]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+
+  const isTopLayer = () =>
+    aiFromSplit === null && rsvpText === null && !document.querySelector('.modal-backdrop, .mk-select-menu');
+
+  useFocusTrap(
+    viewerRef,
+    true,
+    (e) => {
+      if (!e.defaultPrevented && isTopLayer()) onClose();
+    },
+    { isTop: isTopLayer },
+  );
 
   const save = async () => {
     const blob = directBlob ?? (await deckFileBlob(file.id));
@@ -603,7 +612,7 @@ export function FileViewer({
   };
 
   return createPortal(
-    <div className="file-viewer" role="dialog" aria-modal="true" aria-label={file.name}>
+    <div ref={viewerRef} tabIndex={-1} className="file-viewer" role="dialog" aria-modal="true" aria-label={file.name}>
       <header className="fv-head">
         <span className={'fv-kind k-' + kind}>{FILE_KIND_LABEL[kind]}</span>
         <b className="fv-name" title={file.name}>

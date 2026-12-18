@@ -14,33 +14,47 @@ export function masteryPercent(cards: Card[]) {
   return Math.round((sum / cards.length) * 100);
 }
 
+const prevDay = (t: number) => startOfDay(t - DAY / 2);
+
 export function streak(
   reviews: Review[],
   now = Date.now(),
   opts?: { frozenDays?: string[] },
 ) {
-  const days = new Set(reviews.map((r) => startOfDay(r.at)));
+  const days = new Set(reviews.map((r) => dayKey(r.at)));
   const frozen = new Set(opts?.frozenDays ?? []);
-  const active = (t: number) => days.has(t) || frozen.has(dayKey(t));
+  const active = (t: number) => {
+    const k = dayKey(t);
+    return days.has(k) || frozen.has(k);
+  };
   let day = startOfDay(now);
   if (!active(day)) {
-    day -= DAY;
+    day = prevDay(day);
   }
   let n = 0;
   let guard = 0;
   while (active(day) && guard < 3650) {
     n++;
-    day -= DAY;
+    day = prevDay(day);
     guard++;
   }
   return n;
 }
 
 export function perDay(reviews: Review[], days: number, now = Date.now()) {
-  const today = startOfDay(now);
+  const counts = new Map<string, number>();
+  for (const r of reviews) {
+    const k = dayKey(r.at);
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  const base = new Date(now);
+  const y = base.getFullYear();
+  const m = base.getMonth();
+  const dom = base.getDate();
   return Array.from({ length: days }, (_, i) => {
-    const d = today - (days - 1 - i) * DAY;
-    return { day: d, count: reviews.filter((r) => startOfDay(r.at) === d).length };
+    const offset = days - 1 - i;
+    const d = new Date(y, m, dom - offset).getTime();
+    return { day: d, count: counts.get(dayKey(d)) ?? 0 };
   });
 }
 

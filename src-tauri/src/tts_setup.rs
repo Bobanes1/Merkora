@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 /// Official Piper standalone release (matches rhasspy/piper-voices v1.0.0 models).
 pub const PIPER_RELEASE_BASE: &str = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2";
+/// GitHub Releases API metadata endpoint for the pinned Piper release (used to read `asset.digest` SHA-256).
+#[cfg(desktop)]
+const PIPER_RELEASE_META_URL: &str = "https://api.github.com/repos/rhasspy/piper/releases/tags/2023.11.14-2";
 /// Official Hugging Face voice repository pinned to v1.0.0 for permanent compatibility with Piper 2023.11.14-2.
 pub const VOICES_BASE: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0";
 
@@ -306,7 +309,41 @@ static TTS_DOWNLOAD: once_cell::sync::Lazy<reqwest::Client> = once_cell::sync::L
         .expect("tts http client")
 });
 
+/// Fetches optional `(digest, size)` metadata from the pinned GitHub release JSON for SHA-256 verification.
+#[cfg(desktop)]
+async fn fetch_piper_asset_meta(asset_name: &str) -> Option<(Option<String>, u64)> {
+    #[derive(serde::Deserialize)]
+    struct GhAssetMeta {
+        name: String,
+        #[serde(default)]
+        size: u64,
+        #[serde(default)]
+        digest: Option<String>,
+    }
+    #[derive(serde::Deserialize)]
+    struct GhReleaseMeta {
+        #[serde(default)]
+        assets: Vec<GhAssetMeta>,
+    }
+    let resp = TTS_DOWNLOAD
+        .get(PIPER_RELEASE_META_URL)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    let text = resp.text().await.ok()?;
+    let rel: GhReleaseMeta = serde_json::from_str(&text).ok()?;
+    rel.assets
+        .into_iter()
+        .find(|a| a.name == asset_name)
+        .map(|a| (a.digest, a.size))
+}
+
 /// Downloads & unpacks the Piper engine into `tts/bin` (if not already present).
+/// Verifies the GitHub release asset SHA-256 `digest` (and exact size) whenever provided by the API.
 #[cfg(desktop)]
 async fn ensure_engine(progress: impl Fn(f64)) -> Result<(), String> {
     if bundled_piper().is_some() {
@@ -314,6 +351,8 @@ async fn ensure_engine(progress: impl Fn(f64)) -> Result<(), String> {
     }
     let (asset_name, approx_size) = platform_asset(std::env::consts::OS, std::env::consts::ARCH)?;
     let url = format!("{PIPER_RELEASE_BASE}/{asset_name}");
+    let meta = fetch_piper_asset_meta(asset_name).await;
+    let (expected_digest, expected_size) = meta.unwrap_or((None, 0));
     let root = tts_root();
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let archive = root.join(format!("download-{asset_name}"));
@@ -335,6 +374,23 @@ async fn ensure_engine(progress: impl Fn(f64)) -> Result<(), String> {
     let name = asset_name.to_string();
     let dest = engine_dir();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        if expected_size > 0 {
+            let actual_size = std::fs::metadata(&archive).map_err(|e| e.to_string())?.len();
+            if actual_size != expected_size {
+                let _ = std::fs::remove_file(&archive);
+                return Err(format!(
+                    "Piper-Download unvollständig ({actual_size} von {expected_size} Bytes) – bitte erneut versuchen."
+                ));
+            }
+        }
+        if let Some(ref digest) = expected_digest {
+            if !digest.trim().is_empty() {
+                if let Err(e) = crate::java_setup::verify_sha256_digest(&archive, digest) {
+                    let _ = std::fs::remove_file(&archive);
+                    return Err(format!("Piper-Prüfsumme fehlgeschlagen: {e}"));
+                }
+            }
+        }
         let fresh = root.join("bin-new");
         let _ = std::fs::remove_dir_all(&fresh);
         let r = crate::java_setup::unpack(&archive, &name, &fresh);

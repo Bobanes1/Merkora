@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import { buildShare, SHARE_EXT } from '../lib/share';
-import { addCards, addDeck, setSettings, updateDeck, useStore, type Deck } from '../lib/store';
+import { mediaPutMany } from '../lib/db';
+import { fromBase64 } from '../lib/desktop';
+import { buildShareWithMedia, extractShareMediaIds, restoreShareMedia, SHARE_EXT } from '../lib/share';
 import type { SharePack } from '../lib/share';
+import { addCards, addDeck, setSettings, updateDeck, useStore, type Deck } from '../lib/store';
+import { notify } from '../lib/undo';
 import { download } from '../lib/util';
 import { Modal } from './Modal';
 
-/** Save a deck (and its mock exam) as a .merkora file to send to friends. */
+/** Save a deck (with its images, audio & optional mock exam) as a .merkora file to send to friends. */
 export function ShareDialog({ deck, onClose }: { deck: Deck; onClose: () => void }) {
   const saved = useStore((s) => s.data.settings.shareName ?? '');
   const [name, setName] = useState(saved);
@@ -13,19 +16,30 @@ export function ShareDialog({ deck, onClose }: { deck: Deck; onClose: () => void
   const hasExam = !!ex && ex.questions.length > 0 && ex.status !== 'generating';
   const [withExam, setWithExam] = useState(hasExam);
   const [withResult, setWithResult] = useState(!!ex?.result);
-  const hasMedia = deck.cards.some((c) => c.html && /<img|\[sound:/i.test(c.front + c.back));
+  const [busy, setBusy] = useState(false);
+  const mediaIds = extractShareMediaIds(deck);
+  const hasMedia =
+    mediaIds.length > 0 || deck.cards.some((c) => c.html && /<img|\[sound:|data-media/i.test(c.front + c.back));
 
-  const save = () => {
-    setSettings({ shareName: name.trim() });
-    const pack = buildShare(deck, name, { exam: withExam, result: withResult });
-    download(`${deck.name.replace(/[\\/:*?"<>|]+/g, '-')}${SHARE_EXT}`, JSON.stringify(pack), 'application/json');
-    onClose();
+  const save = async () => {
+    setBusy(true);
+    try {
+      setSettings({ shareName: name.trim() });
+      const pack = await buildShareWithMedia(deck, name, { exam: withExam, result: withResult });
+      download(`${deck.name.replace(/[\\/:*?"<>|]+/g, '-')}${SHARE_EXT}`, JSON.stringify(pack), 'application/json');
+      notify(`„${deck.name}${SHARE_EXT}“ gespeichert${pack.media?.length ? ` (inkl. ${pack.media.length} Medien)` : ''}`);
+      onClose();
+    } catch (e) {
+      notify(`Export fehlgeschlagen: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <Modal title="Mit Freunden teilen" onClose={onClose}>
       <p className="muted">
-        Merkora speichert „{deck.name}“ als Datei. Schick sie per Chat oder Mail – deine Freunde öffnen sie über <b>Neues Deck › Von Freunden</b>.
+        Merkora speichert „{deck.name}“ als Datei. Schick sie per Chat oder Mail – deine Freunde können sie einfach ins Merkora-Fenster ziehen oder über <b>Neues Deck › Von Freunden</b> öffnen.
         Dein Lernfortschritt wird nicht mitgeschickt.
       </p>
       <label className="field-label" htmlFor="share-name">
@@ -50,23 +64,31 @@ export function ShareDialog({ deck, onClose }: { deck: Deck; onClose: () => void
           )}
         </>
       )}
-      {hasMedia && <p className="muted small">Bilder und Töne aus Anki werden nicht mitgeschickt – dafür eignet sich der Anki-Export.</p>}
+      {hasMedia && (
+        <p className="muted small">
+          Bilder, Bildverdeckungen und Töne werden jetzt automatisch mit in die <code>.merkora</code>-Datei eingepackt.
+        </p>
+      )}
       <div className="row-gap end">
-        <button type="button" className="btn ghost" onClick={onClose}>
+        <button type="button" className="btn ghost" onClick={onClose} disabled={busy}>
           Abbrechen
         </button>
-        <button type="button" className="btn primary" onClick={save} disabled={!deck.cards.length && !withExam}>
-          Datei speichern
+        <button type="button" className="btn primary" onClick={() => void save()} disabled={busy || (!deck.cards.length && !withExam)}>
+          {busy ? 'Wird gepackt …' : 'Datei speichern'}
         </button>
       </div>
     </Modal>
   );
 }
 
-/** Creates the deck (and the friend's exam) from a shared file. */
-export function importShare(pack: SharePack, courseId: string, deckName?: string): Deck {
-  const deck = addDeck(courseId, deckName?.trim() || pack.deck.name, { source: pack.deck.source, ...(pack.deck.styles ? { styles: pack.deck.styles } : {}) });
-  addCards(deck.id, pack.deck.cards);
+function createSharedDeck(pack: SharePack, courseId: string, cards: SharePack['deck']['cards'], deckName?: string): Deck {
+  const deck = addDeck(courseId, deckName?.trim() || pack.deck.name, {
+    source: pack.deck.source,
+    ...(pack.deck.styles ? { styles: pack.deck.styles } : {}),
+    ...(pack.deck.frontLang ? { frontLang: pack.deck.frontLang } : {}),
+    ...(pack.deck.backLang ? { backLang: pack.deck.backLang } : {}),
+  });
+  addCards(deck.id, cards);
   if (pack.exam)
     updateDeck(deck.id, {
       mockExam: {
@@ -80,4 +102,29 @@ export function importShare(pack: SharePack, courseId: string, deckName?: string
       },
     });
   return deck;
+}
+
+/** Creates the deck (and the friend's exam) from a shared file, restoring any embedded media. */
+export function importShare(pack: SharePack, courseId: string, deckName?: string): Deck {
+  if (pack.media?.length) {
+    void mediaPutMany(
+      pack.media
+        .filter((m) => m?.id && m.b64)
+        .map((m) => ({
+          id: m.id,
+          rec: {
+            blob: new Blob([fromBase64(m.b64).buffer as ArrayBuffer], { type: m.type || 'application/octet-stream' }),
+            name: m.name || m.id,
+            type: m.type || 'application/octet-stream',
+          },
+        })),
+    ).catch(() => undefined);
+  }
+  return createSharedDeck(pack, courseId, pack.deck.cards, deckName);
+}
+
+/** Async share import: restores embedded media with collision-free IDs before creating cards. */
+export async function importShareAsync(pack: SharePack, courseId: string, deckName?: string): Promise<Deck> {
+  const cards = await restoreShareMedia(pack);
+  return createSharedDeck(pack, courseId, cards, deckName);
 }

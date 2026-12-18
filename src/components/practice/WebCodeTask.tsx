@@ -4,7 +4,7 @@ import { CodeEditor } from '../CodeEditor';
 import { IconCheck, IconClose, IconPlay } from '../Icons';
 import { pythonLoaded, runJs, runPython, runSql, sameRows, sqlOrdered, testResults, type SqlTable, type WebRun } from '../../lib/codeRun';
 import { CODE_LANG_LABEL, type JavaProblem } from '../../lib/practice';
-import { Hints, TaskFooter, type TaskCtx } from './PracticeSetView';
+import { Hints, TaskFooter, type TaskCtx } from './TaskPrimitives';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const draftKey = (setId: string, i: number) => `merkora.code.${setId}.${i}`;

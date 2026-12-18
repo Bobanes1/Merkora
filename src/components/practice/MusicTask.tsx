@@ -27,7 +27,7 @@ import {
 import { playNote, playNotes, playRhythm } from '../../lib/musicAudio';
 import type { MusicTask } from '../../lib/tasks';
 import { shuffled } from '../../lib/tasks';
-import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './PracticeSetView';
+import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './TaskPrimitives';
 import { IconSpeaker } from '../Icons';
 
 const PC_NAMES = ['C', 'Cis', 'D', 'Dis', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'];

@@ -3,6 +3,7 @@
  * fixed templates – clean layout without overlaps, Merkora colours, light and dark.
  * Pure (no DOM) – tested in scripts/test-srs.mts.
  */
+import DOMPurify from 'dompurify';
 import { ICON_NAMES, ICONS } from './diagramIcons';
 import {
   calloutAnchorForPart,
@@ -878,9 +879,14 @@ const SVG_ATTR_CASE: Record<string, string> = {
 };
 const SVG_TAG_CASE: Record<string, string> = { lineargradient: 'linearGradient', radialgradient: 'radialGradient' };
 
+const SVG_ALLOWED_TAG_PATTERN =
+  'g|path|circle|ellipse|rect|line|polyline|polygon|text|tspan|defs|marker|linearGradient|radialGradient|stop';
+const STRAY_LT_RE = new RegExp(`<(?!/?(?:${SVG_ALLOWED_TAG_PATTERN})(?:[\\s/>]))`, 'g');
+
 /**
- * Strictly sanitizes AI-generated Studyflix SVG snippets (pure, no DOM).
- * Keeps only safe drawing tags/attributes, strips scripts/links/event handlers, and requires at least 2 shapes.
+ * Strictly sanitizes AI-generated Studyflix SVG snippets (100% Node-safe, plus DOMPurify in browsers).
+ * Uses fixed-point multi-pass tag/attribute sanitization against recombination bypasses (`<<x>img onerror=...>`),
+ * strips `<`/`>` inside attribute values and dangling `<` before tags, and requires at least 2 shapes.
  */
 export function sanitizeSvg(raw: unknown, widthHint?: unknown, heightHint?: unknown): { svg: string; width: number; height: number } | null {
   if (typeof raw !== 'string') return null;
@@ -894,51 +900,82 @@ export function sanitizeSvg(raw: unknown, widthHint?: unknown, heightHint?: unkn
   }
   const width = Number.isFinite(w) ? Math.max(320, Math.min(800, Math.round(w))) : 600;
   const height = Number.isFinite(h) ? Math.max(180, Math.min(480, Math.round(h))) : 320;
-  // Strip outer <svg> wrapper and remove dangerous blocks completely
-  text = text
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|foreignobject|iframe|object|embed)\b[\s\S]*?<\/\1>/gi, '')
-    .replace(/<\/?svg\b[^>]*>/gi, '')
-    .trim();
-  if (!text) return null;
 
   let shapes = 0;
-  const out = text.replace(/<(\/?)([a-zA-Z][\w:-]*)([^>]*)(\/?)>/g, (_m, close: string, rawTag: string, rawAttrs: string, selfClose: string) => {
-    const tag = rawTag.toLowerCase();
-    if (!SVG_ALLOWED_TAGS.has(tag)) return '';
-    const canonTag = SVG_TAG_CASE[tag] ?? tag;
-    if (close) return `</${canonTag}>`;
-    const safeAttrs: string[] = [];
-    let hasEmptyPath = false;
-    const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-    let m: RegExpExecArray | null;
-    while ((m = attrRe.exec(rawAttrs))) {
-      const k = m[1].toLowerCase();
-      let v = (m[2] ?? m[3] ?? '').trim();
-      if (k.startsWith('on') || !SVG_ALLOWED_ATTRS.has(k)) continue;
-      if (k === 'd' && tag === 'path' && !v) hasEmptyPath = true;
-      if (k === 'font-size') {
-        const fs = Number.parseFloat(v);
-        if (Number.isFinite(fs)) v = String(Math.max(10, Math.min(28, Math.round(fs * 10) / 10)));
+  let out = text;
+  // Loop until fixed point to prevent multi-pass recombination bypasses like `<<x>img onerror=...>` or `<scr<x>ipt>`.
+  for (let pass = 0; pass < 12; pass++) {
+    let passShapes = 0;
+    const stripped = out
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<(script|style|foreignobject|iframe|object|embed|animate|set)\b[\s\S]*?<\/\1>/gi, '')
+      .replace(/<\/?svg\b[^<>]*>/gi, '')
+      .trim();
+    if (!stripped) return null;
+
+    let next = stripped.replace(/<(\/?)([a-zA-Z][\w:-]*)([^<>]*)(\/?)>/g, (_m, close: string, rawTag: string, rawAttrs: string, selfClose: string) => {
+      const tag = rawTag.toLowerCase();
+      if (!SVG_ALLOWED_TAGS.has(tag)) return '';
+      const canonTag = SVG_TAG_CASE[tag] ?? tag;
+      if (close) return `</${canonTag}>`;
+      const safeAttrs: string[] = [];
+      let hasEmptyPath = false;
+      const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+      let m: RegExpExecArray | null;
+      while ((m = attrRe.exec(rawAttrs))) {
+        const k = m[1].toLowerCase();
+        let v = (m[2] ?? m[3] ?? '').replace(/[<>]/g, '').trim();
+        if (k.startsWith('on') || !SVG_ALLOWED_ATTRS.has(k)) continue;
+        if (k === 'd' && tag === 'path' && !v) hasEmptyPath = true;
+        if (k === 'font-size') {
+          const fs = Number.parseFloat(v);
+          if (Number.isFinite(fs)) v = String(Math.max(10, Math.min(28, Math.round(fs * 10) / 10)));
+        }
+        if (k === 'class') {
+          v = v.split(/\s+/).filter((c) => SVG_SAFE_CLASSES.has(c)).join(' ');
+          if (!v) continue;
+        }
+        if (k === 'data-part') {
+          v = v.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+          if (!v) continue;
+        }
+        if (/javascript:|data:|vbscript:|expression\(|https?:\/\//i.test(v)) continue;
+        if (/url\(/i.test(v) && !/^url\(#[\w-]+\)$/i.test(v)) continue;
+        const canonAttr = SVG_ATTR_CASE[k] ?? k;
+        safeAttrs.push(`${canonAttr}="${v.replace(/"/g, '&quot;')}"`);
       }
-      if (k === 'class') {
-        v = v.split(/\s+/).filter((c) => SVG_SAFE_CLASSES.has(c)).join(' ');
-        if (!v) continue;
-      }
-      if (k === 'data-part') {
-        v = v.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
-        if (!v) continue;
-      }
-      if (/javascript:|data:|vbscript:|expression\(|https?:\/\//i.test(v)) continue;
-      if (/url\(/i.test(v) && !/^url\(#[\w-]+\)$/i.test(v)) continue;
-      const canonAttr = SVG_ATTR_CASE[k] ?? k;
-      safeAttrs.push(`${canonAttr}="${v.replace(/"/g, '&quot;')}"`);
-    }
-    if (tag === 'path' && !safeAttrs.some((a) => a.startsWith('d="'))) hasEmptyPath = true;
-    if (SVG_SHAPE_TAGS.has(tag) && !hasEmptyPath) shapes++;
-    return `<${canonTag}${safeAttrs.length ? ' ' + safeAttrs.join(' ') : ''}${selfClose ? '/' : ''}>`;
-  });
-  return shapes >= 2 ? { svg: out.trim(), width, height } : null;
+      if (tag === 'path' && !safeAttrs.some((a) => a.startsWith('d="'))) hasEmptyPath = true;
+      if (SVG_SHAPE_TAGS.has(tag) && !hasEmptyPath) passShapes++;
+      return `<${canonTag}${safeAttrs.length ? ' ' + safeAttrs.join(' ') : ''}${selfClose ? '/' : ''}>`;
+    });
+
+    // Remove dangling `<` immediately before another tag and strip unclosed trailing tags
+    next = next
+      .replace(/<+(?=<)/g, '')
+      .replace(/<\/?[a-zA-Z!][^>]*$/g, '')
+      .trim();
+    shapes = passShapes;
+    if (next === out) break;
+    out = next;
+  }
+
+  // Neutralize any remaining stray or unclosed `<` that does not start an allowed canonical tag
+  out = out.replace(STRAY_LT_RE, '&lt;').trim();
+  if (!out) return null;
+
+  if (typeof window !== 'undefined' && DOMPurify.isSupported) {
+    const cleaned = DOMPurify.sanitize(`<svg xmlns="http://www.w3.org/2000/svg">${out}</svg>`, {
+      USE_PROFILES: { svg: true, svgFilters: true },
+      FORBID_TAGS: ['script', 'foreignobject', 'foreignObject', 'iframe', 'a', 'use', 'image', 'style', 'animate', 'set'],
+      FORBID_ATTR: ['href', 'xlink:href', 'style'],
+      ALLOW_DATA_ATTR: false,
+      ADD_ATTR: ['data-part'],
+    });
+    out = cleaned.replace(/^<svg\b[^>]*>|<\/svg>$/gi, '').trim();
+    if (!out) return null;
+  }
+
+  return shapes >= 2 ? { svg: out, width, height } : null;
 }
 
 // ---------- layout ----------
@@ -3578,8 +3615,9 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
     out.push(`</g>`);
   }
   if (L.rawSvg) {
+    const safeRaw = sanitizeSvg(L.rawSvg.svg, L.rawSvg.width, L.rawSvg.height)?.svg ?? '';
     const scale = (L.width - 2 * PAD) / L.rawSvg.width;
-    const themed = L.rawSvg.svg
+    const themed = safeRaw
       .replace(/\{\{teal\}\}/g, p.tones[0].line)
       .replace(/\{\{berry\}\}/g, p.tones[1].line)
       .replace(/\{\{amber\}\}/g, p.tones[2].line)

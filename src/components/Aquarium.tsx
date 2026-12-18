@@ -6,8 +6,8 @@ import { getState, setPipCustomization, subscribe, update, useStore } from '../l
 import { Mascot } from './Mascot';
 import { playUi } from '../lib/uiSound';
 
-/** Friendly little drawings (60×40 box) for the inhabitants. */
-const ART: Record<string, ReactElement> = {
+/** Friendly little drawings (60×40 box) for the inhabitants (shared with HeroScene). */
+export const AQUA_ART: Record<string, ReactElement> = {
   shell: (
     <g>
       <path d="M30 8c13 0 20 12 18 22H12C10 20 17 8 30 8z" fill="#ffc6d9" stroke="#f48fb1" strokeWidth="2" />
@@ -156,30 +156,105 @@ const ART: Record<string, ReactElement> = {
   ),
 };
 
-/** Notices new inhabitants while you learn: saved, a toast and the unlock sound. First start: quietly takes over what is already earned. */
+const SEEN_ACC_KEY = 'merkora.seenAccessories';
+
+function readSeenAccessories(): Set<string> | null {
+  try {
+    const raw = localStorage.getItem(SEEN_ACC_KEY);
+    if (!raw) return null;
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.filter((x): x is string => typeof x === 'string')) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSeenAccessories(set: Set<string>) {
+  try {
+    localStorage.setItem(SEEN_ACC_KEY, JSON.stringify([...set]));
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Notices new inhabitants & Pip accessories while you learn: saved, a toast and the unlock sound. First start: quietly takes over what is already earned. */
 let watching = false;
 export function watchAquarium() {
   if (watching) return;
   watching = true;
   let timer: number | undefined;
+  let seenAcc: Set<string> | null = readSeenAccessories();
   const check = () => {
     const d = getState().data;
+    const stats = aquaStats(d);
     const have = d.game.aquarium;
-    const now = unlockedBy(aquaStats(d));
+    const now = unlockedBy(stats);
     const fresh = now.filter((id) => !have?.[id]);
-    if (!fresh.length) return;
-    const t = Date.now();
-    update((x) => ({ ...x, game: { ...x.game, aquarium: { ...(x.game.aquarium ?? {}), ...Object.fromEntries(fresh.map((id) => [id, t])) } } }));
-    if (!have) return; // first start: no flood of messages for old successes
-    for (const id of fresh) {
-      const item = AQUA_ITEMS.find((i) => i.id === id)!;
-      pushToast({ text: `Neu in deinem Aquarium: ${item.name}!`, ok: true, to: '/stats#aquarium', toLabel: 'Ansehen' });
+    let unlockedSomething = false;
+
+    if (fresh.length) {
+      const t = Date.now();
+      update((x) => ({ ...x, game: { ...x.game, aquarium: { ...(x.game.aquarium ?? {}), ...Object.fromEntries(fresh.map((id) => [id, t])) } } }));
+      if (have) {
+        // first start (!have): no flood of messages for old successes
+        for (const id of fresh) {
+          const item = AQUA_ITEMS.find((i) => i.id === id);
+          if (item) {
+            pushToast({ text: `Neu in deinem Aquarium: ${item.name}!`, ok: true, to: '/stats#aquarium', toLabel: 'Ansehen' });
+            unlockedSomething = true;
+          }
+        }
+      }
     }
-    playUi('unlock');
+
+    const curAcc = unlockedAccessories(stats);
+    if (!seenAcc) {
+      seenAcc = new Set(curAcc);
+      writeSeenAccessories(seenAcc);
+    } else {
+      const freshAcc = curAcc.filter((id) => id !== 'none' && !seenAcc!.has(id));
+      if (freshAcc.length) {
+        for (const id of freshAcc) {
+          seenAcc.add(id);
+          const acc = PIP_ACCESSORIES.find((a) => a.id === id);
+          if (acc) {
+            pushToast({
+              text: `Neues Pip-Accessoire freigeschaltet: ${acc.label}!`,
+              ok: true,
+              to: '/settings#darstellung',
+              toLabel: 'Pip aufsetzen',
+            });
+            unlockedSomething = true;
+          }
+        }
+        writeSeenAccessories(seenAcc);
+      }
+    }
+
+    if (unlockedSomething) playUi('unlock');
   };
   check();
+  const initial = getState().data;
+  let last = {
+    reviews: initial.reviews,
+    decks: initial.decks,
+    todos: initial.todos,
+    skills: initial.skills,
+    game: initial.game,
+  };
   // at most every few seconds (the numbers need a little work)
   subscribe(() => {
+    const d = getState().data;
+    if (
+      d.reviews === last.reviews &&
+      d.decks === last.decks &&
+      d.todos === last.todos &&
+      d.skills === last.skills &&
+      d.game === last.game
+    ) {
+      return;
+    }
+    last = { reviews: d.reviews, decks: d.decks, todos: d.todos, skills: d.skills, game: d.game };
     window.clearTimeout(timer);
     timer = window.setTimeout(check, 2500);
   });
@@ -188,7 +263,7 @@ export function watchAquarium() {
 function Creature({ item, locked }: { item: AquaItem; locked?: boolean }) {
   return (
     <svg viewBox="0 0 60 40" className={`aq-creature ${locked ? 'locked' : ''}`} aria-hidden="true">
-      {ART[item.id]}
+      {AQUA_ART[item.id]}
     </svg>
   );
 }

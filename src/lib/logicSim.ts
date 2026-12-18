@@ -604,7 +604,8 @@ export function stepCpu(s: CpuState): CpuState {
 }
 
 /** Matches a skill/lesson topic to the most relevant Logisim preset or CPU mode for automatic embedding in Skills. */
-export function matchLogicPresetForTopic(topic: string): { mode: 'circuit' | 'cpu'; preset?: string } | null {
+export function matchLogicPresetForTopic(topic: string, domain?: string): { mode: 'circuit' | 'cpu'; preset?: string } | null {
+  if (domain && domain !== 'general' && domain !== 'java' && domain !== 'math' && domain !== 'software') return null;
   const t = topic.toLowerCase();
   if (/\b(cpu|prozessor|mikroprozessor|von[- ]?neumann|fetch[- ]?decode|steuerwerk|rechnerarchitektur|maschinensprache|assembler)\b/.test(t)) {
     return { mode: 'cpu' };

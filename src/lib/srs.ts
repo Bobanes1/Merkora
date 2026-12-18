@@ -1,4 +1,4 @@
-import { DAY } from './util';
+import { DAY, startOfDay } from './util';
 import { fsrsInterval, initState, nextState, stateFromClassic, type MemoryState } from './fsrs';
 
 export type Srs = {
@@ -200,4 +200,26 @@ export function ankiToSrs(p: AnkiProgress, crt: number, now = Date.now()): Srs {
     step: 0,
     ...(p.kind === 3 ? { lapseIvl: Math.max(1, p.ivl) } : {}),
   };
+}
+
+/** Shifts a card's due timestamp by `days` days (used by vacation pause / catch-up helpers). */
+export function shiftSrsDue(s: Srs, days: number): Srs {
+  const d = Math.round(days);
+  if (!Number.isFinite(d) || d === 0 || s.last === undefined) return s;
+  return { ...s, due: Math.max(0, s.due + d * DAY) };
+}
+
+/**
+ * Computes evenly distributed due timestamps across `days` days (bucket 0 = today `now`,
+ * bucket 1..days-1 = 09:00 local time on each subsequent day). Pure helper for catch-up plans.
+ */
+export function spreadDueTimestamps(count: number, days: number, now = Date.now()): number[] {
+  if (count <= 0) return [];
+  const span = Math.max(1, Math.min(60, Math.round(days)));
+  const dayStart = startOfDay(now);
+  const nineAmOffset = 9 * HOUR;
+  return Array.from({ length: count }, (_, i) => {
+    const bucket = Math.floor((i * span) / count);
+    return bucket === 0 ? now : dayStart + bucket * DAY + nineAmOffset;
+  });
 }

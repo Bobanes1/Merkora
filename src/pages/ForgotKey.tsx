@@ -17,7 +17,9 @@ export default function ForgotKey() {
     e.preventDefault();
     const p = (provider || current) as Provider;
     setShown(p);
-    window.open(PROVIDERS[p].keyUrl, '_blank', 'noopener');
+    if (PROVIDERS[p].keyUrl) {
+      window.open(PROVIDERS[p].keyUrl, '_blank', 'noopener');
+    }
   };
 
   return (
@@ -51,18 +53,45 @@ export default function ForgotKey() {
           </form>
           {shown && (
             <div className="forgot-steps">
-              <p>
-                Wir haben die Seite von <b>{PROVIDERS[shown].short}</b> in einem neuen Tab geöffnet. So geht's:
-              </p>
-              <ol>
-                {PROVIDERS[shown].steps.map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ol>
-              <p>
-                Schlüssel verloren? Lösch den alten beim Anbieter und erstelle einfach einen neuen. Danach{' '}
-                <Link to="/?stay">hier eintragen</Link>.
-              </p>
+              {shown === 'local' ? (
+                <>
+                  <p>
+                    <b>{PROVIDERS[shown].short}</b> läuft komplett lokal auf deinem Gerät und benötigt <b>keinen API-Key</b>.
+                  </p>
+                  <ol>
+                    {PROVIDERS[shown].steps.map((s) => (
+                      <li key={s}>{s}</li>
+                    ))}
+                  </ol>
+                  <p>
+                    Du kannst lokale Modelle direkt in den <Link to="/settings#ki">KI-Einstellungen</Link> verwalten oder zurück zur{' '}
+                    <Link to="/?stay">Einrichtung</Link> gehen.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    {PROVIDERS[shown].keyUrl ? (
+                      <>
+                        Wir haben die Seite von <b>{PROVIDERS[shown].short}</b> in einem neuen Tab geöffnet. So geht's:
+                      </>
+                    ) : (
+                      <>
+                        So richtest du <b>{PROVIDERS[shown].short}</b> ein:
+                      </>
+                    )}
+                  </p>
+                  <ol>
+                    {PROVIDERS[shown].steps.map((s) => (
+                      <li key={s}>{s}</li>
+                    ))}
+                  </ol>
+                  <p>
+                    Schlüssel verloren? Lösch den alten beim Anbieter und erstelle einfach einen neuen. Danach{' '}
+                    <Link to="/?stay">hier eintragen</Link>.
+                  </p>
+                </>
+              )}
             </div>
           )}
         </section>

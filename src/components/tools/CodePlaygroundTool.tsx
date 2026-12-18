@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CodeEditor } from '../CodeEditor';
 import { JavaSetup } from '../JavaSetup';
 import { IconCheck, IconPlay, IconRefresh } from '../Icons';
+import { SaveCardButton } from '../SaveCardButton';
 import { extractErrorLine } from '../../lib/codeComplete';
 import { runJs, runPython, runSql, type SqlTable } from '../../lib/codeRun';
 import { buildHarness, localJava, runJavaLocal, runJavaOnline } from '../../lib/javaRun';
@@ -275,6 +276,22 @@ export function CodePlaygroundTool() {
           <button type="button" className="btn primary" onClick={() => void run()} disabled={busy}>
             <IconPlay size={14} /> {busy ? 'Läuft …' : `${LANG_LABEL[lang]} ausführen`}
           </button>
+          {code.trim() && (
+            <SaveCardButton
+              compact
+              front={`${LANG_LABEL[lang]}-Snippet:\n\`\`\`${lang === 'sql' ? 'sql' : lang}\n${code.trim().slice(0, 500)}\n\`\`\``}
+              back={
+                out
+                  ? `Ausgabe:\n\`\`\`\n${out.slice(0, 500)}\n\`\`\``
+                  : table && table.columns.length
+                    ? `Ergebnis (${table.rows.length} Zeilen): ${table.columns.join(' | ')}\n${table.rows
+                        .slice(0, 5)
+                        .map((r) => r.map((c) => (c === null ? 'NULL' : String(c))).join(' | '))
+                        .join('\n')}`
+                    : `${LANG_LABEL[lang]}-Beispielcode`
+              }
+            />
+          )}
           <small className="muted">Strg+Enter ausführen · Strg+Leertaste Vorschläge</small>
           {lang === 'java' && javaVersion === null && (
             <label className="check-row">

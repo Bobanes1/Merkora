@@ -5,6 +5,7 @@
  * - 5 Studio voices: Grand Piano, Lo-Fi Felt, Rhodes E-Piano, Analog Poly Synth, Studio Pad
  * - Integrated low-latency drum/metronome engine for Jam & Producer sessions
  */
+import { createAudioContext } from '../../lib/audioCtx';
 import { nearestPianoSample, PIANO_SAMPLES } from '../../lib/musicAudio';
 import type { StudioVoice } from './claveaStore';
 import { midiToFreq } from './musicTheory';
@@ -56,9 +57,11 @@ class StudioAudioEngine {
   private ensureCtx(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AC) return null;
-      this.ctx = new AC();
+      try {
+        this.ctx = createAudioContext();
+      } catch {
+        return null;
+      }
       this.comp = this.ctx.createDynamicsCompressor();
       this.comp.threshold.value = -12;
       this.comp.knee.value = 16;

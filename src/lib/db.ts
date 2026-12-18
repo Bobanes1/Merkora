@@ -57,19 +57,30 @@ export async function mediaPutMany(items: { id: string; rec: MediaRecord }[]) {
     for (const it of items) s.put(it.rec, it.id);
   });
 }
+// ---------- object URLs for rendering ----------
+const urls = new Map<string, Promise<string | null>>();
+
+function revokeCachedUrl(id: string) {
+  const p = urls.get(id);
+  if (!p) return;
+  urls.delete(id);
+  void p.then((u) => {
+    if (u && u.startsWith('blob:')) URL.revokeObjectURL(u);
+  });
+}
+
 export function mediaDeleteMany(ids: string[]) {
+  for (const id of ids) revokeCachedUrl(id);
   if (inTauri) return mediaFileDelete(ids);
   return tx('media', 'readwrite', (s) => {
     for (const id of ids) s.delete(id);
   });
 }
 export const mediaClear = async () => {
+  for (const id of [...urls.keys()]) revokeCachedUrl(id);
   if (inTauri) return mediaFileDelete((await mediaFileKeys()).map(String));
   return tx('media', 'readwrite', (s) => void s.clear());
 };
-
-// ---------- object URLs for rendering ----------
-const urls = new Map<string, Promise<string | null>>();
 
 export function mediaUrl(id: string): Promise<string | null> {
   // Android: pictures are read as files and shown from memory (the media address is not reachable there)

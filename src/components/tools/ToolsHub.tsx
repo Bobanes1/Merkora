@@ -29,10 +29,7 @@ import {
 import { toolWindows } from '../../lib/toolWindows';
 import { notify } from '../../lib/undo';
 import { emitBurst } from '../../lib/sparks';
-import { DAY, dayKey } from '../../lib/util';
 import {
-  IconCalendar,
-  IconChecklist,
   IconCode,
   IconDownload,
   IconGrid,
@@ -43,10 +40,12 @@ import {
   IconPlay,
   IconPopout,
   IconSearch,
+  IconSparkle,
   IconStar,
   IconStarLine,
   IconTimer,
 } from '../Icons';
+import { EmptyState } from '../EmptyState';
 import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from '../StudioLogos';
 import { TOOL_ICONS } from './toolIcons';
 
@@ -75,7 +74,7 @@ type Props = {
 export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
   const nav = useNavigate();
   const [query, setQuery] = useState('');
-  const [groupFilter, setGroupFilter] = useState<'all' | ToolGroupId>('all');
+  const [groupFilter, setGroupFilter] = useState<'all' | ToolGroupId | 'extra'>('all');
   const installedPacks = useInstalledPacks();
   const claveaInstalled = installedPacks.includes('app-clavea');
   const [claveaBusyPct, setClaveaBusyPct] = useState<number | null>(null);
@@ -94,34 +93,39 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
   const amb = useAmbient();
 
   const now = Date.now();
-  const today = dayKey(now);
   const pinnedSet = new Set<ToolId>(pinnedIds);
   const pinnedTools = pinnedIds
     .map((id) => TOOL_CATALOG.find((t) => t.id === id))
     .filter((t): t is (typeof TOOL_CATALOG)[number] => Boolean(t));
 
-  const openTodayCount = (data.todos ?? []).filter((t) => !t.doneAt && t.due && t.due <= today).length;
-  const upcomingExam = (() => {
-    const list = (data.exams ?? [])
-      .map((e) => ({
-        exam: e,
-        days: Math.ceil((new Date(e.date + 'T00:00:00').getTime() - new Date(today + 'T00:00:00').getTime()) / DAY),
-      }))
-      .filter((x) => x.days >= 0)
-      .sort((a, b) => a.days - b.days);
-    return list[0] ?? null;
-  })();
-
   const soundCount = Object.keys(amb.playing).length;
   const activeMixText = soundCount > 0 ? mixLabel(amb.playing) : '';
-  const hasLiveStatus = pomo.running || soundCount > 0 || openTodayCount > 0 || upcomingExam !== null;
+  const hasLiveStatus = pomo.running || soundCount > 0;
 
   const q = query.trim();
-  const baseFiltered = filterTools(query, groupFilter);
+  const qLower = q.toLowerCase();
+  const matchClavea = !q || CLAVEA_KEYWORDS.includes(qLower);
+  const matchSketch = !q || SKETCHCRAFT_KEYWORDS.includes(qLower);
+  const matchKeyflow = !q || KEYFLOW_KEYWORDS.includes(qLower);
+  const matchChess = !q || CHESSLAB_KEYWORDS.includes(qLower);
+  const anyExtraMatch = matchClavea || matchSketch || matchKeyflow || matchChess;
+  const showExtraSection = groupFilter === 'extra' || (Boolean(q) && anyExtraMatch);
+
+  const baseFiltered =
+    groupFilter === 'extra'
+      ? q
+        ? filterTools(query, 'all')
+        : []
+      : filterTools(query, groupFilter);
   // Keep every tool reachable via Search, while directory view respects Focus Profile + hiddenTools
   const filtered = q ? baseFiltered : baseFiltered.filter((tool) => isToolVisible(tool.id, focusProfile, hiddenTools));
   const subMatches = q ? filterSubShortcuts(query) : [];
-  const visibleGroups = TOOL_GROUPS.filter((g) => groupFilter === 'all' || groupFilter === g.id);
+  const visibleGroups =
+    groupFilter === 'extra'
+      ? q
+        ? TOOL_GROUPS
+        : []
+      : TOOL_GROUPS.filter((g) => groupFilter === 'all' || groupFilter === g.id);
   const visibleTotal = TOOL_CATALOG.filter((tool) => isToolVisible(tool.id, focusProfile, hiddenTools)).length;
 
   return (
@@ -138,7 +142,24 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
           </p>
         </div>
 
-        <div className="tools-hub-head-right">
+        <div className="tools-hub-head-right" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <label className="tools-fp-wrap">
+            <span className="muted small" style={{ marginRight: 6, fontWeight: 600 }}>
+              {l('Fokus-Profil:', 'Focus profile:', 'Profil focus :')}
+            </span>
+            <select
+              className="input sm tools-fp-select"
+              aria-label={l('Fokus-Profil', 'Focus profile', 'Profil focus')}
+              value={focusProfile}
+              onChange={(e) => setSettings({ focusProfile: e.target.value as typeof focusProfile })}
+            >
+              {FOCUS_PROFILES.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {focusProfileCopy(p.id, lang).label}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="tools-hub-search">
             <IconSearch size={15} />
             <input
@@ -218,29 +239,6 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
               </button>
             </div>
           )}
-
-          {openTodayCount > 0 && (
-            <div className="tools-status-pill mode-todos">
-              <button type="button" className="tools-status-main" onClick={() => nav('/planner?tab=todos')}>
-                <IconChecklist size={14} />
-                <span className="tools-status-val">
-                  {openTodayCount} {openTodayCount === 1 ? 'To-do' : 'To-dos'} heute
-                </span>
-              </button>
-            </div>
-          )}
-
-          {upcomingExam && (
-            <div className="tools-status-pill mode-exams">
-              <button type="button" className="tools-status-main" onClick={() => nav('/planner?tab=semester')}>
-                <IconCalendar size={14} />
-                <span className="tools-status-val">{upcomingExam.exam.title}</span>
-                <span className="tools-status-sub">
-                  {upcomingExam.days === 0 ? 'Heute' : upcomingExam.days === 1 ? 'Morgen' : `in ${upcomingExam.days} T`}
-                </span>
-              </button>
-            </div>
-          )}
         </div>
       )}
 
@@ -272,24 +270,16 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
               </button>
             );
           })}
-        </div>
-
-        <label className="tools-fp-wrap">
-          <span className="sr-only">{l('Fokus-Profil', 'Focus profile', 'Profil focus')}</span>
-          <select
-            className="input sm tools-fp-select"
-            aria-label={l('Fokus-Profil', 'Focus profile', 'Profil focus')}
-            value={focusProfile}
-            onChange={(e) => setSettings({ focusProfile: e.target.value as typeof focusProfile })}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={groupFilter === 'extra'}
+            className={`chip nav-c4${groupFilter === 'extra' ? ' on' : ''}`}
+            onClick={() => setGroupFilter('extra')}
           >
-            {FOCUS_PROFILES.map((p) => (
-              <option key={p.id} value={p.id}>
-                {l('Profil: ', 'Profile: ', 'Profil : ')}
-                {focusProfileCopy(p.id, lang).label}
-              </option>
-            ))}
-          </select>
-        </label>
+            <IconSparkle size={13} /> {l('Extra-Apps', 'Extra Apps', 'Apps extra')} (4)
+          </button>
+        </div>
       </div>
 
       {q && subMatches.length > 0 && (
@@ -388,7 +378,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
                         </div>
                       </button>
 
-                      {activeSubs && activeSubs.length > 0 && (
+                      {Boolean(q) && activeSubs && activeSubs.length > 0 && (
                         <div className="tools-card-subs">
                           {activeSubs.map((lbl, idx) => {
                             const subId = tool.subIds?.[idx];
@@ -441,35 +431,32 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
           );
         })}
 
-        {filtered.length === 0 &&
-          subMatches.length === 0 &&
-          (!q ||
-            (!CLAVEA_KEYWORDS.includes(q.toLowerCase()) &&
-              !SKETCHCRAFT_KEYWORDS.includes(q.toLowerCase()) &&
-              !KEYFLOW_KEYWORDS.includes(q.toLowerCase()) &&
-              !CHESSLAB_KEYWORDS.includes(q.toLowerCase()))) && (
-          <div className="panel tools-hub-empty">
-            <p className="muted">Kein Werkzeug für „{query}“ gefunden.</p>
-            <button type="button" className="btn outline sm" onClick={() => (setQuery(''), setGroupFilter('all'))}>
-              Filter zurücksetzen
-            </button>
-          </div>
+        {filtered.length === 0 && subMatches.length === 0 && !showExtraSection && (
+          <EmptyState
+            icon={<IconSearch size={22} />}
+            title={q ? `Kein Werkzeug für „${query}“` : 'Keine Werkzeuge in dieser Ansicht'}
+            text={
+              q
+                ? 'Versuche einen anderen Suchbegriff oder setze den Filter zurück.'
+                : 'Wechsle oben das Fokus-Profil oder wähle eine andere Kategorie.'
+            }
+            action={
+              <button type="button" className="btn outline sm" onClick={() => (setQuery(''), setGroupFilter('all'))}>
+                Filter zurücksetzen
+              </button>
+            }
+          />
         )}
       </div>
 
-      {(groupFilter === 'all' ||
-        groupFilter === 'creative' ||
-        (!!q &&
-          (CLAVEA_KEYWORDS.includes(q.toLowerCase()) ||
-            SKETCHCRAFT_KEYWORDS.includes(q.toLowerCase()) ||
-            KEYFLOW_KEYWORDS.includes(q.toLowerCase()) ||
-            CHESSLAB_KEYWORDS.includes(q.toLowerCase())))) && (
+      {showExtraSection && (
         <section className="tools-hub-section extra-apps-section" aria-label="Extra-Apps">
           <div className="tools-hub-section-head">
             <h2>Extra-Apps (Optional herunterladbar)</h2>
             <span className="muted small">Eigenständig · Vollbild ohne Merkora</span>
           </div>
           <div className="extra-apps-grid">
+          {matchClavea && (
           <div className="extra-app-card">
             <div className="extra-app-icon brand" aria-hidden="true">
               <ClaveaLogo size={48} />
@@ -527,7 +514,9 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
               </div>
             </div>
           </div>
+          )}
 
+          {matchSketch && (
           <div className="extra-app-card">
             <div className="extra-app-icon brand" aria-hidden="true">
               <SketchcraftLogo size={48} />
@@ -585,7 +574,9 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
               </div>
             </div>
           </div>
+          )}
 
+          {matchKeyflow && (
           <div className="extra-app-card">
             <div className="extra-app-icon brand" aria-hidden="true">
               <KeyflowLogo size={48} />
@@ -638,7 +629,9 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
               </div>
             </div>
           </div>
+          )}
 
+          {matchChess && (
           <div className="extra-app-card">
             <div className="extra-app-icon brand" aria-hidden="true">
               <ChesslabLogo size={48} />
@@ -691,6 +684,7 @@ export function ToolsHub({ badges, pinnedIds, onTogglePin, onSelect }: Props) {
               </div>
             </div>
           </div>
+          )}
           </div>
         </section>
       )}

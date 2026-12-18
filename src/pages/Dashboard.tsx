@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { GoalRing } from '../components/GoalRing';
 import { HeroScene } from '../components/HeroScene';
 import { DeckCoverOf } from '../components/DeckCover';
@@ -23,6 +23,7 @@ import {
   IconPlus,
   IconPopout,
   IconPractice,
+  IconShield,
   IconStar,
   IconTarget,
   IconTimer,
@@ -38,10 +39,12 @@ import { pathProgress, playerLevel, totalXp, xpToday } from '../lib/path';
 import { holisticStreak } from '../lib/holisticStats';
 import { studyMinutesForDay } from '../lib/studyTime';
 import { masteryPercent } from '../lib/stats';
-import { applyStreakProtection, deckUrl, dueCards, setSettings, useStore, type Deck } from '../lib/store';
+import { applyStreakProtection, deckUrl, dueCards, setSettings, spreadOverdueCards, useStore, type Deck } from '../lib/store';
+import { Aquarium } from '../components/Aquarium';
 import { notify } from '../lib/undo';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
-import { StudySession, type SessionItem } from '../components/StudySession';
+import type { SessionItem } from '../components/StudySession';
+const StudySession = lazy(() => import('../components/StudySession').then((m) => ({ default: m.StudySession })));
 import { dayKey } from '../lib/util';
 import { shortName } from '../lib/deckNames';
 import { WeekReview } from '../components/WeekReview';
@@ -78,7 +81,7 @@ function HeroStats({ serie }: { serie: number }) {
         <IconFlame size={14} /> {shownSerie} {serie === 1 ? l('Tag', 'day', 'jour') : l('Tage', 'days', 'jours')} {l('Serie', 'streak', 'série')}
       </span>
       <span className="streak-shield-pill" title={l(`${freezes} Streak-Schutz verfügbar (schützt automatisch bei 1 Pausentag)`, `${freezes} streak freeze(s) available`, `${freezes} bouclier(s) de série`)}>
-        🛡 {freezes} {l('Schutz', 'Shield', 'Bouclier')}
+        <IconShield size={14} /> {freezes} {l('Schutz', 'Shield', 'Bouclier')}
       </span>
       <span title={l('XP heute – Ziel ändern unter Einstellungen › Lernen', 'XP today – change goal in Settings › Learning', 'XP aujourd’hui')}>
         <IconTarget size={14} /> {shownToday} / {goal} {l('XP heute', 'XP today', 'XP auj.')}
@@ -93,20 +96,28 @@ function HeroStats({ serie }: { serie: number }) {
   );
 }
 
-function DeckRow({ deck }: { deck: Deck }) {
-  const data = useStore((s) => s.data);
+function DeckRow({
+  deck,
+  dueCount,
+  courseName,
+  displayName,
+  to,
+}: {
+  deck: Deck;
+  dueCount: number;
+  courseName?: string;
+  displayName: string;
+  to: string;
+}) {
   const { l } = useT();
-  const c = data.courses.find((x) => x.id === deck.courseId);
-  const name = shortName(deck, data.decks.filter((x) => x.courseId === deck.courseId));
   const pct = masteryPercent(deck.cards);
-  const n = dueCards(deck).length;
   return (
-    <Link to={document.documentElement.classList.contains('phone') ? deckUrl(data, deck) : deckUrl(data, deck, n ? 'learn' : 'cards')} className="deck-row">
+    <Link to={to} className="deck-row">
       <DeckCoverOf deck={deck} size={40} />
       <span className="deck-info">
-        <b title={deck.name}>{name}</b>
+        <b title={deck.name}>{displayName}</b>
         <small>
-          {c?.name} · {deck.cards.length} {l('Karten', 'cards', 'cartes')}
+          {courseName} · {deck.cards.length} {l('Karten', 'cards', 'cartes')}
         </small>
       </span>
       <span className="deck-progress">
@@ -116,7 +127,7 @@ function DeckRow({ deck }: { deck: Deck }) {
         <small>{pct}%</small>
       </span>
       <Plant pct={pct} size={30} />
-      {n > 0 ? <span className="pill-count">{n} {l('fällig', 'due', 'à revoir')}</span> : <span className="pill-ok">{l('erledigt', 'done', 'fait')}</span>}
+      {dueCount > 0 ? <span className="pill-count">{dueCount} {l('fällig', 'due', 'à revoir')}</span> : <span className="pill-ok">{l('erledigt', 'done', 'fait')}</span>}
     </Link>
   );
 }
@@ -137,7 +148,23 @@ export default function Dashboard() {
     stepId?: string;
     nextStep?: { label: string; to: string };
   } | null>(null);
-  const [planBudget, setPlanBudget] = useState<DailyPlanBudget>(30);
+  const planBudget: DailyPlanBudget = data.settings.dailyPlanBudget ?? 30;
+  const updatePlanBudget = (m: DailyPlanBudget) => setSettings({ dailyPlanBudget: m });
+  const [catchupDismissed, setCatchupDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('merkora.catchupDismissed') === dayKey(Date.now());
+    } catch {
+      return false;
+    }
+  });
+  const dismissCatchup = () => {
+    setCatchupDismissed(true);
+    try {
+      sessionStorage.setItem('merkora.catchupDismissed', dayKey(Date.now()));
+    } catch {
+      // Ignore storage errors
+    }
+  };
   const [doneSteps, setDoneSteps] = useState<Record<string, boolean>>(() => {
     try {
       const k = dayKey(Date.now());
@@ -174,7 +201,16 @@ export default function Dashboard() {
   const now = Date.now();
   const today = dayKey(now);
   const activeDecks = useMemo(() => data.decks.filter((d) => !d.archived), [data.decks]);
-  const due = activeDecks.reduce((a, d) => a + dueCards(d).length, 0);
+  const dueById = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of activeDecks) m.set(d.id, dueCards(d).length);
+    return m;
+  }, [activeDecks]);
+  const due = useMemo(() => {
+    let sum = 0;
+    for (const n of dueById.values()) sum += n;
+    return sum;
+  }, [dueById]);
   const estDueMin = estimateStudyMinutes(due, data.reviews);
   const cardsToday = new Set(data.reviews.filter((r) => dayKey(r.at) === today).map((r) => r.cardId)).size;
   const minutesToday = studyMinutesForDay(data, today);
@@ -185,7 +221,13 @@ export default function Dashboard() {
   const pipName = data.game.pipName?.trim() || 'Pip';
   const serie = holisticStreak(data, now);
   const exams = upcomingExams(data);
-  const dueDecks = activeDecks.filter((d) => dueCards(d).length > 0).sort((a, b) => dueCards(b).length - dueCards(a).length);
+  const dueDecks = useMemo(
+    () =>
+      activeDecks
+        .filter((d) => (dueById.get(d.id) ?? 0) > 0)
+        .sort((a, b) => (dueById.get(b.id) ?? 0) - (dueById.get(a.id) ?? 0)),
+    [activeDecks, dueById],
+  );
   // to-dos of today (and overdue ones) for the line on the start page
   const todayKey = dayKey(Date.now());
   const todosToday = (data.todos ?? []).filter((t) => !t.doneAt && t.due && t.due <= todayKey);
@@ -222,15 +264,24 @@ export default function Dashboard() {
   if (session) {
     return (
       <div className="page">
-        <StudySession
-          title={session.title}
-          items={session.items}
-          nextStep={session.nextStep}
-          onFinish={() => {
-            if (session.stepId) markStepDone(session.stepId, true);
-          }}
-          onExit={() => setSession(null)}
-        />
+        <Suspense
+          fallback={
+            <div className="page page-skel" aria-busy="true" aria-label="Lernsitzung wird geladen">
+              <div className="skel-bar lg" />
+              <div className="skel-bar md" />
+            </div>
+          }
+        >
+          <StudySession
+            title={session.title}
+            items={session.items}
+            nextStep={session.nextStep}
+            onFinish={() => {
+              if (session.stepId) markStepDone(session.stepId, true);
+            }}
+            onExit={() => setSession(null)}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -285,6 +336,44 @@ export default function Dashboard() {
                   : l('Alles wiederholt. Bereit, wenn du es bist.', 'All caught up. Ready when you are.', 'Tout est révisé. Prêt quand vous l’êtes.')}
             </p>
             <HeroStats serie={serie} />
+            <div className="hero-cta-row">
+              {dailyPlaylist.steps.length > 0 && due > 0 ? (
+                <button type="button" className="btn primary sm btn-glint" onClick={startDailyRound}>
+                  <IconPlay size={13} /> {l(`Jetzt lernen · ${planBudget} Min.`, `Study now · ${planBudget} min`, `Étudier · ${planBudget} min`)}
+                </button>
+              ) : due > 0 ? (
+                <button
+                  type="button"
+                  className="btn primary sm btn-glint"
+                  onClick={() => {
+                    const items: SessionItem[] = [];
+                    for (const d of dueDecks) {
+                      for (const c of dueCards(d)) items.push({ deckId: d.id, cardId: c.id });
+                    }
+                    if (items.length) {
+                      setSession({
+                        title: `${l('Tagesrunde', 'Daily Round', 'Session du jour')} (${planBudget} ${l('Min.', 'min', 'min')})`,
+                        items,
+                      });
+                    }
+                  }}
+                >
+                  <IconPlay size={13} /> {l(`Jetzt lernen · ${planBudget} Min.`, `Study now · ${planBudget} min`, `Étudier · ${planBudget} min`)}
+                </button>
+              ) : skillNext ? (
+                <Link to={`/skills/${skillNext.skill.id}`} className="btn outline sm">
+                  <IconPractice size={13} /> {l(`Weiter üben: ${skillNext.skill.title}`, `Practice: ${skillNext.skill.title}`, `Continuer : ${skillNext.skill.title}`)}
+                </Link>
+              ) : dailyPlaylist.steps.length > 0 ? (
+                <button type="button" className="btn outline sm" onClick={startDailyRound}>
+                  <IconPlay size={13} /> {l('Tagesrunde starten', 'Start daily round', 'Démarrer la session')}
+                </button>
+              ) : (
+                <Link to="/library" className="btn outline sm">
+                  <IconCards size={13} /> {l('Alle Karten erledigt · Bibliothek', 'All caught up · Library', 'Tout est fait · Bibliothèque')}
+                </Link>
+              )}
+            </div>
           </div>
           <button type="button" className="hero-ring" title={l('Statistik ansehen', 'View statistics', 'Voir les statistiques')} aria-label={l('Statistik ansehen', 'View statistics', 'Voir les statistiques')} onClick={() => navigate('/stats')}>
             <GoalRing cards={cardsToday} cardGoal={cardGoal} minutes={minutesToday} minuteGoal={minuteGoal} skills={skillsToday} skillGoal={skillDailyGoal} hero />
@@ -292,6 +381,48 @@ export default function Dashboard() {
         </section>
 
         {!apiKey && data.settings.provider !== 'custom' && data.settings.provider !== 'local' && !data.settings.noKeyHintClosed && <NoKeyHint />}
+
+        {due >= 60 && !catchupDismissed && (
+          <section className="panel" style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 14 }} aria-label={l('Aufhol-Plan', 'Catch-up plan', 'Plan de rattrapage')}>
+            <Mascot who="pip" mood="happy" size={48} />
+            <div className="grow min0">
+              <b style={{ display: 'block', marginBottom: 2 }}>
+                {l(`Viele Karten warten (${due} fällig)`, `Lots of cards waiting (${due} due)`, `Beaucoup de cartes attendent (${due} dues)`)}
+              </b>
+              <p className="muted small" style={{ margin: 0 }}>
+                {l(
+                  `${pipName} hilft dir gern: Sollen wir den Rückstand entspannt auf mehrere Tage verteilen?`,
+                  `${pipName} can help: Spread the backlog gently over several days?`,
+                  `${pipName} peut t’aider : répartir doucement ce retard sur plusieurs jours ?`,
+                )}
+              </p>
+            </div>
+            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+              {([5, 7, 14] as const).map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  className="btn outline sm"
+                  onClick={() => {
+                    const moved = spreadOverdueCards(days);
+                    notify(
+                      l(
+                        `${moved} Karten entspannt auf ${days} Tage verteilt!`,
+                        `Spread ${moved} cards over ${days} days!`,
+                        `${moved} cartes réparties sur ${days} jours !`,
+                      ),
+                    );
+                  }}
+                >
+                  {days} {l('Tage', 'days', 'jours')} (~{Math.ceil(due / days)}/{l('Tag', 'day', 'j')})
+                </button>
+              ))}
+              <button type="button" className="btn ghost sm" onClick={dismissCatchup}>
+                {l('Alles heute schaffen', 'Do all today', 'Tout faire aujourd’hui')}
+              </button>
+            </div>
+          </section>
+        )}
 
         <div className="home-customize-bar">
           <button
@@ -372,11 +503,61 @@ export default function Dashboard() {
                 );
 
               const nodes: React.ReactNode[] = [];
-              const order = homeLayout.order;
+              const baseOrder = homeLayout.order;
+              // On phone, prioritize dueDecks at the very top so learners see due decks immediately
+              const order = phone && baseOrder.includes('dueDecks')
+                ? (['dueDecks', ...baseOrder.filter((x) => x !== 'dueDecks')] as HomeWidgetId[])
+                : baseOrder;
               for (let i = 0; i < order.length; i++) {
                 const id = order[i];
                 if (!isVisible(id)) continue;
 
+                if (id === 'dueDecks') {
+                  if (dueDecks.length > 0) {
+                    nodes.push(
+                      <FoldPanel
+                        key="dueDecks"
+                        className="home-due"
+                        title={l('Heute fällig', 'Due today', 'Dû aujourd’hui')}
+                        summary={`${dueDecks.length} ${dueDecks.length === 1 ? 'Deck' : 'Decks'} · ${due} ${l('Karten', 'cards', 'cartes')}`}
+                        collapsed={!!data.settings.homeDueCollapsed}
+                        onToggle={() => setSettings({ homeDueCollapsed: !data.settings.homeDueCollapsed })}
+                      >
+                        <div className="deck-list">
+                          {dueDecks.slice(0, 6).map((d) => {
+                            const n = dueById.get(d.id) ?? 0;
+                            const c = data.courses.find((x) => x.id === d.courseId);
+                            const displayName = shortName(d, data.decks.filter((x) => x.courseId === d.courseId));
+                            const to = phone ? deckUrl(data, d) : deckUrl(data, d, n ? 'learn' : 'cards');
+                            return <DeckRow key={d.id} deck={d} dueCount={n} courseName={c?.name} displayName={displayName} to={to} />;
+                          })}
+                        </div>
+                      </FoldPanel>,
+                    );
+                  }
+                  continue;
+                }
+                if (id === 'aquarium') {
+                  nodes.push(
+                    <section key="aquarium" className="home-widget">
+                      <div className="home-widget-head">
+                        <div className="home-widget-title">
+                          <span className="home-widget-ico" aria-hidden="true">
+                            <IconStar size={15} />
+                          </span>
+                          <h2>{l('Dein Aquarium', 'Your Aquarium', 'Ton aquarium')}</h2>
+                        </div>
+                        <div className="home-widget-acts">
+                          <Link to="/stats#aquarium" className="small-link">
+                            {l('Alle Bewohner', 'All inhabitants', 'Voir tout')} <IconChevron size={12} />
+                          </Link>
+                        </div>
+                      </div>
+                      <Aquarium compact />
+                    </section>,
+                  );
+                  continue;
+                }
                 if (id === 'weekReview') {
                   if (!phone) nodes.push(<WeekReview key="weekReview" />);
                   continue;
@@ -400,7 +581,7 @@ export default function Dashboard() {
                           <div className="row-gap" style={{ flexWrap: 'wrap' }}>
                             <div className="seg compact" role="radiogroup" aria-label={l('Zeitbudget', 'Time budget', 'Budget temps')}>
                               {([15, 30, 45] as const).map((m) => (
-                                <button key={m} type="button" role="radio" aria-checked={planBudget === m} className={planBudget === m ? 'on' : ''} onClick={() => setPlanBudget(m)}>
+                                <button key={m} type="button" role="radio" aria-checked={planBudget === m} className={planBudget === m ? 'on' : ''} onClick={() => updatePlanBudget(m)}>
                                   {m} {l('Min.', 'min', 'min')}
                                 </button>
                               ))}
@@ -423,7 +604,9 @@ export default function Dashboard() {
                                   className={`daily-step-check${isDone ? ' checked' : ''}`}
                                   aria-label={isDone ? `${step.title} als offen markieren` : `${step.title} abhaken`}
                                   onClick={(e) => {
-                                    if (!isDone) emitBurst(e, 'sparks');
+                                    if (!isDone && donePlanCount + 1 === dailyPlaylist.steps.length) {
+                                      emitBurst(e, 'sparks');
+                                    }
                                     markStepDone(step.id, !isDone);
                                   }}
                                 >
@@ -703,21 +886,6 @@ export default function Dashboard() {
               }
               return nodes;
             })()}
-            {phone && dueDecks.length > 0 && (
-              <FoldPanel
-                className="home-due"
-                title={l('Heute fällig', 'Due today', 'Dû aujourd’hui')}
-                summary={`${dueDecks.length} ${dueDecks.length === 1 ? 'Deck' : 'Decks'} · ${due} ${l('Karten', 'cards', 'cartes')}`}
-                collapsed={!!data.settings.homeDueCollapsed}
-                onToggle={() => setSettings({ homeDueCollapsed: !data.settings.homeDueCollapsed })}
-              >
-                <div className="deck-list">
-                  {dueDecks.slice(0, 6).map((d) => (
-                    <DeckRow key={d.id} deck={d} />
-                  ))}
-                </div>
-              </FoldPanel>
-            )}
         </div>
       </div>
 

@@ -135,9 +135,16 @@ html.phone textarea {
   border-radius: 2px;
   background: var(--line-strong);
 }
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
 .sheet-title {
   display: block;
-  margin-bottom: 8px;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   color: var(--ink);
   text-overflow: ellipsis;
@@ -209,6 +216,28 @@ html.phone .hero-btn {
   position: absolute;
   right: 14px;
   bottom: 14px;
+}
+html.phone .hero-cta-row .hero-btn {
+  position: relative;
+  right: auto;
+  bottom: auto;
+}
+html.phone .hero-cta-row {
+  margin-top: 10px;
+}
+html.phone .stats-tabs {
+  display: flex;
+  width: 100%;
+}
+html.phone .stats-tabs button,
+html.phone .stats-tab {
+  flex: 1 0 auto;
+  justify-content: center;
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+html.phone[data-font-scale='large'] .pn-item > span:last-child {
+  font-size: 10.5px;
 }
 html.phone .hero-banner > div:not(.mascot-wrap) {
   padding-bottom: 44px;
@@ -1002,13 +1031,17 @@ html.phone .files-chip {
 .lab-grid-list { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* code editor */
-.code-editor { display: grid; grid-template-columns: auto 1fr; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-2); overflow: hidden; }
-.code-gutter { display: grid; align-content: start; padding: 10px 6px 10px 10px; color: var(--muted); font: 13px/1.5 ui-monospace, Consolas, monospace; text-align: right; user-select: none; border-right: 1px solid var(--line); }
-.code-area { position: relative; overflow-x: auto; }
-.code-hl, .code-input { margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.5; tab-size: 4; white-space: pre; border: 0; min-width: 100%; box-sizing: border-box; }
-.code-hl { position: absolute; inset: 0; pointer-events: none; color: var(--text); overflow: hidden; }
-.code-input { position: relative; display: block; width: 100%; resize: vertical; background: transparent; color: transparent; caret-color: var(--text); outline: none; overflow: hidden; }
-.code-input::selection { background: var(--primary-soft); color: transparent; }
+.code-editor { display: grid; grid-template-columns: auto minmax(0, 1fr); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-2); overflow: hidden; }
+.code-gutter { display: grid; align-content: start; padding: 10px 6px 10px 10px; color: var(--muted); font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; text-align: right; user-select: none; border-right: 1px solid var(--line); }
+.code-area { position: relative; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 42%, transparent) transparent; }
+.code-area::-webkit-scrollbar { height: 7px; }
+.code-area::-webkit-scrollbar-track { background: transparent; }
+.code-area::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 38%, transparent); border-radius: 999px; }
+.code-area::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 62%, transparent); }
+.code-hl, .code-input { margin: 0; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.5; tab-size: 4; white-space: pre; border: 0; min-width: 100%; box-sizing: border-box; }
+.code-hl { position: absolute; top: 0; left: 0; right: auto; height: 100%; min-width: 100%; pointer-events: none; color: var(--text); overflow: visible; }
+.code-input { position: relative; display: block; width: 100%; max-width: none; min-height: calc(8 * var(--code-line, 20px) + 20px); resize: none; background: transparent; color: transparent; caret-color: var(--text); outline: none; overflow: hidden; }
+.code-input::selection { background: rgba(99, 102, 241, 0.32); background: color-mix(in srgb, var(--primary) 34%, transparent); color: transparent; }
 .code-keys { grid-column: 1 / -1; display: flex; gap: 4px; overflow-x: auto; padding: 6px; border-top: 1px solid var(--line); }
 .code-keys button { flex: none; min-width: 34px; height: 34px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--bg); color: inherit; font: 600 15px ui-monospace, Consolas, monospace; }
 :root { --tk-kw: #c2410c; --tk-type: #0e7490; --tk-str: #15803d; --tk-num: #7c3aed; --tk-ann: #b45309; }
@@ -2121,7 +2154,8 @@ html.phone .tool-win.minimized {
 .code-gutter { padding: 10px 6px 10px 10px; }
 .code-gutter span { display: block; height: var(--code-line); }
 .code-hl, .code-input { padding: 10px 12px !important; border: 0 !important; margin: 0 !important; box-sizing: border-box; white-space: pre !important; overflow-wrap: normal !important; word-break: normal !important; }
-.code-input { -webkit-appearance: none; appearance: none; border-radius: 0; box-shadow: none !important; }
+.code-input { -webkit-appearance: none; appearance: none; border-radius: 0; box-shadow: none !important; resize: none !important; overflow: hidden !important; }
+.code-hl { overflow: visible !important; }
 .code-hl .tk-kw { font-weight: 400; }
 .code-hl * { font: inherit; }
 

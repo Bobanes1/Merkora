@@ -6,7 +6,7 @@
  */
 import { compileExpr, sampleCurve } from './plotExpr';
 import { midiOf, parseNote, staffStep, type Note } from './music';
-import { toLang, type CodeLang } from './practice';
+import { toLang, type CodeLang } from './aiRules';
 
 const s = (v: unknown, max = 400) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
 const arr = <T>(v: unknown, max: number): T[] => (Array.isArray(v) ? (v as T[]).slice(0, max) : []);

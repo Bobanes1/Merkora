@@ -307,11 +307,13 @@
   justify-content: space-between;
   gap: 14px;
 }
+.tools-hub-head h1,
 .tools-hub-title h1 {
   margin: 0 0 3px;
+  font-family: var(--font-display);
   font-size: 1.55rem;
-  font-weight: 800;
-  letter-spacing: -0.025em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--ink);
 }
 .tools-hub-title p {
@@ -652,20 +654,7 @@
   text-align: center;
 }
 
-.tab-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--r-full);
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--surface-2);
-  color: var(--muted);
-  flex-shrink: 0;
-}
+/* .tab-badge base consolidated in themes-flow.css */
 .tab-badge.live {
   color: var(--ok);
   animation: ps-pulse 2.2s ease-in-out infinite;
@@ -2236,10 +2225,16 @@
 
 /* Dashboard Hero CTA */
 .hero-cta-row {
-  margin-top: 10px;
+  margin-top: 12px;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 8px 10px;
+}
+.hero-cta-row .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
 .hero-btn-ghost {
   position: relative;
@@ -2661,9 +2656,12 @@
 }
 .m3d-canvas-wrap {
   position: relative;
+  width: 100%;
+  min-width: 0;
   border-radius: var(--r-lg);
   overflow: hidden;
   border: 1px solid var(--line);
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--primary-soft) 24%, var(--surface)), var(--surface-2));
   box-shadow: var(--shadow-sm);
 }
 .m3d-studio-bg {
@@ -2706,6 +2704,7 @@
   cursor: grabbing;
 }
 .m3d-hud-canvas {
+  display: block;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -4244,10 +4243,7 @@ mark.tts-sentence-active {
 }
 
 /* ---------- CodeEditor Autocomplete & Error Line ---------- */
-.code-area {
-  position: relative;
-}
-
+/* .code-area consolidated in mobile-skills.css */
 .code-gutter .err-line {
   background: color-mix(in srgb, #ef4444 26%, transparent);
   color: #ef4444;
@@ -5634,6 +5630,7 @@ mark.tts-sentence-active {
   gap: 14px;
 }
 .boss-hud {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -5657,12 +5654,34 @@ mark.tts-sentence-active {
   gap: 5px;
 }
 .boss-heart {
+  display: inline-flex;
   color: var(--line-strong);
   opacity: 0.45;
 }
 .boss-heart.on {
   color: #ef4444;
   opacity: 1;
+}
+.boss-dmg-pop {
+  position: absolute;
+  right: 16px;
+  top: 8px;
+  z-index: 4;
+  pointer-events: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: #fff;
+  background: linear-gradient(135deg, #dc2626, #ea580c);
+  box-shadow: 0 6px 16px -6px rgba(220, 38, 38, 0.55);
+  white-space: nowrap;
+}
+.boss-dmg-pop.crit,
+.boss-dmg-pop.is-crit {
+  background: linear-gradient(135deg, #d97706, #dc2626);
+  box-shadow: 0 8px 20px -6px rgba(217, 119, 6, 0.65);
 }
 .boss-hp-bar {
   height: 10px;
@@ -7603,18 +7622,23 @@ mark.tts-sentence-active {
   gap: 12px;
   min-width: 0;
 }
+.ts-head h1,
 .ts-head-title h1 {
   margin: 0;
-  font-size: 20px;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
 .ts-head-ico {
   width: 38px;
   height: 38px;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   display: inline-grid;
   place-items: center;
-  background: var(--nc-soft, var(--c3-soft));
-  color: var(--nc-ink, var(--c3-ink));
+  background: var(--primary-soft);
+  color: var(--primary-ink);
   flex: none;
 }
 .ts-title-row {
@@ -7664,8 +7688,8 @@ mark.tts-sentence-active {
   color: var(--ink);
 }
 .ts-seg-btn.active {
-  background: var(--c3-soft);
-  color: var(--c3-ink);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
 }
 .ts-equity-chip {
   display: inline-flex;
@@ -7715,8 +7739,8 @@ mark.tts-sentence-active {
   color: var(--ink);
 }
 .ts-tab.active {
-  background: var(--c3-soft);
-  color: var(--c3-ink);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
 }
 .ts-tab-count {
   display: inline-grid;
@@ -7730,7 +7754,7 @@ mark.tts-sentence-active {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 .ts-tab.active .ts-tab-count {
-  background: color-mix(in srgb, var(--c3) 20%, transparent);
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
 }
 
 .ts-panel {
@@ -10485,7 +10509,11 @@ select:not([multiple]):not([size]) {
 }
 .sk-challenge-page-head h1 {
   margin: 0;
-  font-size: 21px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
 .sk-challenge-page-top {
   display: flex;

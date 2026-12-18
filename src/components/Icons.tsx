@@ -383,3 +383,10 @@ export const IconGlobe = mk(
     <path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
   </>,
 );
+export function IconShield({ size = 16, ...p }: P) {
+  return (
+    <svg {...base(size)} {...p} aria-hidden="true">
+      <path d="M12 3l7 3v5.5c0 4.6-3 8.1-7 9.5-4-1.4-7-4.9-7-9.5V6l7-3z" />
+    </svg>
+  );
+}

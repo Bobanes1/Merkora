@@ -12,6 +12,7 @@ import { useInstalledPacks } from '../../lib/packHooks';
 import { addXp } from '../../lib/store';
 import { playUi } from '../../lib/uiSound';
 import { IconCheck, IconPlay, IconRefresh, IconSparkle } from '../Icons';
+import { SaveCardButton } from '../SaveCardButton';
 
 type TermEntry = { kind: 'cmd' | 'out' | 'err'; prompt?: string; text: string };
 
@@ -182,6 +183,21 @@ export function LinuxSandboxTool() {
                 <code>{c}</code>
               </button>
             ))}
+            {vm.history.length > 0 && (
+              <SaveCardButton
+                compact
+                label="Befehl merken"
+                front={`Linux-Befehl: \`${vm.history[vm.history.length - 1]}\``}
+                back={
+                  (() => {
+                    const lastOut = [...log].reverse().find((e) => e.kind === 'out' || e.kind === 'err');
+                    return lastOut
+                      ? `Ausgabe:\n\`\`\`\n${lastOut.text.slice(0, 500)}\n\`\`\``
+                      : `Ausgeführt in ${shortCwd}`;
+                  })()
+                }
+              />
+            )}
           </div>
         </div>
 
@@ -211,10 +227,15 @@ export function LinuxSandboxTool() {
             </div>
             <p className="small muted">{activeChallenge.brief}</p>
             <small className="muted linux-ch-hint">{activeChallenge.hint}</small>
-            <div className="row-gap" style={{ marginTop: 10 }}>
+            <div className="row-gap" style={{ marginTop: 10, flexWrap: 'wrap' }}>
               <button type="button" className="btn sm" onClick={handleCheckChallenge}>
                 <IconCheck size={13} /> Prüfen (+25 XP)
               </button>
+              <SaveCardButton
+                compact
+                front={`Linux-Challenge: ${activeChallenge.title}\n${activeChallenge.brief}`}
+                back={`${activeChallenge.hint}${vm.history.length ? `\n\nLetzter Befehl:\n\`${vm.history[vm.history.length - 1]}\`` : ''}`}
+              />
             </div>
             {checkMsg && (
               <div className={checkMsg.ok ? 'form-ok' : 'form-error'} style={{ marginTop: 8 }}>

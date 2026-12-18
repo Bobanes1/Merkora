@@ -8,8 +8,10 @@
   ],
   "remote": {
     "urls": [
-      "http://localhost:*",
-      "http://127.0.0.1:*"
+      "http://localhost:47318",
+      "http://127.0.0.1:47318",
+      "http://localhost:5173",
+      "http://127.0.0.1:5173"
     ]
   },
   "permissions": [
@@ -71,6 +73,9 @@
     "allow-scan-local-folder",
     "allow-read-local-file",
     "allow-open-local-path",
+    "allow-pick-local-folder",
+    "allow-pick-sync-folder",
+    "allow-pick-apkg",
     "allow-list-installed-apps",
     "allow-launch-local-app",
     "allow-set-global-shortcut",

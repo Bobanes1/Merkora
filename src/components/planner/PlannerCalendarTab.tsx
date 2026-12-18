@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { dueCountsByDay } from '../../lib/appExtras';
 import { dailyPlan, examAt, examCards, examDecks, pastExams, toIcs, upcomingExams } from '../../lib/exams';
-import { updateHomeworkDocs, type HomeworkDoc } from '../../lib/homework';
+import type { HomeworkDoc } from '../../lib/homework';
 import { useT } from '../../lib/i18n';
 import { parseIcsText, type ImportedCalItem } from '../../lib/icsImport';
 import {
@@ -28,6 +28,7 @@ import {
   addTodo,
   deckUrl,
   deleteExam,
+  deleteHomeworkDoc,
   deleteStudyBlock,
   deleteStudyBlockSeries,
   deleteTodo,
@@ -44,7 +45,7 @@ import { fmtMin } from '../../lib/timetable';
 import { notify, undoable } from '../../lib/undo';
 import { useHomeworkDocs } from '../../lib/useHomework';
 import { dayKey, download, uid } from '../../lib/util';
-import { ExamCard } from '../../pages/Calendar';
+import { ExamCard } from './ExamCard';
 import { DatePicker } from '../DatePicker';
 import { ScopePicker, type Scope } from '../DeckPicker';
 import {
@@ -54,6 +55,7 @@ import {
   IconEdit,
   IconPlay,
   IconPlus,
+  IconSparkle,
   IconTarget,
   IconTrash,
   IconUpload,
@@ -63,6 +65,7 @@ import { Modal } from '../Modal';
 import { SelectMenu } from '../SelectMenu';
 import { StudySession, weakestFirst, type SessionItem } from '../StudySession';
 import { TimePicker } from '../TimePicker';
+import { WorkPlanner } from '../tools/WorkPlanner';
 
 type CalFilter = 'all' | 'exam' | 'event' | 'todo' | 'hw';
 type EntryKind = 'event' | 'exam' | 'todo' | 'hw';
@@ -78,11 +81,24 @@ function parseHmToMin(hm: string, fallback: number): number {
 export function PlannerCalendarTab() {
   const data = useData();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const { locale } = useT();
   const phone = usePhone();
-  const { docs: hwDocs } = useHomeworkDocs();
+  const { docs: hwDocs, persist: persistHw } = useHomeworkDocs();
 
   const today = dayKey(Date.now());
+  const [autoPlanOpen, setAutoPlanOpen] = useState(
+    () => params.get('plan') === '1' || params.get('sub') === 'plan',
+  );
+  useEffect(() => {
+    if (params.get('plan') !== '1' && params.get('sub') !== 'plan') return;
+    setAutoPlanOpen(true);
+    const next = new URLSearchParams(params);
+    next.set('tab', 'calendar');
+    next.delete('plan');
+    next.delete('sub');
+    setParams(next, { replace: true });
+  }, [params, setParams]);
   const [month, setMonth] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -288,8 +304,7 @@ export function PlannerCalendarTab() {
   };
 
   const deleteHw = (hw: HomeworkDoc) => {
-    void updateHomeworkDocs((list) => list.filter((x) => x.id !== hw.id));
-    notify(`Aufgabe „${hw.title}“ gelöscht`);
+    undoable(`Aufgabe „${hw.title}“ gelöscht`, () => deleteHomeworkDoc(hw.id));
   };
 
   const deleteCurrentEntry = () => {
@@ -309,8 +324,7 @@ export function PlannerCalendarTab() {
     } else if (entryModal.editingHwId) {
       const id = entryModal.editingHwId;
       setEntryModal({ open: false });
-      void updateHomeworkDocs((list) => list.filter((x) => x.id !== id));
-      notify(`Aufgabe „${name}“ gelöscht`);
+      undoable(`Aufgabe „${name}“ gelöscht`, () => deleteHomeworkDoc(id));
     }
   };
 
@@ -412,7 +426,7 @@ export function PlannerCalendarTab() {
       const now = Date.now();
       if (entryModal.editingHwId) {
         const id = entryModal.editingHwId;
-        void updateHomeworkDocs((prev) =>
+        persistHw((prev) =>
           prev.map((h) =>
             h.id === id
               ? {
@@ -447,7 +461,7 @@ export function PlannerCalendarTab() {
         createdAt: now,
         updatedAt: now,
       };
-      void updateHomeworkDocs((prev) => [doc, ...prev]);
+      persistHw((prev) => [doc, ...prev]);
       notify(`Hausaufgabe „${title}“ eingetragen`);
       setSelectedDay(eDate);
       setEntryModal({ open: false });
@@ -523,11 +537,9 @@ export function PlannerCalendarTab() {
     } else if (payload.kind === 'todo') {
       undoable(`To-do „${payload.title}“ auf ${niceTarget} verschoben`, () => updateTodo(payload.id, { due: targetYmd }));
     } else if (payload.kind === 'hw') {
-      const prevDate = payload.fromDate;
-      void updateHomeworkDocs((list) =>
-        list.map((h) => (h.id === payload.id ? { ...h, dueDate: targetYmd, updatedAt: Date.now() } : h)),
+      undoable(`Aufgabe „${payload.title}“ auf ${niceTarget} verschoben`, () =>
+        persistHw((list) => list.map((h) => (h.id === payload.id ? { ...h, dueDate: targetYmd, updatedAt: Date.now() } : h))),
       );
-      notify(`Aufgabe „${payload.title}“ auf ${niceTarget} verschoben (vorher ${prevDate})`);
     }
     setSelectedDay(targetYmd);
   };
@@ -685,6 +697,14 @@ export function PlannerCalendarTab() {
               e.target.value = '';
             }}
           />
+          <button
+            type="button"
+            className="btn outline sm"
+            title="Aufgaben automatisch mit Pausen als Lernblöcke für den Tag planen"
+            onClick={() => setAutoPlanOpen(true)}
+          >
+            <IconSparkle size={14} /> Tag automatisch planen
+          </button>
           <button
             type="button"
             className="btn outline sm"
@@ -1056,7 +1076,7 @@ export function PlannerCalendarTab() {
                       className="todo-check"
                       aria-label={`${h.title} abhaken`}
                       onClick={() =>
-                        void updateHomeworkDocs((list) =>
+                        persistHw((list) =>
                           list.map((x) => (x.id === h.id ? { ...x, status: x.status === 'done' ? 'open' : 'done', updatedAt: Date.now() } : x)),
                         )
                       }
@@ -1581,6 +1601,24 @@ export function PlannerCalendarTab() {
           </Modal>
         );
       })()}
+
+      {autoPlanOpen && (
+        <Modal
+          wide
+          title="Tag automatisch planen"
+          onClose={() => setAutoPlanOpen(false)}
+        >
+          <WorkPlanner
+            defaultDate={selectedDay}
+            onApplied={(date) => {
+              setSelectedDay(date);
+              const [y, m] = date.split('-').map(Number);
+              if (y && m) setMonth(new Date(y, m - 1, 1));
+              setAutoPlanOpen(false);
+            }}
+          />
+        </Modal>
+      )}
 
       {icsImport && (() => {
         const selectedCount = icsImport.items.filter((x) => x.checked).length;

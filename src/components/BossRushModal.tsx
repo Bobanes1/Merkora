@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { answerBossCard, bossPhaseOf, createBossRush, pickBossCards } from '../lib/bossRush';
-import type { Deck } from '../lib/store';
+import { emitBurst } from '../lib/sparks';
+import { addXp, useStore, type Deck } from '../lib/store';
 import { noteStudyActivity, useTrackStudyTime } from '../lib/studyTime';
+import { playUi } from '../lib/uiSound';
 import { CardContent, lookOf } from './CardContent';
 import { Confetti, Mascot } from './Mascot';
 import { Modal } from './Modal';
@@ -20,6 +22,7 @@ export function BossRushModal({
   onClose: () => void;
   onReviewMissed?: (cardIds: string[]) => void;
 }) {
+  const calmMode = useStore((s) => s.data.settings.experienceMode === 'calm');
   const initialCards = useMemo(
     () =>
       pickBossCards(
@@ -33,9 +36,22 @@ export function BossRushModal({
   );
 
   const [state, setState] = useState(() => createBossRush(initialCards));
+  const stateRef = useRef(state);
+  stateRef.current = state;
   useTrackStudyTime(state.status === 'playing');
   const [revealed, setRevealed] = useState(false);
+  const [dmgPop, setDmgPop] = useState<{ key: number; text: string; crit: boolean } | null>(null);
+  const [heartShaking, setHeartShaking] = useState(false);
+  const [earnedXp, setEarnedXp] = useState(0);
   const shownAtRef = useRef(Date.now());
+  const arenaRef = useRef<HTMLDivElement>(null);
+  const dmgTimerRef = useRef<number>();
+  const shakeTimerRef = useRef<number>();
+
+  useEffect(() => () => {
+    window.clearTimeout(dmgTimerRef.current);
+    window.clearTimeout(shakeTimerRef.current);
+  }, []);
 
   const phase = bossPhaseOf(state);
   const curLite = state.cards[state.index];
@@ -46,12 +62,52 @@ export function BossRushModal({
     shownAtRef.current = Date.now();
   }, [state.index, state.hits, state.misses.length]);
 
-  const answer = (correct: boolean) => {
+  const answer = useCallback((correct: boolean) => {
+    const cur = stateRef.current;
+    if (cur.status !== 'playing') return;
     noteStudyActivity();
     const elapsed = Date.now() - shownAtRef.current;
-    setState((cur) => answerBossCard(cur, correct, elapsed));
+    const next = answerBossCard(cur, correct, elapsed);
+    setState(next);
     setRevealed(false);
-  };
+
+    if (next.lastEvent?.kind === 'crit' || next.lastEvent?.kind === 'hit') {
+      const isCrit = next.lastEvent.kind === 'crit';
+      setDmgPop({
+        key: Date.now(),
+        text: isCrit ? `-${next.lastEvent.dmg} HP · KRIT!` : `-${next.lastEvent.dmg} HP`,
+        crit: isCrit,
+      });
+      window.clearTimeout(dmgTimerRef.current);
+      dmgTimerRef.current = window.setTimeout(() => setDmgPop(null), 580);
+    }
+
+    if (next.status === 'won') {
+      playUi('level');
+      emitBurst(arenaRef.current, 'combo');
+      const xp = Math.min(60, next.hits * 4 + 15);
+      addXp(xp);
+      setEarnedXp(xp);
+    } else if (next.status === 'lost') {
+      playUi('wrong');
+      setHeartShaking(true);
+      window.clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = window.setTimeout(() => setHeartShaking(false), 450);
+      const xp = Math.min(60, next.hits * 4);
+      if (xp > 0) addXp(xp);
+      setEarnedXp(xp);
+    } else if (next.lastEvent?.kind === 'crit') {
+      playUi('combo');
+      emitBurst(arenaRef.current, 'combo');
+    } else if (next.lastEvent?.kind === 'hit') {
+      playUi('right');
+    } else if (next.lastEvent?.kind === 'miss') {
+      playUi('wrong');
+      setHeartShaking(true);
+      window.clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = window.setTimeout(() => setHeartShaking(false), 450);
+    }
+  }, []);
 
   useEffect(() => {
     if (state.status !== 'playing') return;
@@ -69,11 +125,14 @@ export function BossRushModal({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [revealed, state.status]);
+  }, [revealed, state.status, answer]);
 
   const restart = () => {
     setState(createBossRush(initialCards));
     setRevealed(false);
+    setDmgPop(null);
+    setHeartShaking(false);
+    setEarnedXp(0);
   };
 
   const pipMood =
@@ -89,8 +148,8 @@ export function BossRushModal({
 
   return (
     <Modal title={`Prüfungs-Bosskampf · ${deck.name}`} onClose={onClose}>
-      <div className="boss-arena">
-        {state.status === 'won' && <Confetti count={60} />}
+      <div className="boss-arena" ref={arenaRef}>
+        {state.status === 'won' && !calmMode && <Confetti count={60} />}
 
         <div className="boss-hud">
           <div className="boss-title-row">
@@ -98,7 +157,7 @@ export function BossRushModal({
               <span className="badge">{`Phase ${phase.phase} / 3`}</span>
               <h3>{phase.name}</h3>
             </div>
-            <div className="boss-hearts" aria-label={`${state.hearts} von ${state.maxHearts} Herzen`}>
+            <div className={`boss-hearts${heartShaking ? ' boss-heart-shake' : ''}`} aria-label={`${state.hearts} von ${state.maxHearts} Herzen`}>
               {Array.from({ length: state.maxHearts }, (_, i) => (
                 <span key={i} className={`boss-heart${i < state.hearts ? ' on' : ''}`}>
                   <IconHeart size={16} />
@@ -107,10 +166,15 @@ export function BossRushModal({
             </div>
           </div>
 
-          <div className="boss-hp-wrap">
+          <div className="boss-hp-wrap" style={{ position: 'relative' }}>
             <div className="boss-hp-bar">
               <i style={{ width: `${hpPct}%` }} />
             </div>
+            {dmgPop && (
+              <span key={dmgPop.key} className={`boss-dmg-pop${dmgPop.crit ? ' crit' : ''}`} aria-live="polite">
+                {dmgPop.text}
+              </span>
+            )}
             <div className="boss-hp-meta">
               <small className="muted">Boss-HP: <b>{state.bossHp} / {state.bossMaxHp}</b></small>
               {state.combo >= 2 && (
@@ -168,6 +232,7 @@ export function BossRushModal({
             <p className="muted small">
               {state.hits} Treffer · Beste Kombo: {state.bestCombo}× · {state.misses.length}{' '}
               {state.misses.length === 1 ? 'Lücke' : 'Lücken'} gefunden
+              {earnedXp > 0 && <> · <b>+{earnedXp} XP</b></>}
             </p>
 
             {state.misses.length > 0 && (

@@ -26,7 +26,7 @@
   display: grid;
   gap: 12px;
   padding: 16px 18px;
-  border-radius: 18px;
+  border-radius: var(--r-xl, 18px);
   background: linear-gradient(
     135deg,
     color-mix(in srgb, var(--pl-acc) 16%, var(--surface)) 0%,
@@ -50,11 +50,15 @@
   gap: 12px;
 }
 
+.pl-head h1,
 .pl-title-row h1 {
   margin: 0;
-  font-size: 22px;
-  line-height: 1.15;
-  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+  color: var(--ink);
 }
 
 .pl-title-row p {
@@ -64,7 +68,7 @@
 .pl-head-ico {
   width: 42px;
   height: 42px;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   display: grid;
   place-items: center;
   background: linear-gradient(135deg, var(--pl-acc), color-mix(in srgb, var(--pl-acc) 78%, #000));
@@ -96,7 +100,7 @@
   align-items: center;
   gap: 7px;
   padding: 8px 13px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -409,7 +413,7 @@
   display: grid;
   gap: 4px;
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   background: var(--surface);
   border: 1px solid var(--line);
 }
@@ -686,7 +690,7 @@
 
 .pl-cal-card {
   padding: 12px;
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   background: var(--surface);
   border: 1px solid var(--line);
 }

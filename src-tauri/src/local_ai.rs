@@ -275,10 +275,10 @@ fn verify_gguf_header(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Converts a HuggingFace `/blob/` link to `/resolve/` and checks that URL targets a valid `.gguf` download.
+/// Converts a HuggingFace `/blob/` link to `/resolve/` and checks that URL targets a valid HTTPS `.gguf` download.
 pub fn normalize_hf_gguf_url(raw: &str) -> Result<String, String> {
     let mut clean = raw.trim().to_string();
-    if !clean.starts_with("https://") && !clean.starts_with("http://") {
+    if !clean.starts_with("https://") {
         return Err("Bitte eine gültige https://-Adresse zur .gguf-Datei eingeben.".into());
     }
     if clean.contains("://huggingface.co/") && clean.contains("/blob/") {
@@ -873,6 +873,9 @@ struct GhAsset {
     name: String,
     browser_download_url: String,
     size: u64,
+    /// Optional GitHub Releases API digest field (e.g. `"sha256:..."`).
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 #[cfg(desktop)]
@@ -991,9 +994,29 @@ async fn ensure_engine(model_id: &str, on_progress: &impl Fn(LocalAiProgress)) -
     });
 
     let name = asset.name.clone();
+    let expected_digest = asset.digest.clone();
+    let expected_size = asset.size;
     let dest = engine_dir();
     let fresh = root.join("bin-new");
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        // Integrity check: verify GitHub release SHA-256 digest when provided (and exact asset size).
+        if expected_size > 0 {
+            let actual_size = std::fs::metadata(&archive).map_err(|e| e.to_string())?.len();
+            if actual_size != expected_size {
+                let _ = std::fs::remove_file(&archive);
+                return Err(format!(
+                    "Engine-Download unvollständig ({actual_size} von {expected_size} Bytes) – bitte erneut versuchen."
+                ));
+            }
+        }
+        if let Some(ref digest) = expected_digest {
+            if !digest.trim().is_empty() {
+                if let Err(e) = crate::java_setup::verify_sha256_digest(&archive, digest) {
+                    let _ = std::fs::remove_file(&archive);
+                    return Err(format!("Engine-Prüfsumme fehlgeschlagen: {e}"));
+                }
+            }
+        }
         let _ = std::fs::remove_dir_all(&fresh);
         let r = crate::java_setup::unpack(&archive, &name, &fresh);
         let _ = std::fs::remove_file(&archive);
@@ -1400,7 +1423,14 @@ fn tail_server_error(log_path: &Path) -> Option<String> {
 }
 
 #[cfg(desktop)]
+static ENSURE_LOCK: once_cell::sync::Lazy<tauri::async_runtime::Mutex<()>> =
+    once_cell::sync::Lazy::new(|| tauri::async_runtime::Mutex::new(()));
+
+#[cfg(desktop)]
 pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, String> {
+    // Serialize concurrent ensure_ready() calls so parallel AI jobs never spawn duplicate/orphan llama-server instances.
+    let _ensure_guard = ENSURE_LOCK.lock().await;
+
     let model_id = if !requested_model_id.trim().is_empty() && model_file_path(requested_model_id).is_some() {
         requested_model_id.trim().to_string()
     } else {
@@ -1568,7 +1598,13 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
 
         if ready {
             {
-                let mut guard = DAEMON.lock().unwrap();
+                let mut guard = DAEMON.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(mut prev) = guard.take() {
+                    if let Some(mut old_child) = prev.child.take() {
+                        let _ = old_child.kill();
+                        let _ = old_child.wait();
+                    }
+                }
                 *guard = Some(DaemonState {
                     child: Some(child),
                     port,
@@ -1631,6 +1667,7 @@ mod tests {
                     name: "nightly-tag.txt".into(),
                     browser_download_url: "https://github.com/ggml-org/llama.cpp/releases/download/v1.1.1/nightly-tag.txt".into(),
                     size: 16,
+                    digest: None,
                 }],
             },
             GhRelease {
@@ -1639,16 +1676,19 @@ mod tests {
                         name: "llama-b13056-bin-win-vulkan-x64.zip".into(),
                         browser_download_url: "https://github.com/ggml-org/llama.cpp/releases/download/b13056/llama-b13056-bin-win-vulkan-x64.zip".into(),
                         size: 50_000_000,
+                        digest: None,
                     },
                     GhAsset {
                         name: "llama-b13056-bin-ubuntu-x64.tar.gz".into(),
                         browser_download_url: "https://github.com/ggml-org/llama.cpp/releases/download/b13056/llama-b13056-bin-ubuntu-x64.tar.gz".into(),
                         size: 40_000_000,
+                        digest: None,
                     },
                     GhAsset {
                         name: "llama-b13056-bin-macos-arm64.tar.gz".into(),
                         browser_download_url: "https://github.com/ggml-org/llama.cpp/releases/download/b13056/llama-b13056-bin-macos-arm64.tar.gz".into(),
                         size: 35_000_000,
+                        digest: None,
                     },
                 ],
             },

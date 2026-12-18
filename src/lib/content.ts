@@ -8,8 +8,9 @@ import { answerOnly } from './backSide';
  */
 export function sanitize(html: string): string {
   return DOMPurify.sanitize(html, {
+    ALLOW_DATA_ATTR: false,
     ADD_TAGS: ['rb'],
-    ADD_ATTR: ['data-media', 'controls', 'vector-effect', 'preserveAspectRatio', 'data-px'],
+    ADD_ATTR: ['data-media', 'data-px', 'data-diagram', 'controls', 'vector-effect', 'preserveAspectRatio'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'link', 'meta', 'canvas'],
     FORBID_ATTR: ['srcset'],
   });

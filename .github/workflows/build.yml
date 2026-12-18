@@ -40,6 +40,7 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - run: npx tsc --noEmit
       - run: npm run test:srs
       - run: npm run test:anki
       - run: npm run test:office

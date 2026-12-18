@@ -5,6 +5,8 @@
  * Pure DSP math (`detectPitchHz`, `hzToMidi`) tested in scripts/test-srs.mts.
  */
 
+import { createAudioContext } from '../../lib/audioCtx';
+
 export function hzToMidi(hz: number): number {
   return Math.round(69 + 12 * Math.log2(hz / 440));
 }
@@ -93,8 +95,7 @@ export class MicPitchListener {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
-    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.ctx = new AC();
+    this.ctx = createAudioContext();
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 2048;

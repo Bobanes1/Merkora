@@ -15,6 +15,7 @@ import { aquaStats, PIP_ACCESSORIES, unlockedAccessories } from '../lib/aquarium
 import { HomeCustomizeModal } from '../components/HomeCustomizeModal';
 import { Mascot } from '../components/Mascot';
 import { normalizeToolId, TOOL_CATALOG, toolCopy } from '../lib/toolsCatalog';
+import { createSnapshot } from '../lib/snapshots';
 import { desktop, getState, isAndroid, isDesktop, replaceAll, resetAll, setApiKey, setChatKey, setPipCustomization, setPrivacy, setSettings, useStore, type Data, type Provider, type SoundPlayerStyle } from '../lib/store';
 import { download } from '../lib/util';
 import { notify } from '../lib/undo';
@@ -22,7 +23,7 @@ import { APP_VERSION, SECOND_MODEL, SLIDE_FIGURES } from '../config';
 import { SyncPanel } from '../components/SyncPanel';
 import { ApkUpdatePanel } from '../components/ApkUpdate';
 import { JavaSetup } from '../components/JavaSetup';
-import { BackupsPanel, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SnapshotsPanel, StorageHealthPanel, StreakProtectionPanel, SlideFigureSettings } from '../components/SettingsExtras';
+import { BackupsPanel, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SnapshotsPanel, StorageHealthPanel, StreakProtectionPanel, SlideFigureSettings, VacationPanel } from '../components/SettingsExtras';
 import { AddonsManager, LocalAiPanel } from '../components/AddonsManager';
 
 const AREAS = [
@@ -139,6 +140,8 @@ export default function Settings() {
   const [show, setShow] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [importStatus, setImportStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pendingImport, setPendingImport] = useState<{ data: Data; decks: number; cards: number; fileName: string } | null>(null);
   const [busy, setBusy] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [manage, setManage] = useState(false);
@@ -157,7 +160,7 @@ export default function Settings() {
 
   const saveKey = () => {
     setApiKey(key);
-    setStatus({ ok: true, text: key.trim() ? 'Key gespeichert.' : 'Key entfernt.' });
+    setStatus({ ok: true, text: key.trim() ? 'KI-Schlüssel gespeichert.' : 'KI-Schlüssel entfernt.' });
   };
 
   const test = async () => {
@@ -191,15 +194,32 @@ export default function Settings() {
 
   const importFile = async (f?: File) => {
     if (!f) return;
+    setImportStatus(null);
     try {
       const d = JSON.parse(await f.text()) as Data;
       const v = (d as { version?: number }).version;
       if ((v !== 1 && v !== 2) || !Array.isArray(d.decks)) throw new Error('Unbekanntes Format');
-      if (!replaceAll(d)) throw new Error('Unbekanntes Format');
-      setStatus({ ok: true, text: `Import erfolgreich: ${d.decks.length} Decks.` });
+      const cards = d.decks.reduce((acc, dk) => acc + (Array.isArray(dk?.cards) ? dk.cards.length : 0), 0);
+      setPendingImport({ data: d, decks: d.decks.length, cards, fileName: f.name });
     } catch (e) {
-      setStatus({ ok: false, text: `Import fehlgeschlagen: ${(e as Error).message}` });
+      setImportStatus({ ok: false, text: `Import fehlgeschlagen: ${(e as Error).message}` });
     }
+  };
+
+  const confirmImport = async () => {
+    const item = pendingImport;
+    if (!item) return;
+    try {
+      await createSnapshot('Vor Backup-Import');
+    } catch {
+      /* snapshot best-effort */
+    }
+    if (!replaceAll(item.data)) {
+      setImportStatus({ ok: false, text: 'Import fehlgeschlagen: Unbekanntes Format' });
+      return;
+    }
+    setImportStatus({ ok: true, text: `Import erfolgreich: ${item.decks} Decks (${item.cards} Karten).` });
+    notify(`Sicherung geladen: ${item.decks} Decks`);
   };
 
   return (
@@ -230,7 +250,7 @@ export default function Settings() {
             : l('Dieses Modell macht alles: Karteikarten, Zusammenfassungen, Quiz, Probeprüfungen, Lernpfad, Tutor-Chat und Erklärungen.', 'This model handles everything: flashcards, summaries, quizzes, mock exams, learning paths and AI tutor.', 'Ce modèle gère tout : cartes, résumés, quiz, examens blancs et tuteur IA.')}{' '}
           {l('Anfragen gehen direkt von deinem Gerät an den Anbieter.', 'Requests go directly from your device to the provider.', 'Les requêtes partent directement de votre appareil.')}{' '}
           <Link to="/forgot-password" className="small-link">
-            {l('Wo bekomme ich einen Key?', 'Where do I get a key?', 'Où obtenir une clé ?')}
+            {l('Wo bekomme ich eine KI-Verbindung?', 'Where do I get an AI key?', 'Où obtenir une clé IA ?')}
           </Link>
         </p>
         <div className="form-grid">
@@ -281,7 +301,7 @@ export default function Settings() {
         </div>
         {settings.provider === 'local' ? (
           <div className="lai-web-box" style={{ marginTop: 10 }}>
-            <b>Lokale KI aktiv (kein API-Key nötig):</b> Modelle lädst und verwaltest du direkt unter{' '}
+            <b>Lokale PC-KI aktiv (kostenlos &amp; ohne Schlüssel):</b> Modelle lädst und verwaltest du direkt unter{' '}
             <button
               type="button"
               className="link-btn"
@@ -293,7 +313,7 @@ export default function Settings() {
         ) : (
           <>
             <label className="field-label" htmlFor="s-key">
-              API-Key
+              KI-Schlüssel (Zugangsdaten)
             </label>
             <div className="input-row">
               <div className="input-wrap grow">
@@ -303,11 +323,11 @@ export default function Settings() {
                   type={show ? 'text' : 'password'}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder={`Dein Key (${info.keyHint})`}
+                  placeholder={`Dein Zugangsschlüssel (${info.keyHint})`}
                   value={key}
                   onChange={(e) => setKey(e.target.value)}
                 />
-                <button type="button" className="eye" aria-label={show ? 'Key verbergen' : 'Key anzeigen'} onClick={() => setShow(!show)}>
+                <button type="button" className="eye" aria-label={show ? 'Schlüssel verbergen' : 'Schlüssel anzeigen'} onClick={() => setShow(!show)}>
                   {show ? <IconEyeOff size={18} /> : <IconEye size={18} />}
                 </button>
               </div>
@@ -342,7 +362,7 @@ export default function Settings() {
         )}
         {settings.provider !== 'local' && (
           <>
-            <label className="field-label">{l('Denkaufwand (Thinking / Reasoning)', 'Reasoning effort', 'Effort de réflexion')}</label>
+            <label className="field-label">{l('Denkaufwand der KI', 'AI reasoning effort', 'Effort de réflexion')}</label>
             <div className="seg compact" role="radiogroup" aria-label={l('Denkaufwand', 'Reasoning effort', 'Effort de réflexion')}>
               {(
                 [
@@ -366,16 +386,16 @@ export default function Settings() {
             </div>
             <p className="muted small">
               {l(
-                '„Automatisch“ hält kleine Aufgaben und Denkmodelle wie SubQ Savant schnell (low). Wähle „Hoch“ nur für besonders komplexe Aufgaben.',
-                '"Auto" keeps quick tasks and reasoning models like SubQ Savant fast (low). Pick "High" only for complex reasoning.',
-                '« Auto » garde les tâches rapides et modèles comme SubQ Savant réactifs (low).',
+                '„Automatisch“ hält kleine Aufgaben angenehm schnell. Wähle „Hoch“ nur für besonders knifflige Fragen.',
+                '"Auto" keeps quick tasks fast. Pick "High" only for complex reasoning.',
+                '« Auto » garde les tâches rapides réactives.',
               )}
             </p>
           </>
         )}
         <label className="check-row">
           <input type="checkbox" checked={privacy.keepKey} onChange={(e) => setPrivacy({ keepKey: e.target.checked, consent: privacy.consent === 'unset' ? 'custom' : privacy.consent })} />
-          <span>Key auf diesem Gerät merken (sonst nur bis zum Schließen des Tabs)</span>
+          <span>KI-Verbindung auf diesem Gerät merken (sonst nur bis zum Schließen des Fensters)</span>
         </label>
         <div className="row-gap" style={{ flexWrap: 'wrap' }}>
           <button type="button" className="btn outline" onClick={test} disabled={!!busy}>
@@ -385,14 +405,14 @@ export default function Settings() {
             type="button"
             className="btn outline"
             disabled={!!busy}
-            title="Sucht lokal auf Port 11434 nach Ollama und richtet es direkt ein"
+            title="Sucht nach einer laufenden lokalen Ollama-Installation auf diesem PC und richtet sie ein"
             onClick={() => {
               setBusy('ollama');
               setStatus(null);
               void detectOllama()
                 .then((res) => {
                   if (!res.ok) {
-                    setStatus({ ok: false, text: 'Kein laufendes Ollama auf localhost:11434 gefunden.' });
+                    setStatus({ ok: false, text: 'Keine laufende lokale Ollama-Instanz auf diesem PC gefunden.' });
                     return;
                   }
                   setSettings({ provider: 'custom', baseUrl: res.url, ...(res.models[0] ? { model: res.models[0] } : {}) });
@@ -400,14 +420,14 @@ export default function Settings() {
                   setStatus({
                     ok: true,
                     text: res.models.length
-                      ? `Ollama erkannt! ${res.models.length} Modelle geladen (aktiv: ${res.models[0]}).`
-                      : 'Ollama erkannt! Lade ein Modell mit „ollama pull llama3.1“.',
+                      ? `Lokale KI erkannt! ${res.models.length} Modelle geladen (aktiv: ${res.models[0]}).`
+                      : 'Lokale KI erkannt! Lade noch ein Sprachmodell in Ollama herunter.',
                   });
                 })
                 .finally(() => setBusy(''));
             }}
           >
-            {busy === 'ollama' ? 'Suche Ollama …' : 'Lokale KI (Ollama) erkennen'}
+            {busy === 'ollama' ? 'Suche lokale KI …' : 'Lokale KI (Ollama) erkennen'}
           </button>
           {apiKey && (
             <button
@@ -416,10 +436,10 @@ export default function Settings() {
               onClick={() => {
                 setApiKey('');
                 setKey('');
-                setStatus({ ok: true, text: 'Key gelöscht.' });
+                setStatus({ ok: true, text: 'KI-Schlüssel gelöscht.' });
               }}
             >
-              Key löschen
+              Schlüssel löschen
             </button>
           )}
         </div>
@@ -465,6 +485,7 @@ export default function Settings() {
       <LearningPanel />
       <GoalSettings />
       <StreakProtectionPanel />
+      <VacationPanel />
       <RemindersPanel />
       {isDesktop && !isAndroid && (
         <section className="panel" id="java-runtime">
@@ -543,6 +564,36 @@ export default function Settings() {
         </div>
 
         <div style={{ marginTop: 14 }}>
+          <span className="field-label">{l('Schriftgröße', 'Font size', 'Taille du texte')}</span>
+          <div className="seg compact" role="radiogroup" aria-label={l('Schriftgröße', 'Font size', 'Taille du texte')}>
+            {(
+              [
+                ['normal', l('Normal', 'Normal', 'Normale')],
+                ['large', l('Groß (leichter lesbar)', 'Large (easier to read)', 'Grande (plus lisible)')],
+              ] as const
+            ).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={(settings.fontScale ?? 'normal') === v}
+                className={`seg-btn ${(settings.fontScale ?? 'normal') === v ? 'on' : ''}`}
+                onClick={() => setSettings({ fontScale: v })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="muted small" style={{ marginTop: 6 }}>
+            {l(
+              'Vergrößert Texte und Bedienelemente in der gesamten App für entspannteres Lesen.',
+              'Increases text and control sizes across the entire app for more comfortable reading.',
+              'Agrandit le texte dans toute l’application pour une lecture plus confortable.',
+            )}
+          </p>
+        </div>
+
+        <div style={{ marginTop: 14 }}>
           <span className="field-label">
             {l('Audio-Player-Design (Startseite & Popup)', 'Audio player design (Home & Popup)', 'Style du lecteur audio (Accueil & Popup)')}
           </span>
@@ -618,7 +669,7 @@ export default function Settings() {
         <h2>{l('Dein Lern- & KI-Profil', 'Your Learning & AI Profile', 'Profil d’apprentissage & IA')}</h2>
         <p className="muted">
           {l(
-            'Bestimmt Ansprache, Gamification-Stimmung sowie Stil und Beispielwelt von KI-Tutor, Lektionen und Erklärungen.',
+            'Bestimmt Ansprache, Lern-Atmosphäre sowie Stil und Beispielwelt von KI-Tutor, Lektionen und Erklärungen.',
             'Shapes how Merkora greets you, how playful the UI feels, and how the AI tutor & lessons explain concepts.',
             'Personnalise l’accueil, l’ambiance visuelle et le style pédagogique de l’IA.',
           )}
@@ -906,11 +957,26 @@ export default function Settings() {
           <button type="button" className="btn outline" onClick={() => fileRef.current?.click()}>
             <IconUpload size={16} /> {l('Sicherung laden', 'Load backup', 'Importer sauvegarde')}
           </button>
-          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => importFile(e.target.files?.[0])} />
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              void importFile(f);
+            }}
+          />
           <button type="button" className="btn danger" onClick={() => setConfirmReset(true)}>
             {l('Alles zurücksetzen', 'Reset everything', 'Tout réinitialiser')}
           </button>
         </div>
+        {importStatus && (
+          <p className={importStatus.ok ? 'form-ok' : 'form-error'} role={importStatus.ok ? 'status' : 'alert'}>
+            {importStatus.text}
+          </p>
+        )}
       </section>
       <section className="panel">
         <StorageHealthPanel />
@@ -934,9 +1000,9 @@ export default function Settings() {
       )}
       <section className="panel">
         <h2>{l('Einführung', 'Onboarding Tour', 'Visite guidée')}</h2>
-        <p className="muted">{l('Pip zeigt dir in vier kurzen Schritten, wie Merkora funktioniert.', 'Pip walks you through Merkora in four quick steps.', 'Pip vous présente Merkora en quatre étapes.')}</p>
+        <p className="muted">{l('Pip zeigt dir in kurzen Schritten, wie Merkora funktioniert.', 'Pip walks you through Merkora in a few quick steps.', 'Pip vous présente Merkora en quelques étapes.')}</p>
         <button type="button" className="btn outline" onClick={() => setSettings({ tourDone: false })}>
-          {l('Einführung nochmal ansehen', 'Replay tour', 'Revoir la visite')}
+          {l('Einführung ansehen', 'Open tour', 'Voir la visite')}
         </button>
       </section>
       <section className="panel" id="shortcuts">
@@ -980,7 +1046,7 @@ export default function Settings() {
         </div>
         {inTauri && !isAndroid && (
           <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-            <b>Desktop Global Quick-Capture (funktioniert auch aus anderen Apps)</b>
+            <b>Globales Schnell-Erfassen (funktioniert auch aus anderen Apps)</b>
             <p className="muted small" style={{ margin: '4px 0 8px' }}>
               Öffnet Merkora sofort mit dem Schnell-Erfassen-Fenster – selbst wenn das Fenster minimiert ist.
             </p>
@@ -1018,10 +1084,19 @@ export default function Settings() {
       </div>
       </div>
       {manage && <ManagePrivacy onClose={() => setManage(false)} />}
+      {pendingImport && (
+        <ConfirmModal
+          title="Sicherung wirklich laden?"
+          text={`Die Datei „${pendingImport.fileName}“ enthält ${pendingImport.decks} Decks mit insgesamt ${pendingImport.cards} Karten. Dein aktueller Lernstand wird vollständig ersetzt (vorher wird automatisch ein Sicherheits-Snapshot angelegt).`}
+          confirm="Sicherung laden"
+          onClose={() => setPendingImport(null)}
+          onConfirm={() => void confirmImport()}
+        />
+      )}
       {confirmReset && (
         <ConfirmModal
           title="Alles zurücksetzen?"
-          text="Alle Decks, Karten, dein Fortschritt und dein API-Key werden von diesem Gerät gelöscht. Lade vorher eine Sicherung herunter, wenn du sie behalten willst."
+          text="Alle Decks, Karten, dein Fortschritt und deine KI-Verbindung werden von diesem Gerät gelöscht. Lade vorher eine Sicherung herunter, wenn du sie behalten willst."
           confirm="Alles löschen"
           onClose={() => setConfirmReset(false)}
           onConfirm={resetAll}
@@ -1136,7 +1211,7 @@ function ChatModelPanel() {
             </div>
           </div>
           <label className="field-label" htmlFor="c-key">
-            API-Key für den Chat {sameProvider && mainKey ? '(leer lassen = Key von oben verwenden)' : ''}
+            KI-Schlüssel für den Chat {sameProvider && mainKey ? '(leer lassen = Verbindung von oben verwenden)' : ''}
           </label>
           <div className="input-row">
             <div className="input-wrap grow">
@@ -1146,11 +1221,11 @@ function ChatModelPanel() {
                 type={show ? 'text' : 'password'}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder={`Key (${info.keyHint})`}
+                placeholder={`Zugangsschlüssel (${info.keyHint})`}
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
               />
-              <button type="button" className="eye" aria-label={show ? 'Key verbergen' : 'Key anzeigen'} onClick={() => setShow(!show)}>
+              <button type="button" className="eye" aria-label={show ? 'Schlüssel verbergen' : 'Schlüssel anzeigen'} onClick={() => setShow(!show)}>
                 {show ? <IconEyeOff size={18} /> : <IconEye size={18} />}
               </button>
             </div>
@@ -1159,7 +1234,7 @@ function ChatModelPanel() {
               className="btn outline"
               onClick={() => {
                 setChatKey(key);
-                setStatus({ ok: true, text: key.trim() ? 'Chat-Key gespeichert.' : 'Chat-Key entfernt.' });
+                setStatus({ ok: true, text: key.trim() ? 'Chat-Schlüssel gespeichert.' : 'Chat-Schlüssel entfernt.' });
               }}
             >
               Speichern
@@ -1181,7 +1256,7 @@ function ChatModelPanel() {
           )}
           {!key.trim() && !(sameProvider && mainKey) && p !== 'custom' && (
             <p className="muted small">
-              Ohne Key funktioniert der Chat nicht – bitte einen Key eintragen.
+              Ohne KI-Schlüssel funktioniert der Chat nicht – bitte einen Zugangsschlüssel eintragen.
             </p>
           )}
           <div className="row-gap">

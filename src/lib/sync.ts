@@ -7,7 +7,7 @@ import type { Skill } from './skills';
 import type { PracticeSet } from './practice';
 import { useSyncExternalStore } from 'react';
 import { mediaGet, mediaKeys, mediaPutMany } from './db';
-import { applySynced, getState, subscribe, type Card, type Data, type Deck } from './store';
+import { applySynced, getState, normalize, stripExportSecrets, subscribe, type Card, type Data, type Deck } from './store';
 import { mergeQuickLinks } from './quickLinks';
 import { mergeTodos } from './todos';
 import { dropboxCodeBody, dropboxCodeUrl } from './dropboxAuth';
@@ -233,7 +233,7 @@ const dropbox: Remote = {
     });
     if (res.status === 409) return null;
     await check(res, 'Laden aus Dropbox');
-    return (await res.json()) as SyncDoc;
+    return parseSyncDoc(await res.json());
   },
   async writeMain(doc) {
     const res = await fetch('https://content.dropboxapi.com/2/files/upload', {
@@ -373,7 +373,7 @@ const gdrive: Remote = {
     if (!gMainId) return null;
     const res = await fetch(`${G}/${gMainId}?alt=media`, { headers: { authorization: `Bearer ${googleToken()}` } });
     await check(res, 'Laden aus Google Drive');
-    return (await res.json()) as SyncDoc;
+    return parseSyncDoc(await res.json());
   },
   async writeMain(doc) {
     await gUpload(MAIN, new Blob([JSON.stringify(doc)], { type: 'application/json' }), gMainId ?? (await gFind(MAIN)));
@@ -407,6 +407,19 @@ const gdrive: Remote = {
 
 // ---------- merging ----------
 type SyncDoc = { app: 'merkora'; format: 1; savedAt: number; device: string; data: Data };
+function parseSyncDoc(raw: unknown): SyncDoc | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<SyncDoc>;
+  const normalized = normalize(obj.data);
+  if (!normalized) return null;
+  return {
+    app: 'merkora',
+    format: 1,
+    savedAt: typeof obj.savedAt === 'number' && Number.isFinite(obj.savedAt) ? obj.savedAt : Date.now(),
+    device: typeof obj.device === 'string' ? obj.device : '',
+    data: normalized,
+  };
+}
 type Remote = {
   readMain(): Promise<SyncDoc | null>;
   writeMain(doc: SyncDoc): Promise<void>;
@@ -514,12 +527,17 @@ export function mergeData(local: Data, remote: Data): Data {
       : (localG ?? remoteG);
   const localT = local.trading;
   const remoteT = remote.trading;
-  const trading =
+  let trading =
     localT && remoteT
       ? (remoteT.updatedAt ?? 0) > (localT.updatedAt ?? 0)
         ? remoteT
         : localT
       : (localT ?? remoteT);
+  if (trading) {
+    // Never accept a remote finnhubKey and always preserve the device-local finnhubKey.
+    const { finnhubKey: _remoteKey, ...rest } = trading;
+    trading = localT?.finnhubKey ? { ...rest, finnhubKey: localT.finnhubKey } : rest;
+  }
   return {
     ...local,
     workspaces: unionById(local.workspaces, remote.workspaces ?? [], isDel),
@@ -551,7 +569,7 @@ export function mergeData(local: Data, remote: Data): Data {
     deleted,
   };
 }
-const shareable = (d: Data) => JSON.stringify({ ...d, settings: undefined, jobs: undefined });
+const shareable = (d: Data) => JSON.stringify({ ...stripExportSecrets(d), settings: undefined, jobs: undefined });
 
 function referencedMedia(d: Data) {
   const ids = new Set<string>();
@@ -590,7 +608,7 @@ const folderRemote: Remote = {
     if (!conf.folderPath) throw new Error('Kein Cloud-Ordner gewählt.');
     const raw = await syncFolderRead(conf.folderPath);
     if (!raw) return null;
-    return JSON.parse(raw) as SyncDoc;
+    return parseSyncDoc(JSON.parse(raw));
   },
   async writeMain(doc) {
     if (!conf.folderPath) throw new Error('Kein Cloud-Ordner gewählt.');
@@ -620,7 +638,7 @@ export function buildSyncDoc(d?: Data): SyncDoc {
     format: 1,
     savedAt: Date.now(),
     device: conf.device,
-    data: { ...(d ?? getState().data), jobs: [] },
+    data: { ...stripExportSecrets(d ?? getState().data), jobs: [] },
   };
 }
 
@@ -660,12 +678,14 @@ export async function syncWithLanPeer(rawUrl: string, pin: string): Promise<{ up
   const getRes = await fetch(`${base}/sync/state`, { headers });
   if (getRes.status === 401) throw new Error('Falscher Sync-PIN.');
   if (!getRes.ok) throw new Error(`Verbindung fehlgeschlagen (HTTP ${getRes.status}).`);
-  const remoteDoc = (await getRes.json()) as SyncDoc;
+  const remoteDoc = parseSyncDoc(await getRes.json());
 
   const local = getState().data;
-  const merged = remoteDoc?.data ? mergeData(local, remoteDoc.data) : local;
+  let merged = remoteDoc?.data ? mergeData(local, remoteDoc.data) : local;
   if (shareable(merged) !== shareable(local)) {
     await createSnapshot('Vor WLAN-Sync', local);
+    const freshLocal = getState().data;
+    merged = remoteDoc?.data ? mergeData(freshLocal, remoteDoc.data) : freshLocal;
     applySynced(merged);
   }
 
@@ -741,9 +761,12 @@ async function doSync() {
   try {
     const doc = await r.readMain();
     const local = getState().data;
-    const merged = doc?.data ? mergeData(local, doc.data) : local;
+    let merged = doc?.data ? mergeData(local, doc.data) : local;
     if (shareable(merged) !== shareable(local)) {
       await createSnapshot('Vor Sync', local);
+      // Re-merge against fresh store state so user edits made during createSnapshot are preserved.
+      const freshLocal = getState().data;
+      merged = doc?.data ? mergeData(freshLocal, doc.data) : freshLocal;
       applySynced(merged);
     }
 
@@ -779,8 +802,7 @@ async function doSync() {
     }
 
     if (!doc || shareable(doc.data) !== shareable(merged)) {
-      const data = { ...getState().data, jobs: [] };
-      await r.writeMain({ app: 'merkora', format: 1, savedAt: Date.now(), device: conf.device, data });
+      await r.writeMain(buildSyncDoc(getState().data));
     }
     setConf({ lastSync: Date.now() });
     setStatus({
@@ -828,12 +850,14 @@ export function startAutoSync() {
       try {
         const raw = await lanSyncTakeIncoming();
         if (!raw) return;
-        const doc = JSON.parse(raw) as SyncDoc;
+        const doc = parseSyncDoc(JSON.parse(raw));
         if (!doc?.data) return;
         const local = getState().data;
-        const merged = mergeData(local, doc.data);
+        let merged = mergeData(local, doc.data);
         if (shareable(merged) !== shareable(local)) {
           await createSnapshot('Vor WLAN-Sync', local);
+          const freshLocal = getState().data;
+          merged = mergeData(freshLocal, doc.data);
           applySynced(merged);
         }
         await lanSyncUpdateSnapshot(JSON.stringify(buildSyncDoc(merged)));

@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { CODE_LANG_LABEL, detectCodeLang, highlightCode as highlightSyntax } from '../lib/javaHighlight';
 import { sanitize } from '../lib/content';
@@ -78,6 +79,17 @@ export function highlightCode(root: ParentNode) {
   }
 }
 
+const DIAGRAM_PURIFY_CFG = {
+  USE_PROFILES: { svg: true, svgFilters: true },
+  FORBID_TAGS: ['script', 'foreignObject', 'iframe', 'a', 'use', 'image', 'style'],
+  ADD_ATTR: ['data-part', 'data-slot', 'data-over', 'tabindex', 'role', 'aria-label'],
+};
+
+/** Strictly sanitizes rendered diagram SVG via DOMPurify while preserving Merkora's interactive data attributes. */
+export function sanitizeDiagramSvg(svg: string): string {
+  return DOMPurify.sanitize(svg, DIAGRAM_PURIFY_CFG);
+}
+
 /** Draws AI diagrams (stored as description) in the current colour scheme (also inside a card's shadow root). */
 export function hydrateDiagrams(root: ParentNode, dark: boolean) {
   for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-diagram]'))) {
@@ -90,8 +102,7 @@ export function hydrateDiagrams(root: ParentNode, dark: boolean) {
       } catch {
         view = undefined;
       }
-      // our own SVG with escaped labels – safe to insert
-      if (d) el.innerHTML = renderDiagram(d, PALETTES[dark ? 'dark' : 'light'], view);
+      if (d) el.innerHTML = sanitizeDiagramSvg(renderDiagram(d, PALETTES[dark ? 'dark' : 'light'], view));
     } catch {
       /* broken description: leave the card without a graphic */
     }

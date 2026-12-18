@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { IconCheck } from './Icons';
 
@@ -69,6 +69,7 @@ function commitSelectValue(sel: HTMLSelectElement, nextValue: string) {
  * (including Settings, Modals, Tools, ChessLab, Clavea, Sketchcraft & Keyflow) with Merkora's sleek .mk-select-menu.
  */
 export function GlobalSelectEnhancer() {
+  const listboxId = useId();
   const [activeSel, setActiveSel] = useState<HTMLSelectElement | null>(null);
   const [items, setItems] = useState<ParsedItem[]>([]);
   const [currentVal, setCurrentVal] = useState('');
@@ -77,15 +78,22 @@ export function GlobalSelectEnhancer() {
   const activeSelRef = useRef<HTMLSelectElement | null>(null);
   const itemsRef = useRef<ParsedItem[]>(items);
   const highlightIdxRef = useRef<number>(highlightIdx);
-  const handledDownRef = useRef<{ sel: HTMLSelectElement; ts: number } | null>(null);
+  const handledDownSelRef = useRef<HTMLSelectElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   itemsRef.current = items;
   highlightIdxRef.current = highlightIdx;
 
+  const clearAria = (sel: HTMLSelectElement) => {
+    sel.removeAttribute('data-mk-open');
+    sel.setAttribute('aria-expanded', 'false');
+    sel.removeAttribute('aria-controls');
+    sel.removeAttribute('aria-activedescendant');
+  };
+
   const closeMenu = useCallback((refocus = false) => {
     const prev = activeSelRef.current;
-    if (prev) prev.removeAttribute('data-mk-open');
+    if (prev) clearAria(prev);
     activeSelRef.current = null;
     setActiveSel(null);
     if (refocus && prev?.isConnected) prev.focus();
@@ -93,19 +101,24 @@ export function GlobalSelectEnhancer() {
 
   const openMenu = useCallback((sel: HTMLSelectElement) => {
     if (activeSelRef.current && activeSelRef.current !== sel) {
-      activeSelRef.current.removeAttribute('data-mk-open');
+      clearAria(activeSelRef.current);
     }
     const parsed = readSelectItems(sel);
     if (!parsed.length) return;
+    const selOptIdx = parsed.findIndex((it) => it.kind === 'option' && it.value === sel.value && !it.disabled);
+    const firstEnabled = parsed.findIndex((it) => it.kind === 'option' && !it.disabled);
+    const initialIdx = selOptIdx >= 0 ? selOptIdx : firstEnabled;
     sel.setAttribute('data-mk-open', '1');
+    sel.setAttribute('aria-expanded', 'true');
+    sel.setAttribute('aria-controls', listboxId);
+    if (initialIdx >= 0) sel.setAttribute('aria-activedescendant', `${listboxId}-opt-${initialIdx}`);
+    else sel.removeAttribute('aria-activedescendant');
     activeSelRef.current = sel;
     setItems(parsed);
     setCurrentVal(sel.value);
-    const selOptIdx = parsed.findIndex((it) => it.kind === 'option' && it.value === sel.value && !it.disabled);
-    const firstEnabled = parsed.findIndex((it) => it.kind === 'option' && !it.disabled);
-    setHighlightIdx(selOptIdx >= 0 ? selOptIdx : firstEnabled);
+    setHighlightIdx(initialIdx);
     setActiveSel(sel);
-  }, []);
+  }, [listboxId]);
 
   const updatePos = useCallback(() => {
     const sel = activeSelRef.current;
@@ -138,29 +151,68 @@ export function GlobalSelectEnhancer() {
     return () => cancelAnimationFrame(raf);
   }, [activeSel, updatePos]);
 
-  // Capture mouse/click/keyboard triggers on any native <select> (or its <label>) in the app
+  // Keep highlighted option scrolled into view and synced with aria-activedescendant
   useEffect(() => {
-    const onMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      const sel = findTargetSelect(e.target);
-      if (!sel) return;
-      e.preventDefault();
-      handledDownRef.current = { sel, ts: Date.now() };
+    if (!activeSel) return;
+    if (highlightIdx >= 0 && items[highlightIdx]?.kind === 'option') {
+      activeSel.setAttribute('aria-activedescendant', `${listboxId}-opt-${highlightIdx}`);
+      menuRef.current?.querySelector<HTMLElement>('.mk-select-opt.hl')?.scrollIntoView({ block: 'nearest' });
+    } else {
+      activeSel.removeAttribute('aria-activedescendant');
+    }
+  }, [activeSel, highlightIdx, items, listboxId]);
+
+  // Capture pointer/mouse/click/keyboard triggers on any native <select> (or its <label>) in the app
+  useEffect(() => {
+    const toggleFromDown = (sel: HTMLSelectElement) => {
+      handledDownSelRef.current = sel;
       sel.focus();
       if (activeSelRef.current === sel) closeMenu(false);
       else openMenu(sel);
     };
 
-    const onClick = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       const sel = findTargetSelect(e.target);
       if (!sel) return;
       e.preventDefault();
-      const recent = handledDownRef.current;
-      if (recent && recent.sel === sel && Date.now() - recent.ts < 450) {
-        // Already toggled in mousedown; keep record briefly so synthetic label->select click is also swallowed.
+      toggleFromDown(sel);
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      const sel = findTargetSelect(e.target);
+      if (!sel) return;
+      // Always preventDefault on mousedown so native OS <select> popup never opens
+      e.preventDefault();
+      if (handledDownSelRef.current !== sel) {
+        toggleFromDown(sel);
+      }
+    };
+
+    const onPointerCancel = () => {
+      handledDownSelRef.current = null;
+    };
+
+    const onClick = (e: MouseEvent) => {
+      const sel = findTargetSelect(e.target);
+      if (!sel) {
+        handledDownSelRef.current = null;
         return;
       }
-      handledDownRef.current = { sel, ts: Date.now() };
+      e.preventDefault();
+      if (handledDownSelRef.current === sel) {
+        // Already toggled in pointerdown/mousedown; swallow both label click and its synchronous synthetic <select> click.
+        if (e.target === sel) {
+          handledDownSelRef.current = null;
+        } else {
+          queueMicrotask(() => {
+            if (handledDownSelRef.current === sel) handledDownSelRef.current = null;
+          });
+        }
+        return;
+      }
+      handledDownSelRef.current = null;
       sel.focus();
       if (activeSelRef.current === sel) closeMenu(false);
       else openMenu(sel);
@@ -196,6 +248,18 @@ export function GlobalSelectEnhancer() {
           setHighlightIdx(enabledIndices[nextPos]);
           return;
         }
+        if (e.key === 'Home') {
+          e.preventDefault();
+          e.stopPropagation();
+          setHighlightIdx(enabledIndices[0]);
+          return;
+        }
+        if (e.key === 'End') {
+          e.preventDefault();
+          e.stopPropagation();
+          setHighlightIdx(enabledIndices[enabledIndices.length - 1]);
+          return;
+        }
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           e.stopPropagation();
@@ -214,10 +278,14 @@ export function GlobalSelectEnhancer() {
       }
     };
 
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('pointercancel', onPointerCancel, true);
     document.addEventListener('mousedown', onMouseDown, true);
     document.addEventListener('click', onClick, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('pointercancel', onPointerCancel, true);
       document.removeEventListener('mousedown', onMouseDown, true);
       document.removeEventListener('click', onClick, true);
       window.removeEventListener('keydown', onKeyDown, true);
@@ -253,6 +321,7 @@ export function GlobalSelectEnhancer() {
 
   return createPortal(
     <div
+      id={listboxId}
       ref={menuRef}
       className="mk-select-menu"
       role="listbox"
@@ -272,6 +341,7 @@ export function GlobalSelectEnhancer() {
         const hl = idx === highlightIdx;
         return (
           <button
+            id={`${listboxId}-opt-${idx}`}
             key={it.key}
             type="button"
             role="option"

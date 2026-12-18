@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { countdownText, upcomingExams } from '../../lib/exams';
+import { usesUniTerms } from '../../lib/focusProfiles';
 import { fmtGrade } from '../../lib/grades';
 import { summarizeSemester, type CourseModuleSummary } from '../../lib/planner';
 import { updateCourseMeta, useData, type Course } from '../../lib/store';
@@ -19,6 +20,7 @@ const STATUS_LABEL: Record<'active' | 'passed' | 'planned', string> = {
 
 export function SemesterTab() {
   const data = useData();
+  const uniTerms = usesUniTerms(data.settings.focusProfile);
   const { docs: hwDocs } = useHomeworkDocs();
   const [semesterFilter, setSemesterFilter] = useState('__all__');
   const [editing, setEditing] = useState<Course | null>(null);
@@ -35,6 +37,7 @@ export function SemesterTab() {
   const wsMap = useMemo(() => new Map(data.workspaces.map((w) => [w.id, w])), [data.workspaces]);
   const upcoming = useMemo(() => upcomingExams(data), [data]);
   const openHwCount = useMemo(() => hwDocs.filter((h) => h.status !== 'done').length, [hwDocs]);
+  const activeCoursesCount = useMemo(() => data.courses.filter((c) => !c.archived).length, [data.courses]);
 
   const openEdit = (row: CourseModuleSummary) => {
     setEditing(row.course);
@@ -49,12 +52,12 @@ export function SemesterTab() {
     const ectsNum = Number(mEcts.trim().replace(',', '.'));
     const targetNum = Number(mTarget.trim().replace(',', '.'));
     updateCourseMeta(editing.id, {
-      ects: Number.isFinite(ectsNum) && ectsNum > 0 ? ectsNum : undefined,
+      ...(uniTerms ? { ects: Number.isFinite(ectsNum) && ectsNum > 0 ? ectsNum : undefined } : {}),
       semester: mSemester.trim() || undefined,
       moduleStatus: mStatus,
       targetGrade: mTarget.trim() && Number.isFinite(targetNum) ? targetNum : undefined,
     });
-    notify(`Modul-Daten für „${editing.name}“ gespeichert`);
+    notify(`${uniTerms ? 'Modul-Daten' : 'Fach-Daten'} für „${editing.name}“ gespeichert`);
     setEditing(null);
   };
 
@@ -64,13 +67,13 @@ export function SemesterTab() {
   return (
     <div className="pl-semester">
       <div className="pl-sem-head">
-        <div className="chips" role="tablist" aria-label="Semester filtern">
+        <div className="chips" role="tablist" aria-label={uniTerms ? 'Semester filtern' : 'Zeitraum filtern'}>
           <button
             type="button"
             className={`chip sm${semesterFilter === '__all__' ? ' on' : ''}`}
             onClick={() => setSemesterFilter('__all__')}
           >
-            Alle Module ({data.courses.filter((c) => !c.archived).length})
+            {uniTerms ? 'Alle Module' : 'Alle Fächer'} ({activeCoursesCount})
           </button>
           {summary.semesters.map((sem) => (
             <button
@@ -89,33 +92,45 @@ export function SemesterTab() {
       </div>
 
       <div className="pl-kpi-grid">
-        <article className="pl-kpi">
-          <span className="small muted">ECTS / Credits</span>
-          <b>
-            {summary.ectsPassed} / {summary.ectsTotal} ECTS
-          </b>
-          {summary.ectsTotal > 0 && (
-            <div className="bar mini" aria-hidden="true">
-              <i style={{ width: `${ectsPct}%` }} />
-            </div>
-          )}
-          <small className="muted">
-            {summary.ectsActive > 0 ? `${summary.ectsActive} laufend` : 'ECTS per „Modul bearbeiten“ pflegen'}
-          </small>
-        </article>
+        {uniTerms ? (
+          <article className="pl-kpi">
+            <span className="small muted">ECTS / Credits</span>
+            <b>
+              {summary.ectsPassed} / {summary.ectsTotal} ECTS
+            </b>
+            {summary.ectsTotal > 0 && (
+              <div className="bar mini" aria-hidden="true">
+                <i style={{ width: `${ectsPct}%` }} />
+              </div>
+            )}
+            <small className="muted">
+              {summary.ectsActive > 0 ? `${summary.ectsActive} laufend` : 'ECTS per „Modul bearbeiten“ pflegen'}
+            </small>
+          </article>
+        ) : (
+          <article className="pl-kpi">
+            <span className="small muted">Aktive Fächer</span>
+            <b>{summary.courses.length}</b>
+            <small className="muted">
+              {summary.courses.filter((c) => c.status === 'active').length} laufend · {summary.courses.filter((c) => c.status === 'passed').length} abgeschlossen
+            </small>
+          </article>
+        )}
 
         <article className="pl-kpi">
           <span className="small muted">Gewichteter Schnitt</span>
           <b>{summary.average !== null ? fmtGrade(summary.average) : '—'}</b>
           <small className="muted">
-            {summary.gradedCount > 0 ? `Aus ${summary.gradedCount} benoteten Modulen` : 'Noch keine Noten erfasst'}
+            {summary.gradedCount > 0
+              ? `Aus ${summary.gradedCount} benoteten ${uniTerms ? 'Modulen' : 'Fächern'}`
+              : 'Noch keine Noten erfasst'}
           </small>
         </article>
 
         <article className="pl-kpi">
           <span className="small muted">Nächste Prüfung</span>
           <b>{upcoming[0] ? countdownText(upcoming[0]) : 'Keine'}</b>
-          <small className="muted">{upcoming[0] ? upcoming[0].title : 'Trage Klausuren unten ein'}</small>
+          <small className="muted">{upcoming[0] ? upcoming[0].title : 'Trage Termine im Kalender ein'}</small>
         </article>
 
         <article className="pl-kpi">
@@ -128,15 +143,19 @@ export function SemesterTab() {
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Module &amp; Kurse</h2>
+            <h2>{uniTerms ? 'Module & Kurse' : 'Fächer & Übersicht'}</h2>
             <p className="muted small">
-              Ordne Kursen Semester, ECTS, Zielnoten und Status zu – dein Schnitt und deine Planung nutzen diese Werte direkt.
+              {uniTerms
+                ? 'Ordne Kursen Semester, ECTS, Zielnoten und Status zu – dein Schnitt und deine Planung nutzen diese Werte direkt.'
+                : 'Ordne deinen Fächern Zeitraum, Zielnoten und Status zu – dein Schnitt und deine Planung nutzen diese Werte direkt.'}
             </p>
           </div>
         </div>
 
         {summary.courses.length === 0 ? (
-          <p className="muted small">Keine passenden Kurse in diesem Semester.</p>
+          <p className="muted small">
+            {uniTerms ? 'Keine passenden Kurse in diesem Semester.' : 'Keine passenden Fächer in diesem Zeitraum.'}
+          </p>
         ) : (
           <div className="pl-mod-grid">
             {summary.courses.map((row) => {
@@ -160,7 +179,7 @@ export function SemesterTab() {
                       )}
                       <div className="pl-mod-pills">
                         <span className={`pl-status-pill ${row.status}`}>{STATUS_LABEL[row.status]}</span>
-                        {row.ects > 0 && <span className="pill">{row.ects} ECTS</span>}
+                        {uniTerms && row.ects > 0 && <span className="pill">{row.ects} ECTS</span>}
                         {row.semester && <span className="pill">{row.semester}</span>}
                       </div>
                     </div>
@@ -168,7 +187,7 @@ export function SemesterTab() {
                       type="button"
                       className="icon-btn sm"
                       aria-label={`${row.course.name} bearbeiten`}
-                      title="Semester, ECTS & Zielnote bearbeiten"
+                      title={uniTerms ? 'Semester, ECTS & Zielnote bearbeiten' : 'Zeitraum, Status & Zielnote bearbeiten'}
                       onClick={() => openEdit(row)}
                     >
                       <IconEdit size={14} />
@@ -195,7 +214,7 @@ export function SemesterTab() {
 
       {editing && (
         <Modal
-          title={`Modul: ${editing.name}`}
+          title={`${uniTerms ? 'Modul' : 'Fach'}: ${editing.name}`}
           onClose={() => setEditing(null)}
           footer={
             <>
@@ -210,24 +229,26 @@ export function SemesterTab() {
         >
           <div className="stack" style={{ gap: 10 }}>
             <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-              <label className="stack grow" style={{ gap: 4, minWidth: 140 }}>
-                <span className="small muted">ECTS / Credits</span>
-                <input
-                  className="input"
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  placeholder="z. B. 6"
-                  value={mEcts}
-                  onChange={(e) => setMEcts(e.target.value)}
-                />
-              </label>
+              {uniTerms && (
+                <label className="stack grow" style={{ gap: 4, minWidth: 140 }}>
+                  <span className="small muted">ECTS / Credits</span>
+                  <input
+                    className="input"
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    placeholder="z. B. 6"
+                    value={mEcts}
+                    onChange={(e) => setMEcts(e.target.value)}
+                  />
+                </label>
+              )}
               <label className="stack grow" style={{ gap: 4, minWidth: 160 }}>
-                <span className="small muted">Semester / Zeitraum</span>
+                <span className="small muted">{uniTerms ? 'Semester / Zeitraum' : 'Schuljahr / Zeitraum'}</span>
                 <input
                   className="input"
                   list="merkora-semesters"
-                  placeholder="z. B. HS 2026"
+                  placeholder={uniTerms ? 'z. B. HS 2026' : 'z. B. 2025/26 · 2. Halbjahr'}
                   value={mSemester}
                   onChange={(e) => setMSemester(e.target.value)}
                 />
@@ -241,7 +262,7 @@ export function SemesterTab() {
 
             <div className="row-gap" style={{ flexWrap: 'wrap' }}>
               <label className="stack grow" style={{ gap: 4, minWidth: 140 }}>
-                <span className="small muted">Modul-Status</span>
+                <span className="small muted">Status</span>
                 <select
                   className="input"
                   value={mStatus}

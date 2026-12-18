@@ -7,6 +7,7 @@ import {
   type BalancedEquation,
   type ChemistryLabTab,
 } from '../../lib/chemistryLab';
+import { SaveCardButton } from '../SaveCardButton';
 
 const PRESET_EQUATIONS = [
   'Fe + O2 -> Fe2O3',
@@ -153,10 +154,15 @@ export function ChemistryLabTool({
                 ))}
               </div>
               <small className="muted">Ausgeglichene Elemente: {eqResult.data.elements.join(', ')}</small>
-              <div style={{ marginTop: 8 }}>
+              <div className="row-gap" style={{ marginTop: 8, flexWrap: 'wrap' }}>
                 <button type="button" className="btn outline sm" onClick={() => setTab('stoich')}>
                   In Stöchiometrie übernehmen →
                 </button>
+                <SaveCardButton
+                  compact
+                  front={`Reaktionsgleichung ausgleichen: ${eqInput.trim()}`}
+                  back={`${eqResult.data.formatted}\nElemente: ${eqResult.data.elements.join(', ')}`}
+                />
               </div>
             </div>
           ) : (
@@ -178,8 +184,15 @@ export function ChemistryLabTool({
           {molarResult.ok ? (
             <div style={{ marginTop: 12 }}>
               <div className="chem-mass-hero">
-                <small className="muted">Molare Masse M</small>
-                <b>{molarResult.data.mass.toFixed(3)} g/mol</b>
+                <div>
+                  <small className="muted">Molare Masse M</small>
+                  <b>{molarResult.data.mass.toFixed(3)} g/mol</b>
+                </div>
+                <SaveCardButton
+                  compact
+                  front={`Molare Masse M von ${molarInput.trim()}?`}
+                  back={`M(${molarInput.trim()}) = ${molarResult.data.mass.toFixed(3)} g/mol\n(${molarResult.data.breakdown.map((b) => `${b.count}× ${b.sym} = ${b.pct.toFixed(1)} %`).join(', ')})`}
+                />
               </div>
               <table className="chem-table">
                 <thead>
@@ -261,8 +274,13 @@ export function ChemistryLabTool({
                 <input className="input sm" value={concVolL} onChange={(e) => setConcVolL(e.target.value)} />
               </div>
             </div>
-            <div className="form-ok" style={{ marginTop: 10 }}>
+            <div className="form-ok row-gap between" style={{ marginTop: 10, flexWrap: 'wrap' }}>
               <b>c = {concValue.toFixed(4)} mol/L</b>
+              <SaveCardButton
+                compact
+                front={`Konzentration c für n = ${concMol} mol, V = ${concVolL} L?`}
+                back={`c = n / V = ${concValue.toFixed(4)} mol/L`}
+              />
             </div>
           </div>
         </div>
@@ -302,6 +320,13 @@ export function ChemistryLabTool({
               <div className="phy-metric"><small>Äquivalenzpunkt V_eq</small><b>{titr.eqVolumeMl.toFixed(1)} mL</b></div>
               <div className="phy-metric"><small>pH am ÄP</small><b>{titr.eqPh.toFixed(2)}</b></div>
               <div className="phy-metric"><small>Indikator</small><b>{titr.indicator}</b></div>
+            </div>
+            <div className="row-gap" style={{ marginTop: 8 }}>
+              <SaveCardButton
+                compact
+                front={`Titration (${strongAcid ? 'Starke Säure' : `Schwache Säure, pKs ${pKa.toFixed(2)}`}, c_S = ${cAcid.toFixed(2)} mol/L, V_S = ${vAcid} mL, c_B = ${cBase.toFixed(2)} mol/L)`}
+                back={`Äquivalenzpunkt V_eq = ${titr.eqVolumeMl.toFixed(1)} mL · pH am ÄP = ${titr.eqPh.toFixed(2)} · Indikator: ${titr.indicator}`}
+              />
             </div>
           </div>
           <div className="phy-controls">

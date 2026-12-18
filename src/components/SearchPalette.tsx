@@ -172,6 +172,16 @@ export function SearchPalette({
     }
     list.push(
       {
+        id: 'act-custom-session',
+        group: gQuick,
+        title: l('Eigene Lernrunde bauen', 'Build custom study session', 'Créer une session sur mesure'),
+        sub: l('Karten nach Fach, Tags oder Schwierigkeit filtern', 'Filter cards by course, tags or difficulty', 'Filtrer par cours, tags ou niveau'),
+        keywords: 'eigene lernrunde custom session filter deck tags problemkarten',
+        color: 'nav-c2',
+        icon: <IconCards size={16} />,
+        run: () => navigate('/library?customSession=1'),
+      },
+      {
         id: 'act-theme',
         group: gQuick,
         title: isDarkNow ? l('Auf helles Design wechseln', 'Switch to light mode', 'Passer en mode clair') : l('Auf dunkles Design wechseln', 'Switch to dark mode', 'Passer en mode sombre'),
@@ -465,16 +475,38 @@ export function SearchPalette({
     return list;
   }, [data, lang, pomo.running, navigate, onNewDeck, onQuickCapture, onToggleSidebar]);
 
+  /** Compact list shown when the search field is empty: only recentVisited + 5 top actions. */
+  const idleActions = useMemo(() => {
+    const visited = quickActions.filter((a) => a.id.startsWith('vis-'));
+    const topOrder = [
+      'act-due',
+      'act-custom-session',
+      'act-new-deck',
+      'act-capture',
+      'act-pomo-toggle',
+      'act-theme',
+      'act-new-skill',
+    ];
+    const byId = new Map(quickActions.map((a) => [a.id, a]));
+    const top: QuickAction[] = [];
+    for (const id of topOrder) {
+      const a = byId.get(id);
+      if (a) top.push(a);
+      if (top.length >= 5) break;
+    }
+    return [...visited, ...top];
+  }, [quickActions]);
+
   const matchedActions = useMemo(() => {
     const words = q.trim().toLocaleLowerCase('de').split(/\s+/).filter(Boolean);
     if (!words.length) return [];
     return quickActions
-      .filter((a) => !a.id.startsWith('rec-'))
+      .filter((a) => !a.id.startsWith('rec-') && !a.id.startsWith('vis-'))
       .filter((a) => {
         const hay = `${a.title} ${a.sub} ${a.keywords ?? ''}`.toLocaleLowerCase('de');
         return words.every((w) => hay.includes(w));
       })
-      .slice(0, 5);
+      .slice(0, 6);
   }, [quickActions, q]);
 
   const openHit = (h: SearchHit) => {
@@ -529,7 +561,7 @@ export function SearchPalette({
   };
 
   const hasQuery = q.trim().length > 0;
-  const listLen = hasQuery ? matchedActions.length + hits.length : quickActions.length;
+  const listLen = hasQuery ? matchedActions.length + hits.length : idleActions.length;
 
   const hitIcon = (kind: SearchHit['kind']) => {
     switch (kind) {
@@ -652,8 +684,8 @@ export function SearchPalette({
       );
     });
   } else {
-    quickActions.forEach((a, i) => {
-      if (i === 0 || quickActions[i - 1].group !== a.group)
+    idleActions.forEach((a, i) => {
+      if (i === 0 || idleActions[i - 1].group !== a.group)
         rows.push(
           <li key={'qg-' + a.group} className="search-group" role="presentation">
             {a.group}
@@ -713,8 +745,8 @@ export function SearchPalette({
                 } else if (hits[active - matchedActions.length]) {
                   openHit(hits[active - matchedActions.length]);
                 }
-              } else if (quickActions[active]) {
-                quickActions[active].run();
+              } else if (idleActions[active]) {
+                idleActions[active].run();
                 onClose();
               }
             }

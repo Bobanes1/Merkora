@@ -4,6 +4,7 @@ use once_cell::sync::Lazy;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -24,13 +25,26 @@ pub fn media_dir() -> PathBuf {
     data_dir().join("Medien")
 }
 
-fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
+static SAVE_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = file.with_extension("tmp");
-    fs::write(&tmp, data)?;
-    fs::rename(&tmp, file)
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let base = file.file_name().and_then(|s| s.to_str()).unwrap_or("merkora");
+    let tmp = file.with_file_name(format!("{base}.tmp.{pid}.{seq}"));
+    if let Err(e) = fs::write(&tmp, data) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = fs::rename(&tmp, file) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 pub fn load() -> Option<String> {
@@ -43,8 +57,9 @@ pub fn save(text: &str) -> Result<(), String> {
     if text.len() < 10 {
         return Ok(());
     }
+    let _save_guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     write_atomic(&data_file(), text.as_bytes()).map_err(|e| e.to_string())?;
-    let mut last = LAST_BACKUP.lock().unwrap();
+    let mut last = LAST_BACKUP.lock().unwrap_or_else(|e| e.into_inner());
     if last.map(|t| t.elapsed() > Duration::from_secs(600)).unwrap_or(true) {
         *last = Some(Instant::now());
         backup_daily(text);
@@ -183,7 +198,7 @@ fn types_file() -> PathBuf {
 static TYPES: Lazy<Mutex<Option<HashMap<String, String>>>> = Lazy::new(|| Mutex::new(None));
 
 fn with_types<T>(f: impl FnOnce(&mut HashMap<String, String>) -> T) -> T {
-    let mut g = TYPES.lock().unwrap();
+    let mut g = TYPES.lock().unwrap_or_else(|e| e.into_inner());
     if g.is_none() {
         let m = fs::read(types_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         *g = Some(m);
@@ -221,12 +236,13 @@ pub fn mime_from_name(name: &str) -> &'static str {
         "woff" => "font/woff",
         "woff2" => "font/woff2",
         "css" => "text/css",
+        "pdf" => "application/pdf",
         _ => "application/octet-stream",
     }
 }
 
 /// Guesses the type from the first bytes when the name does not tell.
-fn sniff(bytes: &[u8]) -> &'static str {
+pub(crate) fn sniff(bytes: &[u8]) -> &'static str {
     let starts = |p: &[u8]| bytes.len() >= p.len() && &bytes[..p.len()] == p;
     if starts(&[0x89, b'P', b'N', b'G']) {
         "image/png"
@@ -238,6 +254,19 @@ fn sniff(bytes: &[u8]) -> &'static str {
         "image/webp"
     } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
         "audio/wav"
+    } else if starts(b"%PDF") {
+        "application/pdf"
+    } else if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        match &bytes[8..12] {
+            b"M4A " | b"M4B " | b"M4P " => "audio/mp4",
+            _ => "video/mp4",
+        }
+    } else if starts(b"fLaC") {
+        "audio/flac"
+    } else if starts(b"wOF2") {
+        "font/woff2"
+    } else if starts(&[0x1a, 0x45, 0xdf, 0xa3]) {
+        "video/webm"
     } else if starts(b"ID3") || starts(&[0xff, 0xfb]) || starts(&[0xff, 0xf3]) {
         "audio/mpeg"
     } else if starts(b"OggS") {
@@ -259,6 +288,7 @@ pub fn media_put(id: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<(), S
     let mime = mime.to_string();
     with_types(|m| {
         m.insert(id.to_string(), mime);
+        save_types(m);
     });
     Ok(())
 }

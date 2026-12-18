@@ -5,7 +5,7 @@ import { buildMatchRounds, formatTime, isPair, makeTiles, type Tile } from '../l
 import { emitBurst } from '../lib/sparks';
 import { useTrackStudyTime } from '../lib/studyTime';
 import { playUi } from '../lib/uiSound';
-import { updateDeck, type Deck } from '../lib/store';
+import { addXp, updateDeck, useStore, type Deck } from '../lib/store';
 import { Confetti } from './Mascot';
 
 const PENALTY = 1000;
@@ -69,8 +69,9 @@ export function MatchGame({
   const [penaltyPop, setPenaltyPop] = useState(0);
   const [start, setStart] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
+  const calmMode = useStore((s) => s.data.settings.experienceMode === 'calm');
   const [roundTransition, setRoundTransition] = useState(false);
-  const [result, setResult] = useState<{ ms: number; best: boolean } | null>(null);
+  const [result, setResult] = useState<{ ms: number; best: boolean; xp: number } | null>(null);
 
   const wrongTimer = useRef<number>();
   const nextTimer = useRef<number>();
@@ -128,7 +129,6 @@ export function MatchGame({
     }
     if (isPair(picked, t)) {
       playUi('right');
-      emitBurst(e, streak >= 2 ? 'combo' : 'sparks');
       const next = new Set(gone).add(picked.key).add(t.key);
       setGone(next);
       setPicked(null);
@@ -151,7 +151,10 @@ export function MatchGame({
           const isQuickRecordRun = mode === 'quick' && !retryIds?.length;
           const best = isQuickRecordRun && (!deck.matchBest || rawMs < deck.matchBest);
           if (best) updateDeck(deck.id, { matchBest: rawMs });
-          setResult({ ms: rawMs, best });
+          const xp = Math.min(40, totalPairs * 3);
+          if (xp > 0) addXp(xp);
+          emitBurst(e, best ? 'combo' : 'sparks');
+          setResult({ ms: rawMs, best, xp });
         }
       }
     } else {
@@ -193,7 +196,7 @@ export function MatchGame({
 
   return (
     <div className="match">
-      {result?.best && <Confetti count={60} />}
+      {result?.best && !calmMode && <Confetti count={60} />}
       <div className="match-top">
         <b>{retryIds?.length ? 'Fehler-Runde' : 'Zuordnen'}</b>
         {rounds.length > 1 ? (
@@ -257,6 +260,7 @@ export function MatchGame({
           <p className="muted small">
             {totalPairs} {totalPairs === 1 ? 'Paar' : 'Paare'} · {accuracy} % Trefferquote
             {penalty > 0 ? ` · davon ${penalty / 1000} s Strafzeit` : ''}
+            {result!.xp > 0 && <> · <b>+{result!.xp} XP</b></>}
           </p>
           <div className="row-gap center" style={{ flexWrap: 'wrap' }}>
             {missedIds.length >= 2 && (

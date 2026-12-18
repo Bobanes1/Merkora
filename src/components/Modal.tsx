@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IconClose } from './Icons';
+import { useFocusTrap } from './useFocusTrap';
 
 export function Modal({
   title,
@@ -24,57 +25,13 @@ export function Modal({
   const backdrop = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const prevFocus = document.activeElement as HTMLElement | null;
-    const raf = requestAnimationFrame(() => {
-      const dlg = dialogRef.current;
-      if (!dlg || dlg.contains(document.activeElement)) return;
-      const first = dlg.querySelector<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      (first ?? dlg).focus();
-    });
-
-    // Only the top-most window reacts to Escape or traps Tab focus (windows can open on top of each other).
-    const k = (e: KeyboardEvent) => {
+  // Only the top-most window reacts to Escape or traps Tab focus (windows can open on top of each other).
+  useFocusTrap(dialogRef, true, onClose, {
+    isTop: () => {
       const all = document.querySelectorAll('.modal-backdrop');
-      if (all[all.length - 1] !== backdrop.current) return;
-      if (e.key === 'Escape') {
-        onClose();
-        return;
-      }
-      if (e.key !== 'Tab' || !dialogRef.current) return;
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
-      if (!focusable.length) {
-        e.preventDefault();
-        dialogRef.current.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (document.activeElement === last || !dialogRef.current.contains(document.activeElement))) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    window.addEventListener('keydown', k);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('keydown', k);
-      try {
-        prevFocus?.focus?.();
-      } catch {
-        /* ignore detached focus target */
-      }
-    };
-  }, [onClose]);
+      return all[all.length - 1] === backdrop.current && !document.querySelector('.mk-select-menu');
+    },
+  });
 
   return createPortal(
     <div ref={backdrop} className={`modal-backdrop${backdropClassName ? ` ${backdropClassName}` : ''}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

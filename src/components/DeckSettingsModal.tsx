@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ASK_SIDES } from '../lib/askSide';
+import { ASK_SIDES, type AskSide } from '../lib/askSide';
 import {
   deckUrl,
   duplicateDeck,
   mergeDecks,
+  setSettings,
   toggleArchiveDeck,
   togglePinDeck,
   updateDeck,
@@ -14,13 +15,29 @@ import {
 import { IconCopy, IconStar } from './Icons';
 import { Modal } from './Modal';
 
+const LANG_OPTIONS = [
+  { value: '', label: 'Automatisch erkennen' },
+  { value: 'de', label: 'Deutsch' },
+  { value: 'en', label: 'Englisch' },
+  { value: 'fr', label: 'Französisch' },
+  { value: 'es', label: 'Spanisch' },
+  { value: 'it', label: 'Italienisch' },
+] as const;
+
+const RETENTION_OPTIONS = [
+  { value: 0.85, label: '85 %', desc: 'Entspannt (weniger Wiederholungen)' },
+  { value: 0.9, label: '90 %', desc: 'Standard (empfohlen)' },
+  { value: 0.95, label: '95 %', desc: 'Prüfungssicher (häufiger wiederholen)' },
+] as const;
+
 /**
  * Per-deck settings & management modal:
  * - Daily new cards override & max reviews per day
  * - Default ask side (front / back / mixed)
- * - Pin & Archive toggles
- * - Duplicate deck (with or without SRS progress)
- * - Merge this deck into another deck
+ * - Front & back reading language (for clear TTS on single vocabulary words)
+ * - Advanced: desired retention (85% / 90% / 95%)
+ * - Unified Save button for all settings (no mixed instant-save vs Save button!)
+ * - Clear separate Deck Actions: Pin, Archive, Duplicate, Merge
  */
 export function DeckSettingsModal({ deck, onClose }: { deck: Deck; onClose: () => void }) {
   const data = useData();
@@ -29,15 +46,32 @@ export function DeckSettingsModal({ deck, onClose }: { deck: Deck; onClose: () =
 
   const [newPerDay, setNewPerDay] = useState(deck.newPerDay !== undefined ? String(deck.newPerDay) : '');
   const [maxRev, setMaxRev] = useState(deck.maxReviewsPerDay !== undefined ? String(deck.maxReviewsPerDay) : '');
+  const [askSide, setAskSide] = useState<AskSide>(deck.askSide ?? 'front');
+  const [frontLang, setFrontLang] = useState(deck.frontLang ?? '');
+  const [backLang, setBackLang] = useState(deck.backLang ?? '');
+  const [retention, setRetention] = useState<number>(() => {
+    const r = data.settings.retention ?? 0.9;
+    return r <= 0.87 ? 0.85 : r >= 0.93 ? 0.95 : 0.9;
+  });
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [mergeTarget, setMergeTarget] = useState('');
   const [keepProg, setKeepProg] = useState(false);
 
   const others = data.decks.filter((d) => d.id !== deck.id && !d.archived);
 
-  const saveLimits = () => {
+  const saveAll = () => {
     const nVal = newPerDay.trim() === '' ? undefined : Math.max(0, Math.min(500, Math.round(Number(newPerDay) || 0)));
     const rVal = maxRev.trim() === '' ? undefined : Math.max(0, Math.min(2000, Math.round(Number(maxRev) || 0)));
-    updateDeck(deck.id, { newPerDay: nVal, maxReviewsPerDay: rVal });
+    updateDeck(deck.id, {
+      newPerDay: nVal,
+      maxReviewsPerDay: rVal,
+      askSide: askSide === 'front' ? undefined : askSide,
+      frontLang: frontLang || undefined,
+      backLang: backLang || undefined,
+    });
+    if ((data.settings.retention ?? 0.9) !== retention) {
+      setSettings({ retention });
+    }
     onClose();
   };
 
@@ -63,9 +97,9 @@ export function DeckSettingsModal({ deck, onClose }: { deck: Deck; onClose: () =
       footer={
         <>
           <button type="button" className="btn ghost" onClick={onClose}>
-            Schließen
+            Abbrechen
           </button>
-          <button type="button" className="btn primary" onClick={saveLimits}>
+          <button type="button" className="btn primary" onClick={saveAll}>
             Speichern
           </button>
         </>
@@ -106,7 +140,7 @@ export function DeckSettingsModal({ deck, onClose }: { deck: Deck; onClose: () =
         <h3>Standard-Abfragerichtung</h3>
         <div className="seg" role="radiogroup" aria-label="Abfragerichtung">
           {ASK_SIDES.map((o) => {
-            const on = (deck.askSide ?? 'front') === o.id;
+            const on = askSide === o.id;
             return (
               <button
                 key={o.id}
@@ -114,13 +148,75 @@ export function DeckSettingsModal({ deck, onClose }: { deck: Deck; onClose: () =
                 role="radio"
                 aria-checked={on}
                 className={on ? 'on' : ''}
-                onClick={() => updateDeck(deck.id, { askSide: o.id === 'front' ? undefined : o.id })}
+                onClick={() => setAskSide(o.id)}
               >
                 {o.label}
               </button>
             );
           })}
         </div>
+      </div>
+
+      <div className="dset-section">
+        <h3>Vorlese-Sprache (Aussprache)</h3>
+        <div className="form-grid">
+          <label>
+            <span className="field-label">Vorderseite</span>
+            <select className="input" value={frontLang} onChange={(e) => setFrontLang(e.target.value)}>
+              {LANG_OPTIONS.map((o) => (
+                <option key={o.value || 'auto'} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span className="field-label">Rückseite</span>
+            <select className="input" value={backLang} onChange={(e) => setBackLang(e.target.value)}>
+              {LANG_OPTIONS.map((o) => (
+                <option key={o.value || 'auto'} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <small className="muted">Hilft besonders bei Vokabeln und Einzelwörtern, damit sie immer in der richtigen Sprache vorgelesen werden.</small>
+      </div>
+
+      <div className="dset-section">
+        <button
+          type="button"
+          className="btn ghost sm"
+          aria-expanded={showAdvanced}
+          onClick={() => setShowAdvanced((v) => !v)}
+          style={{ paddingLeft: 0 }}
+        >
+          {showAdvanced ? '▾ Erweitert ausblenden' : '▸ Erweitert (Wunsch-Merkquote)'}
+        </button>
+        {showAdvanced && (
+          <div style={{ marginTop: 10 }}>
+            <span className="field-label">Wunsch-Merkquote (Intelligenter Lernplan)</span>
+            <div className="seg" role="radiogroup" aria-label="Wunsch-Merkquote" style={{ marginBottom: 6 }}>
+              {RETENTION_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={retention === opt.value}
+                  className={retention === opt.value ? 'on' : ''}
+                  title={opt.desc}
+                  onClick={() => setRetention(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <small className="muted">
+              {RETENTION_OPTIONS.find((o) => o.value === retention)?.desc} · Gilt global für deinen intelligenten Lernplan.
+            </small>
+          </div>
+        )}
       </div>
 
       <div className="dset-section">

@@ -72,13 +72,32 @@ pub struct Parsed {
 
 // ---------- small helpers ----------
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+pub(crate) const MAX_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_MEDIA_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_PREALLOC_BYTES: usize = 1024 * 1024;
 
-fn maybe_unzstd(b: Vec<u8>) -> Result<Vec<u8>, String> {
+pub(crate) fn maybe_unzstd_limited(b: Vec<u8>, max_bytes: u64) -> Result<Vec<u8>, String> {
     if b.len() > 4 && b[..4] == ZSTD_MAGIC {
-        zstd::stream::decode_all(Cursor::new(b)).map_err(|e| format!("Entpacken fehlgeschlagen: {e}"))
+        let decoder = zstd::stream::Decoder::new(Cursor::new(b))
+            .map_err(|e| format!("Entpacken fehlgeschlagen: {e}"))?;
+        let mut out = Vec::new();
+        let n = decoder
+            .take(max_bytes + 1)
+            .read_to_end(&mut out)
+            .map_err(|e| format!("Entpacken fehlgeschlagen: {e}"))?;
+        if (n as u64) > max_bytes {
+            return Err("Anki-Eintrag überschreitet das Größenlimit.".into());
+        }
+        Ok(out)
+    } else if (b.len() as u64) > max_bytes {
+        Err("Anki-Eintrag überschreitet das Größenlimit.".into())
     } else {
         Ok(b)
     }
+}
+
+fn maybe_unzstd(b: Vec<u8>) -> Result<Vec<u8>, String> {
+    maybe_unzstd_limited(b, MAX_ENTRY_BYTES)
 }
 
 enum PVal {
@@ -644,15 +663,8 @@ impl MediaIds<'_> {
 
 fn read_media_map(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> HashMap<String, String> {
     let mut map = HashMap::new(); // file name → zip entry
-    let raw = match zip.by_name("media") {
-        Ok(mut f) => {
-            let mut v = vec![];
-            if f.read_to_end(&mut v).is_err() {
-                return map;
-            }
-            v
-        }
-        Err(_) => return map,
+    let Some(raw) = read_entry_limited(zip, "media", MAX_MEDIA_ENTRY_BYTES) else {
+        return map;
     };
     if raw.first() == Some(&b'{') {
         if let Ok(serde_json::Value::Object(obj)) = serde_json::from_slice::<serde_json::Value>(&raw) {
@@ -664,7 +676,7 @@ fn read_media_map(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> HashMap<String, S
         }
         return map;
     }
-    if let Ok(bytes) = maybe_unzstd(raw) {
+    if let Ok(bytes) = maybe_unzstd_limited(raw, MAX_MEDIA_ENTRY_BYTES) {
         let list = read_proto(&bytes);
         for (i, e) in list.get(&1).into_iter().flatten().enumerate() {
             if let PVal::Bytes(b) = e {
@@ -677,11 +689,26 @@ fn read_media_map(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> HashMap<String, S
     map
 }
 
-fn read_entry(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
-    let mut f = zip.by_name(name).ok()?;
-    let mut v = Vec::with_capacity(f.size() as usize);
-    f.read_to_end(&mut v).ok()?;
+pub(crate) fn read_entry_limited(
+    zip: &mut zip::ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    max_bytes: u64,
+) -> Option<Vec<u8>> {
+    let f = zip.by_name(name).ok()?;
+    if f.size() > max_bytes {
+        return None;
+    }
+    let cap = (f.size().min(MAX_PREALLOC_BYTES as u64)) as usize;
+    let mut v = Vec::with_capacity(cap);
+    let n = f.take(max_bytes + 1).read_to_end(&mut v).ok()?;
+    if (n as u64) > max_bytes {
+        return None;
+    }
     Some(v)
+}
+
+fn read_entry(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
+    read_entry_limited(zip, name, MAX_ENTRY_BYTES)
 }
 
 // ---------- main ----------
@@ -859,10 +886,10 @@ fn parse_collection(
         let nfd: String = name.nfd().collect();
         let entry = media_map.get(&name).or_else(|| media_map.get(&nfc)).or_else(|| media_map.get(&nfd)).cloned();
         let raw = entry
-            .and_then(|e| read_entry(zip, &e))
-            .or_else(|| read_entry(zip, &name))
-            .or_else(|| read_entry(zip, &nfc));
-        match raw.map(maybe_unzstd) {
+            .and_then(|e| read_entry_limited(zip, &e, MAX_MEDIA_ENTRY_BYTES))
+            .or_else(|| read_entry_limited(zip, &name, MAX_MEDIA_ENTRY_BYTES))
+            .or_else(|| read_entry_limited(zip, &nfc, MAX_MEDIA_ENTRY_BYTES));
+        match raw.map(|b| maybe_unzstd_limited(b, MAX_MEDIA_ENTRY_BYTES)) {
             Some(Ok(bytes)) => files.push(AnkiMedia { id, name, bytes }),
             _ => missing += 1,
         }

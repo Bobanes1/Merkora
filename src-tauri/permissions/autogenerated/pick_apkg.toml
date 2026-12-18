@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-apkg"
+description = "Enables the pick_apkg command without any pre-configured scope."
+commands.allow = ["pick_apkg"]
+
+[[permission]]
+identifier = "deny-pick-apkg"
+description = "Denies the pick_apkg command without any pre-configured scope."
+commands.deny = ["pick_apkg"]

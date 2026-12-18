@@ -1,6 +1,7 @@
 /** Pomodoro timer state shared by the tools popup, /tools page and focus mode; finished work time counts as study time. */
 import { useSyncExternalStore } from 'react';
 import { ambientState, lastSoundMix, pauseAll, playMix, PRESETS as AMBIENT_PRESETS, resumeAll } from './ambient';
+import { createAudioContext } from './audioCtx';
 import { notify } from './desktop';
 import { initialPomo, MIN, pause, start, tick, workedSoFar, type Phase, type Pomo } from './pomodoroRule';
 import { addStudyMinutes, getState, setSettings } from './store';
@@ -181,9 +182,7 @@ let audio: AudioContext | null = null;
 function unlockAudio() {
   if (typeof window === 'undefined') return;
   try {
-    const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return;
-    audio ??= new AC();
+    audio ??= createAudioContext();
     if (audio.state === 'suspended') void audio.resume();
   } catch {
     /* no audio */
@@ -434,6 +433,20 @@ export function usePomodoro() {
       };
     },
     () => pomo,
+  );
+}
+
+/** Subscribes only to the `running` boolean so callers don't re-render every second while ticking. */
+export function usePomodoroRunning(): boolean {
+  ensureInit();
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => {
+        listeners.delete(l);
+      };
+    },
+    () => pomo.running,
   );
 }
 

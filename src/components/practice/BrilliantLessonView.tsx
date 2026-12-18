@@ -13,6 +13,7 @@ import {
 } from '../../lib/lessonTimeline';
 import {
   cleanSolve,
+  isFigurePlausibleForSet,
   LESSON_FORMAT_META,
   parseSimplerBite,
   problemCount,
@@ -53,7 +54,7 @@ import { LessonTutorDrawer } from './LessonTutorDrawer';
 import { Markdown } from '../Markdown';
 import { Confetti } from '../Mascot';
 import { useLiveSpeechHighlight } from '../useLiveSpeechHighlight';
-import type { SetHost, TaskCtx } from './PracticeSetView';
+import type { SetHost, TaskCtx } from './TaskPrimitives';
 
 export type CheckActionsRef = { current: { pick?: (j: number) => void; primary?: () => void } };
 
@@ -418,9 +419,11 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
       setLocalSimpler((cur) => ({ ...cur, [`b-${biteIdx}`]: txt }));
       setHideSimpler(false);
       if (set.bites?.[biteIdx] && host.updateSet) {
-        host.updateSet({
-          bites: set.bites.map((x, j) => (j === biteIdx ? { ...x, simpler: txt } : x)),
-        });
+        host.updateSet((cur) =>
+          cur.bites?.[biteIdx]
+            ? { bites: cur.bites.map((x, j) => (j === biteIdx ? { ...x, simpler: txt } : x)) }
+            : {},
+        );
       }
     } catch (e) {
       setSimpleErr(e instanceof Error ? e.message : 'Fehler bei der Erklärung.');
@@ -430,7 +433,8 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
   };
 
   const renderConceptOrHook = (bite: Bite, biteIdx: number | null, isHook: boolean) => {
-    const fig = bite.figure !== undefined ? set.figures?.[bite.figure] : undefined;
+    const rawFig = bite.figure !== undefined ? set.figures?.[bite.figure] : undefined;
+    const fig = rawFig && isFigurePlausibleForSet(rawFig, set) ? rawFig : undefined;
     const simplerText = bite.simpler ?? (biteIdx !== null ? localSimpler[`b-${biteIdx}`] : undefined);
     const stepDone = !!checkDoneMap[step.id] || seenSet.has(step.id);
 
@@ -562,13 +566,17 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
               },
               onAccept: (ans) => {
                 if (biteIdx === null || set.bites?.[biteIdx]?.check?.type !== 'gap') return;
-                host.updateSet?.({
-                  bites: set.bites.map((x, j) =>
-                    j === biteIdx && x.check?.type === 'gap'
-                      ? { ...x, check: { ...x.check, answer: [...x.check.answer, ans] } }
-                      : x,
-                  ),
-                });
+                host.updateSet?.((cur) =>
+                  cur.bites?.[biteIdx]?.check?.type === 'gap'
+                    ? {
+                        bites: cur.bites.map((x, j) =>
+                          j === biteIdx && x.check?.type === 'gap'
+                            ? { ...x, check: { ...x.check, answer: [...x.check.answer, ans] } }
+                            : x,
+                        ),
+                      }
+                    : {},
+                );
               },
             })}
           </div>

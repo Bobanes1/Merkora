@@ -247,11 +247,17 @@ const saveSkillView = (m: SkillViewMode) => {
   }
 };
 
+type SetPatch = Partial<PracticeSet> | ((cur: PracticeSet) => Partial<PracticeSet>);
+const applySetPatch = (cur: PracticeSet, patch: SetPatch): PracticeSet => ({
+  ...cur,
+  ...(typeof patch === 'function' ? patch(cur) : patch),
+});
+
 /** Saves a task as a flashcard into the deck „{Skill} – Karten“ (made the first time). */
-function cardHost(skill: Skill, progress: SetHost['progress'], updateSet?: SetHost['updateSet']): SetHost {
+function cardHost(skill: Skill, progress: SetHost['progress'], updateSet?: (patch: SetPatch) => void): SetHost {
   return {
     progress,
-    updateSet,
+    updateSet: updateSet as SetHost['updateSet'],
     level: skill.level,
     skillTitle: skill.title,
     depth: skillDepth(skill),
@@ -2452,7 +2458,13 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
         }),
       })),
     }))),
-    (patch) => updateSkill(skill.id, (s) => ({ stages: s.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId && l.set ? { ...l, set: { ...l.set, ...patch } } : l)) })) })),
+    (patch) =>
+      updateSkill(skill.id, (s) => ({
+        stages: s.stages.map((st) => ({
+          ...st,
+          lessons: st.lessons.map((l) => (l.id === lessonId && l.set ? { ...l, set: applySetPatch(l.set, patch) } : l)),
+        })),
+      })),
   );
   const hasNote = Boolean(lesson.note?.trim());
   return (
@@ -2742,16 +2754,25 @@ function StageTestView({
       }),
     }));
   };
-  const host = cardHost(skill, tracked(skill.id, (s) => s.stages.find((st) => st.id === stageId)?.test, (i, patch) =>
-    updateSkill(skill.id, (s) => ({
-      stages: s.stages.map((st) => {
-        if (st.id !== stageId || !st.test) return st;
-        const test = patchSet(st.test, i, patch);
-        const now = mastered(test);
-        if (now && !st.passed) addXp(50);
-        return { ...st, test, ...(now ? { passed: true } : {}) };
-      }),
-    }))),
+  const host = cardHost(
+    skill,
+    tracked(
+      skill.id,
+      (s) => s.stages.find((st) => st.id === stageId)?.test,
+      (i, patch) => {
+        let justPassed = false;
+        updateSkill(skill.id, (s) => ({
+          stages: s.stages.map((st) => {
+            if (st.id !== stageId || !st.test) return st;
+            const test = patchSet(st.test, i, patch);
+            const now = mastered(test);
+            if (now && !st.passed) justPassed = true;
+            return { ...st, test, ...(now ? { passed: true } : {}) };
+          }),
+        }));
+        if (justPassed) addXp(50);
+      },
+    ),
   );
   return (
     <div className="practice">
@@ -2882,7 +2903,7 @@ function ReviewView({ skill, plan, onBack }: { skill: Skill; plan?: ReviewPlan; 
   const host = cardHost(
     skill,
     tracked(skill.id, (s) => s.review, (i, patch) => updateSkill(skill.id, (s) => ({ review: s.review && patchSet(s.review, i, patch) }))),
-    (patch) => updateSkill(skill.id, (s) => ({ review: s.review && { ...s.review, ...patch } })),
+    (patch) => updateSkill(skill.id, (s) => ({ review: s.review && applySetPatch(s.review, patch) })),
   );
   return (
     <div className="practice">
@@ -2958,7 +2979,7 @@ function WeaknessView({ skill, onBack }: { skill: Skill; onBack: () => void }) {
       setWeakSet((prev) => patchSet(prev, index, patch));
     },
     (patch) => {
-      setWeakSet((prev) => ({ ...prev, ...patch }));
+      setWeakSet((prev) => applySetPatch(prev, patch));
     },
   );
   return (

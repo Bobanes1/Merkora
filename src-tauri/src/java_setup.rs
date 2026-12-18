@@ -253,6 +253,30 @@ pub(crate) async fn download_resumable(
     }
 }
 
+/// Verifies a downloaded file against an expected SHA-256 hex digest (accepts optional `sha256:` prefix).
+#[cfg(desktop)]
+pub fn verify_sha256_digest(path: &Path, expected_digest: &str) -> Result<(), String> {
+    use sha2::Digest;
+    let trimmed = expected_digest.trim();
+    let expected = trimmed
+        .strip_prefix("sha256:")
+        .or_else(|| trimmed.strip_prefix("SHA256:"))
+        .unwrap_or(trimmed)
+        .trim()
+        .to_ascii_lowercase();
+    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Ungültiges SHA-256-Prüfsummenformat.".into());
+    }
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut hash = sha2::Sha256::new();
+    std::io::copy(&mut f, &mut hash).map_err(|e| e.to_string())?;
+    let actual = format!("{:x}", hash.finalize());
+    if actual != expected {
+        return Err("Die SHA-256-Prüfsumme stimmt nicht – der Download ist beschädigt oder manipuliert.".into());
+    }
+    Ok(())
+}
+
 /// Downloads Java, checks the SHA-256 checksum, unpacks it next to the old one and swaps it in.
 /// `progress` gets 0–0.9 while downloading, then 0.92 (unpacking) and 1.0.
 #[cfg(desktop)]

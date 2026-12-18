@@ -11,12 +11,14 @@ import { openPdf, type PdfTextSpan } from '../lib/files';
 import { cleanCardText, pageMasteryHeatmap, type PageHeat } from '../lib/interference';
 import {
   addCards,
+  addCourseNote,
   addDeckHighlight,
   removeDeckHighlight,
   type CardSourceRef,
   type Deck,
 } from '../lib/store';
-import { IconBulb, IconChevron, IconClose, IconDoc, IconPlus, IconSidebar, IconSparkle, IconTrash } from './Icons';
+import { notify } from '../lib/undo';
+import { IconBulb, IconCards, IconChevron, IconClose, IconDoc, IconNote, IconPlus, IconSidebar, IconSparkle, IconTrash } from './Icons';
 import { Markdown } from './Markdown';
 import { Modal } from './Modal';
 import { OcclusionEditor } from './OcclusionEditor';
@@ -751,15 +753,80 @@ export function PdfStudio({
 
               {pageHighlights.length > 0 && (
                 <div className="pdf-side-section">
-                  <b className="small">
-                    {sideScope === 'all' ? `Markierungen (${pageHighlights.length})` : `Markierungen (S. ${page})`}
-                  </b>
+                  <div className="row-gap between" style={{ flexWrap: 'wrap', gap: 6 }}>
+                    <b className="small">
+                      {sideScope === 'all' ? `Markierungen (${pageHighlights.length})` : `Markierungen (S. ${page})`}
+                    </b>
+                    <div className="row-gap" style={{ gap: 4, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        title="Alle gezeigten Markierungen als Lernzettel in den Kurs-Notizen speichern"
+                        onClick={() => {
+                          const sorted = [...pageHighlights].sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+                          const baseTitle = file.name.replace(/\.pdf$/i, '');
+                          const body = sorted
+                            .map((h) => `### [[${file.name}#p${h.page}]] (Seite ${h.page})\n> ${h.text.replace(/\n+/g, '\n> ')}`)
+                            .join('\n\n');
+                          addCourseNote(deck.courseId, {
+                            title: `Markierungen: ${baseTitle}`,
+                            mode: 'markdown',
+                            body,
+                          });
+                          notify(`${sorted.length} ${sorted.length === 1 ? 'Markierung' : 'Markierungen'} als Kurs-Notiz gespeichert`);
+                        }}
+                      >
+                        <IconNote size={12} /> Als Kurs-Notiz speichern
+                      </button>
+                      <button
+                        type="button"
+                        className="btn outline sm"
+                        title="Aus allen gezeigten Markierungen direkt Lernkarten erstellen"
+                        onClick={() => {
+                          const baseTitle = file.name.replace(/\.pdf$/i, '');
+                          const cards = pageHighlights.map((h) => {
+                            const clean = h.text.replace(/\s+/g, ' ').trim();
+                            const lead = clean.split(/[.!?:;]\s/)[0]?.slice(0, 72) || clean.slice(0, 72);
+                            const front = `Erkläre (${baseTitle}, S. ${h.page}): ${lead}${lead.length < clean.length ? ' …' : ''}`;
+                            const sourceRef: CardSourceRef = {
+                              fileId: file.id,
+                              fileName: file.name,
+                              page: h.page,
+                              excerpt: clean.slice(0, 140),
+                            };
+                            return { front, back: h.text, sourceRef };
+                          });
+                          addCards(deck.id, cards);
+                          notify(`${cards.length} ${cards.length === 1 ? 'Karte' : 'Karten'} aus Markierungen erstellt`);
+                        }}
+                      >
+                        <IconCards size={12} /> Alle als Karten
+                      </button>
+                    </div>
+                  </div>
                   <ul className="pdf-hl-list">
                     {pageHighlights.map((h) => (
                       <li key={h.id} className="pdf-hl-item">
                         <button type="button" className="pdf-card-jump" onClick={() => scrollToPage(h.page)}>
                           {sideScope === 'all' ? <b>S. {h.page} · </b> : null}
                           „{h.text.slice(0, 110)}{h.text.length > 110 ? '…' : ''}“
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          style={{ padding: '2px 6px', fontSize: 11, flexShrink: 0 }}
+                          title="Aus dieser Markierung eine Lernkarte mit Seitensprung erstellen"
+                          onClick={() => {
+                            scrollToPage(h.page);
+                            setQuickCard({
+                              page: h.page,
+                              front: '',
+                              back: h.text,
+                              excerpt: h.text.slice(0, 140),
+                            });
+                          }}
+                        >
+                          + Karte
                         </button>
                         <button
                           type="button"

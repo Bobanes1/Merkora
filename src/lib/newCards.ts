@@ -6,9 +6,11 @@
 import type { Srs } from './srs';
 import { dayKey } from './util';
 
-type WithSrs = { srs: Srs; suspended?: boolean };
+type WithSrs = { srs: Srs; suspended?: boolean; buriedUntil?: string };
 
 export const DEFAULT_NEW_PER_DAY = 20;
+
+const isBuried = (c: WithSrs, today: string) => !!c.buriedUntil && c.buriedUntil >= today;
 
 /** New cards of this deck that were learned for the first time today. */
 export const introducedToday = (cards: WithSrs[], now = Date.now()) => {
@@ -21,16 +23,20 @@ export function newLeft(cards: WithSrs[], now: number, perDay: number, boost = 0
   return Math.max(0, perDay + boost - introducedToday(cards, now));
 }
 
-/** Due cards: all active learned cards whose time has come, plus at most `left` active new cards (in deck order). */
+/** Due cards: all active (non-suspended, non-buried) learned cards whose time has come, plus at most `left` active new cards (in deck order). */
 export function pickDue<T extends WithSrs>(cards: T[], now: number, left: number): T[] {
-  const active = cards.filter((c) => !c.suspended);
+  const today = dayKey(now);
+  const active = cards.filter((c) => !c.suspended && !isBuried(c, today));
   const learned = active.filter((c) => c.srs.last !== undefined && c.srs.due <= now);
   const fresh = left > 0 ? active.filter((c) => c.srs.last === undefined).slice(0, left) : [];
   return [...learned, ...fresh];
 }
 
 /** Active new cards that have never been studied. */
-export const unseenCount = (cards: WithSrs[]) => cards.filter((c) => !c.suspended && c.srs.last === undefined).length;
+export const unseenCount = (cards: WithSrs[], now = Date.now()) => {
+  const today = dayKey(now);
+  return cards.filter((c) => !c.suspended && !isBuried(c, today) && c.srs.last === undefined).length;
+};
 
 /**
  * Daily new cards for a whole course (like the parent deck limit in Anki): the course gets `perDay`
@@ -49,14 +55,14 @@ export function planNewForCourse(
   // extra cards a deck asked for are reserved for that deck first (minus what it already started today)
   for (const d of decks) {
     if (!d.boost) continue;
-    const take = Math.min(left, unseenCount(d.cards), Math.max(0, d.boost - introducedToday(d.cards, now)));
+    const take = Math.min(left, unseenCount(d.cards, now), Math.max(0, d.boost - introducedToday(d.cards, now)));
     plan.set(d.id, take);
     left -= take;
   }
   // the rest goes to the decks in course order
   for (const d of decks) {
     const has = plan.get(d.id) ?? 0;
-    const take = Math.min(left, unseenCount(d.cards) - has);
+    const take = Math.min(left, unseenCount(d.cards, now) - has);
     plan.set(d.id, has + take);
     left -= take;
   }

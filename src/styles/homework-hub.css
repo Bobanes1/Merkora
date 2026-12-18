@@ -435,7 +435,7 @@ html[data-theme='dark'] .cards-popover-menu {
 }
 html[data-theme='dark'] .cards-popover-menu button.danger,
 html[data-theme='dark'] .cards-popover-menu button.nav-danger {
-  --nc-soft: color-mix(in srgb, var(--danger) 24%, #0b1313);
+  --nc-soft: color-mix(in srgb, var(--danger) 24%, var(--bg));
   --nc-ink: color-mix(in srgb, var(--danger) 55%, #fff);
 }
 .cards-popover-menu button.danger:hover:not(:disabled) svg,
@@ -699,41 +699,73 @@ html[data-theme='dark'] .cards-popover-menu button.nav-danger {
 .course-tabs::-webkit-scrollbar {
   display: none;
 }
-.course-tab {
+.course-tab,
+.course-tabs > button {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 11px;
-  border: 0;
+  padding: 7px 12px;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  border-radius: 10px;
-  transition: color 0.14s ease, background 0.14s ease;
+  border-radius: var(--r-md);
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
 }
-.course-tab svg {
+.course-tab svg,
+.course-tabs > button svg {
   flex: none;
   color: currentColor;
   opacity: 0.85;
 }
-.course-tab:hover:not(.on) {
+.course-tab:hover:not(.on):not(.active),
+.course-tabs > button:hover:not(.on):not(.active) {
   color: var(--ink);
   background: var(--surface-2);
 }
-.course-tab.on {
+.course-tab.on,
+.course-tab.active,
+.course-tabs > button.on,
+.course-tabs > button.active,
+.course-tabs > button[aria-selected='true'] {
   color: color-mix(in srgb, var(--acc, var(--primary)) 78%, var(--ink));
   background: color-mix(in srgb, var(--acc, var(--primary)) 13%, transparent);
+  border-color: color-mix(in srgb, var(--acc, var(--primary)) 26%, transparent);
 }
-:root[data-theme='dark'] .course-tab.on {
+:root[data-theme='dark'] .course-tab.on,
+:root[data-theme='dark'] .course-tab.active,
+:root[data-theme='dark'] .course-tabs > button.on,
+:root[data-theme='dark'] .course-tabs > button.active,
+:root[data-theme='dark'] .course-tabs > button[aria-selected='true'] {
   color: color-mix(in srgb, var(--acc, var(--primary)) 60%, #fff);
   background: color-mix(in srgb, var(--acc, var(--primary)) 20%, transparent);
+  border-color: color-mix(in srgb, var(--acc, var(--primary)) 34%, transparent);
 }
-.course-tab.on svg {
+.course-tab.on svg,
+.course-tab.active svg,
+.course-tabs > button.on svg,
+.course-tabs > button.active svg {
   opacity: 1;
+}
+.course-tab-count,
+.course-tabs .badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.course-tab.on .course-tab-count,
+.course-tabs > button.on .badge {
+  background: color-mix(in srgb, var(--acc, var(--primary)) 22%, transparent);
 }
 
 /* Compact Embedded CardsTab Toolbar & Dynamic Polish */

@@ -83,12 +83,24 @@ export const Three3DViewport = forwardRef<Three3DViewportHandle, Props>(function
     const hud = hudRef.current;
     if (!host || !hud) return;
 
-    const drawHud = (spots: ProjectedHotspot[]) => {
+    let cachedW = Math.max(240, Math.round(host.clientWidth || 320));
+    let cachedH = Math.max(220, Math.round(host.clientHeight || 240));
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver((entries) => {
+            const cr = entries[0]?.contentRect;
+            if (!cr) return;
+            cachedW = Math.max(240, Math.round(cr.width));
+            cachedH = Math.max(220, Math.round(cr.height));
+          })
+        : null;
+    ro?.observe(host);
+
+    const drawHud = (spots: ProjectedHotspot[], rw?: number, rh?: number) => {
       spotsRef.current = spots;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const rect = host.getBoundingClientRect();
-      const w = Math.max(240, Math.round(rect.width));
-      const h = Math.max(220, Math.round(rect.height));
+      const w = Math.max(240, Math.round(rw ?? cachedW));
+      const h = Math.max(220, Math.round(rh ?? cachedH));
       const pw = Math.round(w * dpr);
       const ph = Math.round(h * dpr);
       if (hud.width !== pw || hud.height !== ph) {
@@ -144,7 +156,10 @@ export const Three3DViewport = forwardRef<Three3DViewportHandle, Props>(function
     const eng = ThreeStudioEngine.create(host, drawHud);
     engineRef.current = eng;
     onWebglStatus?.(!!eng);
-    if (!eng) return;
+    if (!eng) {
+      ro?.disconnect();
+      return;
+    }
 
     const el = eng.domElement;
     const onDown = (e: PointerEvent) => {
@@ -166,6 +181,7 @@ export const Three3DViewport = forwardRef<Three3DViewportHandle, Props>(function
     el.addEventListener('pointerup', onUp);
 
     return () => {
+      ro?.disconnect();
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('pointerup', onUp);
       eng.dispose();

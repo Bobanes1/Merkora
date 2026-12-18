@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { escapeHtml } from '../lib/content';
 import { addCards, type CardSourceRef, type Deck } from '../lib/store';
+import { uid } from '../lib/util';
 import { IconTrash, IconUpload } from './Icons';
 import { Modal } from './Modal';
 import { storeImage } from './RichField';
@@ -120,6 +121,7 @@ export function OcclusionEditor({
 
   const save = () => {
     if (!img || !rects.length) return;
+    const siblingGroup = rects.length > 1 ? uid() : undefined;
     addCards(
       deck.id,
       rects.map((_, i) => ({
@@ -127,6 +129,7 @@ export function OcclusionEditor({
         back: occlusionHtml(img.id, rects, i, true, hideAll, header.trim(), extra.trim()),
         html: true,
         tags: ['bildverdeckung'],
+        ...(siblingGroup ? { siblingGroup } : {}),
         ...(sourceRef ? { sourceRef } : {}),
       })),
     );

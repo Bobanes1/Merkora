@@ -2,6 +2,7 @@
  * Dedicated Web Audio Synthlab (Subtractive Synth + Analyser + EQ Trainer) &
  * Dual-Deck Procedural/MP3 DJ Mix Engine with 3-Band EQ Kills & Crossfader.
  */
+import { createAudioContext } from '../../lib/audioCtx';
 import type { DjTrackSpec, SynthPatch } from './synthMixData';
 
 type SynthVoiceHandle = {
@@ -18,9 +19,11 @@ class ClaveaSynthEngine {
   private ensureCtx(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AC) return null;
-      this.ctx = new AC();
+      try {
+        this.ctx = createAudioContext();
+      } catch {
+        return null;
+      }
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 1024;
       this.analyser.smoothingTimeConstant = 0.78;
@@ -278,9 +281,11 @@ class ClaveaDjEngine {
   private ensureCtx(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AC) return null;
-      this.ctx = new AC();
+      try {
+        this.ctx = createAudioContext();
+      } catch {
+        return null;
+      }
       this.comp = this.ctx.createDynamicsCompressor();
       this.comp.threshold.value = -9;
       this.comp.ratio.value = 4;

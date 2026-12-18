@@ -3,6 +3,7 @@
  * Isolated from Merkora core (`keyflow.v1` in localStorage).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createAudioContext } from '../../lib/audioCtx';
 import { useGoBack } from '../../lib/navHistory';
 import { IconCheck, IconClose, IconPlay, IconRefresh } from '../../components/Icons';
 import { KeyflowLogo } from '../../components/StudioLogos';
@@ -39,10 +40,7 @@ const TABS: { id: StudioTab; label: string }[] = [
 let clickCtx: AudioContext | null = null;
 function playKeySound(ok: boolean) {
   try {
-    if (typeof window === 'undefined') return;
-    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return;
-    if (!clickCtx) clickCtx = new AC();
+    if (!clickCtx) clickCtx = createAudioContext();
     if (clickCtx.state === 'suspended') void clickCtx.resume();
     const o = clickCtx.createOscillator();
     const g = clickCtx.createGain();

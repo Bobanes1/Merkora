@@ -6,6 +6,8 @@
  * - Selectable voices: 'grand' (Yamaha C5 Konzertflügel), 'rhodes' (E-Piano), 'warm' (Weicher Synth), plus Studio Pack ('guitar', 'strings')
  * - Sustain pedal support & crisp wooden metronome click
  */
+import { createAudioContext } from './audioCtx';
+
 export type PianoVoice = 'grand' | 'rhodes' | 'warm' | 'guitar' | 'strings';
 
 export type PianoSampleKey = { note: string; midi: number };
@@ -199,9 +201,11 @@ function createHallImpulse(a: AudioContext, seconds = 2.0, decay = 2.8): AudioBu
 function audio(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (!ctx) {
-    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return null;
-    ctx = new AC();
+    try {
+      ctx = createAudioContext();
+    } catch {
+      return null;
+    }
   }
   if (ctx.state === 'suspended') void ctx.resume();
   if (!masterBus) {

@@ -3,7 +3,8 @@ import { CostHint } from '../../components/CostHint';
 import { estimate } from '../../lib/costs';
 import { materialFrom, aiReady } from '../../lib/ai';
 import { buildSummaryPrintHtml, extractMarkdownHeadings } from '../../lib/appExtras';
-import { IconCheck, IconCopy, IconDownload, IconEdit, IconRefresh, IconSparkle } from '../../components/Icons';
+import { IconCheck, IconCopy, IconDownload, IconEdit, IconPlay, IconRefresh, IconSparkle } from '../../components/Icons';
+import { RsvpOverlay } from '../../components/RsvpOverlay';
 import { isActive, JobBanner, JobError, useJob } from '../../components/Jobs';
 import { Markdown } from '../../components/Markdown';
 import { NoKeyNotice } from '../../components/NoKey';
@@ -23,6 +24,7 @@ export default function SummaryTab({ deck }: { deck: Deck }) {
   const busy = isActive(job);
   const [editing, setEditing] = useState(false);
   const [viewMode, setViewMode] = useState<'read' | 'story'>('story');
+  const [rsvpOpen, setRsvpOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const ready = useAiReady();
   // "Kopieren": formatted (headings, bold, lists) for Word / notes apps, plain text everywhere else
@@ -127,6 +129,15 @@ export default function SummaryTab({ deck }: { deck: Deck }) {
               </button>
             </div>
             {viewMode === 'read' && <SpeakButton text={markdownSpeech(deck.summary)} scope={speechScope} label="Vorlesen" className="btn outline sm" withText />}
+            <button
+              type="button"
+              className="icon-btn sm"
+              onClick={() => setRsvpOpen(true)}
+              aria-label="Schnell lesen (RSVP)"
+              title="Schnell lesen (Wort-für-Wort-Leser)"
+            >
+              <IconPlay size={14} />
+            </button>
             <span className="grow" />
             {viewMode === 'read' && (
               <button type="button" className="btn ghost sm" onClick={printSummary} title="Zusammenfassung drucken oder als PDF speichern">
@@ -177,6 +188,15 @@ export default function SummaryTab({ deck }: { deck: Deck }) {
             </>
           )}
         </article>
+      )}
+      {rsvpOpen && deck.summary && (
+        <RsvpOverlay
+          fileId={`summary-${deck.id}`}
+          fileName={`${deck.name} – Zusammenfassung`}
+          text={markdownSpeech(deck.summary).join('\n\n')}
+          deck={deck}
+          onClose={() => setRsvpOpen(false)}
+        />
       )}
     </div>
   );

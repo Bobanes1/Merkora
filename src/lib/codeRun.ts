@@ -54,10 +54,10 @@ function runWorker(src: string, job: unknown, ms: number): Promise<WebRun> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     const w = new Worker(url);
+    URL.revokeObjectURL(url);
     const done = (r: WebRun) => {
       clearTimeout(timer);
       w.terminate();
-      URL.revokeObjectURL(url);
       resolve(r);
     };
     const timer = setTimeout(() => done({ results: [], logs: '', timedOut: true }), ms);
@@ -101,6 +101,7 @@ function python(): Promise<Worker> {
   if (pyWorker && pyReady) return pyReady.then(() => pyWorker!);
   const url = URL.createObjectURL(new Blob([PY_WORKER], { type: 'text/javascript' }));
   const w = new Worker(url);
+  URL.revokeObjectURL(url);
   pyWorker = w;
   pyReady = new Promise<void>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('Python konnte nicht geladen werden (keine Internetverbindung?).')), 90_000);

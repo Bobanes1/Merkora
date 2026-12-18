@@ -156,12 +156,12 @@ export function JobError({ job }: { job?: Job }) {
 /** Sidebar entry listing running and finished background tasks. */
 export function JobsIndicator() {
   const jobs = useStore((s) => s.data.jobs);
-  const data = useStore((s) => s.data);
+  const skillsList = useStore((s) => s.data.skills);
   const activeSkillTasks = useActiveSkillTasks();
   const [open, setOpen] = useState(false);
 
   const skillEntries = useMemo(() => {
-    const skills = data.skills ?? [];
+    const skills = skillsList ?? [];
     const seen = new Set<string>();
     const out: { id: string; title: string; status: string; busy: boolean; taskKey?: string }[] = [];
     for (const sk of skills) {
@@ -187,7 +187,7 @@ export function JobsIndicator() {
       out.push({ id: sk.id, title: sk.title, status: task.note || skillTaskLabel(task.kind), busy: true, taskKey: task.key });
     }
     return out;
-  }, [data.skills, activeSkillTasks]);
+  }, [skillsList, activeSkillTasks]);
 
   const running = jobs.filter(isActive);
   const runningTotal = running.length + activeSkillTasks.length;
@@ -236,19 +236,21 @@ export function JobsIndicator() {
               )}
             </div>
           ))}
-          {recent.map((j) => {
-            const deck = data.decks.find((d) => d.id === j.deckId);
-            return (
-              <div key={j.id} className={`job-row ${j.status}`}>
-                <span className="job-dot" />
-                <span className="job-row-text">
-                  {deck ? (
-                    <Link to={deckUrl(data, deck, JOB_TAB[j.kind])} onClick={() => setOpen(false)}>
-                      {JOB_LABEL[j.kind]} · {deck.name}
-                    </Link>
-                  ) : (
-                    j.title
-                  )}
+          {(() => {
+            const snap = getState().data;
+            return recent.map((j) => {
+              const deck = snap.decks.find((d) => d.id === j.deckId);
+              return (
+                <div key={j.id} className={`job-row ${j.status}`}>
+                  <span className="job-dot" />
+                  <span className="job-row-text">
+                    {deck ? (
+                      <Link to={deckUrl(snap, deck, JOB_TAB[j.kind])} onClick={() => setOpen(false)}>
+                        {JOB_LABEL[j.kind]} · {deck.name}
+                      </Link>
+                    ) : (
+                      j.title
+                    )}
                   {isActive(j) && (
                     <span className="job-steps" aria-label={`Schritt ${jobStep(j) + 1} von 3: ${JOB_STEPS[jobStep(j)]}`}>
                       {JOB_STEPS.map((label, k) => (
@@ -279,7 +281,8 @@ export function JobsIndicator() {
                 )}
               </div>
             );
-          })}
+          });
+          })()}
         </PortalMenu>
       )}
     </div>

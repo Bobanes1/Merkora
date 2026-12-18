@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconCards, IconClose, IconPause, IconPlay } from './Icons';
+import { useFocusTrap } from './useFocusTrap';
 import { extractContextSentence, splitOrp, tokenizeForRsvp, wordDelayMs } from '../lib/rsvp';
 import { addCards, addDeck, useData, type Deck } from '../lib/store';
 import { notify } from '../lib/undo';
@@ -37,6 +38,20 @@ export function RsvpOverlay({
   const [targetDeckId, setTargetDeckId] = useState(() => deck?.id ?? courseDecks[0]?.id ?? '');
   const [cardFront, setCardFront] = useState('');
   const [cardBack, setCardBack] = useState('');
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useFocusTrap(
+    dialogRef,
+    true,
+    () => {
+      if (saveOpen) setSaveOpen(false);
+      else onClose();
+    },
+    {
+      capture: true,
+      isTop: () => !document.querySelector('.modal-backdrop, .mk-select-menu'),
+    },
+  );
 
   useEffect(() => {
     if (!playing || tokens.length === 0) return;
@@ -55,6 +70,8 @@ export function RsvpOverlay({
     const onKey = (e: KeyboardEvent) => {
       if (saveOpen) return;
       if (e.key === ' ') {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('button, input, textarea, select, [role="button"]')) return;
         e.preventDefault();
         setPlaying((p) => !p);
       } else if (e.key === 'ArrowLeft') {
@@ -69,15 +86,11 @@ export function RsvpOverlay({
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         setWpm((w) => Math.max(150, w - 25));
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [tokens.length, saveOpen, onClose]);
+  }, [tokens.length, saveOpen]);
 
   const word = tokens[idx] ?? '';
   const { before, pivot, after } = splitOrp(word);
@@ -117,7 +130,7 @@ export function RsvpOverlay({
   };
 
   return (
-    <div className="rsvp-overlay" role="dialog" aria-modal="true" aria-label={`RSVP-Lesemodus: ${fileName}`}>
+    <div ref={dialogRef} tabIndex={-1} className="rsvp-overlay" role="dialog" aria-modal="true" aria-label={`RSVP-Lesemodus: ${fileName}`}>
       <div className="rsvp-card">
         <header className="rsvp-head">
           <div>
@@ -135,7 +148,21 @@ export function RsvpOverlay({
           </p>
         ) : (
           <>
-            <div className="rsvp-stage" onClick={() => setPlaying((p) => !p)} title="Klicken oder Leertaste für Start/Pause">
+            <div
+              className="rsvp-stage"
+              role="button"
+              tabIndex={0}
+              aria-label={playing ? 'RSVP-Wiedergabe pausieren' : 'RSVP-Wiedergabe starten'}
+              aria-pressed={playing}
+              onClick={() => setPlaying((p) => !p)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setPlaying((p) => !p);
+                }
+              }}
+              title="Klicken oder Leertaste für Start/Pause"
+            >
               <div className="rsvp-reticle" aria-hidden="true" />
               <div className="rsvp-word" aria-live="off">
                 <span className="rsvp-before">{before}</span>

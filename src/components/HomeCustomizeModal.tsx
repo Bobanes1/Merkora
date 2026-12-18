@@ -29,7 +29,7 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
     const p = HOME_PRESETS.find((x) => x.id === presetId);
     if (!p) return;
     setSettings({
-      homeHidden: p.hidden.length ? [...p.hidden] : undefined,
+      homeHidden: [...p.hidden],
       homeOrder: [...p.order],
       cockpitHidden: p.hidden.includes('cockpit'),
     });
@@ -39,7 +39,7 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
     setSettings({
       homeHidden: undefined,
       homeOrder: undefined,
-      cockpitHidden: false,
+      cockpitHidden: undefined,
     });
   };
 
@@ -230,7 +230,15 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
       <div className="home-cust-presets" role="group" aria-label={l('Vorlagen für die Startseite', 'Home presets', 'Modèles d’accueil')}>
         {HOME_PRESETS.map((p) => (
           <button key={p.id} type="button" className="chip sm" onClick={() => applyPreset(p.id)}>
-            {p.id === 'default' ? l('Standard · Alle', 'Default · All', 'Défaut · Tout') : p.id === 'focus' ? l('Fokus & Planung', 'Focus & Planning', 'Focus & Planif.') : l('Minimalistisch', 'Minimal', 'Minimaliste')}
+            {p.id === 'default'
+              ? l('Standard · Ruhig', 'Default · Calm', 'Défaut · Calme')
+              : p.id === 'all'
+                ? l('Cockpit · Alle', 'Cockpit · All', 'Cockpit · Tout')
+                : p.id === 'focus'
+                  ? l('Fokus & Planung', 'Focus & Planning', 'Focus & Planif.')
+                  : p.id === 'minimal'
+                    ? l('Minimalistisch', 'Minimal', 'Minimaliste')
+                    : p.label}
           </button>
         ))}
       </div>

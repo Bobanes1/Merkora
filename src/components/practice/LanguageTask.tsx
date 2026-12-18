@@ -8,7 +8,7 @@ import type { LangTask } from '../../lib/tasks';
 import { useVoiceInput } from '../../lib/voiceInput';
 import { CardContent } from '../CardContent';
 import { IconCheck, IconClose, IconDownload, IconEye, IconMic, IconSpeaker, IconSpeakerOff } from '../Icons';
-import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './PracticeSetView';
+import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './TaskPrimitives';
 
 const LANG_LABEL: Record<SpeechLang, string> = {
   es: 'Spanisch',

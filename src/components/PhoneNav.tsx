@@ -10,6 +10,7 @@ import {
   IconLibrary,
   IconMore,
   IconNote,
+  IconPlanner,
   IconPlus,
   IconPractice,
   IconSettings,
@@ -33,7 +34,7 @@ export function PhoneNav({
   const { t, l } = useT();
   const [more, setMore] = useState(false);
   const [quick, setQuick] = useState(false);
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const tap = () => {
     try {
@@ -58,8 +59,11 @@ export function PhoneNav({
       <span>{label}</span>
     </NavLink>
   );
+  const plannerTab = new URLSearchParams(search).get('tab');
+  const isPlannerGrades = pathname.startsWith('/planner') && plannerTab === 'grades';
+  const isPlannerMain = pathname.startsWith('/planner') && !isPlannerGrades;
   const moreActive =
-    more || ['/skills', '/tools', '/calendar', '/todos', '/stats', '/settings'].some((p) => pathname.startsWith(p));
+    more || ['/homework', '/tools', '/planner', '/calendar', '/todos', '/stats', '/settings'].some((p) => pathname.startsWith(p));
 
   return (
     <>
@@ -81,7 +85,7 @@ export function PhoneNav({
             <IconPlus size={22} />
           </span>
         </button>
-        {item('/homework', <IconDoc size={22} />, l('Aufgaben', 'Homework', 'Devoirs'), 5)}
+        {item('/skills', <IconPractice size={22} />, t('nav.skills'), 3)}
         <button
           type="button"
           className={'pn-item' + (moreActive ? ' on' : '')}
@@ -130,37 +134,34 @@ export function PhoneNav({
       )}
 
       {more && (
-        <Sheet title="Mehr" onClose={() => setMore(false)}>
+        <Sheet title={l('Mehr', 'More', 'Plus')} onClose={() => setMore(false)}>
           <div className="phone-more-grid">
-            <button type="button" className={'phone-tile nav-c7' + (pathname.startsWith('/skills') ? ' on' : '')} onClick={() => go('/skills')}>
-              <IconPractice size={22} />
-              <b>Skills</b>
+            <button type="button" className={'phone-tile nav-c6' + (isPlannerMain ? ' on' : '')} onClick={() => go('/planner')}>
+              <IconPlanner size={22} />
+              <b>{l('Planer & Kalender', 'Planner & Calendar', 'Agenda & Calendrier')}</b>
+            </button>
+            <button type="button" className={'phone-tile nav-c5' + (pathname.startsWith('/homework') ? ' on' : '')} onClick={() => go('/homework')}>
+              <IconDoc size={22} />
+              <b>{l('Hausaufgaben', 'Homework', 'Devoirs')}</b>
             </button>
             <button type="button" className={'phone-tile nav-c4' + (pathname.startsWith('/tools') ? ' on' : '')} onClick={() => go('/tools')}>
               <IconTools size={22} />
-              <b>Tools</b>
+              <b>{t('nav.tools')}</b>
             </button>
-            <button type="button" className={'phone-tile nav-c5' + (pathname.startsWith('/planner') ? ' on' : '')} onClick={() => go('/planner?tab=calendar')}>
-              <IconCalendar size={22} />
-              <b>Kalender</b>
-            </button>
-            <button type="button" className={'phone-tile nav-c6' + (pathname.startsWith('/planner') ? ' on' : '')} onClick={() => go('/planner')}>
-              <IconChecklist size={22} />
-              <b>Planer &amp; To-dos</b>
+            <button type="button" className={'phone-tile nav-c5' + (pathname.startsWith('/stats') ? ' on' : '')} onClick={() => go('/stats')}>
+              <IconChart size={22} />
+              <b>{t('nav.stats')}</b>
             </button>
           </div>
           <div className="sheet-list" style={{ marginTop: 10 }}>
             <button type="button" onClick={() => (setMore(false), toolWindows.open('pomodoro'))}>
-              <IconTimer size={20} /> Pomodoro-Timer
+              <IconTimer size={20} /> {l('Pomodoro-Timer', 'Pomodoro Timer', 'Minuteur Pomodoro')}
             </button>
-            <button type="button" onClick={() => (setMore(false), toolWindows.open('calc'))}>
-              <IconTarget size={20} /> Notenrechner
-            </button>
-            <button type="button" className={pathname.startsWith('/stats') ? 'on' : ''} onClick={() => go('/stats')}>
-              <IconChart size={20} /> Statistik &amp; Aquarium
+            <button type="button" className={isPlannerGrades ? 'on' : ''} onClick={() => go('/planner?tab=grades')}>
+              <IconTarget size={20} /> {l('Notenrechner', 'Grade Calculator', 'Calculateur de notes')}
             </button>
             <button type="button" className={pathname.startsWith('/settings') ? 'on' : ''} onClick={() => go('/settings')}>
-              <IconSettings size={20} /> Einstellungen &amp; Sync
+              <IconSettings size={20} /> {l('Einstellungen & Sync', 'Settings & Sync', 'Paramètres & Sync')}
             </button>
           </div>
         </Sheet>

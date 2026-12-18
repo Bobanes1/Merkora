@@ -1,11 +1,14 @@
-import { Suspense, lazy, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { DeckCoverOf, CoverIconSvg } from '../components/DeckCover';
 import { CourseStyleDialog } from '../components/CourseStyleDialog';
 import { DeckSettingsModal } from '../components/DeckSettingsModal';
+import { EmptyState, PanelSkeleton } from '../components/EmptyState';
 import { Mascot } from '../components/Mascot';
 import { isLeech } from '../lib/cardLinks';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
+import { cleanCardText } from '../lib/interference';
 import { courseStyleOf } from '../lib/look';
+import { allTags, hasTag } from '../lib/tags';
 import { useGoBack } from '../lib/navHistory';
 import { recordRecentItem } from '../lib/recentActivity';
 import { notify, undoable } from '../lib/undo';
@@ -24,6 +27,7 @@ import {
   IconDownload,
   IconEdit,
   IconFolder,
+  IconGlobe,
   IconGrid,
   IconImage,
   IconList,
@@ -31,6 +35,7 @@ import {
   IconMindmap,
   IconNote,
   IconPalette,
+  IconPause,
   IconPlay,
   IconPlus,
   IconPractice,
@@ -49,7 +54,8 @@ import { LectureRecorderModal } from '../components/LectureRecorderModal';
 import { SemesterRecapModal } from '../components/SemesterRecapModal';
 import { SessionBuilder } from '../components/SessionBuilder';
 import { StartSkillModal } from '../components/StartSkillModal';
-import { StudySession, type SessionItem } from '../components/StudySession';
+import type { SessionItem } from '../components/StudySession';
+const StudySession = lazy(() => import('../components/StudySession').then((m) => ({ default: m.StudySession })));
 import { countdownText, examCovers, upcomingExams } from '../lib/exams';
 import { courseSummary, masteryPercent, sortCourses, type CourseSort } from '../lib/stats';
 import { allAcross, dueAcross } from '../lib/sessions';
@@ -90,8 +96,10 @@ import {
   toggleArchiveCourse,
   togglePinCourse,
   togglePinDeck,
+  updateCard,
   updateDeck,
   useData,
+  type Card,
   type Course,
   type Deck,
   type DeckFile,
@@ -135,8 +143,9 @@ export default function Library() {
   const [lectureRec, setLectureRec] = useState<string | null>(null);
   const [webImportCourse, setWebImportCourse] = useState<string | null>(null);
   const [scannerCourse, setScannerCourse] = useState<string | null>(null);
-  const [builder, setBuilder] = useState(false);
+  const [builder, setBuilder] = useState<{ open: boolean; courseId?: string }>({ open: false });
   const [session, setSession] = useState<{ title: string; items: SessionItem[] } | null>(null);
+  const [libMode, setLibMode] = useState<'courses' | 'cards'>('courses');
   const [libQuery, setLibQuery] = useState('');
   const [libFilter, setLibFilter] = useState<LibFilter>('all');
   const [libNewMenu, setLibNewMenu] = useState(false);
@@ -172,10 +181,20 @@ export default function Library() {
     next.delete('newCourse');
     setLibParams(next, { replace: true });
   }, [libParams, crs, workspace, data.workspaces, setLibParams]);
+  useEffect(() => {
+    if (libParams.get('customSession') !== '1') return;
+    setBuilder({ open: true, courseId: crs?.id });
+    const next = new URLSearchParams(libParams);
+    next.delete('customSession');
+    setLibParams(next, { replace: true });
+  }, [libParams, crs?.id, setLibParams]);
   const view = phone ? 'list' : (data.settings.libraryView ?? 'tiles');
 
   const archivedCourseCount = data.courses.filter((c) => c.archived).length;
-  const openHwCount = hwDocs.filter((h) => h.status !== 'done').length;
+  const totalCardCount = useMemo(
+    () => data.decks.filter((d) => !d.archived).reduce((n, d) => n + d.cards.length, 0),
+    [data.decks],
+  );
   const exams = upcomingExams(data);
 
   useEffect(() => {
@@ -196,7 +215,9 @@ export default function Library() {
   if (session)
     return (
       <div className="page">
-        <StudySession title={session.title} items={session.items} onExit={() => setSession(null)} />
+        <Suspense fallback={<PanelSkeleton lines={4} label="Lernsitzung wird geladen" />}>
+          <StudySession title={session.title} items={session.items} onExit={() => setSession(null)} />
+        </Suspense>
       </div>
     );
 
@@ -248,6 +269,7 @@ export default function Library() {
           workspace={workspace}
           setDialog={setDialog}
           onCreateAi={() => setCreate({ courseId: crs.id, back: crs })}
+          onOpenBuilder={() => setBuilder({ open: true, courseId: crs.id })}
           onStudy={(title, items) => setSession({ title, items })}
         />
       ) : (
@@ -265,21 +287,39 @@ export default function Library() {
                 </p>
               )}
             </div>
-            <div className="row-gap">
-              {!phone && (
-              <div className="seg view-toggle" role="radiogroup" aria-label={l('Ansicht', 'View', 'Vue')}>
-                <button type="button" role="radio" aria-checked={view === 'tiles'} className={view === 'tiles' ? 'on' : ''} title={t('lib.tiles')} onClick={() => setSettings({ libraryView: undefined })}>
-                  <IconGrid size={15} /> <span>{t('lib.tiles')}</span>
+            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+              <div className="seg compact" role="tablist" aria-label={l('Bibliotheksansicht', 'Library view', 'Vue bibliothèque')}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={libMode === 'courses'}
+                  className={libMode === 'courses' ? 'on' : ''}
+                  onClick={() => setLibMode('courses')}
+                >
+                  {l('Fächer', 'Courses', 'Cours')}
                 </button>
-                <button type="button" role="radio" aria-checked={view === 'list'} className={view === 'list' ? 'on' : ''} title={t('lib.list')} onClick={() => setSettings({ libraryView: 'list' })}>
-                  <IconList size={15} /> <span>{t('lib.list')}</span>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={libMode === 'cards'}
+                  className={libMode === 'cards' ? 'on' : ''}
+                  onClick={() => setLibMode('cards')}
+                >
+                  {l('Alle Karten', 'All cards', 'Toutes les cartes')}
+                  {totalCardCount > 0 ? ` (${totalCardCount})` : ''}
                 </button>
               </div>
+              {!phone && libMode === 'courses' && (
+                <div className="seg view-toggle" role="radiogroup" aria-label={l('Darstellung', 'Layout', 'Mise en page')}>
+                  <button type="button" role="radio" aria-checked={view === 'tiles'} className={view === 'tiles' ? 'on' : ''} title={t('lib.tiles')} onClick={() => setSettings({ libraryView: undefined })}>
+                    <IconGrid size={15} /> <span>{t('lib.tiles')}</span>
+                  </button>
+                  <button type="button" role="radio" aria-checked={view === 'list'} className={view === 'list' ? 'on' : ''} title={t('lib.list')} onClick={() => setSettings({ libraryView: 'list' })}>
+                    <IconList size={15} /> <span>{t('lib.list')}</span>
+                  </button>
+                </div>
               )}
-              <Link to="/homework" className="btn outline">
-                <IconDoc size={16} /> {t('lib.homework')}{openHwCount > 0 ? ` (${openHwCount})` : ''}
-              </Link>
-              <button type="button" className="btn outline" onClick={() => setBuilder(true)} disabled={!data.decks.length}>
+              <button type="button" className="btn outline" onClick={() => setBuilder({ open: true })} disabled={!data.decks.length}>
                 <IconShuffle size={16} /> {t('lib.round')}
               </button>
               <div className="add-wrap lib-new-wrap">
@@ -304,7 +344,7 @@ export default function Library() {
                       <IconMic size={15} /> {l('Audio / Vorlesung', 'Audio / Lecture', 'Audio / Cours')}
                     </button>
                     <button type="button" role="menuitem" className="nav-c4" onClick={() => (setLibNewMenu(false), setWebImportCourse(''))}>
-                      🌐 {l('YouTube / Web-Artikel', 'YouTube / Web article', 'YouTube / Article web')}
+                      <IconGlobe size={15} /> {l('YouTube / Web-Artikel', 'YouTube / Web article', 'YouTube / Article web')}
                     </button>
                     <button type="button" role="menuitem" className="nav-c6" onClick={() => (setLibNewMenu(false), setScannerCourse(''))}>
                       <IconImage size={15} /> {l('Foto- & Tafel-Scanner', 'Photo & board scanner', 'Scanner photo')}
@@ -328,6 +368,13 @@ export default function Library() {
             </div>
           </header>
 
+          {libMode === 'cards' ? (
+            <AllCardsBrowser
+              workspaceId={workspace?.id}
+              onStudy={(title, items) => setSession({ title, items })}
+            />
+          ) : (
+            <>
           <div className="lib-filterbar">
             <div className="search lib-search">
               <IconSearch size={15} />
@@ -403,6 +450,8 @@ export default function Library() {
               </section>
             );
           })}
+            </>
+          )}
         </>
       )}
 
@@ -543,11 +592,12 @@ export default function Library() {
           }
         />
       )}
-      {builder && (
+      {builder.open && (
         <SessionBuilder
-          onClose={() => setBuilder(false)}
+          initialCourseId={builder.courseId}
+          onClose={() => setBuilder({ open: false })}
           onStart={(title, items) => {
-            setBuilder(false);
+            setBuilder({ open: false });
             setSession({ title, items });
           }}
         />
@@ -561,6 +611,7 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
   const data = useData();
   const { l } = useT();
   const { docs: hwDocs } = useHomeworkDocs();
+  const [menuOpen, setMenuOpen] = useState(false);
   const decks = data.decks.filter((d) => d.courseId === course.id && !d.archived);
   const sum = courseSummary(course, decks, (d) => dueCards(d as Deck).length);
   const pct = sum.mastery;
@@ -634,32 +685,98 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
         </div>
       )}
       <div className="course-card-actions">
-        <button type="button" className={'icon-btn' + (course.pinned ? ' on' : '')} aria-label={course.pinned ? l('Lösen', 'Unpin', 'Désépingler') : l('Anheften', 'Pin', 'Épingler')} title={course.pinned ? l('Nicht mehr anheften', 'Unpin course', 'Désépingler') : l('Oben & in Seitenleiste anheften', 'Pin at top & sidebar', 'Épingler')} onClick={() => togglePinCourse(course.id)}>
-          {course.pinned ? <IconStar size={14} /> : <IconStarLine size={14} />}
-        </button>
-        <button type="button" className="icon-btn" aria-label={l('Farbe & Symbol', 'Color & icon', 'Couleur & icône')} title={l('Farbe & Symbol ändern', 'Change color & icon', 'Changer couleur & icône')} onClick={() => setDialog({ kind: 'style-course', course })}>
-          <IconPalette size={14} />
-        </button>
         {course.archived && (
-          <button type="button" className="btn ghost sm" onClick={() => setDialog({ kind: 'recap', course, viewOnly: true })} title={l('Semester-Rückblick ansehen', 'View semester recap', 'Voir bilan')}>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => setDialog({ kind: 'recap', course, viewOnly: true })}
+            title={l('Semester-Rückblick ansehen', 'View semester recap', 'Voir bilan')}
+          >
             {l('Rückblick', 'Recap', 'Bilan')}
           </button>
         )}
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label={course.archived ? l('Aus Archiv holen', 'Unarchive', 'Désarchiver') : l('Archivieren', 'Archive', 'Archiver')}
-          title={course.archived ? l('Aus Archiv holen', 'Restore from archive', 'Restaurer') : l('Semester abschließen & archivieren', 'Archive semester', 'Archiver le semestre')}
-          onClick={() => (course.archived ? toggleArchiveCourse(course.id) : setDialog({ kind: 'recap', course }))}
-        >
-          <IconFolder size={14} />
-        </button>
-        <button type="button" className="icon-btn" aria-label={l('Fach umbenennen', 'Rename course', 'Renommer')} onClick={() => setDialog({ kind: 'rename-course', course })}>
-          <IconEdit size={15} />
-        </button>
-        <button type="button" className="icon-btn" aria-label={l('Fach löschen', 'Delete course', 'Supprimer')} onClick={() => undoable(l(`Fach „${course.name}“ gelöscht`, `Course “${course.name}” deleted`, `Cours « ${course.name} » supprimé`), () => deleteCourse(course.id))}>
-          <IconTrash size={15} />
-        </button>
+        <div className="add-wrap">
+          <button
+            type="button"
+            className={`icon-btn${menuOpen ? ' on' : ''}`}
+            aria-label={l(`Optionen für „${course.name}“`, `Options for “${course.name}”`, `Options pour « ${course.name} »`)}
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            title={l('Fach-Optionen', 'Course options', 'Options')}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenuOpen((v) => !v);
+            }}
+          >
+            ⋯
+          </button>
+          {menuOpen && (
+            <PortalMenu className="cards-popover-menu" align="right" onClose={() => setMenuOpen(false)}>
+              <button
+                type="button"
+                role="menuitem"
+                className="nav-c4"
+                onClick={() => {
+                  setMenuOpen(false);
+                  togglePinCourse(course.id);
+                }}
+              >
+                {course.pinned ? <IconStar size={14} /> : <IconStarLine size={14} />}
+                {course.pinned ? l('Nicht mehr anheften', 'Unpin course', 'Désépingler') : l('Anheften', 'Pin course', 'Épingler')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="nav-c6"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setDialog({ kind: 'style-course', course });
+                }}
+              >
+                <IconPalette size={14} /> {l('Farbe & Symbol', 'Color & icon', 'Couleur & icône')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="nav-c5"
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (course.archived) toggleArchiveCourse(course.id);
+                  else setDialog({ kind: 'recap', course });
+                }}
+              >
+                <IconFolder size={14} />
+                {course.archived ? l('Aus Archiv holen', 'Restore from archive', 'Restaurer') : l('Archivieren', 'Archive', 'Archiver')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="nav-c2"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setDialog({ kind: 'rename-course', course });
+                }}
+              >
+                <IconEdit size={14} /> {l('Umbenennen', 'Rename', 'Renommer')}
+              </button>
+              <div className="cards-menu-sep" />
+              <button
+                type="button"
+                role="menuitem"
+                className="danger nav-danger"
+                onClick={() => {
+                  setMenuOpen(false);
+                  undoable(
+                    l(`Fach „${course.name}“ gelöscht`, `Course “${course.name}” deleted`, `Cours « ${course.name} » supprimé`),
+                    () => deleteCourse(course.id),
+                  );
+                }}
+              >
+                <IconTrash size={14} /> {l('Löschen', 'Delete', 'Supprimer')}
+              </button>
+            </PortalMenu>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -801,24 +918,25 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
 
 const COURSE_TABS: CourseTab[] = ['overview', 'cards', 'notes', 'homework', 'skills', 'docs', 'graph'];
 
-/** Subject/Module hub page: full-width tabs (Übersicht | Karteikarten | Hausaufgaben | Skills | Material | Graph) + central "+ Neu" menu. */
+/** Subject/Module hub page: 5 visible tabs (Übersicht | Karten | Aufgaben | Skills | Material & Notizen) + central "+ Neu" menu. */
 function CourseView({
   course,
   workspace,
   setDialog,
   onCreateAi,
+  onOpenBuilder,
   onStudy,
 }: {
   course: Course;
   workspace: Workspace;
   setDialog: (d: Dialog) => void;
   onCreateAi: () => void;
+  onOpenBuilder: () => void;
   onStudy: (title: string, items: SessionItem[]) => void;
 }) {
   const data = useData();
   const { t, l } = useT();
   const navigate = useNavigate();
-  const goBack = useGoBack('/library');
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     recordRecentItem({
@@ -835,7 +953,6 @@ function CourseView({
   const [overTarget, setOverTarget] = useState<string | null>(null);
   const [newMenu, setNewMenu] = useState(false);
   const [courseMenu, setCourseMenu] = useState(false);
-  const [areaMenu, setAreaMenu] = useState(false);
   const [startSkillOpen, setStartSkillOpen] = useState(false);
 
   const rawTab = searchParams.get('tab');
@@ -1084,24 +1201,21 @@ function CourseView({
   };
 
   const courseStyle = courseStyleOf(course);
-  const courseAreas: {
-    id: CourseTab;
+  const mainTabId: 'overview' | 'cards' | 'homework' | 'skills' | 'docs' =
+    tab === 'graph' ? 'cards' : tab === 'notes' ? 'docs' : tab;
+  const visibleTabs: {
+    id: 'overview' | 'cards' | 'homework' | 'skills' | 'docs';
     label: string;
     icon: typeof IconGrid;
     count?: number;
     pill?: boolean;
-    modeClass: string;
   }[] = [
-    { id: 'overview', label: t('course.overview'), icon: IconGrid, modeClass: 'mode-overview' },
-    { id: 'cards', label: l('Karten', 'Cards', 'Cartes'), icon: IconCards, count: activeCourseDecks.length, modeClass: 'mode-cards' },
-    { id: 'notes', label: t('course.notes'), icon: IconNote, count: noteCount, modeClass: 'mode-notes' },
-    { id: 'homework', label: l('Aufgaben', 'Homework', 'Devoirs'), icon: IconDoc, count: hwCount, pill: true, modeClass: 'mode-plan' },
-    { id: 'skills', label: t('course.skills'), icon: IconPractice, count: skillCount, modeClass: 'mode-practice' },
-    { id: 'docs', label: t('course.material'), icon: IconFolder, count: docCount, modeClass: 'mode-docs' },
-    { id: 'graph', label: t('course.graph'), icon: IconMindmap, modeClass: 'mode-graph' },
+    { id: 'overview', label: t('course.overview'), icon: IconGrid },
+    { id: 'cards', label: l('Karten', 'Cards', 'Cartes'), icon: IconCards, count: activeCourseDecks.length },
+    { id: 'homework', label: l('Aufgaben', 'Homework', 'Devoirs'), icon: IconDoc, count: hwCount, pill: true },
+    { id: 'skills', label: t('course.skills'), icon: IconPractice, count: skillCount },
+    { id: 'docs', label: l('Material & Notizen', 'Materials & Notes', 'Supports & Notes'), icon: IconFolder, count: docCount + noteCount },
   ];
-  const activeArea = courseAreas.find((a) => a.id === tab) ?? courseAreas[0];
-  const ActiveAreaIcon = activeArea.icon;
 
   return (
     <div className="course-view" style={{ ['--acc' as string]: `var(--c${courseStyle.color})` }}>
@@ -1124,7 +1238,7 @@ function CourseView({
 
           <div className="course-title-acts">
             <div className="add-wrap">
-              <button type="button" className="btn outline sm" aria-expanded={newMenu} onClick={() => (setCourseMenu(false), setAreaMenu(false), setNewMenu((v) => !v))}>
+              <button type="button" className="btn outline sm" aria-expanded={newMenu} onClick={() => (setCourseMenu(false), setNewMenu((v) => !v))}>
                 <IconPlus size={14} /> {t('nav.new')} <IconChevronDown size={13} />
               </button>
               {newMenu && (
@@ -1150,6 +1264,16 @@ function CourseView({
                 </PortalMenu>
               )}
             </div>
+            {activeCourseDecks.length > 0 && (
+              <button
+                type="button"
+                className="btn outline sm"
+                title={l('Eigene Lernrunde für dieses Fach zusammenstellen', 'Build custom study round for this course', 'Session personnalisée')}
+                onClick={onOpenBuilder}
+              >
+                <IconShuffle size={14} /> {l('Eigene Runde', 'Custom round', 'Session')}
+              </button>
+            )}
             {studyButton(
               `${l('Fach:', 'Course:', 'Cours :')} ${course.name}`,
               activeCourseDecks,
@@ -1163,7 +1287,7 @@ function CourseView({
                 aria-label={l('Fach-Optionen', 'Course options', 'Options du cours')}
                 aria-expanded={courseMenu}
                 aria-haspopup="menu"
-                onClick={() => (setNewMenu(false), setAreaMenu(false), setCourseMenu((v) => !v))}
+                onClick={() => (setNewMenu(false), setCourseMenu((v) => !v))}
               >
                 ⋯
               </button>
@@ -1220,7 +1344,7 @@ function CourseView({
           </div>
         </div>
 
-        <div className="course-meta-strip" aria-label={l('Fach-Kennzahlen & Bereiche', 'Course metrics & sections', 'Indicateurs et sections')}>
+        <div className="course-meta-strip" aria-label={l('Fach-Kennzahlen', 'Course metrics', 'Indicateurs')}>
           <div className="course-meta-metrics">
             <span className="course-meta-item">
               <Mastery pct={pct} size={18} />
@@ -1232,7 +1356,7 @@ function CourseView({
             </span>
             <span className="course-meta-dot" aria-hidden="true">·</span>
             {exam ? (
-              <Link to="/planner?tab=semester" className="course-meta-exam">
+              <Link to="/planner?tab=calendar" className="course-meta-exam">
                 <IconCalendar size={13} /> {exam.title} · {countdownText(exam)}
               </Link>
             ) : (
@@ -1241,83 +1365,30 @@ function CourseView({
               </button>
             )}
           </div>
-
-          <nav className="course-area-nav" aria-label={l('Fach-Bereiche', 'Course sections', 'Sections du cours')}>
-            {tab !== 'overview' && (
-              <>
-                <button
-                  type="button"
-                  className="btn ghost sm tools-back-btn"
-                  onClick={() => (setAreaMenu(false), openTab('overview'))}
-                >
-                  <span className="tools-back-arrow" aria-hidden="true">
-                    <IconChevron size={14} />
-                  </span>
-                  <span>{t('course.overview')}</span>
-                </button>
-                <span className="tools-topbar-div" aria-hidden="true" />
-              </>
-            )}
-            <div className="tools-switcher course-area-switcher">
-              <button
-                type="button"
-                className={`tools-switcher-trigger course-area-trigger ${activeArea.modeClass}${areaMenu ? ' open' : ''}`}
-                aria-haspopup="listbox"
-                aria-expanded={areaMenu}
-                aria-label={l('Bereich wechseln', 'Switch section', 'Changer de section')}
-                onClick={() => (setNewMenu(false), setCourseMenu(false), setAreaMenu((v) => !v))}
-              >
-                <span className="tools-topbar-ico course-area-ico" aria-hidden="true">
-                  <ActiveAreaIcon size={14} />
-                </span>
-                <b>{activeArea.label}</b>
-                {activeArea.count ? (
-                  <span className={activeArea.pill ? 'pill-count' : 'count-badge'}>{activeArea.count}</span>
-                ) : null}
-                <IconChevronDown size={14} />
-              </button>
-              {areaMenu && (
-                <PortalMenu
-                  className="tools-switcher-pop course-area-pop"
-                  role="listbox"
-                  ariaLabel={l('Fach-Bereich wählen', 'Choose course section', 'Choisir une section')}
-                  align="right"
-                  onClose={() => setAreaMenu(false)}
-                >
-                  <div className="tools-switcher-group">
-                    <span className="tools-switcher-group-lbl">{l('Bereiche', 'Sections', 'Sections')}</span>
-                    {courseAreas.map((a) => {
-                      const Icon = a.icon;
-                      const cur = a.id === tab;
-                      return (
-                        <button
-                          key={a.id}
-                          type="button"
-                          role="option"
-                          aria-selected={cur}
-                          className={`tools-switcher-opt ${a.modeClass}${cur ? ' cur' : ''}`}
-                          onClick={() => {
-                            setAreaMenu(false);
-                            openTab(a.id);
-                          }}
-                        >
-                          <span className="tools-switcher-ico" aria-hidden="true">
-                            <Icon size={14} />
-                          </span>
-                          <span className="tools-switcher-lbl">{a.label}</span>
-                          {a.count ? (
-                            <span className={a.pill ? 'pill-count' : 'count-badge'}>{a.count}</span>
-                          ) : null}
-                          {cur && <IconCheck size={14} />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </PortalMenu>
-              )}
-            </div>
-          </nav>
         </div>
+
+        <nav className="course-tabs" role="tablist" aria-label={l('Fach-Bereiche', 'Course sections', 'Sections du cours')}>
+          {visibleTabs.map((item) => {
+            const Icon = item.icon;
+            const active = mainTabId === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`course-tab${active ? ' on' : ''}`}
+                onClick={() => openTab(item.id)}
+              >
+                <Icon size={14} />
+                <span>{item.label}</span>
+                {item.count ? (
+                  <span className={item.pill ? 'pill-count' : 'count-badge'}>{item.count}</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
       {tab === 'overview' ? (
@@ -1330,60 +1401,123 @@ function CourseView({
           onCreateAi={onCreateAi}
           onStartSkill={() => setStartSkillOpen(true)}
         />
-      ) : tab === 'notes' ? (
-        <section className="panel">
-          <Suspense fallback={<div className="muted small">Notizbuch wird geladen …</div>}>
-            <CourseNotesPanel
-              course={course}
-              onOpenDocs={(opts) => {
-                const next = new URLSearchParams();
-                next.set('tab', 'docs');
-                if (opts?.docKey) next.set('docKey', opts.docKey);
-                if (opts?.page && opts.page > 0) next.set('page', String(opts.page));
-                setSearchParams(next);
-              }}
-            />
-          </Suspense>
-        </section>
       ) : tab === 'homework' ? (
-        <Suspense fallback={<section className="panel muted small">Hausaufgaben-Studio wird geladen …</section>}>
+        <Suspense fallback={<PanelSkeleton lines={4} label="Hausaufgaben-Studio wird geladen" />}>
           <HomeworkStudio courseId={course.id} />
         </Suspense>
       ) : tab === 'skills' ? (
         <section className="panel">
           <CourseSkills course={course} onOpenMaterial={() => openTab('docs')} />
         </section>
-      ) : tab === 'docs' ? (
+      ) : tab === 'docs' || tab === 'notes' ? (
         <section className="panel">
-          <CourseDocs course={course} />
-        </section>
-      ) : tab === 'graph' ? (
-        <section className="panel">
-          <Suspense fallback={<div className="muted small">Wissens-Graph wird geladen …</div>}>
-            <KnowledgeGraphView courseId={course.id} />
-          </Suspense>
+          <div className="row-gap between" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+            <div className="seg compact" role="tablist" aria-label={l('Material oder Notizen', 'Materials or Notes', 'Supports ou Notes')}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'docs'}
+                className={tab === 'docs' ? 'on' : ''}
+                onClick={() => openTab('docs')}
+              >
+                <IconFolder size={13} /> {l('Dateien & Skripte', 'Files & Scripts', 'Fichiers')} ({docCount})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'notes'}
+                className={tab === 'notes' ? 'on' : ''}
+                onClick={() => openTab('notes')}
+              >
+                <IconNote size={13} /> {l('Notizen', 'Notes', 'Notes')} ({noteCount})
+              </button>
+            </div>
+          </div>
+          {tab === 'notes' ? (
+            <Suspense fallback={<PanelSkeleton lines={4} label="Notizbuch wird geladen" />}>
+              <CourseNotesPanel
+                course={course}
+                onOpenDocs={(opts) => {
+                  const next = new URLSearchParams();
+                  next.set('tab', 'docs');
+                  if (opts?.docKey) next.set('docKey', opts.docKey);
+                  if (opts?.page && opts.page > 0) next.set('page', String(opts.page));
+                  setSearchParams(next);
+                }}
+              />
+            </Suspense>
+          ) : (
+            <CourseDocs course={course} />
+          )}
         </section>
       ) : (
+        <>
+          <div className="row-gap between" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+            <div className="seg compact" role="tablist" aria-label={l('Kartenansicht', 'Cards view', 'Vue cartes')}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'cards'}
+                className={tab === 'cards' ? 'on' : ''}
+                onClick={() => openTab('cards')}
+              >
+                <IconCards size={13} /> {l('Decks', 'Decks', 'Paquets')} ({activeCourseDecks.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'graph'}
+                className={tab === 'graph' ? 'on' : ''}
+                onClick={() => openTab('graph')}
+              >
+                <IconMindmap size={13} /> {t('course.graph')}
+              </button>
+            </div>
+          </div>
+
+          {tab === 'graph' ? (
+            <section className="panel">
+              <Suspense fallback={<PanelSkeleton lines={4} label="Wissensgraph wird geladen" />}>
+                <KnowledgeGraphView courseId={course.id} />
+              </Suspense>
+            </section>
+          ) : (
         <div className="course-split">
           <section className="panel course-decks">
             <div className="panel-head">
               <h2>
                 {showArchived ? 'Archivierte Decks' : 'Alle Decks'} <span className="count-badge">{decks.length}</span>
               </h2>
-              <div className="add-wrap">
-                <button type="button" className="btn outline sm" onClick={() => setAddMenu((v) => !v)} aria-expanded={addMenu}>
-                  <IconPlus size={14} /> Neu hinzufügen
-                </button>
-                {addMenu && (
-                  <PortalMenu className="add-menu" align="right" onClose={() => setAddMenu(false)}>
-                    <button type="button" role="menuitem" className="nav-c2" onClick={() => (setAddMenu(false), setDialog({ kind: 'deck', course }))}>
-                      <IconCards size={15} /> Deck
-                    </button>
-                    <button type="button" role="menuitem" className="nav-c5" onClick={() => (setAddMenu(false), setDialog({ kind: 'folder', course }))}>
-                      <IconFolder size={15} /> Ordner
-                    </button>
-                  </PortalMenu>
+              <div className="row-gap">
+                {!showArchived && folders.length >= 2 && (
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => {
+                      const allClosed = folders.every((f) => closed[f.id]);
+                      const next: Record<string, boolean> = {};
+                      for (const f of folders) next[f.id] = !allClosed;
+                      setClosed(next);
+                    }}
+                  >
+                    {folders.every((f) => closed[f.id]) ? 'Alle aufklappen' : 'Alle zuklappen'}
+                  </button>
                 )}
+                <div className="add-wrap">
+                  <button type="button" className="btn outline sm" onClick={() => setAddMenu((v) => !v)} aria-expanded={addMenu}>
+                    <IconPlus size={14} /> Neu hinzufügen
+                  </button>
+                  {addMenu && (
+                    <PortalMenu className="add-menu" align="right" onClose={() => setAddMenu(false)}>
+                      <button type="button" role="menuitem" className="nav-c2" onClick={() => (setAddMenu(false), setDialog({ kind: 'deck', course }))}>
+                        <IconCards size={15} /> Deck
+                      </button>
+                      <button type="button" role="menuitem" className="nav-c5" onClick={() => (setAddMenu(false), setDialog({ kind: 'folder', course }))}>
+                        <IconFolder size={15} /> Ordner
+                      </button>
+                    </PortalMenu>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -1410,7 +1544,8 @@ function CourseView({
             {!showArchived &&
               folders.map((f) => {
                 const inside = decks.filter((d) => d.folderId === f.id);
-                const isClosed = closed[f.id];
+                const folderDue = inside.reduce((n, d) => n + dueCards(d).length, 0);
+                const isClosed = !!closed[f.id];
                 const isOver = overTarget === 'folder:' + f.id;
                 return (
                   <div
@@ -1428,13 +1563,19 @@ function CourseView({
                     }}
                   >
                     <div className="cfolder-head">
-                      <button type="button" className="cfolder-toggle" onClick={() => setClosed((c) => ({ ...c, [f.id]: !c[f.id] }))}>
+                      <button
+                        type="button"
+                        className="cfolder-toggle"
+                        aria-expanded={!isClosed}
+                        onClick={() => setClosed((c) => ({ ...c, [f.id]: !c[f.id] }))}
+                      >
                         {isClosed ? <IconChevron size={14} /> : <IconChevronDown size={14} />}
                         <IconFolder size={16} />
                         <b>{f.name}</b>
                         <small className="muted">{inside.length}</small>
+                        {isClosed && folderDue > 0 && <span className="pill-count">{folderDue}</span>}
                       </button>
-                      {studyButton(`Ordner: ${f.name}`, inside, (n) => (n ? `Lernen ${n}` : 'Üben'), 'btn ghost sm cfolder-study')}
+                      {studyButton(`Ordner: ${f.name}`, inside, (n) => (n ? `Ordner lernen (${n})` : 'Ordner üben'), 'btn outline sm cfolder-study')}
                       <span className="cdeck-actions">
                         <button type="button" className="icon-btn" aria-label="Deck in diesem Ordner" title="Neues Deck in diesem Ordner" onClick={() => setDialog({ kind: 'deck', course, folderId: f.id })}>
                           <IconPlus size={14} />
@@ -1508,7 +1649,7 @@ function CourseView({
                       </button>
                     </div>
                   </div>
-                  <Suspense fallback={<div className="tool-skeleton" aria-busy="true" />}>
+                  <Suspense fallback={<PanelSkeleton lines={4} label="Karten werden geladen" />}>
                     <CardsTab key={deck.id} deck={deck} embedded onLearn={() => navigate(deckUrl(data, deck, 'learn'))} />
                   </Suspense>
                 </>
@@ -1522,6 +1663,8 @@ function CourseView({
             </section>
           )}
         </div>
+          )}
+        </>
       )}
 
       {startSkillOpen && (
@@ -1596,5 +1739,396 @@ function MoveDeckModal({ deck, onClose }: { deck: Deck; onClose: () => void }) {
       </select>
       {!(course?.folders ?? []).length && <p className="muted small">Dieser Kurs hat noch keine Ordner. Lege sie in der Kursansicht über „Neu hinzufügen › Ordner“ an.</p>}
     </Modal>
+  );
+}
+
+type GlobalCardFilter = 'all' | 'due' | 'leech' | 'marked' | 'suspended' | 'new';
+
+/** Cross-course card overview (FEAT-08): filter by leeches, suspended, tags, course/deck, edit directly or start a practice round. */
+function AllCardsBrowser({
+  workspaceId,
+  onStudy,
+}: {
+  workspaceId?: string;
+  onStudy: (title: string, items: SessionItem[]) => void;
+}) {
+  const data = useData();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<GlobalCardFilter>('all');
+  const [courseId, setCourseId] = useState('');
+  const [deckId, setDeckId] = useState('');
+  const [tag, setTag] = useState('');
+  const [tagSearch, setTagSearch] = useState('');
+  const [shownLimit, setShownLimit] = useState(60);
+  const [editing, setEditing] = useState<{ deckId: string; card: Card } | null>(null);
+  const [eFront, setEFront] = useState('');
+  const [eBack, setEBack] = useState('');
+  const [eHint, setEHint] = useState('');
+  const [eTags, setETags] = useState('');
+  const [eSuspended, setESuspended] = useState(false);
+  const [eMarked, setEMarked] = useState(false);
+
+  const visibleCourses = useMemo(
+    () => data.courses.filter((c) => !c.archived && (!workspaceId || c.workspaceId === workspaceId)),
+    [data.courses, workspaceId],
+  );
+  const courseMap = useMemo(() => new Map(visibleCourses.map((c) => [c.id, c])), [visibleCourses]);
+  const activeDecks = useMemo(
+    () =>
+      data.decks.filter(
+        (d) =>
+          !d.archived &&
+          courseMap.has(d.courseId) &&
+          (!courseId || d.courseId === courseId),
+      ),
+    [data.decks, courseMap, courseId],
+  );
+
+  const now = Date.now();
+  const allEntries = useMemo(() => {
+    const out: { deck: Deck; course: Course; card: Card; frontText: string; backText: string }[] = [];
+    for (const d of activeDecks) {
+      if (deckId && d.id !== deckId) continue;
+      const c = courseMap.get(d.courseId);
+      if (!c) continue;
+      for (const card of d.cards) {
+        out.push({
+          deck: d,
+          course: c,
+          card,
+          frontText: cleanCardText(card.front),
+          backText: cleanCardText(card.back),
+        });
+      }
+    }
+    return out;
+  }, [activeDecks, courseMap, deckId]);
+
+  const tags = useMemo(() => allTags(allEntries.map((e) => e.card)), [allEntries]);
+  const filteredTags = useMemo(() => {
+    const q = tagSearch.trim().toLowerCase();
+    return q ? tags.filter((t) => t.toLowerCase().includes(q)) : tags.slice(0, 24);
+  }, [tags, tagSearch]);
+
+  const counts = useMemo(() => {
+    let due = 0;
+    let leech = 0;
+    let marked = 0;
+    let suspended = 0;
+    let fresh = 0;
+    for (const e of allEntries) {
+      if (e.card.suspended) suspended++;
+      else {
+        if (!e.card.srs.last) fresh++;
+        else if (e.card.srs.due <= now) due++;
+      }
+      if (isLeech(e.card)) leech++;
+      if (e.card.marked) marked++;
+    }
+    return { all: allEntries.length, due, leech, marked, suspended, new: fresh };
+  }, [allEntries, now]);
+
+  const matched = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return allEntries.filter(({ deck, course, card, frontText, backText }) => {
+      if (filter === 'due' && (card.suspended || !card.srs.last || card.srs.due > now)) return false;
+      if (filter === 'leech' && !isLeech(card)) return false;
+      if (filter === 'marked' && !card.marked) return false;
+      if (filter === 'suspended' && !card.suspended) return false;
+      if (filter === 'new' && (card.suspended || !!card.srs.last)) return false;
+      if (tag && !hasTag(card, tag)) return false;
+      if (q) {
+        const hay = `${frontText} ${backText} ${card.hint ?? ''} ${(card.tags ?? []).join(' ')} ${deck.name} ${course.name}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allEntries, filter, tag, query, now]);
+
+  const playable = useMemo(
+    () => (filter === 'suspended' ? matched : matched.filter((m) => !m.card.suspended)),
+    [matched, filter],
+  );
+
+  const openEditor = (deck: Deck, card: Card) => {
+    setEditing({ deckId: deck.id, card });
+    setEFront(card.front);
+    setEBack(card.back);
+    setEHint(card.hint ?? '');
+    setETags((card.tags ?? []).join(', '));
+    setESuspended(!!card.suspended);
+    setEMarked(!!card.marked);
+  };
+
+  const saveEditor = () => {
+    if (!editing || !eFront.trim()) return;
+    const nextTags = eTags
+      .split(/[,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    updateCard(editing.deckId, editing.card.id, {
+      front: eFront.trim(),
+      back: eBack.trim(),
+      hint: eHint.trim() || undefined,
+      tags: nextTags.length ? nextTags : undefined,
+      suspended: eSuspended || undefined,
+      marked: eMarked || undefined,
+    });
+    notify('Karte aktualisiert');
+    setEditing(null);
+  };
+
+  return (
+    <section className="panel" aria-label="Alle Karten durchsuchen">
+      <div className="panel-head" style={{ flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <h2>
+            Alle Karten <span className="count-badge">{matched.length}</span>
+          </h2>
+          <p className="muted small">
+            Finde, korrigiere oder übe Karten über alle Fächer hinweg – inklusive Problemkarten, Pausierte und Tags.
+          </p>
+        </div>
+        {playable.length > 0 && (
+          <button
+            type="button"
+            className="btn primary sm"
+            onClick={() =>
+              onStudy(
+                filter === 'leech'
+                  ? 'Problemkarten üben'
+                  : filter === 'marked'
+                    ? 'Markierte Karten'
+                    : tag
+                      ? `Karten mit #${tag}`
+                      : 'Gefilterte Karten',
+                playable.slice(0, 100).map((m) => ({ deckId: m.deck.id, cardId: m.card.id })),
+              )
+            }
+          >
+            <IconPlay size={13} /> Übungsrunde starten ({Math.min(100, playable.length)})
+          </button>
+        )}
+      </div>
+
+      <div className="row-gap" style={{ flexWrap: 'wrap', marginBottom: 10 }}>
+        <div className="search grow" style={{ minWidth: 200 }}>
+          <IconSearch size={14} />
+          <input
+            type="search"
+            placeholder="Frage, Antwort, Tag, Deck oder Fach suchen …"
+            value={query}
+            onChange={(e) => (setQuery(e.target.value), setShownLimit(60))}
+            aria-label="Alle Karten durchsuchen"
+          />
+        </div>
+        <select
+          className="input sm"
+          style={{ width: 'auto', minWidth: 150 }}
+          aria-label="Nach Fach filtern"
+          value={courseId}
+          onChange={(e) => (setCourseId(e.target.value), setDeckId(''), setShownLimit(60))}
+        >
+          <option value="">Alle Fächer</option>
+          {visibleCourses.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <select
+          className="input sm"
+          style={{ width: 'auto', minWidth: 150 }}
+          aria-label="Nach Deck filtern"
+          value={deckId}
+          onChange={(e) => (setDeckId(e.target.value), setShownLimit(60))}
+        >
+          <option value="">Alle Decks</option>
+          {activeDecks.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="chips" style={{ marginBottom: 10 }}>
+        {(
+          [
+            ['all', `Alle (${counts.all})`],
+            ['due', `Fällig (${counts.due})`],
+            ['leech', `Problemkarten (${counts.leech})`],
+            ['marked', `Markiert (${counts.marked})`],
+            ['suspended', `Pausiert (${counts.suspended})`],
+            ['new', `Neu (${counts.new})`],
+          ] as [GlobalCardFilter, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`chip sm${filter === id ? ' on' : ''}`}
+            onClick={() => (setFilter(id), setShownLimit(60))}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tags.length > 0 && (
+        <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+          {tags.length > 12 && (
+            <input
+              type="search"
+              className="input sm"
+              style={{ width: 160 }}
+              placeholder="Tag filtern …"
+              value={tagSearch}
+              onChange={(e) => setTagSearch(e.target.value)}
+              aria-label="Tags durchsuchen"
+            />
+          )}
+          {tag && (
+            <button type="button" className="tag on" onClick={() => setTag('')}>
+              #{tag} ×
+            </button>
+          )}
+          {filteredTags
+            .filter((t) => t !== tag)
+            .slice(0, 20)
+            .map((t) => (
+              <button key={t} type="button" className="tag" onClick={() => (setTag(t), setShownLimit(60))}>
+                #{t}
+              </button>
+            ))}
+        </div>
+      )}
+
+      {matched.length === 0 ? (
+        <EmptyState
+          icon={<IconCards size={24} />}
+          title="Keine passenden Karten gefunden"
+          text="Passe Suche oder Filter an – oder erstelle neue Karten in einem deiner Fächer."
+        />
+      ) : (
+        <div className="stack" style={{ gap: 8 }}>
+          {matched.slice(0, shownLimit).map(({ deck, course, card, frontText, backText }) => (
+            <div
+              key={`${deck.id}-${card.id}`}
+              className="row-gap between"
+              style={{
+                padding: '10px 12px',
+                borderRadius: 'var(--r-md, 12px)',
+                border: '1px solid var(--line)',
+                background: 'var(--surface)',
+                alignItems: 'flex-start',
+                gap: 12,
+              }}
+            >
+              <div className="grow min0" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div className="row-gap" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                  <Link to={deckUrl(data, deck, 'cards')} className="small muted" style={{ fontWeight: 600 }}>
+                    {course.name} › {deck.name}
+                  </Link>
+                  {isLeech(card) && <span className="badge warn">Problemkarte</span>}
+                  {card.suspended && <span className="badge">Pausiert</span>}
+                  {card.marked && <span className="pill">★ Markiert</span>}
+                  {(card.tags ?? []).slice(0, 3).map((tg) => (
+                    <button key={tg} type="button" className="tag" onClick={() => setTag(tg)}>
+                      #{tg}
+                    </button>
+                  ))}
+                </div>
+                <b style={{ fontSize: 14, lineHeight: 1.35 }}>{frontText.slice(0, 180) || '(Ohne Vorderseite)'}</b>
+                {backText && (
+                  <span className="muted small" style={{ lineHeight: 1.35 }}>
+                    {backText.slice(0, 200)}
+                    {backText.length > 200 ? '…' : ''}
+                  </span>
+                )}
+              </div>
+              <div className="row-gap" style={{ flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  title={card.suspended ? 'Karte wieder aktivieren' : 'Karte pausieren'}
+                  aria-label={card.suspended ? 'Aktivieren' : 'Pausieren'}
+                  onClick={() => {
+                    updateCard(deck.id, card.id, { suspended: !card.suspended || undefined });
+                    notify(card.suspended ? 'Karte wieder aktiviert' : 'Karte pausiert');
+                  }}
+                >
+                  {card.suspended ? <IconPlay size={13} /> : <IconPause size={13} />}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  title="Karte direkt bearbeiten"
+                  aria-label="Karte bearbeiten"
+                  onClick={() => openEditor(deck, card)}
+                >
+                  <IconEdit size={13} />
+                </button>
+              </div>
+            </div>
+          ))}
+          {matched.length > shownLimit && (
+            <button
+              type="button"
+              className="btn outline sm"
+              style={{ alignSelf: 'center', marginTop: 4 }}
+              onClick={() => setShownLimit((n) => n + 60)}
+            >
+              Weitere anzeigen ({matched.length - shownLimit} übrig)
+            </button>
+          )}
+        </div>
+      )}
+
+      {editing && (
+        <Modal
+          title="Karte bearbeiten"
+          onClose={() => setEditing(null)}
+          footer={
+            <>
+              <button type="button" className="btn ghost" onClick={() => setEditing(null)}>
+                Abbrechen
+              </button>
+              <button type="button" className="btn primary" disabled={!eFront.trim()} onClick={saveEditor}>
+                <IconCheck size={14} /> Speichern
+              </button>
+            </>
+          }
+        >
+          <div className="stack" style={{ gap: 10 }}>
+            <label className="stack" style={{ gap: 4 }}>
+              <span className="small muted">Vorderseite</span>
+              <textarea className="input" rows={3} value={eFront} onChange={(e) => setEFront(e.target.value)} />
+            </label>
+            <label className="stack" style={{ gap: 4 }}>
+              <span className="small muted">Rückseite</span>
+              <textarea className="input" rows={4} value={eBack} onChange={(e) => setEBack(e.target.value)} />
+            </label>
+            <label className="stack" style={{ gap: 4 }}>
+              <span className="small muted">Hinweis / Eselsbrücke (optional)</span>
+              <input className="input" value={eHint} onChange={(e) => setEHint(e.target.value)} />
+            </label>
+            <label className="stack" style={{ gap: 4 }}>
+              <span className="small muted">Tags (kommagetrennt)</span>
+              <input className="input" placeholder="z. B. klausur, kapitel-2" value={eTags} onChange={(e) => setETags(e.target.value)} />
+            </label>
+            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+              <label className="check-row small">
+                <input type="checkbox" checked={eMarked} onChange={(e) => setEMarked(e.target.checked)} />
+                <span>Markiert ★</span>
+              </label>
+              <label className="check-row small">
+                <input type="checkbox" checked={eSuspended} onChange={(e) => setESuspended(e.target.checked)} />
+                <span>Pausiert</span>
+              </label>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PipTip } from './PipTip';
 import { SelectionPipBar } from './SelectionPipBar';
 import { MiniPlayer } from './MiniPlayer';
@@ -13,7 +13,6 @@ import { courseStyleOf } from '../lib/look';
 import { normalizePalette, PALETTES, transitionThemeChange } from '../lib/theme';
 import { useInteractiveCards } from '../lib/cardTilt';
 import { SECOND_MODEL } from '../config';
-import { CreateWithAI } from './CreateWithAI';
 import { CoverIconSvg } from './DeckCover';
 import { Modal } from './Modal';
 import { NewDeckModal } from './NewDeck';
@@ -60,22 +59,37 @@ import { UpdateNotice } from './UpdateNotice';
 import { ApkUpdateNotice } from './ApkUpdate';
 import { MasterySnapshots } from './WeekReview';
 import { FocusBar, setFocus } from './Pomodoro';
-import { ToolWindows } from './tools/ToolWindows';
-import { fmtClock, usePomodoro } from '../lib/pomodoro';
+import { fmtClock, usePomodoro, usePomodoroRunning } from '../lib/pomodoro';
 import { remaining } from '../lib/pomodoroRule';
 import { useAmbient } from '../lib/ambient';
 import { toolWindows, useToolWindows, type ToolWindowId } from '../lib/toolWindows';
 import { canGoBackNow, canGoForwardNow, useNavHistory } from '../lib/navHistory';
 import { refreshLocalAiStatus, useLocalAiStore } from '../lib/localAiStore';
+import { useSync } from '../lib/sync';
+import { notify } from '../lib/undo';
+
+const LazyCreateWithAI = lazy(() => import('./CreateWithAI').then((m) => ({ default: m.CreateWithAI })));
+const LazyToolWindows = lazy(() => import('./tools/ToolWindows').then((m) => ({ default: m.ToolWindows })));
+
+function ToolWindowsHost() {
+  const wins = useToolWindows();
+  const anyOpen = Object.values(wins).some((w) => w.open);
+  if (!anyOpen) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyToolWindows />
+    </Suspense>
+  );
+}
 
 function SidebarQuickTools({ onOpen }: { onOpen: () => void }) {
   const { l } = useT();
   const wins = useToolWindows();
-  const pomo = usePomodoro();
+  const pomoRunning = usePomodoroRunning();
   const amb = useAmbient();
   const soundActive = Object.keys(amb.playing).length > 0 && !amb.paused;
   const items: { id: ToolWindowId; icon: ReactNode; label: string; live?: boolean }[] = [
-    { id: 'pomodoro', icon: <IconTimer size={14} />, label: l('Pomodoro-Timer', 'Pomodoro Timer', 'Minuteur Pomodoro'), live: pomo.running },
+    { id: 'pomodoro', icon: <IconTimer size={14} />, label: l('Pomodoro-Timer', 'Pomodoro Timer', 'Minuteur Pomodoro'), live: pomoRunning },
     { id: 'sounds', icon: <IconHeadphones size={14} />, label: l('Lern-Klänge', 'Study Sounds', 'Sons d’étude'), live: soundActive },
     { id: 'notes', icon: <IconNote size={14} />, label: l('Notizblock', 'Scratchpad', 'Bloc-notes') },
     { id: 'calc', icon: <IconTarget size={14} />, label: l('Rechner & Einheiten', 'Calculator & Units', 'Calculatrice') },
@@ -108,39 +122,75 @@ function SidebarQuickTools({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-/** „Merkora Tools“ in the sidebar: one plain entry; it shows the running timer or the open to-dos. */
+/** „Merkora Tools“ in the sidebar: one plain entry; shows only a running Pomodoro timer. */
 function SidebarToolbar({ onNavigate }: { onNavigate: () => void }) {
   const { l, t } = useT();
   const p = usePomodoro();
-  const openTodos = useStore((s) => (s.data.todos ?? []).filter((t) => !t.doneAt).length);
   const pomoClock = p.running ? fmtClock(remaining(p, Date.now())) : null;
   return (
     <NavLink to="/tools" onClick={onNavigate} title={t('nav.tools')} className={({ isActive }) => `nav-link nav-c-tools ${isActive ? 'active' : ''}`}>
-        <IconTools /> <span className="grow nav-text">{t('nav.tools')}</span>
-        {pomoClock ? (
-          <span className="pill-count pomo-pill" title={l('Pomodoro läuft', 'Pomodoro running', 'Pomodoro en cours')}>{pomoClock}</span>
-        ) : (
-          openTodos > 0 && (
-            <span className="pill-count soft" title={l(`${openTodos} offene To-dos`, `${openTodos} open to-dos`, `${openTodos} tâches ouvertes`)}>
-              {openTodos}
-            </span>
-          )
-        )}
+      <IconTools /> <span className="grow nav-text">{t('nav.tools')}</span>
+      {pomoClock && (
+        <span className="pill-count pomo-pill" title={l('Pomodoro läuft', 'Pomodoro running', 'Pomodoro en cours')}>
+          {pomoClock}
+        </span>
+      )}
     </NavLink>
   );
 }
 
-/** Shows that the learning progress is saved automatically. */
+/** „Planer“ in the sidebar with open to-dos count where tasks actually live. */
+function SidebarPlannerLink({ onNavigate }: { onNavigate: () => void }) {
+  const { l, t } = useT();
+  const openTodos = useStore((s) => (s.data.todos ?? []).filter((td) => !td.doneAt).length);
+  return (
+    <NavLink to="/planner" onClick={onNavigate} title={t('nav.planner')} className={({ isActive }) => `nav-link nav-c-planner ${isActive ? 'active' : ''}`}>
+      <IconPlanner /> <span className="grow nav-text">{t('nav.planner')}</span>
+      {openTodos > 0 && (
+        <span className="pill-count soft" title={l(`${openTodos} offene To-dos`, `${openTodos} open to-dos`, `${openTodos} tâches ouvertes`)}>
+          {openTodos}
+        </span>
+      )}
+    </NavLink>
+  );
+}
+
+/** Shows that the learning progress is saved automatically (and warns when Cloud Sync needs attention). */
 function SaveState() {
   const { locale, l, t } = useT();
   const savedAt = useStore((s) => s.savedAt);
   const warning = useStore((s) => s.storageWarning);
+  const { conf, status } = useSync();
+  const prevSyncState = useRef(status.state);
+
+  useEffect(() => {
+    if (conf.provider && status.state === 'login' && prevSyncState.current !== 'login') {
+      notify(
+        l(
+          'Cloud-Sync abgelaufen – bitte in den Einstellungen neu anmelden.',
+          'Cloud sync expired – please sign in again in Settings.',
+          'Synchronisation expirée – reconnectez-vous dans les paramètres.',
+        ),
+      );
+    }
+    prevSyncState.current = status.state;
+  }, [conf.provider, status.state, l]);
+
   if (warning)
     return (
       <div className="save-state bad" role="alert">
         {warning}
       </div>
     );
+  if (conf.provider && (status.state === 'login' || status.state === 'error')) {
+    return (
+      <Link to="/settings#daten" className="save-state bad" role="alert" title={status.text || undefined}>
+        {status.state === 'login'
+          ? l('Sync: Neu anmelden', 'Sync: Sign in again', 'Sync : Se reconnecter')
+          : l('Sync fehlgeschlagen', 'Sync failed', 'Échec de synchro')}
+      </Link>
+    );
+  }
   return (
     <div className="save-state" title={l('Merkora speichert deinen Lernstand automatisch – kurz nach jeder Änderung.', 'Merkora saves your progress automatically after every change.', 'Merkora enregistre vos progrès automatiquement.')}>
       <IconCheck size={13} /> {t('nav.saved')}
@@ -264,6 +314,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
     }
   };
   const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
   const [newDeck, setNewDeck] = useState(false);
   const [newMenu, setNewMenu] = useState(false);
   const [lookMenu, setLookMenu] = useState(false);
@@ -319,6 +371,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.modal-backdrop') && openRef.current) {
+        e.preventDefault();
+        setOpen(false);
+        return;
+      }
       const tag = (e.target as HTMLElement).tagName;
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement).isContentEditable;
       if (!typing && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'ArrowLeft') {
@@ -516,10 +573,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <NavLink to="/skills" title={t('nav.skills')} className={({ isActive }) => `nav-link nav-c3 ${isActive ? 'active' : ''}`}>
             <IconPractice /> <span className="nav-text">{t('nav.skills')}</span>
           </NavLink>
-          <NavLink to="/planner" title={t('nav.planner')} className={({ isActive }) => `nav-link nav-c-planner ${isActive ? 'active' : ''}`}>
-            <IconPlanner /> <span className="nav-text">{t('nav.planner')}</span>
-          </NavLink>
+          <SidebarPlannerLink onNavigate={close} />
           <SidebarToolbar onNavigate={close} />
+          <div className="nav-sep" role="separator" />
           <NavLink to="/stats" title={t('nav.stats')} className={({ isActive }) => `nav-link nav-c5 ${isActive ? 'active' : ''}`}>
             <IconChart /> <span className="nav-text">{t('nav.stats')}</span>
           </NavLink>
@@ -706,7 +762,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                       ? `${l('Lokal', 'Local', 'Local')} · ${model || 'GGUF'}`
                       : connected && ready
                         ? PROVIDERS[provider].short + (SECOND_MODEL && chatSeparate ? ` · Chat: ${PROVIDERS[chatProvider].short}` : '')
-                        : l('KI optional (Key hinterlegen)', 'AI optional (add key)', 'IA optionnelle (ajouter clé)')}
+                        : l('KI optional (einrichten)', 'AI optional (set up)', 'IA optionnelle (configurer)')}
                 </small>
                 {dlActive && (
                   <i className="ai-dl-bar" aria-hidden="true">
@@ -721,7 +777,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
       </nav>
       {open && <div className="sidebar-backdrop" onClick={close} />}
       {newDeck && <NewDeckModal onClose={() => setNewDeck(false)} onAi={(courseId) => setAiCourse(courseId)} />}
-      {aiCourse && <CreateWithAI courseId={aiCourse} onClose={() => setAiCourse(null)} onBack={() => (setAiCourse(null), setNewDeck(true))} />}
+      {aiCourse && (
+        <Suspense fallback={null}>
+          <LazyCreateWithAI courseId={aiCourse} onClose={() => setAiCourse(null)} onBack={() => (setAiCourse(null), setNewDeck(true))} />
+        </Suspense>
+      )}
       {search && (
         <SearchPalette
           onClose={() => setSearch(false)}
@@ -777,7 +837,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <Tour />
       {phone && <MiniPlayer phone />}
       {phone && <PhoneNav onNewDeck={() => setNewDeck(true)} onQuickCapture={(k) => setCapture(k)} />}
-      <ToolWindows />
+      <ToolWindowsHost />
       <main id="main-content" tabIndex={-1} className="app-main" data-area={areaOf(pathname)}>
         <FocusBar />
         {isAndroid ? <ApkUpdateNotice /> : <UpdateNotice />}

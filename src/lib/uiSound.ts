@@ -1,6 +1,8 @@
 /** Subtle sounds for small moments: checking off, right/wrong, level up, new aquarium inhabitant (switchable). */
 import { audioContext } from './ambient';
+import { pushToast } from './jobs';
 import { playerLevel, totalXp } from './path';
+import { emitBurst } from './sparks';
 import { getState, subscribe } from './store';
 
 const levelNow = () => playerLevel(totalXp(getState().data)).level;
@@ -65,10 +67,20 @@ let watching = false;
 export function watchLevelUps() {
   if (watching) return;
   watching = true;
+  let lastXpByDay = getState().data.game.xpByDay;
   let last = levelNow();
   subscribe(() => {
+    const nextXpByDay = getState().data.game.xpByDay;
+    if (nextXpByDay === lastXpByDay) return;
+    lastXpByDay = nextXpByDay;
     const now = levelNow();
-    if (now > last) playUi('level');
+    if (now > last) {
+      playUi('level');
+      pushToast({ text: `Stufe ${now} erreicht!`, ok: true, to: '/stats', toLabel: 'Ansehen' });
+      if (typeof window !== 'undefined') {
+        emitBurst({ x: Math.round(window.innerWidth * 0.5), y: Math.min(120, Math.round(window.innerHeight * 0.18)) }, 'combo');
+      }
+    }
     last = now;
   });
 }

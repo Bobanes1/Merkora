@@ -6,6 +6,7 @@ import { uid } from '../lib/util';
 import { CardContent, hydrateMedia } from './CardContent';
 import { DrawPad } from './DrawPad';
 import { FormulaEditorModal } from './FormulaEditorModal';
+import { IconMic, IconStop } from './Icons';
 
 const MAX_SIDE = 1600;
 
@@ -14,13 +15,17 @@ async function shrink(file: File): Promise<Blob> {
   if (!/^image\/(png|jpe?g|webp)$/.test(file.type) || file.size < 400_000) return file;
   try {
     const bmp = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bmp.width * scale);
-    canvas.height = Math.round(bmp.height * scale);
-    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    const out = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
-    return out && out.size < file.size ? out : file;
+    try {
+      const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bmp.width * scale);
+      canvas.height = Math.round(bmp.height * scale);
+      canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      const out = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+      return out && out.size < file.size ? out : file;
+    } finally {
+      bmp.close();
+    }
   } catch {
     return file;
   }
@@ -65,17 +70,42 @@ export function RichField({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const blobUrlsRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [dialog, setDialog] = useState<'draw' | 'formula' | null>(null);
   const [preview, setPreview] = useState(false);
   const [previewHtml, setPreviewHtml] = useState(initialHtml);
+  const [recording, setRecording] = useState(false);
+  const [recSec, setRecSec] = useState(0);
+  const recRef = useRef<{ recorder: MediaRecorder; stream: MediaStream; timer: number } | null>(null);
+  const canRecord =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== 'undefined';
 
   useEffect(() => {
+    mountedRef.current = true;
     const el = ref.current!;
     el.innerHTML = sanitize(initialHtml);
     void hydrateMedia(el);
     if (autoFocus) el.focus();
+    return () => {
+      mountedRef.current = false;
+      if (recRef.current) {
+        window.clearInterval(recRef.current.timer);
+        try {
+          if (recRef.current.recorder.state !== 'inactive') recRef.current.recorder.stop();
+        } catch {
+          // ignore
+        }
+        recRef.current.stream.getTracks().forEach((t) => t.stop());
+        recRef.current = null;
+      }
+      for (const u of blobUrlsRef.current) URL.revokeObjectURL(u);
+      blobUrlsRef.current.clear();
+    };
     // initialHtml is only the starting value
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -98,6 +128,11 @@ export function RichField({
       el.focus();
       for (const f of imgs) {
         const { id: mid, url } = await storeImage(f);
+        if (!mountedRef.current || !ref.current) {
+          URL.revokeObjectURL(url);
+          continue;
+        }
+        blobUrlsRef.current.add(url);
         const img = document.createElement('img');
         img.setAttribute('data-media', mid);
         img.alt = '';
@@ -113,11 +148,110 @@ export function RichField({
           sel.addRange(r);
         } else el.appendChild(img);
       }
-      emit();
+      if (mountedRef.current && ref.current) {
+        // Revoke any previously tracked blob URLs that were replaced or removed from the editor DOM
+        const liveSrcs = new Set(Array.from(el.querySelectorAll('img')).map((im) => im.src));
+        for (const u of Array.from(blobUrlsRef.current)) {
+          if (!liveSrcs.has(u)) {
+            URL.revokeObjectURL(u);
+            blobUrlsRef.current.delete(u);
+          }
+        }
+        emit();
+      }
     } catch (e) {
       setError(`Bild konnte nicht gespeichert werden (${(e as Error).message}).`);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const insertAudioBlob = async (blob: Blob) => {
+    setBusy(true);
+    setError('');
+    try {
+      const mid = uid();
+      const mime = blob.type || 'audio/webm';
+      await mediaPutMany([{ id: mid, rec: { blob, name: `aufnahme-${mid.slice(0, 6)}.webm`, type: mime } }]);
+      if (!mountedRef.current || !ref.current) return;
+      const url = URL.createObjectURL(blob);
+      blobUrlsRef.current.add(url);
+      const el = ref.current;
+      el.focus();
+      const audio = document.createElement('audio');
+      audio.setAttribute('controls', '');
+      audio.setAttribute('data-media', mid);
+      audio.src = url;
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && el.contains(sel.anchorNode)) {
+        const r = sel.getRangeAt(0);
+        r.deleteContents();
+        r.insertNode(audio);
+        r.setStartAfter(audio);
+        r.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      } else {
+        el.appendChild(audio);
+      }
+      emit();
+    } catch (e) {
+      setError(`Audio konnte nicht gespeichert werden (${(e as Error).message}).`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stopRecording = () => {
+    const cur = recRef.current;
+    if (!cur) return;
+    window.clearInterval(cur.timer);
+    if (cur.recorder.state !== 'inactive') {
+      try {
+        cur.recorder.stop();
+      } catch {
+        // ignore
+      }
+    }
+    cur.stream.getTracks().forEach((t) => t.stop());
+    recRef.current = null;
+    setRecording(false);
+    setRecSec(0);
+  };
+
+  const toggleRecording = async () => {
+    if (recording) {
+      stopRecording();
+      return;
+    }
+    setError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks: BlobPart[] = [];
+      const recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        if (blob.size > 0 && mountedRef.current) {
+          void insertAudioBlob(blob);
+        }
+      };
+      recorder.start();
+      setRecording(true);
+      setRecSec(0);
+      const started = Date.now();
+      const timer = window.setInterval(() => {
+        const secs = Math.floor((Date.now() - started) / 1000);
+        setRecSec(secs);
+        if (secs >= 60) stopRecording();
+      }, 400);
+      recRef.current = { recorder, stream, timer };
+    } catch {
+      setError('Mikrofon-Zugriff wurde nicht erlaubt oder kein Mikrofon gefunden.');
+      setRecording(false);
     }
   };
 
@@ -175,6 +309,27 @@ export function RichField({
           <button type="button" className="tool-btn img" title="Visueller Mathe- & Chemie-Formeleditor" onMouseDown={(e) => e.preventDefault()} onClick={() => setDialog('formula')} disabled={busy}>
             ∑ Formel
           </button>
+          {canRecord && (
+            <button
+              type="button"
+              className={`tool-btn img${recording ? ' on' : ''}`}
+              aria-pressed={recording}
+              title={recording ? 'Aufnahme beenden und einfügen' : 'Kurze Sprachaufnahme einsprechen'}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void toggleRecording()}
+              disabled={busy}
+            >
+              {recording ? (
+                <>
+                  <IconStop size={12} /> {recSec}s
+                </>
+              ) : (
+                <>
+                  <IconMic size={12} /> Audio
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
             className={`tool-btn img${preview ? ' on' : ''}`}

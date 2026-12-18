@@ -7,14 +7,13 @@ import { compileExpr } from './plotExpr';
 import { DIAGRAM_RULE, parseDiagram, type Diagram } from './diagram';
 import { ILLUSTRATION_NAMES } from './illustrations';
 import { ACTIVE_TYPES, gapRight, niceStep, parseActive, type ActiveTask } from './tasks';
-import { LANG_RULE, type Prompt } from './ai';
+import { CODE_LANG_LABEL, FORMULA_RULE, LANG_RULE, toLang, type CodeLang, type Prompt } from './aiRules';
 import { parseFormulaLab, parseProgram, parseScore, parseSketch, parseSyntax, parseTables, type FormulaLab, type Program, type Score, type Sentence, type Sketch, type Table } from './visuals';
-import { FORMULA_RULE } from './ai';
 import { repairMath } from './emphasis';
 import type { ChatMsg } from './store';
 import { findModel3D, matchModel3DForTopic, MODEL3D_PROMPT_HINT, MODELS_3D } from './models3d';
 import { sanitizeBiteChecks } from './biteCheck';
-import { matchVisualPresetForTopic, presetPromptHint } from './visualPresets';
+import { isPresetPlausibleForContext, matchVisualPresetForTopic, presetPromptHint, scorePresetForText } from './visualPresets';
 import type { ChemistryLabTab } from './chemistryLab';
 import type { PhysicsLabTab } from './physicsSim';
 import { STARTER_TIMELINES } from './timelines';
@@ -24,13 +23,8 @@ export type AnswerSpec = { type: 'number' | 'fraction' | 'expr' | 'choice' | 'te
 export type MathProblem = { problem: string; answer: AnswerSpec; hints: string[]; steps: string[] };
 export type JavaTest = { call: string; expected: string };
 /** Languages of code tasks: Java (local JDK or online), JavaScript, Python (in the browser) and SQL (sample database). */
-export type CodeLang = 'java' | 'javascript' | 'python' | 'sql';
-export const CODE_LANG_LABEL: Record<CodeLang, string> = { java: 'Java', javascript: 'JavaScript', python: 'Python', sql: 'SQL' };
+export { CODE_LANG_LABEL, toLang, type CodeLang };
 export type JavaProblem = { title: string; task: string; starter: string; tests: JavaTest[]; hints: string[]; solution: string; lang?: CodeLang; schema?: string };
-export const toLang = (v: unknown): CodeLang => {
-  const k = String(v ?? '').toLowerCase();
-  return /^(js|javascript|node)/.test(k) ? 'javascript' : /^(py|python)/.test(k) ? 'python' : /^sql/.test(k) ? 'sql' : 'java';
-};
 
 export type LabSpec =
   | { type: 'coin'; p: number; ask?: string }
@@ -467,8 +461,34 @@ function repairTexts(v: unknown, depth = 0): unknown {
 export function parsePractice(json: unknown, id: string, now: number): PracticeSet | null {
   const r = (repairTexts(json) ?? {}) as Record<string, unknown>;
   const kind = toDomain(r.kind ?? r.domain);
+  const topic = s(r.topic, 80) || 'Übung';
+  const introText = s(r.intro, 3000);
   const ex = (r.example ?? null) as Record<string, unknown> | null;
-  const exFig = ex?.figure ? parseSingleFigure(ex.figure) : null;
+  const exFigRaw = ex?.figure ? parseSingleFigure(ex.figure) : null;
+  const labs = (Array.isArray(r.labs) ? r.labs : []).map(parseLab).filter((l): l is LabSpec => !!l).slice(0, 4);
+  const tasks = (Array.isArray(r.problems ?? r.tasks) ? ((r.problems ?? r.tasks) as unknown[]) : []).map(parseTask).filter((t): t is Task => !!t).slice(0, 15);
+  if (!tasks.length) return null;
+  const score = parseScore(r.score);
+  const program = parseProgram(r.program);
+  const sketch = parseSketch(r.sketch);
+  const syntax = parseSyntax(r.syntax);
+  const tables = parseTables(r.tables);
+  const { figures: rawFigures, mapRef } = parseFiguresIndexed(r.figures);
+  const rawBites = sanitizeBiteChecks(parseBites(r.bites, mapRef));
+  const rawHook = parseHook(r.hook, mapRef);
+  // Drop any AI-hallucinated cross-domain preset figure (e.g. `rest_api` on a Java Modulo lesson) and keep indices aligned
+  const lessonContext = [topic, introText.slice(0, 600), ...rawBites.map((b) => `${b.title} ${b.text}`)].join(' ');
+  const figures: PracticeFigure[] = [];
+  const cleanIdx = new Map<number, number>();
+  rawFigures.forEach((f, idx) => {
+    if (f.diagram.type === 'preset' && !isPresetPlausibleForContext(f.diagram.preset, kind, lessonContext)) return;
+    cleanIdx.set(idx, figures.length);
+    figures.push(f);
+  });
+  const remapFig = (n?: number) => (n !== undefined && cleanIdx.has(n) ? cleanIdx.get(n) : undefined);
+  const bites = rawBites.map((b) => (b.figure === undefined ? b : { ...b, figure: remapFig(b.figure) }));
+  const hook = rawHook ? (rawHook.figure === undefined ? rawHook : { ...rawHook, figure: remapFig(rawHook.figure) }) : undefined;
+  const exFig = exFigRaw && (exFigRaw.diagram.type !== 'preset' || isPresetPlausibleForContext(exFigRaw.diagram.preset, kind, lessonContext)) ? exFigRaw : null;
   const example = ex
     ? {
         problem: s(ex.problem),
@@ -478,16 +498,6 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
         ...(exFig ? { figure: exFig } : {}),
       }
     : undefined;
-  const labs = (Array.isArray(r.labs) ? r.labs : []).map(parseLab).filter((l): l is LabSpec => !!l).slice(0, 4);
-  const tasks = (Array.isArray(r.problems ?? r.tasks) ? ((r.problems ?? r.tasks) as unknown[]) : []).map(parseTask).filter((t): t is Task => !!t).slice(0, 15);
-  if (!tasks.length) return null;
-  const score = parseScore(r.score);
-  const program = parseProgram(r.program);
-  const sketch = parseSketch(r.sketch);
-  const syntax = parseSyntax(r.syntax);
-  const tables = parseTables(r.tables);
-  const { figures, mapRef } = parseFiguresIndexed(r.figures);
-  const bites = sanitizeBiteChecks(parseBites(r.bites, mapRef));
   const style: LessonStyle | undefined = r.style === 'discovery' || r.style === 'sprint' || r.style === 'classic' ? r.style : undefined;
   const rawFmt = typeof r.format === 'string' ? r.format.trim().toLowerCase() : '';
   const format: LessonFormat | undefined =
@@ -506,7 +516,6 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
       : undefined;
   const bossRaw = typeof r.bossIndex === 'number' ? Math.round(r.bossIndex) : NaN;
   const bossIndex = Number.isInteger(bossRaw) && bossRaw >= 0 && bossRaw < tasks.length ? bossRaw : undefined;
-  const hook = parseHook(r.hook, mapRef);
   const rawTl = s(r.targetLang ?? r.lang, 8).toLowerCase().slice(0, 2);
   const targetLang: SpeechLang | undefined =
     rawTl === 'de' || rawTl === 'en' || rawTl === 'fr' || rawTl === 'es' || rawTl === 'it' ? rawTl : undefined;
@@ -535,8 +544,7 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
     .filter((c): c is CommandItem => !!c)
     .slice(0, 16);
   const visuals = { ...(targetLang ? { targetLang } : {}), ...(score ? { score } : {}), ...(program ? { program } : {}), ...(sketch ? { sketch } : {}), ...(syntax.length ? { syntax } : {}), ...(tables.length ? { tables } : {}), ...(vocab.length ? { vocab } : {}), ...(commands.length ? { commands } : {}) };
-  const topic = s(r.topic, 80) || 'Übung';
-  // Auto-Fallback: attach a matching animated Studyflix preset when the AI omitted usable figures
+  // Auto-Fallback: attach a matching animated Studyflix preset ONLY when the lesson genuinely matches it
   if (figures.length === 0) {
     const presetHit = matchVisualPresetForTopic(kind, `${topic} ${bites.map((b) => b.title).join(' ')}`);
     if (presetHit) {
@@ -544,14 +552,24 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
         diagram: { type: 'preset', preset: presetHit.id, title: presetHit.title },
         caption: presetHit.summary,
       });
-      const attachIdx = bites.length >= 2 ? 1 : bites.length === 1 ? 0 : -1;
+      let bestBiteIdx = -1;
+      let bestBiteScore = 0;
+      bites.forEach((b, idx) => {
+        if (b.figure !== undefined) return;
+        const sc = scorePresetForText(presetHit.id, `${b.title} ${b.text}`);
+        if (sc > bestBiteScore) {
+          bestBiteScore = sc;
+          bestBiteIdx = idx;
+        }
+      });
+      const attachIdx = bestBiteScore >= 5 ? bestBiteIdx : bites.length >= 2 ? 1 : bites.length === 1 ? 0 : -1;
       if (attachIdx >= 0 && bites[attachIdx].figure === undefined) {
         bites[attachIdx] = { ...bites[attachIdx], figure: 0 };
       }
     }
   }
   if (labs.length < 4 && !labs.some((l) => l.type === 'model3d')) {
-    const matched = matchModel3DForTopic(topic);
+    const matched = matchModel3DForTopic(topic, kind);
     if (matched) {
       labs.unshift({
         type: 'model3d',
@@ -566,7 +584,7 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
     createdAt: now,
     kind,
     topic,
-    intro: s(r.intro, 3000),
+    intro: introText,
     ...visuals,
     ...(s(r.theory, 8000) ? { theory: s(r.theory, 8000) } : {}),
     ...(figures.length ? { figures } : {}),
@@ -581,6 +599,17 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
     tasks,
     progress: tasks.map(() => ({ tries: 0, hints: 0 })),
   };
+}
+
+/** Returns false only for legacy/hallucinated `type: 'preset'` figures that do not fit the lesson domain/topic. Pure – tested. */
+export function isFigurePlausibleForSet(
+  fig: PracticeFigure | undefined,
+  set: Pick<PracticeSet, 'kind' | 'topic' | 'intro' | 'bites'>,
+): boolean {
+  if (!fig) return false;
+  if (fig.diagram.type !== 'preset') return true;
+  const ctx = [set.topic, (set.intro ?? '').slice(0, 600), ...(set.bites ?? []).map((b) => `${b.title} ${b.text}`)].join(' ');
+  return isPresetPlausibleForContext(fig.diagram.preset, set.kind, ctx);
 }
 
 /** One quick check on a bite (choice, true/false, gap, reveal, or estimate). Pure – tested. */
@@ -840,72 +869,111 @@ export const DOMAIN_TASKS: Record<Domain, (keyof typeof TASK_TYPES)[]> = {
   general: ['scenario', 'spotError', 'order', 'cloze', 'label', 'calc', 'case', 'explain', 'roleplay', 'sheet', 'multi', 'estimate', 'classify'],
 };
 
+/** Detects a single concrete programming language from a skill/topic hint so the code schema only includes that language. */
+function detectCodeLangHint(topicHint?: string): CodeLang | null {
+  const t = (topicHint ?? '').toLowerCase();
+  if (!t) return null;
+  const hits: CodeLang[] = [];
+  if (/\bjava\b/.test(t)) hits.push('java');
+  if (/\b(javascript|js|typescript|ts|node\.?js|react)\b/.test(t)) hits.push('javascript');
+  if (/\b(python|py|pandas|numpy)\b/.test(t)) hits.push('python');
+  if (/\b(sql|sqlite|postgres|mysql|datenbank)\b/.test(t)) hits.push('sql');
+  return hits.length === 1 ? hits[0] : null;
+}
+
+const CODE_LANG_SPEC: Record<CodeLang, string> = {
+  java: `Java: Klasse "Solution" ohne "public", statische Methoden, keine main, starter "class Solution {\\n    static int f(int[] a) {\\n        // dein Code\\n        return 0;\\n    }\\n}", call "Solution.f(new int[]{1,2})", expected wie String.valueOf / Arrays.toString ("[1, 2]"). tests 3–6 Aufrufe.`,
+  javascript: `JavaScript: Funktionen ("function f(a) { … }"), call "f([1,2])", expected wie JSON.stringify, Text ohne Anführungszeichen. tests 3–6 Aufrufe.`,
+  python: `Python: Funktionen ("def f(a):\\n    # dein Code\\n    pass"), call "f([1, 2])", expected wie repr() ("[1, 2]", Text ohne Anführungszeichen, True/False). tests 3–6 Aufrufe.`,
+  sql: `SQL: statt tests "schema" (CREATE TABLE … ; INSERT … mit 5–15 Zeilen, SQLite) und "solution" (Abfrage), starter "SELECT "; Merkora vergleicht Ergebniszeilen.`,
+};
+
+function codeTaskRule(topicHint?: string): string {
+  const only = detectCodeLangHint(topicHint);
+  const langTag = only ?? 'java|javascript|python|sql';
+  const spec = only
+    ? CODE_LANG_SPEC[only]
+    : `${CODE_LANG_SPEC.java} ${CODE_LANG_SPEC.javascript} ${CODE_LANG_SPEC.python} ${CODE_LANG_SPEC.sql}`;
+  return `{"type":"code","lang":"${langTag}","title":"…","task":"…","starter":"…","tests":[{"call":"…","expected":"…"}],"hints":["…"],"solution":"…"} – Programmieren. ${spec}`;
+}
+
 /** The task rules for one subject (or all for "auto"). */
-export function taskRules(kind: PracticeKind, exclude: string[] = []): string {
+export function taskRules(kind: PracticeKind, exclude: string[] = [], topicHint?: string): string {
   const types = (kind === 'auto' ? (Object.keys(TASK_TYPES) as (keyof typeof TASK_TYPES)[]) : DOMAIN_TASKS[kind]).filter((t) => !exclude.includes(t));
-  return `Aufgabentypen (mische mindestens 3–4 verschiedene Typen und setze nicht denselben Typ zweimal direkt hintereinander; der Lernende soll SELBST etwas tun – rechnen, schätzen, ordnen, Lücken füllen, entscheiden, beschriften, ausformulieren, spielen, programmieren; keine reinen Wissensfragen):\n${types.map((t) => '- ' + TASK_TYPES[t]).join('\n')}${kind === 'math' || kind === 'auto' ? '\n' + LABS_RULE : ''}`;
+  const lines = types.map((t) => '- ' + (t === 'code' ? codeTaskRule(topicHint) : TASK_TYPES[t]));
+  return `Erlaubte Aufgabentypen (nie denselben Typ zweimal direkt hintereinander; aktiv anwenden statt reiner Wissensfragen):\n${lines.join('\n')}${kind === 'math' || kind === 'auto' ? '\n' + LABS_RULE : ''}`;
 }
 
 export type SkillDepth = 'beginner' | 'intermediate' | 'advanced';
 
-/** The common frame: explanation, worked example, then tasks that get harder. */
 /** How explanations are written: simple, everyday example first, every technical term explained at once. */
-export const PLAIN_RULE = `Erklärungen ("intro", "example", "hints") schreibst du EINFACH – so, dass jemand ohne Vorwissen sofort folgen kann:
-- Kurze Sätze (höchstens etwa 15 Wörter), ein Gedanke pro Satz, Du-Form.
-- Zuerst ein Alltagsbeispiel, dann erst der Fachbegriff. Jeden Fachbegriff sofort in Klammern erklären, z. B. "Erwartungswert (= was im Schnitt herauskommt)".
-- Niemals eine Abkürzung oder einen Fachbegriff (z. B. ATP, mRNA, BIP, TCP) in "check", "example" oder "problems" verwenden, wenn er vorher in "intro" bzw. "bites" nicht verständlich eingeführt wurde.
-- Keine Formel ohne einen Satz, der in Worten sagt, was sie bedeutet; Variablen in Worten benennen ("n = Anzahl Versuche").
-- "intro": 3–6 kurze Stichpunkte als Markdown-Liste ("- …"), kein langer Fließtext.
-- "example.steps": jeder Schritt ein kurzer Satz plus warum ("weil …").
+export const PLAIN_RULE = `Erklärungen schreibst du EINFACH – so, dass jemand ohne Vorwissen sofort folgen kann:
+- Kurze, klare Sätze in Du-Form; zuerst ein Alltagsbeispiel, dann der Fachbegriff mit sofortiger Kurzerklärung in Klammern.
+- Keine Formel ohne Bedeutung in Worten; Variablen benennen ("n = Anzahl Versuche").
+- "example.steps": jeder Schritt ein kurzer Satz mit Begründung ("weil …").
 - Lieber zu einfach als zu schwer – die Tiefe kommt durch die Aufgaben.`;
 
-export const INTERMEDIATE_RULE = `Erklärungen ("intro", "example", "hints") schreibst du AUF FORTGESCHRITTENEM EINSTIEGSNIVEAU (Grundlagen sitzen bereits):
-- Setze Basisbegriffe und Grundprinzipien als bekannt voraus – keine langatmigen Anfängereinführungen.
-- Nutze präzise Fachbegriffe direkt, fokussiere auf Mechanismen, Zusammenhänge, Abgrenzungen und typische Fehlerquellen.
-- "intro": 2–4 prägnante Fach-Stichpunkte als Markdown-Liste ("- …").
+export const INTERMEDIATE_RULE = `Erklärungen schreibst du AUF FORTGESCHRITTENEM EINSTIEGSNIVEAU (Grundlagen sitzen bereits):
+- Basisbegriffe voraussetzen; direkt auf Mechanismen, Abgrenzungen und typische Fehlerquellen fokussieren.
 - "example.steps": jeder Schritt mit klarer fachlicher Begründung („weil …“).`;
 
-export const ADVANCED_RULE = `Erklärungen ("intro", "example", "hints") schreibst du AUF HOHEM FACHNIVEAU (erfahrene Lernende – anspruchsvoll, fundiert, direkt in die Tiefe):
-- KEINE Kinder-Analogien und KEINE Erklärung von Anfänger-Grundlagen – setze sichere Beherrschung der Basis voraus.
-- Erkläre komplexe Theorien, formale Modelle, Kausalmechanismen, Begründungszusammenhänge, Trade-offs, Ausnahmen und Grenzfälle mit präziser Fachsprache.
-- Beleuchte gezielt subtile Fehlannahmen und Experten-Fallen („Intuitiv würde man X annehmen – tatsächlich gilt Y, weil …“).
-- "intro": 2–3 dichte Fach-Thesen als Markdown-Liste ("- …").
+export const ADVANCED_RULE = `Erklärungen schreibst du AUF HOHEM FACHNIVEAU (erfahrene Lernende – anspruchsvoll, fundiert, direkt in die Tiefe):
+- KEINE Kinder-Analogien und KEINE Anfänger-Grundlagen – sichere Basis voraussetzen.
+- Komplexe Modelle, Kausalmechanismen, Trade-offs, Grenzfälle und subtile Experten-Fallen („Intuitiv X – tatsächlich Y, weil …“) präzise erklären.
 - "example.steps": analytisch und rigoros begründet, ohne triviale Zwischenschritte.`;
 
 /** Visual explanations per subject (optional fields next to "intro"). */
 export const VISUAL_RULES: Record<Domain, string> = {
-  music: `Notenblatt: Zeig Musik als Noten – Feld "score":{"clef":"treble|bass","key":"G-Dur","time":"4/4","items":[{"notes":["G4"],"dur":1,"label":"G"},{"notes":["C4","E4","G4"],"dur":2,"label":"C-Dur"}],"caption":"…"} (dur in Vierteln: 0.25, 0.5, 1, 1.5, 2, 3, 4; mehrere notes = Akkord; Violinschlüssel etwa C4–C6, Bassschlüssel etwa C2–E4; deutsche Notennamen). Bei Tonleitern, Akkorden, Intervallen, Rhythmen, Melodien praktisch immer.`,
-  java: `Beispielprogramm: Gib der Erklärung ein kleines, vollständiges Programm (5–20 Zeilen), das man ausführen kann – Feld "program":{"lang":"java|javascript|python|sql","code":"…","output":"genaue Ausgabe","trace":[{"line":3,"vars":{"i":"0","summe":"0"},"note":"was in dieser Zeile passiert"}]} (Java: class Main mit main; SQL: zusätzlich "schema"). "trace": 4–12 Schritte durch den Ablauf, line = Zeilennummer ab 1, vars = Werte nach der Zeile. Code-Snippets in Aufgabentexten ("problem", "prompt", "explain", "bites") immer in Markdown-Codeblöcke mit Sprache setzen (z. B. \`\`\`java\n…\n\`\`\`). Wichtig: Jede definierte Variable in Beispielen, Programmen und Code-Aufgaben muss im selben Ausschnitt sinnvoll weiterverwendet oder ausgegeben werden – niemals ungenutzte/kontextlose Variablen einführen.`,
-  law: `Fallskizze: Zeig, wer beteiligt ist und wer was von wem will – Feld "sketch":{"parties":[{"id":"k","name":"K","role":"Käufer"},{"id":"v","name":"V","role":"Verkäufer"}],"links":[{"from":"k","to":"v","label":"Kaufvertrag § 433","kind":"vertrag"},{"from":"v","to":"k","label":"Zahlung 300 €?","kind":"anspruch"}],"question":"…"} (kind: vertrag | anspruch | uebereignung | sonstiges; 2–5 Personen). Das Prüfungsschema als "figures" (flow).`,
-  language: `Sprache hör- & sichtbar machen: Felder "targetLang":"es|fr|en|it|de", "vocab":[{"term":"Quiero un café, por favor.","translation":"Ich möchte bitte einen Kaffee.","example":"…","note":"höflich"}], "syntax":[{"sentence":"…","parts":[{"text":"Der Hund","role":"subjekt"},{"text":"beißt","role":"praedikat"},{"text":"den Mann","role":"akkobjekt"}],"translation":"…"}] (role: subjekt | praedikat | akkobjekt | datobjekt | adverbial | attribut | konjunktion | sonstiges) und "tables":[{"title":"Präsens von gehen","head":["Person","Form"],"rows":[["ich","geh[[e]]"],["du","geh[[st]]"]]}] – Endungen in [[…]] werden farbig.`,
-  math: `Formel-Spielwiese: Wo eine Formel mehrere Größen verbindet, gib in "labs" {"type":"formula","title":"…","expr":"K*(1+p/100)^n","vars":[{"name":"K","label":"Startkapital","min":100,"max":10000,"step":100,"value":1000,"unit":"€"},{"name":"p","label":"Zins","min":0,"max":10,"step":0.5,"value":3,"unit":"%"},{"name":"n","label":"Jahre","min":0,"max":30,"step":1,"value":10}],"result":{"label":"Endkapital","unit":"€"},"plot":"n","ask":"Frage zum Ausprobieren"} (Namen 1–3 Buchstaben; Rechenzeichen + - * / ^, sqrt, exp, ln).\n${MODEL3D_PROMPT_HINT}`,
+  music: `Notenblatt: Feld "score":{"clef":"treble|bass","key":"G-Dur","time":"4/4","items":[{"notes":["G4"],"dur":1,"label":"G"},{"notes":["C4","E4","G4"],"dur":2,"label":"C-Dur"}],"caption":"…"} (dur in Vierteln: 0.25–4; mehrere notes = Akkord; Violinschlüssel C4–C6, Bassschlüssel C2–E4; deutsche Notennamen).`,
+  java: `Beispielprogramm & Befehle:
+- Feld "program":{"lang":"java|javascript|python|sql","code":"…","output":"genaue Ausgabe","trace":[{"line":3,"vars":{"i":"0"},"note":"was passiert"}]} (5–20 Zeilen, Java: class Main mit main; SQL: + "schema"; trace: 4–10 Schritte ab Zeile 1).
+- Code-Snippets im Text immer in Markdown-Codeblöcken (\`\`\`java … \`\`\`). Keine ungenutzten Variablen in Beispielen oder Aufgaben.
+- Sammle neu eingeführte Methoden/Funktionen/Operatoren in "commands": [{"cmd":"Math.abs(x)","desc":"Betrag – entfernt Minuszeichen, z. B. Math.abs(-37) → 37"}].`,
+  law: `Fallskizze: Feld "sketch":{"parties":[{"id":"k","name":"K","role":"Käufer"},{"id":"v","name":"V","role":"Verkäufer"}],"links":[{"from":"k","to":"v","label":"Kaufvertrag § 433","kind":"vertrag"},{"from":"v","to":"k","label":"Zahlung 300 €?","kind":"anspruch"}],"question":"…"} (kind: vertrag|anspruch|uebereignung|sonstiges; 2–5 Personen). Prüfungsschema als "figures" (flow).`,
+  language: `Sprache hör- & sichtbar machen: "targetLang":"es|fr|en|it|de", "vocab":[{"term":"…","translation":"…","example":"…","note":"…"}], "syntax":[{"sentence":"…","parts":[{"text":"Der Hund","role":"subjekt"},{"text":"beißt","role":"praedikat"}],"translation":"…"}] (role: subjekt|praedikat|akkobjekt|datobjekt|adverbial|attribut|konjunktion|sonstiges) und "tables":[{"title":"…","head":["Person","Form"],"rows":[["ich","geh[[e]]"]]}] (Endungen in [[…]] farbig).`,
+  math: `Formel-Spielwiese (bei Mehrfach-Variablen): in "labs" {"type":"formula","title":"…","expr":"K*(1+p/100)^n","vars":[{"name":"K","label":"Startkapital","min":100,"max":10000,"step":100,"value":1000,"unit":"€"}],"result":{"label":"Endkapital","unit":"€"},"plot":"n","ask":"Frage zum Ausprobieren"} (Namen 1–3 Zeichen; + - * / ^, sqrt, exp, ln).\n${MODEL3D_PROMPT_HINT}`,
   software: `Software-Oberfläche & Werkzeuge:
-- Zeige den Programmaufbau in "figures" als klickbares Fenster-Schema: {"type":"workspace","title":"…","app":"Programmname","regions":[{"id":"explorer","area":"left","label":"Explorer","note":"Was hier liegt","items":["Zeile 1","Zeile 2"]}],"highlight":"explorer"} (area: topbar|left|main|right|bottom|status; 2–6 Panels).
-- Sammle die wichtigsten Befehle/Menüs/Shortcuts der Lektion zusätzlich in "commands": [{"cmd":"Befehlsname","shortcut":"Strg+Shift+P","where":"Menü / Bereich","desc":"Was es bewirkt"}].
-- Wenn CLI/Git/Terminal vorkommt, füge ein {"type":"terminal","title":"…","cwd":"/home/learner/repo","files":{…},"starter":"…","ask":"…"} unter "labs" hinzu; wenn Debugging vorkommt, gib "program" mit "trace" an.`,
+- Programmaufbau in "figures" als klickbares Fenster: {"type":"workspace","title":"…","app":"Programmname","regions":[{"id":"explorer","area":"left","label":"Explorer","note":"…","items":["…"]}],"highlight":"explorer"} (area: topbar|left|main|right|bottom|status; 2–6 Panels).
+- Wichtigste Befehle/Shortcuts in "commands": [{"cmd":"…","shortcut":"Strg+Shift+P","where":"Menü/Bereich","desc":"…"}].
+- Bei CLI/Git: {"type":"terminal",…} in "labs"; bei Debugging: "program" mit "trace".`,
   general: '',
 };
-VISUAL_RULES.general = VISUAL_RULES.math.replace('Wo eine Formel', 'Wo eine Formel (Physik, Wirtschaft, Alltag)');
+VISUAL_RULES.general = VISUAL_RULES.math.replace('bei Mehrfach-Variablen', 'bei Formeln in Physik/Wirtschaft/Alltag');
 
-export const CREATIVE_TASK_RULE = `KREATIVITÄT & ANTI-LANGEWEILE (Pflicht für jede Aufgabe!):
-- KEINE trockenen Lehrbuch- oder Definitionsfragen („Was ist X?“, „Welche Aussage zu Y stimmt?“, „Nenne Vorteile“)!
-- Konkrete Mini-Szenarien: Jede Aufgabe spielt in einer ANDEREN greifbaren Praxis-Situation (z. B. Bug im Logfile/Code, Notfall/Befund, Streitfall im Alltag, Kunden-Einwand, Fehlrechnung eines Kollegen, Labor-Messung, Entscheidung unter Zeitdruck) mit wechselnden Rollen/Namen/Zahlen.
-- Echte Format-Abwechslung: Nutze bei 4–5 Aufgaben mindestens 4 VERSCHIEDENE aktive Aufgabentypen und niemals denselben Typ zweimal direkt hintereinander. Höchstens 1× klassische Mehrfachauswahl ("multi") oder reines "choice" im gesamten Set – bevorzuge "scenario", "spotError", "order", "label", "hotspot", "shortcut", "terminal", "roleplay", "explain", "case", "sheet", "code", "music" und "cloze".`;
+export const CREATIVE_TASK_RULE = `KREATIVITÄT & ANTI-LANGEWEILE (Pflicht für jede Aufgabe):
+- KEINE trockenen Definitionsfragen („Was ist X?“, „Nenne Vorteile“)! Jede Aufgabe spielt in einer ANDEREN greifbaren Praxis-Situation mit wechselnden Rollen/Zahlen.
+- Abwechslung: Mische die erlaubten aktiven Aufgabentypen unten, setze nie denselben Typ zweimal direkt hintereinander und nutze höchstens 1× "multi" oder reines "choice" im gesamten Set.`;
 
-export function setFrame(kind: PracticeKind, exclude: string[] = [], depth: SkillDepth = 'beginner') {
+export type SetFrameOpts = {
+  /** True for bite-based skill lessons (omits conflicting bullet-list intro & duplicate Format skeleton). */
+  forBites?: boolean;
+  /** Optional skill/topic hint used to narrow code-task language conventions. */
+  topicHint?: string;
+  /** Omit rampRule when the caller already emits a dedicated depth/arc section. */
+  omitRamp?: boolean;
+};
+
+export function setFrame(kind: PracticeKind, exclude: string[] = [], depth: SkillDepth = 'beginner', opts?: SetFrameOpts) {
   const toneRule = depth === 'advanced' ? ADVANCED_RULE : depth === 'intermediate' ? INTERMEDIATE_RULE : PLAIN_RULE;
-  const rampRule =
-    depth === 'advanced'
-      ? 'KEINE leichten "level": 1-Aufwärm- oder Wiedererkennungsfragen! Starte direkt auf "level": 2 (Analyse / Anwendung in komplexem Kontext) und steigere rasch auf "level": 3 (Transfer, Fehlersuche in kniffligen Fällen, Abwägung, Synthese). Hinweise ("hints") geben gezielte Denkanstöße auf Fachniveau.'
+  const introBullet = opts?.forBites
+    ? ''
+    : depth === 'advanced'
+      ? '\n- "intro": 2–3 dichte Fach-Thesen als Markdown-Liste ("- …").'
       : depth === 'intermediate'
-        ? 'Starte direkt auf solidem Anwendungsniveau ("level": 2) und steigere auf anspruchsvollen Transfer ("level": 3) – keine trivialen Aufwärm- oder Definitionsfragen. Hinweise ("hints") helfen schrittweise, ohne die Lösung zu verraten.'
-        : 'Steigere die Schwierigkeit langsam: zuerst verstehen, dann anwenden, dann selbst lösen. Gib jeder Aufgabe "level": 1 (leicht), 2 (mittel) oder 3 (schwer) – Merkora passt die Reihenfolge daran an, wie es läuft; mische die Stufen, damit es zu jeder etwas gibt. Hinweise ("hints") helfen schrittweise, ohne die Lösung zu verraten.';
-  return `${toneRule}
-${CREATIVE_TASK_RULE}
-${kind === 'auto' ? '' : VISUAL_RULES[kind]}
-Format: {"kind":"${kind === 'auto' ? 'math|java|law|music|language|software|general' : kind}","topic":"…","intro":"- Stichpunkt 1\\n- Stichpunkt 2 …","example":{"problem":"…","steps":["Schritt 1 …","Schritt 2 …"],"answer":"…","code":"(nur bei Programmieren)"},"problems":[…],"labs":[…]}
-${taskRules(kind, exclude)}
-${rampRule}`;
+        ? '\n- "intro": 2–4 prägnante Stichpunkte als Markdown-Liste ("- …").'
+        : '\n- "intro": 3–6 kurze Stichpunkte als Markdown-Liste ("- …"), kein langer Fließtext.';
+  const rampRule = opts?.omitRamp
+    ? ''
+    : depth === 'advanced'
+      ? '\nKEINE leichten "level": 1-Aufwärmfragen! Starte auf "level": 2 und steigere auf "level": 3. Hinweise ("hints") auf Fachniveau.'
+      : depth === 'intermediate'
+        ? '\nStarte direkt auf "level": 2 und steigere auf "level": 3 – keine trivialen Aufwärmfragen. Hinweise helfen schrittweise.'
+        : '\nSchwierigkeit steigern ("level": 1 → 2 → 3). Hinweise ("hints") helfen schrittweise, ohne die Lösung zu verraten.';
+  const formatLine = opts?.forBites
+    ? ''
+    : `\nFormat: {"kind":"${kind === 'auto' ? 'math|java|law|music|language|software|general' : kind}","topic":"…","intro":"- Stichpunkt 1\\n- Stichpunkt 2 …","example":{"problem":"…","steps":["Schritt 1 …"],"answer":"…"${kind === 'java' || kind === 'auto' ? ',"code":"…"' : ''}},"problems":[…],"labs":[…]}`;
+  const vis = kind === 'auto' ? '' : `\n${VISUAL_RULES[kind]}`;
+  return `${toneRule}${introBullet}\n${CREATIVE_TASK_RULE}${vis}${formatLine}\n${taskRules(kind, exclude, opts?.topicHint)}${rampRule}`;
 }
 
 /** „Einfacher erklären“: the explanation of a set once more, even simpler, with another everyday example. */
@@ -1036,7 +1104,7 @@ export function visualForSectionPrompt(
   return {
     system: `Du erstellst EINE anschauliche, sofort verständliche Grafik im Studyflix-Erklärvideo-Stil zu einem Lernabschnitt${level ? ` (Niveau: ${level})` : ''}. ${LANG_RULE}
 ${st.hint}
-${FIGURE_RULE}
+${figureRuleFor(domain)}
 ${presetPromptHint(domain, `${topic} ${sectionTitle}`)}
 Antworte ausschließlich mit EINEM JSON-Objekt im Format {"caption":"…","narration":["Schritt 1 …","Schritt 2 …"],"diagram":{…}} (ohne Array drumherum).`,
     user: `THEMA: ${topic}\nABSCHNITT: ${sectionTitle || 'Erklärung'}\n\nINHALT:\n${sectionText.slice(0, 2600)}`,
@@ -1045,9 +1113,63 @@ Antworte ausschließlich mit EINEM JSON-Objekt im Format {"caption":"…","narra
   };
 }
 
-/** Pictures for lessons: when and how (animated presets & Studyflix-style visual templates first, plus optional custom SVG sketch). */
+const DOMAIN_ICONS: Record<Domain, string[]> = {
+  java: ['computer', 'code', 'chip', 'server', 'router', 'netzwerk', 'datenbank', 'browser', 'paket', 'schloss', 'schluessel', 'zahnrad', 'uhr', 'chart', 'ziel', 'wolke', 'person'],
+  software: ['computer', 'code', 'browser', 'zahnrad', 'datenbank', 'wolke', 'schloss', 'schluessel', 'paket', 'buch', 'uhr', 'ziel', 'person', 'gruppe', 'chart'],
+  law: ['vertrag', 'gericht', 'waage', 'person', 'gruppe', 'haus', 'bank', 'geld', 'handel', 'buch', 'schloss', 'schluessel', 'uhr', 'brief'],
+  music: ['note', 'welle', 'uhr', 'person', 'gruppe', 'ziel', 'sprechblase'],
+  language: ['sprechblase', 'person', 'gruppe', 'buch', 'brief', 'uhr', 'haus', 'kompass', 'ziel'],
+  math: ['chart', 'waage', 'hebel', 'uhr', 'geld', 'bank', 'ball', 'computer', 'ziel', 'kompass', 'person'],
+  general: [...ILLUSTRATION_NAMES],
+};
+
+/** Compact, domain-focused figure rules so Java/Law/Language lessons never waste tokens on airplane forces or 73 unrelated icons. Pure – tested. */
+export function figureRuleFor(domain: Domain, opts?: { compact?: boolean }): string {
+  const coreLines: string[] = [
+    'Gib 1–3 Grafiken (bildhaft, klar) in "figures" (bei reinen Vokabel-Lektionen optional):',
+    '- "preset" (NUR wenn unten ausdrücklich ein passendes Preset genannt wird!): {"type":"preset","preset":"<id>","title":"…","highlight":"<teil-id>"}',
+  ];
+  if (domain === 'math' || domain === 'general') {
+    coreLines.push(
+      '- Kräfte/Richtungen → "forces" (icon + up|down|left|right + optional "states"); Bahnen/Schalen → "orbit"; Wellen → "wave"; Waage/Hebel/Pro-Contra → "balance"; Makro→Mikro → "zoom".',
+      '- Formel/Kurve → "plot" mit der Formel als "expr" in x (Achsen mit label+Einheit); Trend → "axes"; Zahlen → "bars"; Anteile → "pie".',
+    );
+  } else if (domain === 'java' || domain === 'software') {
+    coreLines.push(
+      '- Ablauf/Algorithmus → "flow" (steps); Datenfluss/Akteure → "scene" (icon + Pfeile); Aufbau/Teile → "callout"; Schichten/Speicher → "layers"; Vergleich → "compare" (icon); Zahlen/Laufzeit → "bars" oder "axes".',
+    );
+    if (domain === 'software') {
+      coreLines.push('- Programmoberfläche → "workspace" (app, regions mit area: topbar|left|main|right|bottom|status).');
+    }
+  } else if (domain === 'law') {
+    coreLines.push(
+      '- Prüfungsschema → "flow"; Akteure/Ansprüche → "scene" (icon + Pfeile); Abwägung → "balance"; Gegenüberstellung → "compare"; Gliederung → "hierarchy"; Zeitfolge → "timeline".',
+    );
+  } else if (domain === 'music') {
+    coreLines.push('- Schwingung/Frequenz → "wave"; Ablauf/Formteile → "flow"; Vergleich → "compare"; Aufbau → "callout".');
+  } else {
+    coreLines.push('- Ablauf/Satzbau → "flow"; Situation/Dialog-Akteure → "scene"; Vergleich → "compare"; Zeitfolge → "timeline".');
+  }
+  if (domain === 'math' || domain === 'general') {
+    coreLines.push(
+      '- Akteure/Fluss → "scene" (icon + Pfeile); Aufbau/Teile → "callout"; Schichten → "layers"; Vergleich → "compare" (icon); Ablauf → "flow"; Kreislauf → "cycle"; Gliederung → "hierarchy"; Zeit → "timeline".',
+    );
+  }
+  coreLines.push(`- Icons ("icon"): ${DOMAIN_ICONS[domain].join(',')}.`);
+  if (!opts?.compact) {
+    coreLines.push(
+      '- Spezielle Skizze (nur falls kein Baukasten passt): "illustration" {"title":"…","width":600,"height":320,"svg":"innere SVG-Formen mit {{teal}},{{berry}},{{amber}},{{blue}},{{violet}},{{text}},{{muted}},{{soft}},{{node}} und data-part=\\"id\\"","parts":[{"id":"id","label":"…","note":"1 Satz"}]}.',
+    );
+  }
+  coreLines.push(
+    'Format: "figures":[{"caption":"1 Satz","narration":["optional: Schritt 1 …"],"diagram":{"type":"…","title":"…",…}}]. Beschriftungen kurz (max. 6 Wörter).',
+  );
+  return coreLines.join('\n');
+}
+
+/** Full reference figure rule (kept exported for backwards compatibility & tests). */
 export const FIGURE_RULE = `Bilder: Gib der Erklärung ein Feld "figures" mit 1–3 Grafiken im Studyflix-Erklärvideo-Stil – zu JEDER Lektion mindestens eine (bei 3–4 Häppchen gern 2 verschiedene), sobald sich etwas zeigen lässt (nur reine Vokabel-Lektionen ohne Zusammenhang dürfen ohne). Wähle IMMER eine bildhafte, animierte Form statt trockener Textkästen oder Tabellen:
-- Animierte Themen-Szene (ERSTE WAHL, wenn ein Preset aus der Liste unten zum Thema passt!) → "preset" {"type":"preset","preset":"<id>","title":"…","highlight":"<teil-id optional>","notes":{"<teil-id>":"eigene kurze Erklärung optional"}} (voll animiert, mit klickbaren Bestandteilen und teils umschaltbaren Zuständen!).
+- Animierte Themen-Szene (NUR nutzen, wenn unten ausdrücklich ein passendes Preset vorgeschlagen wird UND dieses exakt das Kernthema dieser Lektion zeigt – niemals fachfremd als Notlösung!) → "preset" {"type":"preset","preset":"<id>","title":"…","highlight":"<teil-id optional>","notes":{"<teil-id>":"eigene kurze Erklärung optional"}} (voll animiert, mit klickbaren Bestandteilen und teils umschaltbaren Zuständen!).
 - Kräfte, Einflüsse oder Richtungen an einem Objekt (z. B. Flugzeug, Auto, Schiff, Körper) → IMMER "forces" (NIE "concept"!) mit Bildmotiv ("icon"), echten Richtungen (up|down|left|right|up-left|up-right|down-left|down-right) und optional 2–3 umschaltbaren "states": [{"name":"Reiseflug","sizes":{"up":"m","down":"m","right":"m","left":"m"},"note":"…"},{"name":"Steigflug","sizes":{"up":"l","right":"l","down":"m","left":"s"},"tilt":-7,"note":"…"}].
 - Umlaufbahnen, Schalen oder kreisende Systeme (Planeten, Elektronen, Zwiebelmodell, Ringe) → "orbit" {"center":"Kern","rings":[{"label":"Innen","count":2,"note":"…"},{"label":"Außen","count":6}]}.
 - Wellen, Schwingungen, Schall, Licht, Wechselstrom → "wave" {"x":"Zeit t","y":"Auslenkung","waves":[{"label":"Hoher Ton","freq":3,"amp":0.8},{"label":"Tiefer Ton","freq":1.2,"amp":0.8}],"showLength":true,"showAmp":true}.

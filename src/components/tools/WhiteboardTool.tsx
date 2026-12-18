@@ -17,7 +17,7 @@ const BASE_W = 960;
 const BASE_H = 520;
 const GRID_SIZE = 20;
 const MAX_UNDO = 40;
-const COLORS = ['#0f9390', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#e2f4f3'];
+const COLORS = ['#0f9390', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#64748b'];
 
 type DrawTool =
   | 'select'
@@ -528,7 +528,13 @@ export function WhiteboardTool() {
     } else {
       clone.setAttribute('viewBox', `0 0 ${BASE_W} ${BASE_H}`);
     }
-    clone.setAttribute('style', 'background:#0f172a;color:#e2f4f3;');
+    const isDark =
+      typeof document !== 'undefined' &&
+      document.documentElement.getAttribute('data-theme') === 'dark';
+    clone.setAttribute(
+      'style',
+      isDark ? 'background:#0f172a;color:#e2f4f3;' : 'background:#ffffff;color:#0f172a;',
+    );
     const xml = new XMLSerializer().serializeToString(clone);
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
   };
@@ -1030,7 +1036,7 @@ export function WhiteboardTool() {
                       width={it.w + 4}
                       height={it.h + 4}
                       fill="none"
-                      stroke="#14b8a6"
+                      stroke="var(--primary)"
                       strokeWidth={2}
                       strokeDasharray="5 3"
                     />

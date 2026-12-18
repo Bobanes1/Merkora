@@ -1236,34 +1236,42 @@ export const MODEL3D_PROMPT_HINT =
 /**
  * Pure topic matcher: finds a clearly matching built-in 3D model for a lesson topic
  * (used as reliable fallback if the AI did not explicitly emit a model3d lab).
+ * Optional `domain` gates out biology/chemistry/astronomy models from unrelated subjects (e.g. Java, Law, Music).
  */
-export function matchModel3DForTopic(topic: string): { modelId: string; variantId?: string } | null {
+export function matchModel3DForTopic(topic: string, domain?: string): { modelId: string; variantId?: string } | null {
   const t = topic.toLowerCase();
-  if (/\b(dna|dns|doppelhelix|basenpaar|nukleotid)/.test(t)) return { modelId: 'dna' };
-  if (/\b(gehirn|großhirn|kortex|cortex|hippocampus|amygdala|kleinhirn|frontallappen|neuroanatom)/.test(t)) return { modelId: 'brain' };
-  if (/\b(zelle|zellen|eukaryot|mitochondri|zellkern|organell|endoplasmat|ribosom)/.test(t)) return { modelId: 'cell' };
-  if (/\b(herz|aorta|herzkammer|blutkreislauf|lungenarterie|myokard)/.test(t)) return { modelId: 'heart' };
-  if (/\b(koffein|caffeine|purin)/.test(t)) return { modelId: 'molecules', variantId: 'caffeine' };
-  if (/\b(ethanol|hydroxyl)/.test(t)) return { modelId: 'molecules', variantId: 'ethanol' };
-  if (/\b(benzol|aromat|mesomerie)/.test(t)) return { modelId: 'molecules', variantId: 'benzol' };
-  if (/\b(methan|ch4)\b/.test(t)) return { modelId: 'molecules', variantId: 'ch4' };
-  if (/\b(co2|kohlendioxid|kohlenstoffdioxid)/.test(t)) return { modelId: 'molecules', variantId: 'co2' };
-  if (/\b(vsepr|wassermolek|h2o|dipol.*wasser|molekülgeometr)/.test(t)) return { modelId: 'molecules', variantId: 'h2o' };
-  if (/\b(graphen|graphene)/.test(t)) return { modelId: 'crystal', variantId: 'graphene' };
-  if (/\b(diamant.*gitter|kristallgitter|ionengitter|nacl|kochsalz)/.test(t)) {
-    return { modelId: 'crystal', variantId: /diamant/.test(t) ? 'diamond' : 'nacl' };
+  const isStemGeneral = !domain || domain === 'general';
+  const isMathOrGeneral = isStemGeneral || domain === 'math';
+  // Biology / Medicine / Chemistry / Astronomy / Electrical 3D models only belong in general (science) lessons
+  if (isStemGeneral) {
+    if (/\b(dna|doppelhelix|basenpaar|nukleotid)\b|\bdns[- ]?(replikation|doppelhelix|strang|molekül|synthese)\b/.test(t)) return { modelId: 'dna' };
+    if (/\b(gehirn|großhirn|kortex|cortex|hippocampus|amygdala|kleinhirn|frontallappen|neuroanatom\w*)\b/.test(t)) return { modelId: 'brain' };
+    if (/\b(eukaryot\w*|prokaryot\w*|tierzelle|pflanzenzelle|körperzelle|blutzelle|nervenzelle|mitochondri\w*|zellkern|zellorganell\w*|organell\w*|endoplasmat\w*|ribosom\w*)\b/.test(t)) return { modelId: 'cell' };
+    if (/\b(herz|aorta|herzkammer\w*|blutkreislauf|lungenarterie|myokard|herzanatomie)\b/.test(t)) return { modelId: 'heart' };
+    if (/\b(koffein|caffeine|purin\w*)\b/.test(t)) return { modelId: 'molecules', variantId: 'caffeine' };
+    if (/\b(ethanol|hydroxyl\w*)\b/.test(t)) return { modelId: 'molecules', variantId: 'ethanol' };
+    if (/\b(benzol|aromat\w*|mesomerie)\b/.test(t)) return { modelId: 'molecules', variantId: 'benzol' };
+    if (/\b(methan|ch4)\b/.test(t)) return { modelId: 'molecules', variantId: 'ch4' };
+    if (/\b(co2|kohlendioxid|kohlenstoffdioxid)\b/.test(t)) return { modelId: 'molecules', variantId: 'co2' };
+    if (/\b(vsepr|wassermolek\w*|h2o|dipol.*wasser|molekülgeometr\w*)\b/.test(t)) return { modelId: 'molecules', variantId: 'h2o' };
+    if (/\b(graphen|graphene)\b/.test(t)) return { modelId: 'crystal', variantId: 'graphene' };
+    if (/\b(diamant.*gitter|kristallgitter|ionengitter|nacl|kochsalz)\b/.test(t)) {
+      return { modelId: 'crystal', variantId: /diamant/.test(t) ? 'diamond' : 'nacl' };
+    }
+    if (/\b(elektromotor|gleichstrommotor|kommutator|lorentzkraft)\b/.test(t)) return { modelId: 'motor' };
+    if (/\b(orbital\w*|elektronenwolke|quantenzahl\w*|bohr.*modell|atommodell|atomschale\w*)\b/.test(t)) {
+      return { modelId: 'atom', variantId: /bohr|schale/.test(t) ? 'bohr' : /3d/.test(t) ? 'orbitals3d' : 'orbitals2p' };
+    }
+    if (/\b(erdmagnet\w*|geodynamo|schalenbau.*erde|erdkern|erdmantel)\b/.test(t)) return { modelId: 'earth' };
+    if (/\b(sonnensystem|planetenbahn\w*|saturn.*ring\w*)\b/.test(t)) return { modelId: 'solar' };
   }
-  if (/\b(elektromotor|gleichstrommotor|kommutator|lorentzkraft)/.test(t)) return { modelId: 'motor' };
-  if (/\b(orbital|elektronenwolke|quantenzahl|bohr.*modell|atommodell|atomschale)/.test(t)) {
-    return { modelId: 'atom', variantId: /bohr|schale/.test(t) ? 'bohr' : /3d/.test(t) ? 'orbitals3d' : 'orbitals2p' };
-  }
-  if (/\b(erdmagnet|geodynamo|schalenbau.*erde|erdkern|erdmantel)/.test(t)) return { modelId: 'earth' };
-  if (/\b(sonnensystem|planetenbahn|saturn.*ring)/.test(t)) return { modelId: 'solar' };
-  if (/\b(sattelpunkt|sattelfläch|paraboloid|gauß.*glock|mehrdimensionale.*funktion)/.test(t)) {
-    return { modelId: 'surfaces', variantId: /gauß|gauss/.test(t) ? 'gauss' : /welle/.test(t) ? 'wave' : 'saddle' };
-  }
-  if (/\b(kreuzprodukt|vektorprodukt|platonische.*körper|oktaeder|tetraeder)/.test(t)) {
-    return { modelId: 'geometry', variantId: /kreuz|vektor/.test(t) ? 'vectors' : /okta/.test(t) ? 'octa' : /tetra/.test(t) ? 'tetra' : 'cube' };
+  if (isMathOrGeneral) {
+    if (/\b(sattelpunkt|sattelfläch\w*|paraboloid|gauß.*glock\w*|mehrdimensionale.*funktion\w*)\b/.test(t)) {
+      return { modelId: 'surfaces', variantId: /gauß|gauss/.test(t) ? 'gauss' : /welle/.test(t) ? 'wave' : 'saddle' };
+    }
+    if (/\b(kreuzprodukt|vektorprodukt|platonische.*körper|oktaeder|tetraeder)\b/.test(t)) {
+      return { modelId: 'geometry', variantId: /kreuz|vektor/.test(t) ? 'vectors' : /okta/.test(t) ? 'octa' : /tetra/.test(t) ? 'tetra' : 'cube' };
+    }
   }
   return null;
 }

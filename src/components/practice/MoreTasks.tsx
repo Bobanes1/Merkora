@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { CardContent } from '../CardContent';
+import { CardContent, sanitizeDiagramSvg } from '../CardContent';
 import { completeJson, LANG_RULE } from '../../lib/ai';
 import { PALETTES, renderDiagram } from '../../lib/diagram';
 import { cellName, isErr, showValue } from '../../lib/sheet';
@@ -30,7 +30,7 @@ import {
 import { useResolvedTheme } from '../../lib/theme';
 import { playUi } from '../../lib/uiSound';
 import { IconCheck, IconClose, IconSend } from '../Icons';
-import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './PracticeSetView';
+import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './TaskPrimitives';
 
 const seedOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const num = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',');
@@ -253,7 +253,7 @@ export function LabelTaskView({ ctx, task }: { ctx: TaskCtx; task: LabelTask }) 
           const k = slotOf(e.target);
           if (k !== null) tapSlot(k);
         }}
-        dangerouslySetInnerHTML={{ __html: svg }}
+        dangerouslySetInnerHTML={{ __html: sanitizeDiagramSvg(svg) }}
       />
       <div className="sr-only">
         {task.labels.map((_, k) => (

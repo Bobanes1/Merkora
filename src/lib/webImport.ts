@@ -12,7 +12,12 @@ export function parseYouTubeId(url: string): string | null {
       const id = u.pathname.replace(/^\/+/, '').split('/')[0];
       return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
     }
-    if (host.endsWith('youtube.com') || host === 'youtube-nocookie.com') {
+    if (
+      host === 'youtube.com' ||
+      host.endsWith('.youtube.com') ||
+      host === 'youtube-nocookie.com' ||
+      host.endsWith('.youtube-nocookie.com')
+    ) {
       const v = u.searchParams.get('v');
       if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
       const m = /^\/(?:embed|shorts|live|v)\/([a-zA-Z0-9_-]{11})/.exec(u.pathname);
@@ -34,6 +39,18 @@ function decodeHtmlEntities(s: string): string {
     .replace(/&nbsp;/g, ' ')
     .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+}
+
+function isSafeYouTubeCaptionUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    return host === 'youtube.com' || host.endsWith('.youtube.com');
+  } catch {
+    return false;
+  }
 }
 
 /** Extracts `captionTracks` metadata embedded in a YouTube watch page HTML string. */
@@ -75,7 +92,7 @@ export function extractCaptionTracksFromHtml(html: string): { lang: string; base
       name?: { simpleText?: string; runs?: { text?: string }[] };
     }>;
     return arr
-      .filter((x) => typeof x.baseUrl === 'string' && x.baseUrl.startsWith('http'))
+      .filter((x) => isSafeYouTubeCaptionUrl(x.baseUrl))
       .map((x) => ({
         lang: x.languageCode || 'und',
         baseUrl: x.baseUrl!,
@@ -173,7 +190,7 @@ export async function fetchUrlMaterial(
       tracks.find((t) => /^de/i.test(t.lang)) ??
       tracks.find((t) => /^en/i.test(t.lang)) ??
       tracks[0];
-    if (preferred) {
+    if (preferred && isSafeYouTubeCaptionUrl(preferred.baseUrl)) {
       const capRes = await doFetch(preferred.baseUrl);
       if (capRes.ok) {
         const transcript = parseYouTubeTranscriptXml(await capRes.text());

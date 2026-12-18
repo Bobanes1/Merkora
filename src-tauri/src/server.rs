@@ -6,14 +6,44 @@ use tauri::{AppHandle, Emitter, Runtime};
 
 pub const PORT: u16 = 47318;
 
+/// Validates the HTTP `Host` header against local loopback hosts to prevent DNS rebinding.
+pub(crate) fn is_allowed_host(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    if let Some(rest) = h.strip_prefix("[::1]") {
+        return rest.is_empty()
+            || rest.strip_prefix(':').is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    }
+    let name = match h.split_once(':') {
+        Some((n, port)) => {
+            if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+                return false;
+            }
+            n
+        }
+        None => h.as_str(),
+    };
+    matches!(name, "localhost" | "127.0.0.1")
+}
+
 fn serve<R: Runtime>(app: AppHandle<R>, server: Arc<tiny_http::Server>) {
     for mut req in server.incoming_requests() {
+        let host_ok = req
+            .headers()
+            .iter()
+            .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case("Host"))
+            .is_some_and(|h| is_allowed_host(h.value.as_str()));
+        if !host_ok {
+            let _ = req.respond(tiny_http::Response::from_string("Forbidden").with_status_code(403));
+            continue;
+        }
         let raw = req.url().split(['?', '#']).next().unwrap_or("/").to_string();
-        // Diagnostics of the self-test (only while MERKORA_SMOKE is set).
+        // Diagnostics of the self-test (only in debug builds while MERKORA_SMOKE is set).
+        #[cfg(debug_assertions)]
         if raw == "/__smoke-log" {
             if let Ok(file) = std::env::var("MERKORA_SMOKE") {
+                use std::io::Read;
                 let mut body = String::new();
-                let _ = std::io::Read::read_to_string(req.as_reader(), &mut body);
+                let _ = req.as_reader().take(1024 * 1024).read_to_string(&mut body);
                 use std::io::Write;
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{file}.log")) {
                     let _ = writeln!(f, "{body}");
@@ -121,24 +151,23 @@ mod tests {
     }
 }
 
-/// Starts the server on the fixed port (IPv4 and IPv6, "localhost" can mean either);
-/// if something else uses it, the next free port is taken. Returns the port.
+/// Starts the server on the fixed port (IPv4 and IPv6, "localhost" can mean either).
+/// Strictly binds `PORT` (47318) so Tauri's narrowed capability `remote.urls` always match;
+/// if `PORT` is already occupied, returns `None` so `lib.rs` cleanly falls back to `WebviewUrl::App`.
 pub fn start<R: Runtime>(app: &AppHandle<R>) -> Option<u16> {
-    for port in PORT..PORT + 20 {
-        let Ok(v4) = tiny_http::Server::http(("127.0.0.1", port)) else { continue };
-        let v6 = match tiny_http::Server::http(("::1", port)) {
-            Ok(s) => Some(s),
-            Err(e) if e.to_string().to_lowercase().contains("in use") || e.to_string().contains("10048") => continue,
-            Err(_) => None, // no IPv6 on this machine
-        };
-        for s in std::iter::once(v4).chain(v6) {
-            let s = Arc::new(s);
-            for _ in 0..4 {
-                let (app, s) = (app.clone(), s.clone());
-                std::thread::spawn(move || serve(app, s));
-            }
+    let port = PORT;
+    let v4 = tiny_http::Server::http(("127.0.0.1", port)).ok()?;
+    let v6 = match tiny_http::Server::http(("::1", port)) {
+        Ok(s) => Some(s),
+        Err(e) if e.to_string().to_lowercase().contains("in use") || e.to_string().contains("10048") => return None,
+        Err(_) => None, // no IPv6 on this machine
+    };
+    for s in std::iter::once(v4).chain(v6) {
+        let s = Arc::new(s);
+        for _ in 0..4 {
+            let (app, s) = (app.clone(), s.clone());
+            std::thread::spawn(move || serve(app, s));
         }
-        return Some(port);
     }
-    None
+    Some(port)
 }

@@ -1,7 +1,9 @@
-@import './styles/base.css';
-@import './styles/mobile-skills.css';
-@import './styles/themes-flow.css';
-@import './styles/studios.css';
-@import './styles/homework-hub.css';
-@import './styles/planner.css';
-@import './styles/motion.css';
+@layer base, components, studios, themes;
+
+@import './styles/base.css' layer(base);
+@import './styles/mobile-skills.css' layer(components);
+@import './styles/themes-flow.css' layer(components);
+@import './styles/studios.css' layer(studios);
+@import './styles/homework-hub.css' layer(studios);
+@import './styles/planner.css' layer(studios);
+@import './styles/motion.css' layer(themes);

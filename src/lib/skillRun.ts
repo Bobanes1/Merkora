@@ -4,7 +4,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { kindOfKey, recordAiTime } from './aiTiming';
-import { completeJson, completeJsonInfo, type Prompt } from './ai';
+import { aiConfig, completeJson, completeJsonInfo, type Prompt } from './ai';
 import { parsePractice, taskList, toDomain, type PracticeSet, type Task } from './practice';
 import { applyVerify, codeSelfCheck, parseVerify, plausibility, unexplainedTaskTerms, verifyPrompt } from './taskCheck';
 import {
@@ -637,7 +637,7 @@ export function ensureLesson(id: string, lessonId: string) {
     const lesson = stage?.lessons.find((l) => l.id === lessonId);
     if (!s || !stage || !lesson) return;
     if (!lesson.set) {
-      const set = await askSet(lessonPrompt(s, stage, lesson), ctx);
+      const set = await askSet(lessonPrompt(s, stage, lesson, undefined, { compact: aiConfig('gen').provider === 'local' }), ctx);
       if (ctx.signal.aborted) return;
       updateSkill(id, (x) => ({ stages: x.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, set } : l)) })) }));
       void checkSet(id, set.id, lessonSpot(lessonId));
@@ -664,7 +664,7 @@ async function ensureLessonQuiet(id: string, lessonId: string, ctx: RunCtx) {
   const stage = s?.stages.find((st) => st.lessons.some((l) => l.id === lessonId));
   const lesson = stage?.lessons.find((l) => l.id === lessonId);
   if (!s || !stage || !lesson || lesson.set) return;
-  const set = await askSet(lessonPrompt(s, stage, lesson), ctx);
+  const set = await askSet(lessonPrompt(s, stage, lesson, undefined, { compact: aiConfig('gen').provider === 'local' }), ctx);
   if (ctx.signal.aborted) return;
   updateSkill(id, (x) => ({ stages: x.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, set } : l)) })) }));
   void checkSet(id, set.id, lessonSpot(lessonId));

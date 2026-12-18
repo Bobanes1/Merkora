@@ -7,6 +7,7 @@
  * One engine for the whole app: keeps playing across pages; mix several sounds at once.
  */
 import { useSyncExternalStore } from 'react';
+import { createAudioContext } from './audioCtx';
 import { playSampledGrandNote, preloadPianoSamples } from './musicAudio';
 
 export type SoundId =
@@ -94,13 +95,33 @@ let master: GainNode | null = null;
 let reverbIn: GainNode | null = null;
 let reverbOut: GainNode | null = null;
 const REVERB_VOICES = new Set<SoundId>(['birds', 'pad', 'piano', 'classical', 'lofi']);
+let suspendTimer: ReturnType<typeof setTimeout> | null = null;
+function cancelSuspend() {
+  if (suspendTimer !== null) {
+    clearTimeout(suspendTimer);
+    suspendTimer = null;
+  }
+}
+function scheduleSuspendIfIdle() {
+  if (Object.keys(voices).length > 0 || !ctx) return;
+  cancelSuspend();
+  suspendTimer = setTimeout(() => {
+    suspendTimer = null;
+    if (Object.keys(voices).length === 0 && ctx && ctx.state === 'running') {
+      void ctx.suspend().catch(() => undefined);
+    }
+  }, 1500);
+}
 export function audioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (!ctx) {
-    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return null;
-    ctx = new AC();
+    try {
+      ctx = createAudioContext();
+    } catch {
+      return null;
+    }
   }
+  cancelSuspend();
   if (ctx.state === 'suspended') void ctx.resume();
   return ctx;
 }
@@ -387,17 +408,26 @@ function sing(c: AudioContext, b: Bird, at: number): number {
 }
 
 // ---------- Real Studio Recording Seamless Crossfade Looper ----------
+const REAL_BUF_CACHE_MAX = 3;
 const realBufCache = new Map<string, Promise<AudioBuffer | null>>();
 
 function loadRealBuffer(c: AudioContext, url: string): Promise<AudioBuffer | null> {
   if (typeof fetch === 'undefined') return Promise.resolve(null);
-  let p = realBufCache.get(url);
-  if (!p) {
-    p = fetch(url)
-      .then((r) => (r.ok ? r.arrayBuffer() : null))
-      .then((ab) => (ab ? c.decodeAudioData(ab) : null))
-      .catch(() => null);
-    realBufCache.set(url, p);
+  const existing = realBufCache.get(url);
+  if (existing) {
+    // Refresh LRU order so recently used buffers stay cached
+    realBufCache.delete(url);
+    realBufCache.set(url, existing);
+    return existing;
+  }
+  const p = fetch(url)
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .then((ab) => (ab ? c.decodeAudioData(ab) : null))
+    .catch(() => null);
+  realBufCache.set(url, p);
+  while (realBufCache.size > REAL_BUF_CACHE_MAX) {
+    const oldestKey = realBufCache.keys().next().value;
+    if (oldestKey !== undefined) realBufCache.delete(oldestKey);
   }
   return p;
 }
@@ -1579,6 +1609,8 @@ function startVoice(id: SoundId, vol: number) {
   const c = audioContext();
   const out = masterOut();
   if (!c || !out || !reverbIn || !reverbOut || voices[id]) return;
+  cancelSuspend();
+  if (c.state === 'suspended') void c.resume();
   if (REVERB_VOICES.has(id)) rampParam(reverbOut.gain, 1, c.currentTime, 0.06);
   const target = voiceGainFor(id, vol);
   const g = c.createGain();
@@ -1610,6 +1642,7 @@ function stopVoice(id: SoundId) {
   if (!hasReverbVoice && reverbOut && ctx) {
     rampParam(reverbOut.gain, 0, ctx.currentTime, 0.12);
   }
+  scheduleSuspendIfIdle();
 }
 
 // ---------- public controls ----------

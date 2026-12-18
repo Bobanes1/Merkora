@@ -1,13 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import type { Skill } from './skills';
 import type { PracticeSet } from './practice';
-import { kvDel, kvGet, kvSet, mediaDeleteMany, mediaKeys } from './db';
+import { kvGet, kvSet, mediaDeleteMany, mediaKeys } from './db';
 import { desktop, isDesktop } from './desktop';
 import { capForExam, nextExamAt } from './exams';
 import { masterySnapshot, withSnapshot } from './weekly';
 import { DEFAULT_NEW_PER_DAY, newLeft, pickDue, planNewForCourse, withoutReview } from './newCards';
-import { newSrs, schedule, setSchedulerOptions, type Rating, type Srs } from './srs';
-import { dayKey, uid, uniqueSlug } from './util';
+import { newSrs, schedule, setSchedulerOptions, shiftSrsDue, spreadDueTimestamps, type Rating, type Srs } from './srs';
+import { DAY, dayKey, startOfDay, uid, uniqueSlug } from './util';
 import type { Diagram } from './diagram';
 import type { AskSide } from './askSide';
 import { nextRecurringTodo, type Todo } from './todos';
@@ -77,6 +77,10 @@ export type Card = {
   hint?: string;
   /** Temporarily excluded from scheduled reviews without deleting the card. */
   suspended?: boolean;
+  /** Skipped for today (`YYYY-MM-DD`): automatically returns tomorrow. */
+  buriedUntil?: string;
+  /** Sibling group id (e.g. multi-cloze or image occlusion siblings) so related cards are spaced apart. */
+  siblingGroup?: string;
   html?: boolean;
   /** Marked with ★ (Anki: tag "marked"). */
   marked?: boolean;
@@ -181,6 +185,9 @@ export type Deck = {
   matchBest?: number;
   /** What is asked when learning: the term (front, default), the definition (back) or mixed. */
   askSide?: AskSide;
+  /** Optional explicit TTS speech language for front / back (compatible with `SpeechLang`). */
+  frontLang?: string;
+  backLang?: string;
   /** Per-deck daily limits overriding global settings (optional). */
   newPerDay?: number;
   maxReviewsPerDay?: number;
@@ -319,6 +326,8 @@ export type Game = {
   /** Streak protection: up to 2 freezes (earned every 7 streak days) and dates frozen YYYY-MM-DD. */
   streakFreezes?: number;
   frozenDays?: string[];
+  /** Highest 7-day streak milestone that already granted a Streak-Schutz freeze. */
+  lastFreezeAwardStreak?: number;
   /** Custom companion name (default Pip) and equipped aquarium milestone accessory. */
   pipName?: string;
   pipAccessory?: PipAccessory;
@@ -390,6 +399,12 @@ export type Settings = {
   selectionPipBar?: boolean;
   /** Glass look: sidebar, bars and windows slightly see-through (on by default). */
   glass?: boolean;
+  /** Base text size preference ('normal' | 'large'). */
+  fontScale?: 'normal' | 'large';
+  /** Remembered daily plan time budget on Dashboard (15 | 30 | 45 minutes). */
+  dailyPlanBudget?: 15 | 30 | 45;
+  /** Vacation mode: protects streak without deducting freezes while `vacationUntil >= today` (YYYY-MM-DD). */
+  vacationUntil?: string;
   /** Audio player visual style on Start & in Popup: practical Hi-Fi deck ('compact', default) or full FM dial ('retro'). */
   soundPlayerStyle?: SoundPlayerStyle;
   /** The short introduction with Pip was finished or skipped. */
@@ -590,6 +605,8 @@ const defaultSettings = (): Settings => ({
   chatBaseUrl: '',
 });
 
+const defaultGame = (): Game => ({ xpByDay: {}, dailyGoal: 50 });
+
 const SAMPLE_PAIRS: [string, string][] = [
   ['Was ist verteiltes Lernen (Spaced Repetition)?', 'Wiederholen in wachsenden Abständen, kurz bevor man etwas vergessen würde.'],
   ['Was beschreibt die Vergessenskurve?', 'Wie schnell Gelerntes ohne Wiederholung verloren geht – anfangs schnell, dann langsamer.'],
@@ -631,7 +648,7 @@ function sampleData(): Data {
     decks: [deck],
     reviews: [],
     settings: defaultSettings(),
-    game: { xpByDay: {}, dailyGoal: 50 },
+    game: defaultGame(),
     jobs: [],
     exams: [],
   };
@@ -655,7 +672,6 @@ const migrateSettings = (s: Settings): Settings => {
 export function normalize(raw: unknown): Data | null {
   const d = raw as Partial<Data> & { version?: number };
   if (!d || typeof d !== 'object' || !Array.isArray(d.decks)) return null;
-  const base = sampleData();
   let decks = d.decks as Deck[];
   let reviews = (d.reviews as Review[]) ?? [];
   if ((raw as { version?: number }).version === 1) {
@@ -681,8 +697,8 @@ export function normalize(raw: unknown): Data | null {
     courses: d.courses ?? [],
     decks: decks.map((x) => ({ ...x, chat: x.chat ?? [], source: x.source ?? '', cards: x.cards ?? [] })),
     reviews,
-    settings: migrateSettings({ ...base.settings, ...(d.settings ?? {}) }),
-    game: { ...base.game, ...(d.game ?? {}) },
+    settings: migrateSettings({ ...defaultSettings(), ...(d.settings ?? {}) }),
+    game: { ...defaultGame(), ...(d.game ?? {}) },
     jobs: d.jobs ?? [],
     exams: d.exams ?? [],
     todos: d.todos ?? [],
@@ -690,6 +706,12 @@ export function normalize(raw: unknown): Data | null {
     homework: Array.isArray(d.homework) ? d.homework : [],
     ...(normalizeStoredGrades(d.grades) ? { grades: normalizeStoredGrades(d.grades)! } : {}),
     ...(d.trading ? { trading: normalizeTradingState(d.trading) } : {}),
+    ...(Array.isArray(d.timetable) ? { timetable: d.timetable } : {}),
+    ...(Array.isArray(d.studyBlocks) ? { studyBlocks: d.studyBlocks } : {}),
+    ...(Array.isArray(d.timelines) ? { timelines: d.timelines } : {}),
+    ...(Array.isArray(d.pdfAnnotations) ? { pdfAnnotations: d.pdfAnnotations } : {}),
+    ...(Array.isArray(d.courseNotes) ? { courseNotes: d.courseNotes } : {}),
+    ...(Array.isArray(d.scratchNotes) ? { scratchNotes: d.scratchNotes } : {}),
     quickLinks: normalizeQuickLinks(d.quickLinks),
     deleted,
     savedAt: d.savedAt,
@@ -734,25 +756,29 @@ export async function initStore() {
     safeGet(localStore(), KEY_KEY) ?? safeGet(sessionStore(), KEY_KEY) ?? safeGet(localStore(), OLD.key) ?? safeGet(sessionStore(), OLD.key) ?? '';
   chatKey = safeGet(localStore(), CHAT_KEY_KEY) ?? safeGet(sessionStore(), CHAT_KEY_KEY) ?? '';
   let loaded: Data | null = null;
-  let fromIdb: Data | null = null;
-  try {
-    fromIdb = normalize(await kvGet(DATA_KEY));
-  } catch {
-    /* IndexedDB blocked */
-  }
   if (desktop) {
     try {
       const raw = await desktop.loadData();
-      const fromFile = raw ? normalize(JSON.parse(raw)) : null;
-      // Desktop app: the save file is the only source of truth. The browser copy is only used once,
-      // when there is no save file yet (e.g. data from before the save file existed).
-      loaded = fromFile ?? fromIdb;
-      // Remove the old browser copy so it can never be mixed up with the save file again.
-      if (fromFile && fromIdb) void kvDel(DATA_KEY).catch(() => undefined);
+      loaded = raw ? normalize(JSON.parse(raw)) : null;
     } catch {
-      loaded = fromIdb;
+      loaded = null;
     }
-  } else loaded = fromIdb;
+    // Desktop app: the save file is the primary source of truth. Only fall back to IndexedDB
+    // when no save file exists yet (e.g. migration from browser storage), avoiding cold-start IDB latency.
+    if (!loaded) {
+      try {
+        loaded = normalize(await kvGet(DATA_KEY));
+      } catch {
+        /* IndexedDB blocked */
+      }
+    }
+  } else {
+    try {
+      loaded = normalize(await kvGet(DATA_KEY));
+    } catch {
+      /* IndexedDB blocked */
+    }
+  }
   if (!loaded) {
     const raw = safeGet(sessionStore(), DATA_KEY) ?? safeGet(localStore(), OLD.data) ?? safeGet(sessionStore(), OLD.data);
     if (raw) {
@@ -780,9 +806,10 @@ let lastSavedData: Data | null = null;
 function persistNow(sync = false) {
   saveTimer = null;
   if (data === lastSavedData) return;
-  const stamped: Data = { ...data, savedAt: Date.now() };
-  lastSavedData = data;
+  const targetData = data;
+  const stamped: Data = { ...targetData, savedAt: Date.now() };
   const done = () => {
+    lastSavedData = targetData;
     setWarning('');
     setSaved(stamped.savedAt!);
   };
@@ -791,9 +818,10 @@ function persistNow(sync = false) {
   if (desktop) {
     const json = JSON.stringify(stamped);
     pending = (sync ? desktop.saveDataNow(json) : desktop.saveData(json)).then(done, failed);
+  } else {
+    // In the desktop app the save file (with daily backups) is the store; in Web/PWA use IndexedDB.
+    pending = kvSet(DATA_KEY, stamped).then(done, failed);
   }
-  // In the desktop app the save file (with daily backups) is the store; no second copy in the browser storage.
-  if (!desktop) kvSet(DATA_KEY, stamped).then(done, failed);
   safeSet(sessionStore(), DATA_KEY, null);
   return pending;
 }
@@ -812,6 +840,10 @@ export function flush(): Promise<unknown> {
   if (isPopupWindow) return Promise.resolve();
   if (saveTimer) {
     clearTimeout(saveTimer);
+    saveTimer = null;
+    return persistNow(true) ?? Promise.resolve();
+  }
+  if (data !== lastSavedData) {
     return persistNow(true) ?? Promise.resolve();
   }
   return Promise.resolve();
@@ -826,17 +858,29 @@ if (typeof window !== 'undefined' && !isPopupWindow) {
   desktop?.onClose(() => flush().then(() => undefined));
 }
 
+function persistApiKey() {
+  if (isPopupWindow) return;
+  safeSet(privacy.keepKey ? localStore() : sessionStore(), KEY_KEY, apiKey || null);
+  safeSet(privacy.keepKey ? sessionStore() : localStore(), KEY_KEY, null);
+}
+function persistChatKey() {
+  if (isPopupWindow) return;
+  safeSet(privacy.keepKey ? localStore() : sessionStore(), CHAT_KEY_KEY, chatKey || null);
+  safeSet(privacy.keepKey ? sessionStore() : localStore(), CHAT_KEY_KEY, null);
+}
+function persistPrivacy() {
+  if (isPopupWindow) return;
+  if (privacy.consent !== 'unset') safeSet(localStore(), PRIVACY_KEY, JSON.stringify(privacy));
+  persistApiKey();
+  persistChatKey();
+}
+
 function persist() {
   if (isPopupWindow) return;
   if (typeof window !== 'undefined') {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(persistNow, 250);
   }
-  safeSet(privacy.keepKey ? localStore() : sessionStore(), KEY_KEY, apiKey || null);
-  safeSet(privacy.keepKey ? sessionStore() : localStore(), KEY_KEY, null);
-  safeSet(privacy.keepKey ? localStore() : sessionStore(), CHAT_KEY_KEY, chatKey || null);
-  safeSet(privacy.keepKey ? sessionStore() : localStore(), CHAT_KEY_KEY, null);
-  if (privacy.consent !== 'unset') safeSet(localStore(), PRIVACY_KEY, JSON.stringify(privacy));
 }
 
 function emit() {
@@ -879,30 +923,72 @@ type StoreChannelMsg =
       sender?: string;
       type: 'ack';
       reqId: string;
+    }
+  | {
+      sender?: string;
+      type: 'popup-hello' | 'popup-bye' | 'main-ping';
     };
+
+/** Only non-sensitive UI/tool settings may be patched from popup windows via BroadcastChannel (never provider/baseUrl/model/keys). */
+const SAFE_POPUP_SETTINGS_KEYS = new Set<keyof Settings>([
+  'pomodoroWork',
+  'pomodoroBreak',
+  'pomodoroLongBreak',
+  'pomodoroGoal',
+  'pomodoroAutoStart',
+  'pomodoroAutoSound',
+  'pomodoroSound',
+  'soundPlayerStyle',
+  'uiSounds',
+  'soundVolume',
+  'theme',
+  'palette',
+  'glass',
+  'animations',
+  'fontScale',
+]);
+
+function filterPopupSettings(raw: unknown): Partial<Settings> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Record<string, unknown>;
+  const out: Partial<Settings> = {};
+  let any = false;
+  for (const key of SAFE_POPUP_SETTINGS_KEYS) {
+    if (key in src) {
+      (out as Record<string, unknown>)[key] = src[key];
+      any = true;
+    }
+  }
+  return any ? out : undefined;
+}
 
 const STORE_WIN_ID = Math.random().toString(36).slice(2, 10);
 const storeChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('merkora-store-v1') : null;
 const pendingPopupAcks = new Map<string, ReturnType<typeof setTimeout>>();
+const activePopups = new Set<string>();
 
 function mergePopupPatch(base: Data, patch: PopupPatch, addedDeckCards?: AddedDeckCards): Data {
   let decks = base.decks;
-  if (addedDeckCards?.length) {
+  if (Array.isArray(addedDeckCards) && addedDeckCards.length) {
     const byDeck = new Map(addedDeckCards.map((entry) => [entry.deckId, entry.cards]));
     decks = base.decks.map((dk) => {
       const extra = byDeck.get(dk.id);
-      if (!extra?.length) return dk;
+      if (!Array.isArray(extra) || !extra.length) return dk;
       const existingIds = new Set(dk.cards.map((c) => c.id));
-      const fresh = extra.filter((c) => !existingIds.has(c.id));
+      const fresh = extra.filter((c) => c && typeof c.id === 'string' && !existingIds.has(c.id));
       return fresh.length ? { ...dk, cards: [...dk.cards, ...fresh] } : dk;
     });
   }
+  const safeSettings = filterPopupSettings(patch.settings);
+  const safeTodos = Array.isArray(patch.todos) ? patch.todos : undefined;
+  const safeGame = patch.game && typeof patch.game === 'object' ? patch.game : undefined;
+  const safeDeleted = patch.deleted && typeof patch.deleted === 'object' ? patch.deleted : undefined;
   return {
     ...base,
-    ...(patch.todos !== undefined ? { todos: patch.todos } : {}),
-    ...(patch.settings !== undefined ? { settings: { ...base.settings, ...patch.settings } } : {}),
-    ...(patch.game !== undefined ? { game: patch.game } : {}),
-    ...(patch.deleted !== undefined ? { deleted: { ...(base.deleted ?? {}), ...patch.deleted } } : {}),
+    ...(safeTodos !== undefined ? { todos: safeTodos } : {}),
+    ...(safeSettings !== undefined ? { settings: { ...base.settings, ...safeSettings } } : {}),
+    ...(safeGame !== undefined ? { game: safeGame } : {}),
+    ...(safeDeleted !== undefined ? { deleted: { ...(base.deleted ?? {}), ...safeDeleted } } : {}),
     ...(decks !== base.decks ? { decks } : {}),
   };
 }
@@ -928,16 +1014,47 @@ async function persistPopupFallback(patch: PopupPatch, addedDeckCards?: AddedDec
 if (storeChannel) {
   storeChannel.addEventListener('message', (ev) => {
     const msg = ev.data as StoreChannelMsg | null;
-    if (!msg || msg.sender === STORE_WIN_ID) return;
-    if ('type' in msg && msg.type === 'ack') {
-      const t = pendingPopupAcks.get(msg.reqId);
-      if (t) {
-        clearTimeout(t);
-        pendingPopupAcks.delete(msg.reqId);
+    if (!msg || typeof msg !== 'object' || msg.sender === STORE_WIN_ID) return;
+    if ('type' in msg) {
+      if (msg.type === 'ack') {
+        const t = pendingPopupAcks.get(msg.reqId);
+        if (t) {
+          clearTimeout(t);
+          pendingPopupAcks.delete(msg.reqId);
+        }
+        return;
       }
-      return;
+      if (msg.type === 'popup-hello' && !isPopupWindow && msg.sender) {
+        activePopups.add(msg.sender);
+        try {
+          storeChannel.postMessage({
+            sender: STORE_WIN_ID,
+            fromMain: true,
+            todos: data.todos,
+            settings: data.settings,
+            game: data.game,
+            decks: data.decks,
+          } satisfies StoreChannelMsg);
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+      if (msg.type === 'popup-bye' && !isPopupWindow && msg.sender) {
+        activePopups.delete(msg.sender);
+        return;
+      }
+      if (msg.type === 'main-ping' && isPopupWindow) {
+        try {
+          storeChannel.postMessage({ sender: STORE_WIN_ID, type: 'popup-hello' } satisfies StoreChannelMsg);
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
     }
     if ('fromPopup' in msg && msg.fromPopup && !isPopupWindow) {
+      if (msg.sender) activePopups.add(msg.sender);
       data = mergePopupPatch(data, msg.patch ?? {}, msg.addedDeckCards);
       emit();
       try {
@@ -948,13 +1065,13 @@ if (storeChannel) {
       return;
     }
     if ('fromMain' in msg && msg.fromMain && isPopupWindow) {
-      if (!msg.settings || !msg.game) return;
+      if (msg.todos === undefined && msg.settings === undefined && msg.game === undefined && msg.decks === undefined) return;
       data = {
         ...data,
-        todos: msg.todos,
-        settings: msg.settings,
-        game: msg.game,
-        ...(msg.decks ? { decks: msg.decks } : {}),
+        ...(msg.todos !== undefined ? { todos: msg.todos } : {}),
+        ...(msg.settings !== undefined ? { settings: msg.settings } : {}),
+        ...(msg.game !== undefined ? { game: msg.game } : {}),
+        ...(msg.decks !== undefined ? { decks: msg.decks } : {}),
       };
       lastSavedData = data;
       setSchedulerOptions({ fsrs: !!data.settings.fsrs, retention: data.settings.retention ?? 0.9 });
@@ -962,6 +1079,30 @@ if (storeChannel) {
       listeners.forEach((l) => l());
     }
   });
+  if (isPopupWindow) {
+    try {
+      storeChannel.postMessage({ sender: STORE_WIN_ID, type: 'popup-hello' } satisfies StoreChannelMsg);
+    } catch {
+      /* ignore */
+    }
+    if (typeof window !== 'undefined') {
+      const bye = () => {
+        try {
+          storeChannel.postMessage({ sender: STORE_WIN_ID, type: 'popup-bye' } satisfies StoreChannelMsg);
+        } catch {
+          /* ignore */
+        }
+      };
+      window.addEventListener('pagehide', bye);
+      window.addEventListener('beforeunload', bye);
+    }
+  } else {
+    try {
+      storeChannel.postMessage({ sender: STORE_WIN_ID, type: 'main-ping' } satisfies StoreChannelMsg);
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 export function update(fn: (d: Data) => Data) {
@@ -975,7 +1116,10 @@ export function update(fn: (d: Data) => Data) {
 
     const patch: PopupPatch = {};
     if (next.todos !== prev.todos) patch.todos = next.todos;
-    if (next.settings !== prev.settings) patch.settings = next.settings;
+    if (next.settings !== prev.settings) {
+      const safe = filterPopupSettings(next.settings);
+      if (safe) patch.settings = safe as Settings;
+    }
     if (next.game !== prev.game) patch.game = next.game;
     if (next.deleted !== prev.deleted) patch.deleted = next.deleted;
 
@@ -1022,32 +1166,50 @@ export function update(fn: (d: Data) => Data) {
     return;
   }
   emit();
-  try {
-    storeChannel?.postMessage({
-      sender: STORE_WIN_ID,
-      fromMain: true,
-      todos: data.todos,
-      settings: data.settings,
-      game: data.game,
-      decks: data.decks,
-    } satisfies StoreChannelMsg);
-  } catch {
-    /* ignore */
+  if (storeChannel && activePopups.size > 0) {
+    const msg: Extract<StoreChannelMsg, { fromMain: true }> = { sender: STORE_WIN_ID, fromMain: true };
+    let changed = false;
+    if (next.todos !== prev.todos) {
+      msg.todos = next.todos;
+      changed = true;
+    }
+    if (next.settings !== prev.settings) {
+      msg.settings = next.settings;
+      changed = true;
+    }
+    if (next.game !== prev.game) {
+      msg.game = next.game;
+      changed = true;
+    }
+    if (next.decks !== prev.decks) {
+      msg.decks = next.decks;
+      changed = true;
+    }
+    if (changed) {
+      try {
+        storeChannel.postMessage(msg);
+      } catch {
+        /* ignore */
+      }
+    }
   }
 }
 
 // ---------- privacy & key ----------
 export function setPrivacy(p: Partial<Privacy>) {
   privacy = { ...privacy, ...p };
+  persistPrivacy();
   emit();
 }
 export function setApiKey(k: string) {
   apiKey = k.trim();
+  persistApiKey();
   emit();
 }
 /** Key for the chat model when it uses a different provider than the generation model. */
 export function setChatKey(k: string) {
   chatKey = k.trim();
+  persistChatKey();
   emit();
 }
 export function setSettings(s: Partial<Settings>) {
@@ -1139,6 +1301,7 @@ export function deleteFolder(courseId: string, folderId: string) {
     ),
     courses: d.courses.map((c) => (c.id === courseId ? { ...c, folders: (c.folders ?? []).filter((f) => f.id !== folderId) } : c)),
     decks: d.decks.map((x) => (x.folderId === folderId ? { ...x, folderId: undefined, updatedAt: Date.now() } : x)),
+    deleted: tomb(d, [folderId]),
   }));
 }
 /** Moves a deck into a folder (or to the course itself) – optionally into another course. */
@@ -1319,6 +1482,8 @@ export function duplicateDeck(deckId: string, keepProgress = false): Deck | unde
     source: src.source,
     summary: src.summary,
     askSide: src.askSide,
+    frontLang: src.frontLang,
+    backLang: src.backLang,
     newPerDay: src.newPerDay,
     maxReviewsPerDay: src.maxReviewsPerDay,
     cover: src.cover ? { ...src.cover } : undefined,
@@ -1339,7 +1504,23 @@ export function mergeDecks(sourceDeckId: string, targetDeckId: string): number {
   deleteDeck(sourceDeckId);
   return moved;
 }
-export type NewCard = { front: string; back: string; hint?: string; suspended?: boolean; html?: boolean; styleId?: string; cardClass?: string; tags?: string[]; marked?: boolean; srs?: Srs; run?: string; sourceRef?: CardSourceRef; action?: CardAction };
+export type NewCard = {
+  front: string;
+  back: string;
+  hint?: string;
+  suspended?: boolean;
+  buriedUntil?: string;
+  siblingGroup?: string;
+  html?: boolean;
+  styleId?: string;
+  cardClass?: string;
+  tags?: string[];
+  marked?: boolean;
+  srs?: Srs;
+  run?: string;
+  sourceRef?: CardSourceRef;
+  action?: CardAction;
+};
 export function addCards(deckId: string, pairs: NewCard[]) {
   const now = Date.now();
   const cards: Card[] = pairs.map((p) => ({
@@ -1348,6 +1529,8 @@ export function addCards(deckId: string, pairs: NewCard[]) {
     back: p.back,
     ...(p.hint?.trim() ? { hint: p.hint.trim() } : {}),
     ...(p.suspended ? { suspended: true } : {}),
+    ...(p.buriedUntil ? { buriedUntil: p.buriedUntil } : {}),
+    ...(p.siblingGroup ? { siblingGroup: p.siblingGroup } : {}),
     ...(p.html ? { html: true } : {}),
     ...(p.styleId ? { styleId: p.styleId } : {}),
     ...(p.cardClass ? { cardClass: p.cardClass } : {}),
@@ -1404,6 +1587,96 @@ export function toggleMark(deckId: string, cardId: string) {
 export function toggleSuspendCard(deckId: string, cardId: string) {
   updateDeck(deckId, (x) => ({ cards: x.cards.map((c) => (c.id === cardId ? { ...c, suspended: c.suspended ? undefined : true, updatedAt: Date.now() } : c)) }));
 }
+/** Skips a card for the rest of today; it returns automatically tomorrow. */
+export function buryCardToday(deckId: string, cardId: string): void {
+  const today = dayKey(Date.now());
+  const now = Date.now();
+  updateDeck(deckId, (x) => ({
+    cards: x.cards.map((c) => (c.id === cardId ? { ...c, buriedUntil: today, updatedAt: now } : c)),
+  }));
+}
+/** Buries sibling cards (same cloze note or image occlusion) for the rest of today so they are not shown back-to-back. */
+export function burySiblingsToday(deckId: string, siblingGroup: string, excludeCardId: string): void {
+  if (!siblingGroup) return;
+  const today = dayKey(Date.now());
+  const now = Date.now();
+  updateDeck(deckId, (x) => {
+    let changed = false;
+    const cards = x.cards.map((c) => {
+      if (c.siblingGroup === siblingGroup && c.id !== excludeCardId && c.buriedUntil !== today) {
+        changed = true;
+        return { ...c, buriedUntil: today, updatedAt: now };
+      }
+      return c;
+    });
+    return changed ? { cards } : {};
+  });
+}
+/**
+ * Gentle catch-up plan: evenly distributes all currently overdue / due active learned cards
+ * across the next `days` days (bucket 0 stays due today, buckets 1..days-1 start tomorrow).
+ * Shorter-interval cards come first so fragile memories are reviewed sooner.
+ */
+export function spreadOverdueCards(days: number): number {
+  const span = Math.max(1, Math.min(60, Math.round(days)));
+  if (!Number.isFinite(span)) return 0;
+  const now = Date.now();
+  const overdue: { deckId: string; cardId: string; interval: number; due: number }[] = [];
+  for (const deck of data.decks) {
+    if (deck.archived) continue;
+    for (const c of deck.cards) {
+      if (c.suspended || c.srs.last === undefined || c.srs.due > now) continue;
+      overdue.push({ deckId: deck.id, cardId: c.id, interval: c.srs.interval, due: c.srs.due });
+    }
+  }
+  if (!overdue.length) return 0;
+  overdue.sort((a, b) => a.interval - b.interval || a.due - b.due);
+  const targets = spreadDueTimestamps(overdue.length, span, now);
+  const nextDue = new Map<string, number>();
+  overdue.forEach((item, idx) => {
+    nextDue.set(`${item.deckId}|${item.cardId}`, targets[idx]);
+  });
+  update((d) => ({
+    ...d,
+    decks: d.decks.map((dk) => {
+      if (dk.archived) return dk;
+      let touched = false;
+      const cards = dk.cards.map((c) => {
+        const due = nextDue.get(`${dk.id}|${c.id}`);
+        if (due === undefined) return c;
+        touched = true;
+        return { ...c, srs: { ...c.srs, due }, updatedAt: now };
+      });
+      return touched ? { ...dk, cards, updatedAt: now } : dk;
+    }),
+  }));
+  return overdue.length;
+}
+/**
+ * Vacation shift: moves the due date of all active learned cards forward (or backward) by `days` days.
+ * Returns the number of shifted cards.
+ */
+export function shiftDueByDays(days: number): number {
+  const d = Math.round(days);
+  if (!Number.isFinite(d) || d === 0) return 0;
+  const now = Date.now();
+  let count = 0;
+  update((state) => ({
+    ...state,
+    decks: state.decks.map((dk) => {
+      if (dk.archived) return dk;
+      let touched = false;
+      const cards = dk.cards.map((c) => {
+        if (c.suspended || c.srs.last === undefined) return c;
+        touched = true;
+        count++;
+        return { ...c, srs: shiftSrsDue(c.srs, d), updatedAt: now };
+      });
+      return touched ? { ...dk, cards, updatedAt: now } : dk;
+    }),
+  }));
+  return count;
+}
 export function updateCard(deckId: string, cardId: string, patch: Partial<Card>) {
   updateDeck(deckId, (x) => ({ cards: x.cards.map((c) => (c.id === cardId ? { ...c, ...patch, updatedAt: Date.now() } : c)) }));
 }
@@ -1444,7 +1717,9 @@ export function resetProgress(deckId: string) {
   const now = Date.now();
   update((d) => ({
     ...d,
-    decks: d.decks.map((x) => (x.id === deckId ? { ...x, path: {}, cards: x.cards.map((c) => ({ ...c, srs: newSrs(now) })) } : x)),
+    decks: d.decks.map((x) =>
+      x.id === deckId ? { ...x, path: {}, updatedAt: now, cards: x.cards.map((c) => ({ ...c, srs: newSrs(now), updatedAt: now })) } : x,
+    ),
     reviews: d.reviews.filter((r) => r.deckId !== deckId),
   }));
 }
@@ -1461,6 +1736,7 @@ export function reviewCard(deckId: string, cardId: string, rating: Rating): numb
               c.id === cardId
                 ? {
                     ...c,
+                    buriedUntil: undefined,
                     srs: {
                       ...capForExam(schedule(c.srs, rating, now), nextExamAt(d, deckId, now), now),
                       // first time studied: counts against today's limit of new cards
@@ -1474,6 +1750,7 @@ export function reviewCard(deckId: string, cardId: string, rating: Rating): numb
     ),
     reviews: [...d.reviews, { deckId, cardId, at: now, rating }],
   }));
+  checkAndAwardStreakFreeze(now);
   return now;
 }
 
@@ -1541,10 +1818,17 @@ export function reorderTodos(orderedIds: string[]) {
 
 // ---------- homework & grades ----------
 export function setHomeworkDocs(next: HomeworkDoc[] | ((prev: HomeworkDoc[]) => HomeworkDoc[])) {
-  update((d) => ({
-    ...d,
-    homework: typeof next === 'function' ? next(d.homework ?? []) : next,
-  }));
+  update((d) => {
+    const prev = d.homework ?? [];
+    const val = typeof next === 'function' ? next(prev) : next;
+    const nextIds = new Set(val.map((x) => x.id));
+    const removed = prev.filter((x) => !nextIds.has(x.id)).map((x) => x.id);
+    return {
+      ...d,
+      homework: val,
+      ...(removed.length ? { deleted: tomb(d, removed) } : {}),
+    };
+  });
 }
 export function deleteHomeworkDoc(id: string) {
   update((d) => ({
@@ -1815,8 +2099,60 @@ export function deleteQuickLink(id: string) {
 // ---------- gamification ----------
 export function addXp(n: number) {
   if (n <= 0) return;
-  const k = dayKey(Date.now());
+  const now = Date.now();
+  const k = dayKey(now);
   update((d) => ({ ...d, game: { ...d.game, xpByDay: { ...d.game.xpByDay, [k]: (d.game.xpByDay[k] ?? 0) + n } } }));
+  checkAndAwardStreakFreeze(now);
+}
+/**
+ * Checks the learner's active day streak and automatically awards a Streak-Schutz freeze (up to 2)
+ * whenever a new 7-day multiple (7, 14, 21, …) is reached. Returns the new freeze count if awarded, else `null`.
+ */
+export function checkAndAwardStreakFreeze(now = Date.now()): number | null {
+  const g = data.game;
+  const activeDays = new Set<string>();
+  for (const [k, v] of Object.entries(g.xpByDay ?? {})) if (v > 0) activeDays.add(k);
+  for (const [k, v] of Object.entries(g.minutesByDay ?? {})) if (v >= 0.5) activeDays.add(k);
+  for (const k of g.frozenDays ?? []) activeDays.add(k);
+  for (const r of data.reviews) activeDays.add(dayKey(r.at));
+  for (const sk of data.skills ?? []) {
+    for (const [k, v] of Object.entries(sk.activity ?? {})) if (v > 0) activeDays.add(k);
+  }
+  const prevDay = (t: number) => startOfDay(t - DAY / 2);
+  let day = startOfDay(now);
+  if (!activeDays.has(dayKey(day))) day = prevDay(day);
+  let currentStreak = 0;
+  let guard = 0;
+  while (activeDays.has(dayKey(day)) && guard < 3650) {
+    currentStreak++;
+    day = prevDay(day);
+    guard++;
+  }
+  const lastAward = g.lastFreezeAwardStreak ?? 0;
+  if (currentStreak < 7) {
+    if (lastAward > currentStreak) {
+      update((d) => ({ ...d, game: { ...d.game, lastFreezeAwardStreak: 0 } }));
+    }
+    return null;
+  }
+  const milestone = Math.floor(currentStreak / 7) * 7;
+  if (milestone <= lastAward) return null;
+  const curFreezes = g.streakFreezes ?? 1;
+  if (curFreezes < 2) {
+    const nextFreezes = Math.min(2, curFreezes + 1);
+    update((d) => ({
+      ...d,
+      game: { ...d.game, streakFreezes: nextFreezes, lastFreezeAwardStreak: milestone },
+    }));
+    if (typeof window !== 'undefined') {
+      void import('./undo').then(({ notify }) =>
+        notify(`Streak-Schutz verdient! ${milestone} Tage in Folge – jetzt ${nextFreezes}/2 aktiv.`, 5000),
+      );
+    }
+    return nextFreezes;
+  }
+  update((d) => ({ ...d, game: { ...d.game, lastFreezeAwardStreak: milestone } }));
+  return null;
 }
 export function addStudyMinutes(n: number) {
   if (n <= 0) return;
@@ -1830,13 +2166,15 @@ export function setPipCustomization(patch: { pipName?: string; pipAccessory?: Pi
   update((d) => ({ ...d, game: { ...d.game, ...patch } }));
 }
 /**
- * Protects yesterday's missed day automatically if `streakFreezes > 0` and the day before yesterday was active.
- * Returns the frozen date string (`YYYY-MM-DD`) if a freeze was spent today, else `null`.
+ * Protects missed days automatically:
+ * - While vacation mode is active (`vacationUntil >= today` or covering yesterday), bridges the gap without deducting freezes.
+ * - Otherwise protects yesterday's missed day if `streakFreezes > 0` and the day before yesterday was active.
+ * Returns the frozen date string (`YYYY-MM-DD`) if protection was applied, else `null`.
  */
 export function applyStreakProtection(now = Date.now()): string | null {
   const today = dayKey(now);
-  const yesterday = dayKey(now - 86_400_000);
-  const twoDaysAgo = dayKey(now - 2 * 86_400_000);
+  const yesterday = dayKey(now - DAY);
+  const twoDaysAgo = dayKey(now - 2 * DAY);
   const g = data.game;
   const freezes = g.streakFreezes ?? 1;
   const frozen = g.frozenDays ?? [];
@@ -1846,6 +2184,30 @@ export function applyStreakProtection(now = Date.now()): string | null {
     frozen.includes(k) ||
     data.reviews.some((r) => dayKey(r.at) === k) ||
     (data.skills ?? []).some((sk) => (sk.activity?.[k] ?? 0) > 0);
+  const vac = data.settings.vacationUntil;
+  if (vac && (vac >= today || vac >= yesterday) && !hasDay(yesterday)) {
+    const gap: string[] = [];
+    let hitActive = false;
+    for (let i = 1; i <= 30; i++) {
+      const k = dayKey(now - i * DAY);
+      if (hasDay(k)) {
+        hitActive = true;
+        break;
+      }
+      if (k <= vac) gap.push(k);
+      else break;
+    }
+    if (hitActive && gap.length > 0) {
+      update((d) => ({
+        ...d,
+        game: {
+          ...d.game,
+          frozenDays: [...new Set([...(d.game.frozenDays ?? []), ...gap])].slice(-45),
+        },
+      }));
+      return yesterday;
+    }
+  }
   if (freezes > 0 && !hasDay(today) && !hasDay(yesterday) && hasDay(twoDaysAgo)) {
     update((d) => ({
       ...d,
@@ -1888,10 +2250,19 @@ export function replaceAll(next: unknown): boolean {
   emit();
   return true;
 }
+/** Returns a copy of `d` safe for cloud/LAN sync or portable backup export (strips device-local API keys). */
+export function stripExportSecrets(d: Data): Data {
+  if (!d.trading?.finnhubKey) return d;
+  const { finnhubKey: _drop, ...safeTrading } = d.trading;
+  return { ...d, trading: safeTrading };
+}
+
 export function resetAll() {
   data = sampleData();
   apiKey = '';
   chatKey = '';
+  persistApiKey();
+  persistChatKey();
   emit();
   void collectMediaGarbage();
 }

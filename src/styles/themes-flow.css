@@ -36,12 +36,12 @@
   --c6-ink: color-mix(in srgb, var(--c6) 78%, #000);
 }
 :root[data-theme='dark'] {
-  --c1-soft: color-mix(in srgb, var(--c1) 26%, #0b1313);
-  --c2-soft: color-mix(in srgb, var(--c2) 26%, #0b1313);
-  --c3-soft: color-mix(in srgb, var(--c3) 26%, #0b1313);
-  --c4-soft: color-mix(in srgb, var(--c4) 26%, #0b1313);
-  --c5-soft: color-mix(in srgb, var(--c5) 26%, #0b1313);
-  --c6-soft: color-mix(in srgb, var(--c6) 26%, #0b1313);
+  --c1-soft: color-mix(in srgb, var(--c1) 26%, var(--bg));
+  --c2-soft: color-mix(in srgb, var(--c2) 26%, var(--bg));
+  --c3-soft: color-mix(in srgb, var(--c3) 26%, var(--bg));
+  --c4-soft: color-mix(in srgb, var(--c4) 26%, var(--bg));
+  --c5-soft: color-mix(in srgb, var(--c5) 26%, var(--bg));
+  --c6-soft: color-mix(in srgb, var(--c6) 26%, var(--bg));
   --c1-ink: color-mix(in srgb, var(--c1) 45%, #fff);
   --c2-ink: color-mix(in srgb, var(--c2) 45%, #fff);
   --c3-ink: color-mix(in srgb, var(--c3) 45%, #fff);
@@ -64,7 +64,7 @@
   --nc-ink: color-mix(in srgb, var(--danger) 82%, #000);
 }
 :root[data-theme='dark'] .nav-danger {
-  --nc-soft: color-mix(in srgb, var(--danger) 24%, #0b1313);
+  --nc-soft: color-mix(in srgb, var(--danger) 24%, var(--bg));
   --nc-ink: color-mix(in srgb, var(--danger) 55%, #fff);
 }
 :root .nav-link[class*='nav-c'] svg {
@@ -133,18 +133,6 @@
 }
 .course-card[style*='--acc'] .bar i {
   background: var(--acc);
-}
-
-/* ---------- page titles: three colourful dots ---------- */
-:root .page-head h1::after {
-  content: '';
-  display: inline-block;
-  width: 30px;
-  height: 8px;
-  margin-left: 10px;
-  vertical-align: middle;
-  background: radial-gradient(circle at 4px 4px, var(--c1) 3.5px, transparent 4px), radial-gradient(circle at 15px 4px, var(--c4) 3.5px, transparent 4px),
-    radial-gradient(circle at 26px 4px, var(--c3) 3.5px, transparent 4px);
 }
 
 /* ---------- playful shapes ---------- */
@@ -503,40 +491,40 @@ html.phone .toaster {
 [data-mode='summary'], .mode-summary { --mode: var(--m-summary); }
 [data-mode='mindmap'], .mode-mindmap { --mode: var(--m-mindmap); }
 [data-mode='source'], .mode-source { --mode: var(--m-source); }
-[data-mode='plan'], .mode-plan { --mode: #6366f1; }
-[data-mode='pomodoro'], .mode-pomodoro { --mode: #ef4444; }
-[data-mode='labs'], .mode-labs { --mode: #84cc16; }
-[data-mode='piano'], .mode-piano { --mode: #e11d48; }
-[data-mode='java'], .mode-java, [data-mode='code'], .mode-code { --mode: #ea580c; }
-[data-mode='notes'], .mode-notes { --mode: #d97706; }
-[data-mode='breath'], .mode-breath { --mode: #14b8a6; }
-[data-mode='visuals'], .mode-visuals { --mode: #ec4899; }
-[data-mode='models3d'], .mode-models3d { --mode: #7c3aed; }
-[data-mode='calc'], .mode-calc { --mode: #4f46e5; }
-[data-mode='periodic'], .mode-periodic { --mode: #8b5cf6; }
-[data-mode='trading'], .mode-trading { --mode: #10b981; }
-[data-mode='logic'], .mode-logic { --mode: #0891b2; }
-[data-mode='grades'], .mode-grades { --mode: #10b981; }
+[data-mode='plan'], .mode-plan { --mode: #4f46e5; }
+[data-mode='pomodoro'], .mode-pomodoro { --mode: #dc2626; }
+[data-mode='labs'], .mode-labs { --mode: #4d7c0f; }
+[data-mode='piano'], .mode-piano { --mode: #be123c; }
+[data-mode='java'], .mode-java, [data-mode='code'], .mode-code { --mode: #c2410c; }
+[data-mode='notes'], .mode-notes { --mode: #b45309; }
+[data-mode='breath'], .mode-breath { --mode: #0f766e; }
+[data-mode='visuals'], .mode-visuals { --mode: #be185d; }
+[data-mode='models3d'], .mode-models3d { --mode: #6d28d9; }
+[data-mode='calc'], .mode-calc { --mode: #4338ca; }
+[data-mode='periodic'], .mode-periodic { --mode: #6d28d9; }
+[data-mode='trading'], .mode-trading { --mode: #047857; }
+[data-mode='logic'], .mode-logic { --mode: #0e7490; }
+[data-mode='grades'], .mode-grades { --mode: #047857; }
 [data-mode='algo'], .mode-algo { --mode: var(--m-quiz); }
-[data-mode='network'], .mode-network { --mode: #0284c7; }
-[data-mode='whiteboard'], .mode-whiteboard { --mode: #f97316; }
+[data-mode='network'], .mode-network { --mode: #0369a1; }
+[data-mode='whiteboard'], .mode-whiteboard { --mode: #c2410c; }
 [data-mode='hub'], .mode-hub { --mode: var(--m-plan); }
-[data-mode='languages'], .mode-languages { --mode: #3b82f6; }
-[data-mode='todos'], .mode-todos { --mode: #3b82f6; }
-[data-mode='exams'], .mode-exams { --mode: #e11d48; }
-[data-mode='timetable'], .mode-timetable { --mode: #f59e0b; }
-[data-mode='focus'], .mode-focus { --mode: #7c3aed; }
-[data-mode='sounds'], .mode-sounds { --mode: #06b6d4; }
-[data-mode='pdftools'], .mode-pdftools { --mode: #f97316; }
-[data-mode='missions'], .mode-missions { --mode: #eab308; }
-[data-mode='physics'], .mode-physics { --mode: #2563eb; }
-[data-mode='chemistry'], .mode-chemistry { --mode: #0d9488; }
-[data-mode='linux'], .mode-linux { --mode: #64748b; }
-[data-mode='timeline'], .mode-timeline { --mode: #eab308; }
-[data-mode='diagrams'], .mode-diagrams { --mode: #06b6d4; }
-[data-mode='cases'], .mode-cases { --mode: #10b981; }
-[data-mode='companion'], .mode-companion { --mode: #0891b2; }
-[data-mode='science'], .mode-science { --mode: #0d9488; }
+[data-mode='languages'], .mode-languages { --mode: #2563eb; }
+[data-mode='todos'], .mode-todos { --mode: #2563eb; }
+[data-mode='exams'], .mode-exams { --mode: #be123c; }
+[data-mode='timetable'], .mode-timetable { --mode: #b45309; }
+[data-mode='focus'], .mode-focus { --mode: #6d28d9; }
+[data-mode='sounds'], .mode-sounds { --mode: #0e7490; }
+[data-mode='pdftools'], .mode-pdftools { --mode: #c2410c; }
+[data-mode='missions'], .mode-missions { --mode: #a16207; }
+[data-mode='physics'], .mode-physics { --mode: #1d4ed8; }
+[data-mode='chemistry'], .mode-chemistry { --mode: #0f766e; }
+[data-mode='linux'], .mode-linux { --mode: #475569; }
+[data-mode='timeline'], .mode-timeline { --mode: #a16207; }
+[data-mode='diagrams'], .mode-diagrams { --mode: #0e7490; }
+[data-mode='cases'], .mode-cases { --mode: #047857; }
+[data-mode='companion'], .mode-companion { --mode: #0e7490; }
+[data-mode='science'], .mode-science { --mode: #0f766e; }
 [data-domain='math'] { --mode: var(--d-math); }
 [data-domain='java'] { --mode: var(--d-java); }
 [data-domain='law'] { --mode: var(--d-law); }
@@ -549,7 +537,7 @@ html.phone .toaster {
   --mode-ink: color-mix(in srgb, var(--mode) 80%, #000);
 }
 :root[data-theme='dark'] [data-mode], :root[data-theme='dark'] [class*='mode-'], :root[data-theme='dark'] [data-domain] {
-  --mode-soft: color-mix(in srgb, var(--mode) 26%, #0b1313);
+  --mode-soft: color-mix(in srgb, var(--mode) 26%, var(--bg));
   --mode-ink: color-mix(in srgb, var(--mode) 60%, #fff);
 }
 /* inside a mode, the mode colour is the main colour: buttons, bars, chips, selections … */
@@ -573,8 +561,8 @@ html.phone .toaster {
 :root[data-theme='dark'] .home-widget[data-mode] {
   --primary: var(--mode);
   --primary-hover: color-mix(in srgb, var(--mode) 85%, #fff);
-  --line-strong: color-mix(in srgb, var(--mode) 45%, #0b1313);
-  --tint: color-mix(in srgb, var(--mode) 10%, #0b1313);
+  --line-strong: color-mix(in srgb, var(--mode) 45%, var(--bg));
+  --tint: color-mix(in srgb, var(--mode) 10%, var(--bg));
 }
 /* no colored stripe bar over mode content — active tab pill shows mode color cleanly */
 .deck-layout[data-mode] .tab-body {
@@ -1018,7 +1006,7 @@ html.phone .toaster {
 :root { --m-todos: #0b7d56; }
 [data-mode='todos'], .mode-todos { --mode: var(--m-todos); }
 .nav-c-tools { --nc: var(--m-plan); --nc-soft: color-mix(in srgb, var(--m-plan) 13%, #fff); --nc-ink: color-mix(in srgb, var(--m-plan) 78%, #000); }
-:root[data-theme='dark'] .nav-c-tools { --nc-soft: color-mix(in srgb, var(--m-plan) 26%, #0b1313); --nc-ink: color-mix(in srgb, var(--m-plan) 45%, #fff); }
+:root[data-theme='dark'] .nav-c-tools { --nc-soft: color-mix(in srgb, var(--m-plan) 26%, var(--bg)); --nc-ink: color-mix(in srgb, var(--m-plan) 45%, #fff); }
 .nav-tools-wrap { margin-top: 2px; }
 .nav-tools-wrap .nav-link .grow { flex: 1; }
 .todos-page.embedded { display: grid; gap: 12px; }
@@ -1255,18 +1243,18 @@ html.phone .app-main[data-area] .page > .page-head::before {
   background: linear-gradient(180deg, var(--chart-4), var(--chart-5));
 }
 :root {
-  --hm0: #eef1f4;
-  --hm1: #bfe8d6;
-  --hm2: #5fc6a3;
-  --hm3: #2f8fd0;
-  --hm4: #6a46d0;
+  --hm0: color-mix(in srgb, var(--line) 75%, var(--surface-2));
+  --hm1: color-mix(in srgb, var(--primary) 22%, var(--white));
+  --hm2: color-mix(in srgb, var(--primary) 46%, var(--white));
+  --hm3: color-mix(in srgb, var(--primary) 74%, var(--white));
+  --hm4: var(--primary-deep, var(--primary));
 }
 :root[data-theme='dark'] {
-  --hm0: #1b2530;
-  --hm1: #1f5444;
-  --hm2: #2f8f72;
-  --hm3: #3a78c0;
-  --hm4: #8c6cf0;
+  --hm0: color-mix(in srgb, var(--surface-2) 85%, var(--line));
+  --hm1: color-mix(in srgb, var(--primary) 28%, var(--bg));
+  --hm2: color-mix(in srgb, var(--primary) 50%, var(--bg));
+  --hm3: color-mix(in srgb, var(--primary) 76%, var(--bg));
+  --hm4: var(--primary-light, var(--primary-hover));
 }
 .mastery-ring {
   --ring-a: var(--chart-6);
@@ -1319,7 +1307,25 @@ html.phone .app-main[data-area] .page > .page-head::before {
     backdrop-filter: blur(18px) saturate(1.5);
   }
   html.glass .sidebar { border-right-color: color-mix(in srgb, var(--line) 60%, transparent); }
-  html.glass .undo-toast { background: color-mix(in srgb, var(--ink) 86%, transparent); }
+  html.glass .undo-toast {
+    background: color-mix(in srgb, var(--ink) 90%, transparent);
+    color: var(--bg);
+    border-color: color-mix(in srgb, var(--bg) 18%, transparent);
+  }
+  html.glass .undo-toast .undo-btn {
+    background: color-mix(in srgb, var(--bg) 18%, transparent);
+    border-color: color-mix(in srgb, var(--bg) 36%, transparent);
+    color: var(--bg);
+  }
+  html.glass .undo-toast .undo-btn:hover {
+    background: color-mix(in srgb, var(--bg) 28%, transparent);
+  }
+  html.glass .undo-toast .icon-btn {
+    color: color-mix(in srgb, var(--bg) 78%, transparent);
+  }
+  html.glass .undo-toast .icon-btn:hover {
+    color: var(--bg);
+  }
 }
 html.glass .panel,
 html.glass .course-card,
@@ -1330,7 +1336,15 @@ html.glass .ov-tile,
 html.glass .skill-tile,
 html.glass .tools-topbar,
 html.glass .tools-status-pill,
-html.glass .tools-card {
+html.glass .tools-card,
+html.glass .pl-head,
+html.glass .pl-cal-card,
+html.glass .pl-kpi,
+html.glass .chw-card,
+html.glass .hw-task-panel,
+html.glass .ts-panel,
+html.glass .ts-head,
+html.glass .mk-empty-state {
   background: color-mix(in srgb, var(--white) 84%, transparent);
 }
 html.glass .tools-switcher-pop {
@@ -1345,7 +1359,15 @@ html.glass .tools-switcher-pop {
 :root[data-theme='dark'].glass .ov-tile,
 :root[data-theme='dark'].glass .tools-topbar,
 :root[data-theme='dark'].glass .tools-status-pill,
-:root[data-theme='dark'].glass .tools-card {
+:root[data-theme='dark'].glass .tools-card,
+:root[data-theme='dark'].glass .pl-head,
+:root[data-theme='dark'].glass .pl-cal-card,
+:root[data-theme='dark'].glass .pl-kpi,
+:root[data-theme='dark'].glass .chw-card,
+:root[data-theme='dark'].glass .hw-task-panel,
+:root[data-theme='dark'].glass .ts-panel,
+:root[data-theme='dark'].glass .ts-head,
+:root[data-theme='dark'].glass .mk-empty-state {
   background: color-mix(in srgb, var(--white) 80%, transparent);
 }
 :root[data-theme='dark'].glass .tools-switcher-pop {
@@ -2025,10 +2047,7 @@ html.glass .pip-tip-bubble { background: color-mix(in srgb, var(--white) 86%, tr
 @keyframes hs-rays { to { opacity: 0.55; } }
 @keyframes hs-glow { 50% { opacity: 0.2; } }
 
-/* code editor: the text field grows with the code and never scrolls by itself (cursor and colours stay together) */
-.code-area { overflow-x: auto; overflow-y: hidden; }
-.code-input { resize: none !important; overflow: hidden !important; min-height: calc(8 * var(--code-line) + 20px); max-width: none; }
-.code-hl { overflow: visible !important; right: auto; min-width: 100%; }
+/* CodeEditor layout consolidated in mobile-skills.css */
 
 /* ---------- compact Pomodoro pop-up ---------- */
 .pomo-tool.compact { gap: 8px; padding: 2px 0; }
@@ -3226,21 +3245,21 @@ body.learn-focus .practice-tasks { min-height: calc(100vh - 220px); }
 .goal-ring.in-hero .gr-legend { grid-auto-flow: column; gap: 9px; font-size: 11.5px; white-space: nowrap; color: rgba(255, 255, 255, 0.85); }
 .goal-ring.in-hero .gr-legend b { color: #fff; }
 
-.home-main > .home-panel { margin-top: 16px; }
+.home-main > .home-panel { margin-top: 18px; }
 .home-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-.home-tile { --tile: var(--primary); position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 3px; min-width: 0; min-height: 118px; overflow: hidden; padding: 14px 16px; text-align: left; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--white); color: inherit; font: inherit; text-decoration: none; cursor: pointer; transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease; }
-.home-tile:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--tile) 55%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tile) 24%, transparent), 0 12px 24px -16px color-mix(in srgb, var(--tile) 48%, transparent); }
-.home-tile-icon { display: inline-grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px; border-radius: 10px; color: var(--tile); background: color-mix(in srgb, var(--tile) 14%, transparent); }
-.home-tile b { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--tile); }
-.home-tile-text { font-weight: 700; font-size: 15px; line-height: 1.3; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.home-tile { --tile: var(--primary); position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; min-width: 0; min-height: 112px; overflow: hidden; padding: 15px 17px; text-align: left; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--white); color: inherit; font: inherit; text-decoration: none; cursor: pointer; transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease; }
+.home-tile:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--tile) 42%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tile) 16%, transparent), 0 12px 24px -18px color-mix(in srgb, var(--tile) 36%, transparent); }
+.home-tile-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; margin-bottom: 6px; border-radius: 10px; color: color-mix(in srgb, var(--tile) 82%, var(--ink)); background: color-mix(in srgb, var(--tile) 11%, transparent); }
+.home-tile b { font-size: 12px; text-transform: uppercase; letter-spacing: 0.045em; color: color-mix(in srgb, var(--tile) 64%, var(--muted)); }
+.home-tile-text { font-weight: 700; font-size: 15px; line-height: 1.32; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .home-tile .bar.mini { width: 100%; max-width: 100%; min-width: 0; }
 .home-tile small { min-width: 0; color: var(--muted); font-size: 12.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.home-tile.t-path { --tile: var(--chart-1); }
-.home-tile.t-todo { --tile: var(--chart-2); }
-.home-tile.t-skill { --tile: var(--chart-3); }
-.home-tile.t-exam { --tile: var(--chart-4); }
-.tile-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--chart-2); }
-.tile-dot.late { background: var(--chart-4); }
+.home-tile.t-path { --tile: var(--primary); }
+.home-tile.t-todo { --tile: var(--primary-2, var(--primary)); }
+.home-tile.t-skill { --tile: var(--primary); }
+.home-tile.t-exam { --tile: var(--warn-ink, var(--c4)); }
+.tile-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--primary); }
+.tile-dot.late { background: var(--warn-ink, var(--c4)); }
 
 html.phone .hero-banner > div:not(.mascot-wrap) { padding-bottom: 0; }
 html.phone .goal-ring.in-hero svg { width: 76px; height: 76px; }
@@ -5629,14 +5648,15 @@ html.no-anim .snd-radio-needle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
+  flex-shrink: 0;
+  min-width: 18px;
   height: 18px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--r-full, 999px);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  background: var(--surface-2);
   color: var(--muted);
 }
 .tab.on .tab-badge {
@@ -8366,25 +8386,11 @@ html.no-anim .snd-radio-needle {
 }
 
 /* ---------- Tools 2.0 Upgrades (3D-Studio, Diagramm, Whiteboard, Rechner, PSE, Netzwerk-Baukasten) ---------- */
-.m3d-canvas-wrap {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-  border-radius: var(--r-lg);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--primary-soft) 24%, var(--surface)), var(--surface-2));
-}
+/* .m3d-canvas-wrap and .m3d-hud-canvas consolidated in studios.css */
 .m3d-viewport-host {
   position: relative;
   width: 100%;
   height: 100%;
-}
-.m3d-hud-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
 }
 .m3d-drop-overlay {
   position: absolute;
@@ -13450,10 +13456,19 @@ body[data-zen='1'] .panel.session {
   --bg: #f8fafc;
   --tint: #f1f5f9;
   --line-strong: #cbd5e1;
+  --c1: #745560;
+  --c2: #47627d;
+  --c3: #5b597d;
+  --c4: #766852;
+  --c5: #436a62;
+  --c6: #695770;
   --hm1: #e2e8f0;
   --hm2: #94a3b8;
   --hm3: #475569;
   --hm4: #1e293b;
+}
+:root[data-palette='graphit'] .app-main[data-area] {
+  --area: var(--primary);
 }
 :root[data-theme='dark'][data-palette='graphit'] {
   --text: #d6dde6;
@@ -13472,6 +13487,12 @@ body[data-zen='1'] .panel.session {
   --white: #151921;
   --tint: #181d26;
   --surface-2: #1d232e;
+  --c1: #94707c;
+  --c2: #6884a3;
+  --c3: #7d7ba3;
+  --c4: #99896e;
+  --c5: #618d84;
+  --c6: #8a7594;
   --hm0: #1d232e;
   --hm1: #283242;
   --hm2: #475569;
@@ -13484,7 +13505,7 @@ body[data-zen='1'] .panel.session {
 }
 
 :root[data-theme='dark'][data-palette] .hero-tile {
-  background: linear-gradient(160deg, color-mix(in srgb, var(--primary) 26%, #0b1014), color-mix(in srgb, var(--primary) 16%, #0b1014));
+  background: linear-gradient(160deg, color-mix(in srgb, var(--primary) 26%, var(--bg)), color-mix(in srgb, var(--primary) 16%, var(--bg)));
 }
 
 /* =====================================================================
@@ -13492,7 +13513,6 @@ body[data-zen='1'] .panel.session {
    Clean flat UI without Pip, ocean hero banner, underwater skill-path
    scenery, page-head waves, or playful confetti/mascots.
    ===================================================================== */
-:root[data-experience='calm'] .page-head h1::after,
 :root[data-experience='calm'] .app-main[data-area]:not([data-area='start']):not([data-area='deck']) .page > .page-head::before,
 :root[data-experience='calm'] .app-main[data-area]:not([data-area='start']):not([data-area='deck']) .page > .page-head::after,
 :root[data-experience='calm'] .hero-pip,
@@ -13526,6 +13546,25 @@ body[data-zen='1'] .panel.session {
 :root[data-experience='calm'] .app-main[data-area]:not([data-area='start']):not([data-area='deck']) .page > .page-head h1 {
   color: var(--ink);
 }
+:root[data-experience='calm'] .pl-head,
+:root[data-experience='calm'] .ts-head {
+  background: var(--white) !important;
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+:root[data-experience='calm'] .pl-head-ico {
+  background: var(--surface-2);
+  color: var(--primary-ink);
+  box-shadow: none;
+}
+:root[data-experience='calm'] .pl-cal-card,
+:root[data-experience='calm'] .pl-kpi,
+:root[data-experience='calm'] .chw-card,
+:root[data-experience='calm'] .hw-task-panel,
+:root[data-experience='calm'] .ts-panel {
+  box-shadow: none;
+  border-color: var(--line);
+}
 :root[data-experience='calm'] .hero-banner,
 :root[data-experience='calm'] .hero-banner[class*='tod-'] {
   background: var(--white) !important;
@@ -13533,6 +13572,22 @@ body[data-zen='1'] .panel.session {
   border: 1px solid var(--line);
   box-shadow: var(--shadow-sm, 0 2px 10px rgba(0, 0, 0, 0.04));
   padding: 20px 24px;
+}
+:root[data-experience='calm'] .hero-banner .hero-btn {
+  background: var(--primary);
+  color: #fff;
+}
+:root[data-experience='calm'] .hero-banner .hero-btn:hover {
+  background: var(--primary-hover);
+}
+:root[data-experience='calm'] .hero-banner .hero-btn-ghost {
+  background: var(--surface-2);
+  color: var(--ink);
+  border-color: var(--line);
+}
+:root[data-experience='calm'] .hero-banner .hero-btn-ghost:hover {
+  background: color-mix(in srgb, var(--primary-soft) 55%, var(--surface-2));
+  border-color: var(--line-strong);
 }
 :root[data-experience='calm'] .hero-banner h1 {
   color: var(--ink);

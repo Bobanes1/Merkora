@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { fromAnkiTags } from '../lib/marks';
 import { createSnapshot } from '../lib/snapshots';
 import { useNavigate } from 'react-router-dom';
 import type { AnkiResult } from '../lib/anki';
-import { addCards, addCourse, addDeck, addWorkspace, deckUrl, getState, updateDeck, useData } from '../lib/store';
+import { addCards, addCourse, addDeck, addFolder, addWorkspace, deckUrl, getState, updateDeck, useData } from '../lib/store';
 import { IconUpload } from './Icons';
 import { ankiToSrs } from '../lib/srs';
 import { Modal } from './Modal';
@@ -47,15 +47,42 @@ export function storeImport(
     cid = addCourse(ws.id, baseName || 'Anki-Import').id;
   }
   const single = res.decks.length === 1;
+  const folderByName = new Map<string, string>();
+  const existingCourse = getState().data.courses.find((c) => c.id === cid);
+  for (const f of existingCourse?.folders ?? []) {
+    folderByName.set(f.name.trim().toLowerCase(), f.id);
+  }
+  const ensureFolder = (folderName: string): string => {
+    const key = folderName.trim().toLowerCase();
+    const hit = folderByName.get(key);
+    if (hit) return hit;
+    const created = addFolder(cid!, folderName.trim());
+    folderByName.set(key, created.id);
+    return created.id;
+  };
+
   return res.decks.map((d) => {
-    const ankiName = /^(default|standard)$/i.test(d.name) ? baseName : d.name.split('::').join(' › ');
+    const isDefault = /^(default|standard)$/i.test(d.name);
+    const parts = isDefault ? [] : d.name.split('::').map((s) => s.trim()).filter(Boolean);
+    let folderId: string | undefined;
+    let ankiName: string;
+    if (parts.length >= 2) {
+      folderId = ensureFolder(parts[0]);
+      ankiName = parts.slice(1).join(' › ');
+    } else {
+      ankiName = isDefault ? baseName : (parts[0] ?? d.name);
+    }
     const name = (single && opts.deckName?.trim()) || ankiName || 'Anki-Deck';
     // only the looks this deck's cards use
     const used = new Set(d.cards.map((c) => c.styleId).filter(Boolean) as string[]);
     const styles = Object.fromEntries(Object.entries(res.styles).filter(([k]) => used.has(k)));
-    const deck = addDeck(cid!, name, Object.keys(styles).length ? { styles } : {});
+    const extra: { styles?: Record<string, string>; folderId?: string } = {
+      ...(Object.keys(styles).length ? { styles } : {}),
+      ...(folderId ? { folderId } : {}),
+    };
+    const deck = addDeck(cid!, name, extra);
     addCards(deck.id, d.cards.map(toNew));
-    return { id: deck.id, name: deck.name, count: d.cards.length };
+    return { id: deck.id, name: parts.length >= 2 ? `${parts[0]} › ${deck.name}` : deck.name, count: d.cards.length };
   });
 }
 
@@ -118,15 +145,6 @@ export function AnkiImport({
     if (deck) navigate(deckUrl(st, deck, tab));
   };
 
-  const started = useRef(false);
-  useEffect(() => {
-    if ((presetFile || path) && !started.current) {
-      started.current = true;
-      void run();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   if (ask) return <ProgressQuestion res={ask} onAnswer={(keep) => finish(ask, keep)} onClose={onClose} />;
 
   if (done)
@@ -185,15 +203,15 @@ export function AnkiImport({
         </>
       }
     >
-      <AnkiDropzone file={file} onFile={setFile} inputRef={fileRef} />
+      <AnkiDropzone file={file} fileName={fileName} onFile={setFile} inputRef={fileRef} />
       {!target && (
         <>
           <label className="field-label" htmlFor="anki-course">
-            Importieren in
+            Ziel-Fach wählen
           </label>
           <select id="anki-course" className="input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-            <option value="__new">Neuer Kurs{fileName ? ` „${baseNameOf(fileName)}“` : ''}</option>
-            {data.courses.map((c) => (
+            <option value="__new">Neues Fach{fileName ? ` „${baseNameOf(fileName)}“` : ''}</option>
+            {data.courses.filter((c) => !c.archived).map((c) => (
               <option key={c.id} value={c.id}>
                 {data.workspaces.find((w) => w.id === c.workspaceId)?.name} › {c.name}
               </option>
@@ -203,7 +221,7 @@ export function AnkiImport({
       )}
       <p className="muted small">
         Bilder, Töne, Schriften, Formeln, Lückentexte, Bildverdeckungen (Image Occlusion) und das Aussehen der Kartentypen werden
-        übernommen. {target ? 'Alle Karten kommen in dieses Deck.' : 'Jedes Anki-Deck wird ein eigenes Deck.'}
+        übernommen. {target ? 'Alle Karten kommen in dieses Deck.' : 'Anki-Unterstapel (::) werden automatisch als aufklappbare Ordner im Fach angelegt.'}
       </p>
       {error && (
         <div className="form-error" role="alert">
@@ -217,13 +235,16 @@ export function AnkiImport({
 /** Area to drop or choose an .apkg file. */
 export function AnkiDropzone({
   file,
+  fileName,
   onFile,
   inputRef,
 }: {
   file: File | null;
+  fileName?: string;
   onFile: (f: File) => void;
   inputRef: React.RefObject<HTMLInputElement>;
 }) {
+  const shownName = file?.name || fileName || '';
   return (
     <div
       className="dropzone"
@@ -239,7 +260,7 @@ export function AnkiDropzone({
       }}
     >
       <IconUpload size={26} />
-      <b>{file ? `„${file.name}“ ausgewählt` : '.apkg-Datei hierher ziehen'}</b>
+      <b>{shownName ? `„${shownName}“ ausgewählt` : '.apkg-Datei hierher ziehen'}</b>
       <span>oder klicken, um eine Datei auszuwählen. In Anki: „Datei › Exportieren › Anki-Stapelpaket“. Die Datei bleibt auf deinem Gerät.</span>
       <input
         ref={inputRef}

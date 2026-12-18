@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { CardContent } from '../CardContent';
+import { CardContent, sanitizeDiagramSvg } from '../CardContent';
 import { IconCards, IconChevron, IconClose, IconPause, IconPlay, IconPopout, IconRefresh, IconSpeaker, IconSpeakerOff, IconStop } from '../Icons';
 import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
 import { detectSpeechLang, type SpeechLang } from '../../lib/speechLang';
@@ -823,7 +823,7 @@ export function BuildFigure({
         key={mountKey}
         className={'diagram' + (parts.length ? ' diagram-interactive' : '')}
         onClick={onDiagramClick}
-        dangerouslySetInnerHTML={{ __html: svg }}
+        dangerouslySetInnerHTML={{ __html: sanitizeDiagramSvg(svg) }}
       />
       {parts.length > 0 && (
         <div className="figure-parts" role="group" aria-label="Bestandteile erkunden">

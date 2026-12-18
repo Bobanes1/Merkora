@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { addCards, addTodo, setScratchNotes, useStore, type ScratchNote } from '../../lib/store';
 import { Markdown } from '../Markdown';
 import { IconCheck, IconCopy, IconDownload, IconEye, IconPlus, IconTrash } from '../Icons';
@@ -62,13 +62,80 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
   const [copied, setCopied] = useState(false);
 
   const active = notes.find((n) => n.id === activeId) ?? notes[0];
-  const patch = (upd: Partial<ScratchNote>) =>
+  const [draftTitle, setDraftTitle] = useState(active.title);
+  const [draftBody, setDraftBody] = useState(active.body);
+  const draftRef = useRef({ id: active.id, title: active.title, body: active.body, dirty: false });
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const patchById = useCallback((id: string, upd: Partial<ScratchNote>) => {
     setScratchNotes((list) => {
       const base = list.length ? list : [{ ...FALLBACK_NOTE, updatedAt: Date.now() }];
-      return base.map((n) => (n.id === active.id ? { ...n, ...upd, updatedAt: Date.now() } : n));
+      return base.map((n) => (n.id === id ? { ...n, ...upd, updatedAt: Date.now() } : n));
     });
+  }, []);
+
+  const flushDraft = useCallback(() => {
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    const cur = draftRef.current;
+    if (!cur.dirty) return;
+    cur.dirty = false;
+    patchById(cur.id, { title: cur.title, body: cur.body });
+  }, [patchById]);
+
+  const scheduleFlush = useCallback(() => {
+    if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+    flushTimerRef.current = setTimeout(() => {
+      flushDraft();
+    }, 350);
+  }, [flushDraft]);
+
+  // Sync draft when switching notes or when external store changes arrive while idle
+  useEffect(() => {
+    if (draftRef.current.id !== active.id) {
+      if (draftRef.current.dirty) flushDraft();
+      draftRef.current = { id: active.id, title: active.title, body: active.body, dirty: false };
+      setDraftTitle(active.title);
+      setDraftBody(active.body);
+    } else if (!draftRef.current.dirty) {
+      if (draftRef.current.title !== active.title) {
+        draftRef.current.title = active.title;
+        setDraftTitle(active.title);
+      }
+      if (draftRef.current.body !== active.body) {
+        draftRef.current.body = active.body;
+        setDraftBody(active.body);
+      }
+    }
+  }, [active.id, active.title, active.body, flushDraft]);
+
+  // Flush pending edits on unmount
+  useEffect(() => () => flushDraft(), [flushDraft]);
+
+  const patch = (upd: Partial<ScratchNote>) => patchById(active.id, upd);
+
+  const updateTitle = (title: string) => {
+    setDraftTitle(title);
+    draftRef.current = { ...draftRef.current, id: active.id, title, dirty: true };
+    scheduleFlush();
+  };
+
+  const updateBody = (body: string) => {
+    setDraftBody(body);
+    draftRef.current = { ...draftRef.current, id: active.id, body, dirty: true };
+    scheduleFlush();
+  };
+
+  const selectNote = (id: string) => {
+    if (id === active.id) return;
+    flushDraft();
+    setActiveId(id);
+  };
 
   const addNote = () => {
+    flushDraft();
     const n: ScratchNote = {
       id: 'n_' + Math.random().toString(36).slice(2, 8),
       title: `Notiz ${notes.length + 1}`,
@@ -81,24 +148,40 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
   };
 
   const removeNote = (id: string) => {
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
     if (notes.length <= 1) {
+      draftRef.current = { id: active.id, title: 'Schmierzettel', body: '', dirty: false };
+      setDraftTitle('Schmierzettel');
+      setDraftBody('');
       patch({ body: '', title: 'Schmierzettel', courseId: undefined });
       return;
     }
+    if (draftRef.current.id === id) draftRef.current.dirty = false;
+    else flushDraft();
     const rest = notes.filter((n) => n.id !== id);
     setScratchNotes(rest, [id]);
     if (activeId === id) setActiveId(rest[0].id);
   };
 
   const insert = (snippet: string) => {
-    patch({ body: active.body ? `${active.body}\n${snippet}` : snippet });
+    const nextBody = draftBody ? `${draftBody}\n${snippet}` : snippet;
+    setDraftBody(nextBody);
+    draftRef.current = { ...draftRef.current, id: active.id, body: nextBody, dirty: false };
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    patch({ title: draftTitle, body: nextBody });
     if (viewMode === 'preview') setViewMode(compact ? 'write' : 'split');
   };
 
   const copyBody = async () => {
-    if (!active.body.trim()) return;
+    if (!draftBody.trim()) return;
     try {
-      await navigator.clipboard.writeText(active.body);
+      await navigator.clipboard.writeText(draftBody);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
@@ -107,13 +190,13 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
   };
 
   const exportMarkdown = () => {
-    if (!active.body.trim()) return;
-    const rawName = (active.title || 'notiz')
+    if (!draftBody.trim()) return;
+    const rawName = (draftTitle || 'notiz')
       .toLowerCase()
       .replace(/[^a-z0-9äöüß_-]+/gi, '-')
       .replace(/^-+|-+$/g, '');
     const fileName = `${rawName || 'notiz'}.md`;
-    const md = active.title.trim() ? `# ${active.title.trim()}\n\n${active.body}` : active.body;
+    const md = draftTitle.trim() ? `# ${draftTitle.trim()}\n\n${draftBody}` : draftBody;
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -123,35 +206,41 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
     URL.revokeObjectURL(url);
   };
 
-  const uncheckedLines = Array.from(active.body.matchAll(OPEN_CHECKLIST_RE)).map((m) => m[1].trim()).filter(Boolean);
+  const uncheckedLines = Array.from(draftBody.matchAll(OPEN_CHECKLIST_RE)).map((m) => m[1].trim()).filter(Boolean);
 
   const checklistToTodos = () => {
     if (!uncheckedLines.length) return;
     uncheckedLines.forEach((text) => {
       addTodo({ text, ...(active.courseId ? { courseId: active.courseId } : {}) });
     });
-    const nextBody = active.body.replace(/^([ \t]*[-*]\s+)\[\s\](\s+.+)$/gm, '$1[x]$2');
-    patch({ body: nextBody });
+    const nextBody = draftBody.replace(/^([ \t]*[-*]\s+)\[\s\](\s+.+)$/gm, '$1[x]$2');
+    setDraftBody(nextBody);
+    draftRef.current = { ...draftRef.current, id: active.id, body: nextBody, dirty: false };
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    patch({ title: draftTitle, body: nextBody });
     setSavedMsg(`${uncheckedLines.length} ${uncheckedLines.length === 1 ? 'Aufgabe' : 'Aufgaben'} in To-dos übernommen!`);
     setTimeout(() => setSavedMsg(''), 2800);
   };
 
   const saveAsCard = () => {
     const targetDeck = deckId || decks[0]?.id;
-    if (!targetDeck || !active.body.trim()) return;
-    const lines = active.body.trim().split('\n').filter(Boolean);
+    if (!targetDeck || !draftBody.trim()) return;
+    const lines = draftBody.trim().split('\n').filter(Boolean);
     const front =
-      active.title.trim() && active.title !== 'Schmierzettel'
-        ? active.title.trim()
+      draftTitle.trim() && draftTitle !== 'Schmierzettel'
+        ? draftTitle.trim()
         : lines[0].replace(/^#+\s*/, '').slice(0, 140);
-    const back = active.body.trim();
+    const back = draftBody.trim();
     addCards(targetDeck, [{ front, back }]);
     const dName = decks.find((d) => d.id === targetDeck)?.name ?? 'Deck';
     setSavedMsg(`Als Karte in „${dName}“ gespeichert!`);
     setTimeout(() => setSavedMsg(''), 2800);
   };
 
-  const wordCount = active.body.trim() ? active.body.trim().split(/\s+/).length : 0;
+  const wordCount = draftBody.trim() ? draftBody.trim().split(/\s+/).length : 0;
   const effectiveView: ViewMode = compact && viewMode === 'split' ? 'write' : viewMode;
   const showEditor = effectiveView === 'write' || effectiveView === 'split';
   const showPreview = effectiveView === 'preview' || effectiveView === 'split';
@@ -182,8 +271,8 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
 
       <div className="scratchpad-tabs">
         {notes.map((n) => (
-          <button key={n.id} type="button" className={'chip' + (n.id === active.id ? ' on' : '')} onClick={() => setActiveId(n.id)}>
-            {n.title || 'Ohne Titel'}
+          <button key={n.id} type="button" className={'chip' + (n.id === active.id ? ' on' : '')} onClick={() => selectNote(n.id)}>
+            {(n.id === active.id ? draftTitle : n.title) || 'Ohne Titel'}
           </button>
         ))}
         <button type="button" className="chip" onClick={addNote} title="Neue Notiz">
@@ -194,9 +283,10 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
       <div className="scratchpad-head">
         <input
           className="input sm scratchpad-title"
-          value={active.title}
+          value={draftTitle}
           placeholder="Titel der Notiz …"
-          onChange={(e) => patch({ title: e.target.value })}
+          onChange={(e) => updateTitle(e.target.value)}
+          onBlur={flushDraft}
         />
         {!compact && courses.length > 0 && (
           <select
@@ -237,7 +327,7 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
             <button type="button" className="chip" onClick={() => insert('```\n\n```')}>+ Code</button>
           </div>
           <small className="muted scratchpad-stats">
-            {wordCount} {wordCount === 1 ? 'Wort' : 'Wörter'} · {active.body.length} Zeichen
+            {wordCount} {wordCount === 1 ? 'Wort' : 'Wörter'} · {draftBody.length} Zeichen
           </small>
         </div>
       )}
@@ -248,14 +338,15 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
             className="input scratchpad-area"
             rows={compact ? 8 : 14}
             placeholder="Hier frei mitschreiben, Nebenrechnungen notieren oder Formeln testen …"
-            value={active.body}
-            onChange={(e) => patch({ body: e.target.value })}
+            value={draftBody}
+            onChange={(e) => updateBody(e.target.value)}
+            onBlur={flushDraft}
           />
         )}
         {showPreview && (
           <div className="scratchpad-preview md">
-            {active.body.trim() ? (
-              <Markdown text={active.body} />
+            {draftBody.trim() ? (
+              <Markdown text={draftBody} />
             ) : (
               <p className="muted small">Live-Vorschau: tippe links Markdown oder Formeln wie $E = mc^2$.</p>
             )}
@@ -266,10 +357,10 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
       <div className="scratchpad-foot">
         {!compact && (
           <>
-            <button type="button" className="btn ghost sm" disabled={!active.body.trim()} onClick={copyBody}>
+            <button type="button" className="btn ghost sm" disabled={!draftBody.trim()} onClick={copyBody}>
               {copied ? <IconCheck size={13} /> : <IconCopy size={13} />} {copied ? 'Kopiert' : 'Kopieren'}
             </button>
-            <button type="button" className="btn ghost sm" disabled={!active.body.trim()} onClick={exportMarkdown} title="Als Markdown-Datei herunterladen">
+            <button type="button" className="btn ghost sm" disabled={!draftBody.trim()} onClick={exportMarkdown} title="Als Markdown-Datei herunterladen">
               <IconDownload size={13} /> .md
             </button>
           </>
@@ -288,7 +379,7 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
                 </option>
               ))}
             </select>
-            <button type="button" className="btn outline sm" disabled={!active.body.trim()} onClick={saveAsCard}>
+            <button type="button" className="btn outline sm" disabled={!draftBody.trim()} onClick={saveAsCard}>
               <IconCheck size={13} /> Als Karte speichern
             </button>
           </>

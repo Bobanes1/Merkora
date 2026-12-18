@@ -346,18 +346,19 @@ export function convertUnit(category: string, value: number, from: string, to: s
 export type PhysicsLabTab = 'projectile' | 'pendulum' | 'waves' | 'optics' | 'formulas';
 
 /** Automatically matches a physics lab preset tab for a skill/practice lesson topic. Pure – tested. */
-export function matchPhysicsLabForTopic(topic: string): { tab: PhysicsLabTab; ask: string } | null {
+export function matchPhysicsLabForTopic(topic: string, domain?: string): { tab: PhysicsLabTab; ask: string } | null {
+  if (domain && domain !== 'general' && domain !== 'math') return null;
   const t = topic.toLowerCase();
   if (/\b(schiefer\s+wurf|waagerechter\s+wurf|wurfparabel|flugbahn|ballistik|freier\s+fall|kinematik)\b/.test(t)) {
     return { tab: 'projectile', ask: 'Variiere Abwurfgeschwindigkeit, Winkel und Luftwiderstand und beobachte Flugbahn, Reichweite und Scheitelhöhe.' };
   }
-  if (/\b(pendel|federpendel|fadenpendel|harmonische\s+schwingung|schwingung|hooke|federkonstante|energieerhaltung)\b/.test(t)) {
+  if (/\b(pendel|federpendel|fadenpendel|harmonische\s+schwingung|hooke|federkonstante|energieerhaltung)\b/.test(t)) {
     return { tab: 'pendulum', ask: 'Verfolge die Schwingung und vergleiche potentielle Energie, kinetische Energie und Dämpfung.' };
   }
-  if (/\b(interferenz|stehende\s+welle|wellenlänge|wellenausbreitung|schallwelle|doppler|überlagerung)\b/.test(t)) {
+  if (/\b(interferenz|stehende\s+welle|wellenlänge|wellenausbreitung|schallwelle|doppler)\b/.test(t)) {
     return { tab: 'waves', ask: 'Überlagere zwei Wellen und teste Phasenverschiebung sowie stehende Wellen.' };
   }
-  if (/\b(linsengleichung|sammellinse|zerstreuungslinse|strahlenoptik|brennweite|brechung|bildweite|gegenstandsweite|optik)\b/.test(t)) {
+  if (/\b(linsengleichung|sammellinse|zerstreuungslinse|strahlenoptik|brennweite|lichtbrechung|bildweite|gegenstandsweite)\b/.test(t)) {
     return { tab: 'optics', ask: 'Verschiebe Gegenstandsweite g und Brennweite f und prüfe den Strahlenverlauf sowie die Bildgröße.' };
   }
   if (/\b(newtonsche|ohmsches\s+gesetz|si[- ]?einheit|physik.*formel)\b/.test(t)) {

@@ -32,6 +32,7 @@ import { useInstalledPacks } from '../lib/packHooks';
 import { isAndroid, setSettings, useStore } from '../lib/store';
 import { notify } from '../lib/undo';
 import { IconCheck, IconDownload, IconPause, IconSparkle, IconTrash, IconUpload } from './Icons';
+import { ConfirmModal } from './Modal';
 import { ChesslabLogo, ClaveaLogo, KeyflowLogo, SketchcraftLogo } from './StudioLogos';
 
 const EXTRA_APP_PACKS = ADDON_PACKS.filter((p) => p.id.startsWith('app-'));
@@ -43,6 +44,9 @@ export function LocalAiPanel() {
   const { status: aiStatus, busyId: aiBusyId, progress: aiProg, message: aiMsg } = useLocalAiStore();
   const [hfUrl, setHfUrl] = useState('');
   const [hfLabel, setHfLabel] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<
+    { kind: 'model'; id: string; label: string; sizeMb: number } | { kind: 'all'; diskUsedMb: number } | null
+  >(null);
 
   useEffect(() => {
     if (isDesktopApp) void refreshLocalAiStatus();
@@ -150,7 +154,7 @@ export function LocalAiPanel() {
                           type="button"
                           className="icon-btn"
                           aria-label={`${m.label} löschen`}
-                          onClick={() => void removeLocalAiModel(m.id)}
+                          onClick={() => setConfirmDelete({ kind: 'model', id: m.id, label: m.label, sizeMb: m.sizeMb })}
                         >
                           <IconTrash size={14} />
                         </button>
@@ -180,7 +184,7 @@ export function LocalAiPanel() {
                             className="btn danger sm"
                             disabled={!!aiBusyId}
                             title="Teildownload verwerfen und Speicher freigeben"
-                            onClick={() => void removeLocalAiModel(m.id, m.label)}
+                            onClick={() => setConfirmDelete({ kind: 'model', id: m.id, label: m.label, sizeMb: m.partialMb })}
                           >
                             <IconTrash size={13} /> Abbrechen
                           </button>
@@ -249,13 +253,29 @@ export function LocalAiPanel() {
                 type="button"
                 className="btn ghost sm"
                 disabled={!!aiBusyId}
-                onClick={() => void uninstallAllLocalAi()}
+                onClick={() => setConfirmDelete({ kind: 'all', diskUsedMb: aiStatus.diskUsedMb })}
               >
                 <IconTrash size={13} /> Alle lokalen KI-Daten entfernen ({formatSizeMb(aiStatus.diskUsedMb)})
               </button>
             )}
           </div>
           {aiMsg && <div className={aiMsg.ok ? 'form-ok' : 'form-error'}>{aiMsg.text}</div>}
+          {confirmDelete && (
+            <ConfirmModal
+              title={confirmDelete.kind === 'all' ? 'Alle lokalen KI-Daten entfernen?' : `Modell „${confirmDelete.label}“ löschen?`}
+              text={
+                confirmDelete.kind === 'all'
+                  ? `Alle heruntergeladenen lokalen KI-Modelle und die Engine (${formatSizeMb(confirmDelete.diskUsedMb)}) werden dauerhaft von diesem Gerät gelöscht und müssten neu heruntergeladen werden.`
+                  : `Das lokale Modell „${confirmDelete.label}“ (${formatSizeMb(confirmDelete.sizeMb)}) wird dauerhaft gelöscht und müsste bei Bedarf neu heruntergeladen werden.`
+              }
+              confirm="Dauerhaft löschen"
+              onConfirm={() => {
+                if (confirmDelete.kind === 'all') void uninstallAllLocalAi();
+                else void removeLocalAiModel(confirmDelete.id, confirmDelete.label);
+              }}
+              onClose={() => setConfirmDelete(null)}
+            />
+          )}
         </>
       )}
     </section>
@@ -273,24 +293,28 @@ export function AddonsManager() {
     if (id === 'app-clavea') {
       void downloadClaveaAssets()
         .then(() => notify('Clavea Studio heruntergeladen & offline bereit!'))
+        .catch(() => notify('Installation fehlgeschlagen – prüfe deine Internetverbindung.'))
         .finally(() => setInstallingPackId(null));
       return;
     }
     if (id === 'app-sketchcraft') {
       void downloadSketchcraftAssets()
         .then(() => notify('Sketchcraft Studio heruntergeladen & einsatzbereit!'))
+        .catch(() => notify('Installation fehlgeschlagen – prüfe deine Internetverbindung.'))
         .finally(() => setInstallingPackId(null));
       return;
     }
     if (id === 'app-keyflow') {
       void downloadKeyflowAssets()
         .then(() => notify('Keyflow Studio heruntergeladen & einsatzbereit!'))
+        .catch(() => notify('Installation fehlgeschlagen – prüfe deine Internetverbindung.'))
         .finally(() => setInstallingPackId(null));
       return;
     }
     if (id === 'app-chesslab') {
       void downloadChesslabAssets()
         .then(() => notify('ChessLab heruntergeladen & einsatzbereit!'))
+        .catch(() => notify('Installation fehlgeschlagen – prüfe deine Internetverbindung.'))
         .finally(() => setInstallingPackId(null));
       return;
     }

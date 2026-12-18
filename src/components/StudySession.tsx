@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useSwipe } from './useSwipe';
 import { ASK_SIDES, asksBack, sidesFor, type AskSide } from '../lib/askSide';
 import { stopSpeaking, speak, useCanSpeak } from '../lib/speech';
+import type { SpeechLang } from '../lib/speechLang';
 import { htmlSpeech } from '../lib/speechText';
 import { useT } from '../lib/i18n';
 import { SpeakButton } from './SpeakButton';
@@ -10,33 +11,81 @@ import { usePhone } from '../lib/phone';
 import { PhoneFullscreen } from '../pages/tabs/LearnTab';
 import { CardEditor } from '../pages/tabs/CardsTab';
 import { ActionCardEmbed } from './ActionCardEmbed';
+import { ImproveCardDialog } from './ImproveCardDialog';
 import { MarkButton } from './MarkButton';
 import { DrawPad } from './DrawPad';
-import { Confetti, Mascot, praise, type Mood } from './Mascot';
+import { Confetti, Mascot, type Mood } from './Mascot';
 import { Markdown } from './Markdown';
 import { Modal } from './Modal';
+import { Plant } from './Plant';
+import { PortalMenu } from './PortalMenu';
 import { StoryExplainView } from './StoryExplainView';
+import { VoiceStudyMode } from './VoiceStudyMode';
 import { WeaknessRecap } from './WeaknessRecap';
 import { explainCard, gradeAnswer, hasKey, quickAnalogy } from '../lib/ai';
+import { AQUA_ITEMS, aquaStats } from '../lib/aquarium';
 import { becomesLeech, isLeech } from '../lib/cardLinks';
 import { capForExam, nextExamAt } from '../lib/exams';
-import { hasCloze, renderClozeAnswer, renderClozeQuestion, typedAnswerDiff } from '../lib/deckTools';
+import { estimateStudyMinutes, hasCloze, renderClozeAnswer, renderClozeQuestion, typedAnswerDiff } from '../lib/deckTools';
+import { plantStage, PLANT_NAMES } from '../lib/look';
+import { xpToday } from '../lib/path';
 import { RATINGS, formatDelay, schedule, type Rating } from '../lib/srs';
 import { emitBurst, type BurstOrigin } from '../lib/sparks';
 import { skillProgress } from '../lib/skills';
-import { addXp, deckUrl, dueCards, getState, logReview, reviewCard, setSettings, toggleSuspendCard, undoReview, useStore, type Card } from '../lib/store';
-import { undoable } from '../lib/undo';
+import { masteryPercent } from '../lib/stats';
+import {
+  addXp,
+  buryCardToday,
+  burySiblingsToday,
+  deckUrl,
+  dueCards,
+  getState,
+  logReview,
+  reviewCard,
+  setSettings,
+  toggleMark,
+  toggleSuspendCard,
+  undoReview,
+  updateDeck,
+  useStore,
+  type Card,
+  type Data,
+} from '../lib/store';
+import { notify, undoable } from '../lib/undo';
 import { pipGreeting, pipReaction } from '../lib/pipLines';
 import { CardContent, lookOf } from './CardContent';
-import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconNote, IconPause, IconPlay, IconPractice, IconSparkle, IconSpeaker, IconSpeakerOff } from './Icons';
+import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconMic, IconMore, IconNote, IconPause, IconPlay, IconPractice, IconSparkle, IconSpeaker, IconSpeakerOff } from './Icons';
 import { buildOfflineChoices, computeCardSessionStats } from '../lib/cardQuiz';
 import { FocusButton } from './Pomodoro';
 import { PdfSourceDrawer } from './PdfStudio';
 import { pdfFiles } from '../lib/deckFiles';
-import { resolveCardPage } from '../lib/interference';
+import { cleanCardText, findConfusableCards, resolveCardPage } from '../lib/interference';
 import { noteStudyActivity, recordAnswerStudyTime, useTrackStudyTime } from '../lib/studyTime';
-import { cardFrontText, htmlToText } from '../lib/content';
+import { htmlToText } from '../lib/content';
 import { playUi } from '../lib/uiSound';
+
+const VALID_SPEECH_LANGS = new Set<string>(['de', 'en', 'fr', 'es', 'it']);
+
+function nextAquaHint(data: Data): string {
+  const have = data.game.aquarium ?? {};
+  const stats = aquaStats(data);
+  const next = AQUA_ITEMS.find((item) => !have[item.id] && item.stat === 'cards') ?? AQUA_ITEMS.find((item) => !have[item.id]);
+  if (!next) return 'Alle Aquarium-Bewohner entdeckt';
+  const rem = Math.max(1, next.need - stats[next.stat]);
+  const unit: Record<keyof typeof stats, string> = {
+    cards: rem === 1 ? 'Karte' : 'Karten',
+    streak: rem === 1 ? 'Serientag' : 'Serientage',
+    minutes: 'Min.',
+    decksMastered: rem === 1 ? 'Deck' : 'Decks',
+    pathStars: rem === 1 ? 'Stern' : 'Sterne',
+    skillLessons: rem === 1 ? 'Skill-Lektion' : 'Skill-Lektionen',
+    mockPassed: 'Probeprüfung',
+    todosDone: 'To-dos',
+    xp: 'XP',
+    skillsCompleted: 'Skill',
+  };
+  return `Noch ${rem} ${unit[next.stat]} bis ${next.name}`;
+}
 
 export type SessionItem = { deckId: string; cardId: string };
 
@@ -106,15 +155,35 @@ export function StudySession({
   const canSpeak = useCanSpeak();
   const autoRead = !!data.settings.speechAuto;
   const calmMode = data.settings.experienceMode === 'calm';
+  const pipName = data.game.pipName?.trim() || 'Pip';
   const [queue, setQueue] = useState(items);
   const [flipped, setFlipped] = useState(false);
   const [cardKey, setCardKey] = useState(0);
   const [exitDir, setExitDir] = useState<'left' | 'right' | null>(null);
+  const [rateHit, setRateHit] = useState<Rating | null>(null);
   const exitTimerRef = useRef<number | null>(null);
+  const pendingAdvanceRef = useRef<(() => void) | null>(null);
+  const rateHitTimerRef = useRef<number | null>(null);
+  const roundStartRef = useRef<number>(Date.now());
+  const singleDeckId = useMemo(() => {
+    const ids = new Set(items.map((x) => x.deckId));
+    return ids.size === 1 ? items[0]?.deckId ?? null : null;
+  }, [items]);
+  const initialSinglePct = useMemo(() => {
+    const d = singleDeckId ? data.decks.find((x) => x.id === singleDeckId) : undefined;
+    return d ? masteryPercent(d.cards) : 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [singleDeckId]);
   const [showHint, setShowHint] = useState(false);
   const [done, setDone] = useState(0);
   const [missed, setMissed] = useState<SessionItem[]>([]);
   const [editing, setEditing] = useState(false);
+  const [improving, setImproving] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [cardMoreOpen, setCardMoreOpen] = useState(false);
+  const [showConfusable, setShowConfusable] = useState(false);
+  const [quickHintOpen, setQuickHintOpen] = useState(false);
+  const [quickHintText, setQuickHintText] = useState('');
   const [scratch, setScratch] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
@@ -131,7 +200,7 @@ export function StudySession({
   const [error, setError] = useState('');
   const [leechBanner, setLeechBanner] = useState(false);
   const [mood, setMood] = useState<Mood>('wave');
-  const [moodSay, setMoodSay] = useState<string>(() => pipGreeting(new Date().getHours(), items.length));
+  const [moodSay, setMoodSay] = useState<string>(() => pipGreeting(new Date().getHours(), items.length, pipName));
   const [liveStreak, setLiveStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [xpEarned, setXpEarned] = useState(0);
@@ -147,9 +216,24 @@ export function StudySession({
     () => () => {
       stopSpeaking();
       if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+      if (rateHitTimerRef.current !== null) window.clearTimeout(rateHitTimerRef.current);
     },
     [],
   );
+
+  const flushPendingAdvance = useCallback(() => {
+    if (exitTimerRef.current !== null) {
+      window.clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = null;
+    }
+    const fn = pendingAdvanceRef.current;
+    if (fn) {
+      pendingAdvanceRef.current = null;
+      fn();
+      return true;
+    }
+    return false;
+  }, []);
   useEffect(() => {
     if (zen) document.body.dataset.zen = '1';
     else delete document.body.dataset.zen;
@@ -161,11 +245,22 @@ export function StudySession({
   const item = queue[0];
   const deck = item ? data.decks.find((d) => d.id === item.deckId) : undefined;
   const card = deck?.cards.find((c) => c.id === item.cardId);
-  useTrackStudyTime(Boolean(card));
+  const nearCards = useMemo(() => (card && deck ? findConfusableCards(deck.cards, card, 2) : []), [deck, card]);
+  const estLeftMin = (() => {
+    if (!queue.length) return 0;
+    if (done >= 2) {
+      const avgSec = Math.max(3, Math.min(90, (Date.now() - roundStartRef.current) / 1000 / done));
+      return Math.max(1, Math.ceil((queue.length * avgSec) / 60));
+    }
+    return estimateStudyMinutes(queue.length, data.reviews);
+  })();
+  useTrackStudyTime(Boolean(card) && !voiceOpen);
 
   const resetCardExtras = () => {
     setFlipped(false);
     setShowHint(false);
+    setShowConfusable(false);
+    setQuickHintOpen(false);
     setTyped('');
     setMcPick(null);
     setGrade(null);
@@ -202,10 +297,33 @@ export function StudySession({
 
   const rate = useCallback(
     (r: Rating, origin?: BurstOrigin) => {
-      if (!card || !deck || exitTimerRef.current !== null) return;
+      if (exitTimerRef.current !== null) {
+        flushPendingAdvance();
+        return;
+      }
+      if (!card || !deck) return;
       stopSpeaking();
+      setRateHit(r);
+      if (rateHitTimerRef.current !== null) window.clearTimeout(rateHitTimerRef.current);
+      rateHitTimerRef.current = window.setTimeout(() => {
+        rateHitTimerRef.current = null;
+        setRateHit(null);
+      }, 80);
+
       const due = card.srs.due <= Date.now();
       const at = due ? reviewCard(deck.id, card.id, r) : logReview(deck.id, card.id, r);
+
+      // Automatic sibling separation: bury siblings for today so related cloze/occlusion cards don't appear back-to-back
+      const siblingIdsToSkip = new Set<string>();
+      if (card.siblingGroup) {
+        burySiblingsToday(deck.id, card.siblingGroup, card.id);
+        for (const c of deck.cards) {
+          if (c.id !== card.id && c.siblingGroup === card.siblingGroup) siblingIdsToSkip.add(c.id);
+        }
+      }
+
+      const prevTodayXp = xpToday(data);
+      const goal = data.game.dailyGoal;
       const xp = r === 1 ? 2 : r === 2 ? 5 : r === 3 ? 8 : 10;
       addXp(xp);
       setXpFloat({ xp, rating: r, k: Date.now() });
@@ -225,16 +343,24 @@ export function StudySession({
         runStats.current.bestStreak = Math.max(runStats.current.bestStreak, runStats.current.streak);
         runStats.current.misses = 0;
       }
-      if (r === 4 || (r >= 3 && runStats.current.streak >= 3)) {
-        emitBurst(origin ?? stageRef.current, runStats.current.streak >= 5 ? 'combo' : 'sparks');
+
+      const hitGoalNow = prevTodayXp < goal && prevTodayXp + xp >= goal;
+      const hitStreakMilestone = r >= 3 && runStats.current.streak > 0 && runStats.current.streak % 10 === 0;
+      if (hitGoalNow || hitStreakMilestone) {
+        emitBurst(origin ?? stageRef.current, hitStreakMilestone ? 'combo' : 'sparks');
       }
+
       runStats.current.xpEarned += xp;
       setLiveStreak(runStats.current.streak);
       setBestStreak(runStats.current.bestStreak);
       setXpEarned(runStats.current.xpEarned);
       playUi(r === 1 ? 'wrong' : runStats.current.streak >= 2 ? 'combo' : 'right');
+
+      const nextQueue = (back ? [...queue.slice(1), queue[0]] : queue.slice(1)).filter(
+        (x) => !(x.deckId === deck.id && siblingIdsToSkip.has(x.cardId)),
+      );
       const nextDone = back ? done : done + 1;
-      const remaining = back ? queue.length : Math.max(0, queue.length - 1);
+      const remaining = nextQueue.length;
       const say = pipReaction({
         rating: r,
         streak: runStats.current.streak,
@@ -242,16 +368,16 @@ export function StudySession({
         lapses: card.srs.lapses ?? 0,
         done: nextDone,
         remaining,
-        total: done + queue.length,
+        total: nextDone + remaining,
+        pipName,
       });
       setMood(r === 1 ? 'wave' : r >= 3 ? (runStats.current.streak >= 5 ? 'cheer' : 'happy') : 'idle');
-      if (say) setMoodSay(say);
-      else if (r >= 3) setMoodSay(praise(nextDone));
-      else setMoodSay('');
+      setMoodSay(say ?? '');
+
       const applyAdvance = () => {
         setExitDir(null);
         setCardKey((k) => k + 1);
-        setQueue((q) => (back ? [...q.slice(1), q[0]] : q.slice(1)));
+        setQueue(nextQueue);
         if (!back) {
           setDone(nextDone);
           if (remaining === 0) onFinish?.(nextDone);
@@ -268,13 +394,16 @@ export function StudySession({
         applyAdvance();
       } else {
         setExitDir(back ? 'left' : 'right');
+        pendingAdvanceRef.current = applyAdvance;
         exitTimerRef.current = window.setTimeout(() => {
           exitTimerRef.current = null;
-          applyAdvance();
+          const fn = pendingAdvanceRef.current;
+          pendingAdvanceRef.current = null;
+          fn?.();
         }, 110);
       }
     },
-    [card, deck, queue, done, missed, onFinish],
+    [card, deck, data, queue, done, missed, onFinish, flushPendingAdvance],
   );
   const swipeProps = useSwipe(phone && flipped && !editing && !scratch && !typeMode, rate);
 
@@ -284,6 +413,7 @@ export function StudySession({
       window.clearTimeout(exitTimerRef.current);
       exitTimerRef.current = null;
     }
+    pendingAdvanceRef.current = null;
     setExitDir(null);
     setCardKey((k) => k + 1);
     undoReview(undo.deckId, undo.cardId, undo.prevSrs, undo.at, undo.xp);
@@ -293,12 +423,26 @@ export function StudySession({
     setUndo(null);
   }, [undo]);
 
+  const buryCurrent = useCallback(() => {
+    if (!card || !deck) return;
+    flushPendingAdvance();
+    setCardMoreOpen(false);
+    buryCardToday(deck.id, card.id);
+    setQueue((q) => q.slice(1));
+    setCardKey((k) => k + 1);
+    resetCardExtras();
+    notify('Karte für heute übersprungen – kommt morgen wieder.');
+  }, [card, deck, flushPendingAdvance]);
+
   const suspendCurrent = useCallback(() => {
     if (!card || !deck) return;
+    flushPendingAdvance();
+    setCardMoreOpen(false);
     undoable('Karte pausiert', () => toggleSuspendCard(deck.id, card.id));
     setQueue((q) => q.slice(1));
+    setCardKey((k) => k + 1);
     resetCardExtras();
-  }, [card, deck]);
+  }, [card, deck, flushPendingAdvance]);
 
   const undoBtn = undo && (
     <button type="button" className="btn ghost sm undo-btn" onClick={takeBack} title={l('Letzte Bewertung zurücknehmen (Taste Z)', 'Undo last rating (Key Z)', 'Annuler (Z)')}>
@@ -308,21 +452,33 @@ export function StudySession({
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (editing || scratch || showHelp) return;
-      const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'TEXTAREA' || tag === 'INPUT' || (e.target as HTMLElement).isContentEditable) return;
-      if (e.key === ' ' && card && (!mcMode || !mcChoices || flipped)) {
+      if (editing || scratch || showHelp || improving || voiceOpen) return;
+      const target = e.target as HTMLElement;
+      const tag = target.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || target.isContentEditable) return;
+      if (exitTimerRef.current !== null && (e.key === ' ' || e.key === 'Enter' || ['1', '2', '3', '4'].includes(e.key))) {
+        e.preventDefault();
+        flushPendingAdvance();
+        return;
+      }
+      if ((e.key === ' ' || (e.key === 'Enter' && tag !== 'BUTTON' && !flipped && !typeMode)) && card && (!mcMode || !mcChoices || flipped)) {
         e.preventDefault();
         setFlipped(true);
       } else if (mcMode && mcChoices && !flipped && ['1', '2', '3', '4'].includes(e.key)) {
         e.preventDefault();
         pickMc(Number(e.key) - 1);
-      } else if (flipped && mcPick !== null && mcChoices && e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'BUTTON') {
+      } else if (flipped && mcPick !== null && mcChoices && e.key === 'Enter' && tag !== 'BUTTON') {
         e.preventDefault();
         rate(mcPick === mcChoices.correctIdx ? 3 : 1);
       } else if (flipped && ['1', '2', '3', '4'].includes(e.key)) rate(Number(e.key) as Rating);
       else if ((e.key === 'z' || e.key === 'Z') && !e.ctrlKey && !e.metaKey && !e.altKey) takeBack();
-      else if ((e.key === 'h' || e.key === 'H') && card?.hint && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      else if ((e.key === 'm' || e.key === 'M') && card && deck && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        toggleMark(deck.id, card.id);
+      } else if ((e.key === 'b' || e.key === 'B') && card && deck && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        buryCurrent();
+      } else if ((e.key === 'h' || e.key === 'H') && card?.hint && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setShowHint((v) => !v);
       } else if ((e.key === 'e' || e.key === 'E') && card && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -338,7 +494,7 @@ export function StudySession({
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [card, flipped, rate, pickMc, mcMode, mcChoices, mcPick, takeBack, editing, scratch, showHelp]);
+  }, [card, deck, flipped, typeMode, rate, pickMc, mcMode, mcChoices, mcPick, takeBack, buryCurrent, flushPendingAdvance, editing, scratch, showHelp, improving, voiceOpen]);
 
   const head = (
     <div className="session-head">
@@ -347,6 +503,11 @@ export function StudySession({
         <span className="session-count">
           {done} / {done + queue.length}
         </span>
+        {estLeftMin > 0 && queue.length > 0 && (
+          <span className="learn-eta-pill" title={l('Geschätzte Restzeit anhand deines aktuellen Tempos', 'Estimated time left based on your pace', 'Temps restant estimé')}>
+            ~{estLeftMin} {l('Min. übrig', 'min left', 'min rest.')}
+          </span>
+        )}
         {liveStreak >= 2 && (
           <span key={`ss-${liveStreak}`} className="lesson-streak-pill" title="Serie in Folge">
             🔥 {liveStreak}×
@@ -373,6 +534,18 @@ export function StudySession({
     </div>
   );
 
+  if (voiceOpen && deck) {
+    const voiceIds = queue.filter((x) => x.deckId === deck.id).map((x) => x.cardId);
+    return (
+      <VoiceStudyMode
+        deck={deck}
+        cardIds={voiceIds.length ? voiceIds : [deck.cards[0]?.id].filter((x): x is string => !!x)}
+        mode="due"
+        onClose={() => setVoiceOpen(false)}
+      />
+    );
+  }
+
   if (!card || !deck) {
     const missedCards = missed
       .map((m) => {
@@ -393,18 +566,43 @@ export function StudySession({
     });
 
     const endStats = computeCardSessionStats(done, runStats.current.firstTry, bestStreak, xpEarned);
+    const singleDeck = singleDeckId ? data.decks.find((x) => x.id === singleDeckId) : undefined;
+    const singlePct = singleDeck ? masteryPercent(singleDeck.cards) : null;
+    const plantLeveledUp = singlePct !== null && done > 0 && plantStage(singlePct) > plantStage(initialSinglePct);
+    const todayXpVal = xpToday(data);
+    const dailyGoalVal = data.game.dailyGoal;
+    const goalLine =
+      todayXpVal >= dailyGoalVal
+        ? `Tagesziel erreicht (${todayXpVal}/${dailyGoalVal} XP)`
+        : `Tagesziel: ${todayXpVal}/${dailyGoalVal} XP`;
+    const aquaLine = nextAquaHint(data);
 
     return (
       <div className="panel session">
         {head}
         <div className="empty">
           {done > 0 && !calmMode && <Confetti count={40} />}
-          <Mascot who="pip" mood={done ? 'cheer' : 'wave'} size={76} />
+          <div className="row-gap center" style={{ alignItems: 'flex-end', gap: 16 }}>
+            <Mascot who="pip" mood={done ? 'cheer' : 'wave'} size={76} />
+            {singlePct !== null && done > 0 && (
+              <div className={plantLeveledUp ? 'plant-grow' : undefined} title={`${PLANT_NAMES[plantStage(singlePct)]} · ${singlePct} % beherrscht`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                <Plant pct={singlePct} size={48} />
+                <small className="muted" style={{ fontSize: 11 }}>
+                  {plantLeveledUp ? `${PLANT_NAMES[plantStage(singlePct)]}!` : `${singlePct} %`}
+                </small>
+              </div>
+            )}
+          </div>
           <b>
             {done
               ? l(`Geschafft! ${done} ${done === 1 ? 'Karte' : 'Karten'} wiederholt.`, `Done! Reviewed ${done} ${done === 1 ? 'card' : 'cards'}.`, `Terminé ! ${done} carte(s) révisée(s).`)
               : l('Keine Karten in dieser Runde.', 'No cards in this session.', 'Aucune carte dans cette session.')}
           </b>
+          {done > 0 && (
+            <p className="muted small" style={{ margin: '2px 0 6px' }}>
+              {goalLine} · {aquaLine}
+            </p>
+          )}
           {done > 0 && (
             <div className="lesson-end-stats learn-end-stats">
               <div className="lesson-stat-tile">
@@ -417,7 +615,7 @@ export function StudySession({
               <div className="lesson-stat-tile xp">
                 <small>{l('Verdiente XP', 'XP earned', 'XP gagnés')}</small>
                 <b>+{endStats.xpEarned} XP</b>
-                <span>{l('FSRS gesichert', 'Saved via FSRS', 'Enregistré FSRS')}</span>
+                <span>{l('Im Lernplan gesichert', 'Saved in study plan', 'Planifié')}</span>
               </div>
               <div className={`lesson-stat-tile${endStats.bestStreak >= 2 ? ' streak' : ''}`}>
                 <small>{l('Beste Serie', 'Best streak', 'Meilleure série')}</small>
@@ -478,7 +676,12 @@ export function StudySession({
   }
 
   const look = lookOf(deck, card);
-  const qa = sidesFor(card, asksBack(side, card.id, seed));
+  const fromBack = asksBack(side, card.id, seed);
+  const qLang = fromBack ? deck.backLang : deck.frontLang;
+  const aLang = fromBack ? deck.frontLang : deck.backLang;
+  const resolvedQLang = qLang && VALID_SPEECH_LANGS.has(qLang) ? (qLang as SpeechLang) : undefined;
+  const resolvedALang = aLang && VALID_SPEECH_LANGS.has(aLang) ? (aLang as SpeechLang) : undefined;
+  const qa = sidesFor(card, fromBack);
   const qHasCloze = hasCloze(qa.question);
   const aHasCloze = hasCloze(qa.answer);
   const displayQ = qHasCloze ? renderClozeQuestion(qa.question, card.html) : qa.question;
@@ -496,11 +699,12 @@ export function StudySession({
     if (!autoRead || !canSpeak || !currentCardId) return;
     stopSpeaking();
     const txt = flipped ? backSpeech : frontSpeech;
-    if (txt) speak(txt);
+    const langOverride = flipped ? resolvedALang : resolvedQLang;
+    if (txt) speak(txt, undefined, langOverride ? { lang: langOverride } : undefined);
     return () => {
       stopSpeaking();
     };
-  }, [autoRead, canSpeak, currentCardId, flipped, frontSpeech, backSpeech]);
+  }, [autoRead, canSpeak, currentCardId, flipped, frontSpeech, backSpeech, resolvedQLang, resolvedALang]);
   const preview = (r: Rating) => {
     if (card.srs.due > Date.now()) return `${l('Taste', 'Key', 'Touche')} ${r}`;
     const now = Date.now();
@@ -590,12 +794,41 @@ export function StudySession({
               <span>{l('Auto-Ton', 'Auto-speak', 'Audio auto')}</span>
             </button>
           )}
+          <button
+            type="button"
+            className="icon-btn sm"
+            title={l('Freihändiger Audio-Modus', 'Hands-free audio mode', 'Mode audio')}
+            aria-label={l('Audio-Modus starten', 'Start audio mode', 'Démarrer le mode audio')}
+            onClick={() => setVoiceOpen(true)}
+          >
+            <IconMic size={15} />
+          </button>
           <button type="button" className="icon-btn sm" title={l('Schmierblatt / Notiz', 'Scratchpad / Note', 'Brouillon')} aria-label={l('Schmierblatt öffnen', 'Open scratchpad', 'Ouvrir brouillon')} onClick={() => setScratch(true)}>
             <IconNote size={15} />
           </button>
-          <button type="button" className="icon-btn sm" title={l('Karte pausieren', 'Suspend card', 'Suspendre la carte')} aria-label={l('Karte pausieren', 'Suspend card', 'Suspendre la carte')} onClick={suspendCurrent}>
-            <IconPause size={15} />
-          </button>
+          <div className="deck-more-wrap">
+            <button
+              type="button"
+              className={`icon-btn sm${cardMoreOpen ? ' on' : ''}`}
+              title={l('Heute überspringen (B) oder pausieren', 'Skip today (B) or suspend', 'Passer aujourd’hui (B) ou suspendre')}
+              aria-label={l('Karten-Optionen', 'Card options', 'Options de carte')}
+              aria-expanded={cardMoreOpen}
+              aria-haspopup="menu"
+              onClick={() => setCardMoreOpen((v) => !v)}
+            >
+              <IconMore size={15} />
+            </button>
+            {cardMoreOpen && (
+              <PortalMenu className="card-more-menu" align="right" onClose={() => setCardMoreOpen(false)}>
+                <button type="button" role="menuitem" onClick={buryCurrent}>
+                  <IconPlay size={14} /> {l('Heute überspringen (B)', 'Skip today (B)', 'Passer aujourd’hui (B)')}
+                </button>
+                <button type="button" role="menuitem" onClick={suspendCurrent}>
+                  <IconPause size={14} /> {l('Dauerhaft pausieren', 'Suspend card', 'Suspendre')}
+                </button>
+              </PortalMenu>
+            )}
+          </div>
           <button type="button" className="icon-btn sm" title={l('Tastenkürzel (?)', 'Keyboard shortcuts (?)', 'Raccourcis (?)')} aria-label={l('Tastenkürzel', 'Shortcuts', 'Raccourcis')} onClick={() => setShowHelp(true)}>
             <IconHelp size={15} />
           </button>
@@ -607,6 +840,9 @@ export function StudySession({
       {(leechBanner || isLeech(card)) && (
         <div className="leech-hint" role="status">
           <span>Problemkarte ({card.srs.lapses}× vergessen) – eine Eselsbrücke oder Vereinfachung hilft hier oft sofort.</span>
+          <button type="button" className="btn outline sm" onClick={() => setImproving(true)}>
+            Karte verbessern
+          </button>
         </div>
       )}
       <Mascot className="learn-mascot" who="pip" mood={mood} pulse={done + queue.length} size={56} say={moodSay || undefined} />
@@ -619,12 +855,15 @@ export function StudySession({
         <div
           key={cardKey}
           className={`flashcard${flipped ? ' flipped fc-tilt-flip' : ''}${exitDir ? ` fc-exit-${exitDir}` : cardKey > 0 ? ' fc-enter' : ''}`}
-          onClick={() => !typeMode && (!mcMode || !mcChoices) && setFlipped(true)}
+          onClick={() => {
+            if (flushPendingAdvance()) return;
+            if (!typeMode && (!mcMode || !mcChoices)) setFlipped(true);
+          }}
           {...swipeProps}
         >
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
-          {l('Frage', 'Question', 'Question')} <SpeakButton text={say(displayQ)} label={l('Frage vorlesen', 'Read question', 'Lire la question')} className="icon-btn fc-speak" />
+          {l('Frage', 'Question', 'Question')} <SpeakButton text={say(displayQ)} lang={qLang} label={l('Frage vorlesen', 'Read question', 'Lire la question')} className="icon-btn fc-speak" />
           <RateChip />
         </small>
         <CardContent text={displayQ} html={card.html || qHasCloze} look={look} className="fc-front" />
@@ -654,22 +893,96 @@ export function StudySession({
           <div className="fc-answer-reveal">
             <hr />
             <small className="fc-label">
-              {l('Antwort', 'Answer', 'Réponse')} <SpeakButton text={say(displayA)} label={l('Antwort vorlesen', 'Read answer', 'Lire la réponse')} className="icon-btn fc-speak" />
+              {l('Antwort', 'Answer', 'Réponse')} <SpeakButton text={say(displayA)} lang={aLang} label={l('Antwort vorlesen', 'Read answer', 'Lire la réponse')} className="icon-btn fc-speak" />
               <RateChip />
             </small>
             <CardContent text={displayA} html={card.html || qHasCloze || aHasCloze} look={look} className="fc-back" />
-            {card.hint && (
+            {card.hint && !quickHintOpen && (
               <div className="fc-clue-box after">
-                <IconBulb size={14} /> <b>Hinweis:</b> {card.hint}
+                <IconBulb size={13} /> <b>Hinweis:</b> {card.hint}
               </div>
             )}
-            {pdfFiles(deck.files).length > 0 && resolveCardPage(card, deck.source) && (
-              <div className="fc-source-row" onClick={(e) => e.stopPropagation()}>
-                <button type="button" className="source-ref-chip" onClick={() => setSourceOpen(true)}>
-                  <IconDoc size={13} /> S. {resolveCardPage(card, deck.source)} · Im Skript zeigen
-                </button>
-              </div>
-            )}
+            <div className="fc-quick-tools" onClick={(e) => e.stopPropagation()}>
+              {quickHintOpen ? (
+                <form
+                  className="fc-quick-hint-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = quickHintText.trim();
+                    updateDeck(deck.id, (d) => ({
+                      cards: d.cards.map((c) => (c.id === card.id ? { ...c, hint: trimmed || undefined } : c)),
+                    }));
+                    setQuickHintOpen(false);
+                    notify(trimmed ? l('Eselsbrücke gespeichert.', 'Mnemonic saved.', 'Mémo enregistré.') : l('Eselsbrücke entfernt.', 'Mnemonic removed.', 'Mémo supprimé.'));
+                  }}
+                >
+                  <input
+                    className="input sm"
+                    value={quickHintText}
+                    autoFocus
+                    placeholder={l('Kurze Eselsbrücke oder Merkhilfe …', 'Short mnemonic or hint …', 'Mémo ou indice court …')}
+                    onChange={(e) => setQuickHintText(e.target.value)}
+                  />
+                  <button type="submit" className="btn primary sm">
+                    {l('Speichern', 'Save', 'Enregistrer')}
+                  </button>
+                  <button type="button" className="btn ghost sm" onClick={() => setQuickHintOpen(false)}>
+                    {l('Abbrechen', 'Cancel', 'Annuler')}
+                  </button>
+                </form>
+              ) : (
+                <div className="fc-quick-actions">
+                  <button
+                    type="button"
+                    className="chip sm"
+                    onClick={() => {
+                      setQuickHintText(card.hint ?? '');
+                      setQuickHintOpen(true);
+                    }}
+                  >
+                    <IconBulb size={12} /> {card.hint ? l('Eselsbrücke bearbeiten', 'Edit mnemonic', 'Modifier mémo') : l('+ Eselsbrücke', '+ Mnemonic', '+ Mémo')}
+                  </button>
+                  {nearCards.length > 0 && (
+                    <button
+                      type="button"
+                      className={`chip sm${showConfusable ? ' on' : ''}`}
+                      onClick={() => setShowConfusable((v) => !v)}
+                    >
+                      {l(
+                        `Ähnliche Karte – nicht verwechseln (${nearCards.length})`,
+                        `Confusable card – compare (${nearCards.length})`,
+                        `Carte similaire (${nearCards.length})`,
+                      )}
+                    </button>
+                  )}
+                  {pdfFiles(deck.files).length > 0 && resolveCardPage(card, deck.source) && (
+                    <button type="button" className="source-ref-chip" onClick={() => setSourceOpen(true)}>
+                      <IconDoc size={13} /> S. {resolveCardPage(card, deck.source)} · {l('Im Skript zeigen', 'Show in source', 'Voir la source')}
+                    </button>
+                  )}
+                </div>
+              )}
+              {showConfusable && nearCards.length > 0 && (
+                <div className="fc-confusable-box">
+                  <small className="muted">
+                    {l('Verwechslungs-Hilfe (zum direkten Vergleichen):', 'Watch out – compare side by side:', 'Attention aux confusions :')}
+                  </small>
+                  <div className="fc-confusable-grid">
+                    {nearCards.map((m) => (
+                      <div key={m.card.id} className="fc-confusable-item">
+                        <b>{cleanCardText(m.card.front).slice(0, 120)}</b>
+                        <p>{cleanCardText(m.card.back).slice(0, 160)}</p>
+                        {m.sharedTerms.length > 0 && (
+                          <small className="muted">
+                            {l('Gemeinsam:', 'Shared:', 'Commun :')} {m.sharedTerms.join(', ')}
+                          </small>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
         {!flipped && (
@@ -749,7 +1062,7 @@ export function StudySession({
                   setFlipped(true);
                 }}
               >
-                Schnell-Diff (offline)
+                Wortvergleich
               </button>
             )}
             <button type="button" className="btn ghost" onClick={() => setFlipped(true)}>
@@ -790,7 +1103,7 @@ export function StudySession({
       )}
       {analogy && (
         <div className="explain analogy-box">
-          <b className="small">Pip-Alltagsanalogie</b>
+          <b className="small">{pipName}-Alltagsanalogie</b>
           <Markdown text={analogy} />
         </div>
       )}
@@ -812,7 +1125,7 @@ export function StudySession({
               const isRec = (grade && grade.score === r.value) || actionRec === r.value;
               const rLabel = r.value === 1 ? t('srs.again') : r.value === 2 ? t('srs.hard') : r.value === 3 ? t('srs.good') : t('srs.easy');
               return (
-                <button type="button" key={r.value} className={`rate rate-btn ${r.cls} ${isRec ? 'suggested' : ''}`} onClick={(e) => rate(r.value, e)}>
+                <button type="button" key={r.value} className={`rate rate-btn ${r.cls} ${isRec ? 'suggested' : ''}${rateHit === r.value ? ' rate-hit' : ''}`} onClick={(e) => rate(r.value, e)}>
                   <b>
                     {rLabel}
                     <span className="kbd-hint" aria-hidden="true">{r.value}</span>
@@ -868,6 +1181,7 @@ export function StudySession({
       )}
 
       {editing && <CardEditor deck={deck} card={card} onClose={() => setEditing(false)} />}
+      {improving && <ImproveCardDialog deck={deck} card={card} onClose={() => (setImproving(false), setLeechBanner(false))} />}
       {scratch && <DrawPad onClose={() => setScratch(false)} onSave={() => setScratch(false)} />}
       {sourceOpen && resolveCardPage(card, deck.source) && (
         <PdfSourceDrawer
@@ -881,11 +1195,13 @@ export function StudySession({
       {showHelp && (
         <Modal title="Tastenkürzel in der Lernrunde" onClose={() => setShowHelp(false)}>
           <div className="shortcuts-list">
-            <kbd>Leertaste</kbd> <span>Karte umdrehen</span>
+            <kbd>Leertaste / Enter</kbd> <span>Karte umdrehen</span>
             <kbd>1</kbd> <span>Nochmal</span>
             <kbd>2</kbd> <span>Schwer</span>
             <kbd>3</kbd> <span>Gut</span>
             <kbd>4</kbd> <span>Einfach</span>
+            <kbd>B</kbd> <span>Heute überspringen (kommt morgen wieder)</span>
+            <kbd>M</kbd> <span>Karte markieren (★)</span>
             <kbd>H</kbd> <span>Hinweis ein-/ausblenden</span>
             <kbd>E</kbd> <span>Aktuelle Karte bearbeiten</span>
             <kbd>F</kbd> <span>Fokus-/Zen-Modus umschalten</span>

@@ -8,15 +8,235 @@ mod local_ai;
 mod server;
 mod storage;
 mod tts_setup;
+#[cfg(test)]
+mod tests;
 
 use base64::Engine;
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+// ---------- SEC-04: server-side allowlist of user-approved filesystem paths ----------
+#[derive(Default, Serialize, Deserialize)]
+struct ApprovedPathsDisk {
+    #[serde(default)]
+    dirs: Vec<String>,
+    #[serde(default)]
+    files: Vec<String>,
+}
+
+#[derive(Default)]
+struct ApprovedPathsInner {
+    dirs: HashSet<PathBuf>,
+    files: HashSet<PathBuf>,
+}
+
+pub(crate) struct ApprovedPaths {
+    inner: Mutex<Option<ApprovedPathsInner>>,
+    persistent: bool,
+}
+
+impl ApprovedPaths {
+    pub(crate) fn new_persistent() -> Self {
+        Self {
+            inner: Mutex::new(None),
+            persistent: true,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> Self {
+        Self {
+            inner: Mutex::new(Some(ApprovedPathsInner::default())),
+            persistent: false,
+        }
+    }
+
+    fn store_path() -> PathBuf {
+        storage::data_dir().join("approved_paths.json")
+    }
+
+    fn with_inner<T>(&self, f: impl FnOnce(&mut ApprovedPathsInner) -> T) -> T {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            let mut inner = ApprovedPathsInner::default();
+            if self.persistent {
+                if let Ok(bytes) = std::fs::read(Self::store_path()) {
+                    if let Ok(disk) = serde_json::from_slice::<ApprovedPathsDisk>(&bytes) {
+                        for d in disk.dirs {
+                            if let Ok(c) = std::fs::canonicalize(&d) {
+                                if c.is_dir() {
+                                    inner.dirs.insert(c);
+                                }
+                            }
+                        }
+                        for f in disk.files {
+                            if let Ok(c) = std::fs::canonicalize(&f) {
+                                if c.is_file() {
+                                    inner.files.insert(c);
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(backup_dir) = storage::extra_backup_dir() {
+                    if let Ok(c) = std::fs::canonicalize(&backup_dir) {
+                        if c.is_dir() {
+                            inner.dirs.insert(c);
+                        }
+                    }
+                }
+            }
+            *guard = Some(inner);
+        }
+        f(guard.as_mut().unwrap())
+    }
+
+    fn persist_inner(&self, inner: &ApprovedPathsInner) {
+        if !self.persistent {
+            return;
+        }
+        let disk = ApprovedPathsDisk {
+            dirs: inner.dirs.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+            files: inner.files.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+        };
+        if let Ok(bytes) = serde_json::to_vec_pretty(&disk) {
+            let _ = storage::write_atomic(&Self::store_path(), &bytes);
+        }
+    }
+
+    pub(crate) fn approve_dir(&self, path: &Path) -> Result<PathBuf, String> {
+        let canon = std::fs::canonicalize(path)
+            .map_err(|_| "Der ausgewählte Ordner konnte nicht gefunden werden.".to_string())?;
+        if !canon.is_dir() {
+            return Err("Der ausgewählte Pfad ist kein Ordner.".into());
+        }
+        self.with_inner(|inner| {
+            inner.dirs.insert(canon.clone());
+            self.persist_inner(inner);
+        });
+        Ok(canon)
+    }
+
+    pub(crate) fn approve_file(&self, path: &Path) -> Result<PathBuf, String> {
+        let canon = std::fs::canonicalize(path)
+            .map_err(|_| "Die ausgewählte Datei konnte nicht gefunden werden.".to_string())?;
+        if !canon.is_file() {
+            return Err("Der ausgewählte Pfad ist keine Datei.".into());
+        }
+        self.with_inner(|inner| {
+            inner.files.insert(canon.clone());
+            self.persist_inner(inner);
+        });
+        Ok(canon)
+    }
+
+    pub(crate) fn check_dir(&self, path: &Path) -> Result<PathBuf, String> {
+        let canon = std::fs::canonicalize(path)
+            .map_err(|_| "Dieser lokale Ordner existiert nicht mehr oder wurde verschoben.".to_string())?;
+        if !canon.is_dir() {
+            return Err("Dieser Pfad ist kein Ordner.".into());
+        }
+        let ok = self.with_inner(|inner| inner.dirs.iter().any(|root| canon.starts_with(root)));
+        if !ok {
+            return Err(
+                "Dieser Ordner wurde nicht über den Auswahldialog freigegeben. Bitte wähle den Ordner erneut aus."
+                    .into(),
+            );
+        }
+        Ok(canon)
+    }
+
+    pub(crate) fn check_path_within_approved_dir(&self, path: &Path) -> Result<PathBuf, String> {
+        let canon = std::fs::canonicalize(path)
+            .map_err(|_| "Der Pfad existiert nicht mehr auf diesem Gerät.".to_string())?;
+        let ok = self.with_inner(|inner| inner.dirs.iter().any(|root| canon.starts_with(root)));
+        if !ok {
+            return Err("Zugriff auf Pfade außerhalb freigegebener Ordner ist nicht erlaubt.".into());
+        }
+        Ok(canon)
+    }
+
+    pub(crate) fn check_file(&self, path: &Path) -> Result<PathBuf, String> {
+        let canon = std::fs::canonicalize(path)
+            .map_err(|_| "Die Datei wurde nicht gefunden.".to_string())?;
+        if !canon.is_file() {
+            return Err("Der Pfad ist keine Datei.".into());
+        }
+        let ok = self.with_inner(|inner| {
+            inner.files.contains(&canon) || inner.dirs.iter().any(|root| canon.starts_with(root))
+        });
+        if !ok {
+            return Err("Diese Datei wurde nicht über einen Dateidialog oder das System freigegeben.".into());
+        }
+        Ok(canon)
+    }
+}
+
+// ---------- SEC-03: strict passive file extension allowlist & safe app launch validation ----------
+const SAFE_OPEN_EXTS: &[&str] = &[
+    "pdf", "docx", "pptx", "odt", "odp", "png", "jpg", "jpeg", "webp", "gif", "bmp", "txt", "md", "csv", "mp3", "wav",
+    "ogg", "m4a", "mp4", "webm",
+];
+
+pub(crate) fn is_safe_open_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .is_some_and(|ext| SAFE_OPEN_EXTS.contains(&ext.as_str()))
+}
+
+const SAFE_APP_URI_SCHEMES: &[&str] = &[
+    "calculator",
+    "obsidian",
+    "onenote",
+    "spotify",
+    "vscode",
+    "ms-settings",
+    "mailto",
+];
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LaunchTarget {
+    LocalPath(String),
+    AllowedUri(String),
+}
+
+pub(crate) fn validate_launch_target(raw: &str) -> Result<LaunchTarget, String> {
+    let clean = raw.trim().trim_matches(|c| c == '"' || c == '\'').trim();
+    if clean.is_empty() || clean.chars().any(|c| c.is_control()) {
+        return Err("Bitte einen gültigen App-Pfad oder App-Link angeben.".into());
+    }
+    // Block UNC / network share paths (e.g. \\server\share\evil.exe or //server/share/evil)
+    if clean.starts_with(r"\\") || clean.starts_with("//") {
+        return Err("Netzwerkpfade (UNC) sind aus Sicherheitsgründen nicht zulässig.".into());
+    }
+    // Distinguish URI schemes (scheme length > 1) from Windows drive-letter paths (e.g. C:\...)
+    if let Some((scheme, _rest)) = clean.split_once(':') {
+        let looks_like_scheme = scheme.len() > 1
+            && scheme.len() <= 32
+            && scheme.bytes().enumerate().all(|(i, b)| {
+                if i == 0 {
+                    b.is_ascii_alphabetic()
+                } else {
+                    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')
+                }
+            });
+        if looks_like_scheme {
+            let lower = scheme.to_ascii_lowercase();
+            if SAFE_APP_URI_SCHEMES.contains(&lower.as_str()) {
+                return Ok(LaunchTarget::AllowedUri(clean.to_string()));
+            }
+            return Err("Dieses URI-Schema ist für Laptop-Apps nicht zulässig.".into());
+        }
+    }
+    Ok(LaunchTarget::LocalPath(clean.to_string()))
+}
 
 // ---------- save file ----------
 #[tauri::command]
@@ -143,12 +363,111 @@ fn collect_local_folder_entries(
 }
 
 #[tauri::command]
-async fn scan_local_folder(path: String, recursive: bool) -> Result<Vec<LocalFolderEntry>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let root = std::path::PathBuf::from(&path);
-        if !root.is_dir() {
-            return Err("Dieser lokale Ordner existiert nicht mehr oder wurde verschoben.".into());
+async fn pick_local_folder(
+    app: AppHandle,
+    state: tauri::State<'_, ApprovedPaths>,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    #[cfg(mobile)]
+    {
+        let _ = (app, state, title);
+        Ok(None)
+    }
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let dialog_title = title.unwrap_or_else(|| "Ordner mit Folien oder Aufgaben wählen".into());
+        let app_clone = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app_clone
+                .dialog()
+                .file()
+                .set_title(&dialog_title)
+                .blocking_pick_folder()
+                .and_then(|fp| fp.into_path().ok())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        if let Some(p) = picked {
+            state.approve_dir(&p)?;
+            return Ok(Some(p.to_string_lossy().into_owned()));
         }
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+async fn pick_sync_folder(
+    app: AppHandle,
+    state: tauri::State<'_, ApprovedPaths>,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    #[cfg(mobile)]
+    {
+        let _ = (app, state, title);
+        Ok(None)
+    }
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let dialog_title = title.unwrap_or_else(|| "Ordner für Sicherungen wählen".into());
+        let app_clone = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app_clone
+                .dialog()
+                .file()
+                .set_title(&dialog_title)
+                .blocking_pick_folder()
+                .and_then(|fp| fp.into_path().ok())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        if let Some(p) = picked {
+            state.approve_dir(&p)?;
+            return Ok(Some(p.to_string_lossy().into_owned()));
+        }
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+async fn pick_apkg(app: AppHandle, state: tauri::State<'_, ApprovedPaths>) -> Result<Option<String>, String> {
+    #[cfg(mobile)]
+    {
+        let _ = (app, state);
+        Ok(None)
+    }
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let app_clone = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app_clone
+                .dialog()
+                .file()
+                .set_title("Anki-Paket (.apkg / .colpkg) wählen")
+                .add_filter("Anki-Paket", &["apkg", "colpkg"])
+                .blocking_pick_file()
+                .and_then(|fp| fp.into_path().ok())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        if let Some(p) = picked {
+            state.approve_file(&p)?;
+            return Ok(Some(p.to_string_lossy().into_owned()));
+        }
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+async fn scan_local_folder(
+    state: tauri::State<'_, ApprovedPaths>,
+    path: String,
+    recursive: bool,
+) -> Result<Vec<LocalFolderEntry>, String> {
+    let root = state.check_dir(Path::new(&path))?;
+    tauri::async_runtime::spawn_blocking(move || {
         let mut entries = Vec::new();
         collect_local_folder_entries(&root, &root, recursive, 0, &mut entries)?;
         entries.sort_by(|a, b| a.rel_path.to_lowercase().cmp(&b.rel_path.to_lowercase()));
@@ -159,10 +478,13 @@ async fn scan_local_folder(path: String, recursive: bool) -> Result<Vec<LocalFol
 }
 
 #[tauri::command]
-async fn read_local_file(folder_path: String, rel_path: String) -> Result<Response, String> {
+async fn read_local_file(
+    state: tauri::State<'_, ApprovedPaths>,
+    folder_path: String,
+    rel_path: String,
+) -> Result<Response, String> {
+    let root = state.check_dir(Path::new(&folder_path))?;
     tauri::async_runtime::spawn_blocking(move || {
-        let root = std::fs::canonicalize(&folder_path)
-            .map_err(|_| "Der verknüpfte Ordner wurde nicht gefunden.".to_string())?;
         let candidate = root.join(&rel_path);
         let target = std::fs::canonicalize(&candidate)
             .map_err(|_| "Die Datei wurde im Ordner nicht gefunden.".to_string())?;
@@ -177,14 +499,23 @@ async fn read_local_file(folder_path: String, rel_path: String) -> Result<Respon
 }
 
 #[tauri::command]
-fn open_local_path(path: String) -> Result<(), String> {
-    let p = std::path::Path::new(&path);
-    if !p.exists() {
-        return Err("Der Pfad existiert nicht mehr auf diesem Gerät.".into());
+fn open_local_path(state: tauri::State<'_, ApprovedPaths>, path: String) -> Result<(), String> {
+    let canon = state.check_path_within_approved_dir(Path::new(&path))?;
+    if canon.is_dir() {
+        // Opening an approved directory in Explorer/Finder is allowed, but never macOS `.app` bundles.
+        if canon
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+        {
+            return Err("Ausführbare App-Pakete können hier nicht geöffnet werden.".into());
+        }
+    } else if !is_safe_open_path(&canon) {
+        return Err("Dieser Dateityp kann aus Sicherheitsgründen nicht extern geöffnet werden.".into());
     }
     #[cfg(desktop)]
     {
-        open::that_detached(p).map_err(|e| e.to_string())
+        open::that_detached(&canon).map_err(|e| e.to_string())
     }
     #[cfg(mobile)]
     {
@@ -398,49 +729,26 @@ fn list_installed_apps() -> Vec<InstalledApp> {
 
 #[tauri::command]
 fn launch_local_app(target: String) -> Result<(), String> {
-    let clean = target.trim().trim_matches(|c| c == '"' || c == '\'').trim();
-    if clean.is_empty() || clean.chars().any(|c| c.is_control()) {
-        return Err("Bitte einen gültigen App-Pfad oder App-Link angeben.".into());
-    }
-    let lower = clean.to_lowercase();
-    if lower.starts_with("javascript:")
-        || lower.starts_with("data:")
-        || lower.starts_with("vbscript:")
-        || lower.starts_with("blob:")
-        || lower.starts_with("file:")
-        || lower.starts_with("http://")
-        || lower.starts_with("https://")
-    {
-        return Err("Dieser Pfad oder dieses Schema ist für Laptop-Apps nicht zulässig.".into());
-    }
+    let validated = validate_launch_target(&target)?;
     #[cfg(mobile)]
     {
+        let _ = validated;
         Err("Laptop-Apps können nur in der Merkora Desktop-App geöffnet werden.".into())
     }
     #[cfg(desktop)]
     {
-        let p = std::path::Path::new(clean);
-        if p.exists() {
-            return open::that_detached(p).map_err(|e| format!("App konnte nicht gestartet werden: {e}"));
+        match validated {
+            LaunchTarget::LocalPath(clean) => {
+                let p = std::path::Path::new(&clean);
+                if p.exists() {
+                    return open::that_detached(p).map_err(|e| format!("App konnte nicht gestartet werden: {e}"));
+                }
+                Err("Die App oder der Pfad wurde auf diesem Gerät nicht gefunden.".into())
+            }
+            LaunchTarget::AllowedUri(uri) => {
+                open::that_detached(&uri).map_err(|e| format!("App konnte nicht geöffnet werden: {e}"))
+            }
         }
-        let is_uri_scheme = clean
-            .split_once(':')
-            .is_some_and(|(scheme, _)| {
-                !scheme.is_empty()
-                    && scheme.len() > 1
-                    && scheme.len() <= 32
-                    && scheme.bytes().enumerate().all(|(i, b)| {
-                        if i == 0 {
-                            b.is_ascii_alphabetic()
-                        } else {
-                            b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')
-                        }
-                    })
-            });
-        if is_uri_scheme {
-            return open::that_detached(clean).map_err(|e| format!("App konnte nicht geöffnet werden: {e}"));
-        }
-        Err("Die App oder der Pfad wurde auf diesem Gerät nicht gefunden.".into())
     }
 }
 
@@ -547,9 +855,20 @@ async fn import_apkg(request: Request<'_>) -> Result<ImportResult, String> {
 }
 
 #[tauri::command]
-async fn import_apkg_path(path: String) -> Result<ImportResult, String> {
+async fn import_apkg_path(
+    state: tauri::State<'_, ApprovedPaths>,
+    path: String,
+) -> Result<ImportResult, String> {
+    let canon = state.check_file(Path::new(&path))?;
+    let is_anki = canon
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("apkg") || e.eq_ignore_ascii_case("colpkg"));
+    if !is_anki {
+        return Err("Nur .apkg- und .colpkg-Dateien können importiert werden.".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
-        let bytes = std::fs::read(&path).map_err(|e| format!("Die Datei konnte nicht gelesen werden: {e}"))?;
+        let bytes = std::fs::read(&canon).map_err(|e| format!("Die Datei konnte nicht gelesen werden: {e}"))?;
         do_import(&bytes)
     })
     .await
@@ -886,6 +1205,11 @@ fn hand_over(app: &AppHandle, files: Vec<String>) {
     if files.is_empty() {
         return;
     }
+    if let Some(approved) = app.try_state::<ApprovedPaths>() {
+        for f in &files {
+            let _ = approved.approve_file(Path::new(f));
+        }
+    }
     if let Some(state) = app.try_state::<OpenFiles>() {
         state.0.lock().unwrap().extend(files.iter().cloned());
     }
@@ -909,10 +1233,14 @@ fn safe_file_name(name: &str) -> String {
 fn open_media_file(id: String, name: String) -> Result<(), String> {
     #[cfg(desktop)]
     {
+        let clean = safe_file_name(&name);
+        if !is_safe_open_path(Path::new(&clean)) {
+            return Err("Dieser Dateityp kann aus Sicherheitsgründen nicht extern geöffnet werden.".into());
+        }
         let (bytes, _) = storage::media_get(&id).ok_or("Die Datei ist auf diesem Gerät nicht gespeichert.")?;
         let dir = std::env::temp_dir().join("Merkora-Dateien");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join(safe_file_name(&name));
+        let path = dir.join(clean);
         std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
         open::that_detached(&path).map_err(|e| e.to_string())
     }
@@ -1229,16 +1557,95 @@ mod apk_tests {
 
 // ---------- AI requests (sent from here, so no browser restrictions apply) ----------
 #[derive(Deserialize)]
-struct FetchReq {
-    url: String,
-    method: Option<String>,
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FetchReq {
+    pub(crate) url: String,
+    pub(crate) method: Option<String>,
     #[serde(default)]
-    headers: HashMap<String, String>,
-    body: Option<String>,
-    #[serde(default)]
-    timeout_secs: Option<u64>,
-    #[serde(default)]
-    request_id: Option<String>,
+    pub(crate) headers: HashMap<String, String>,
+    pub(crate) body: Option<String>,
+    #[serde(default, alias = "timeout_secs")]
+    pub(crate) timeout_secs: Option<u64>,
+    #[serde(default, alias = "request_id")]
+    pub(crate) request_id: Option<String>,
+}
+
+pub(crate) const MAX_HTTP_BYTES: usize = 20 * 1024 * 1024;
+
+pub(crate) fn is_private_or_local_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || (o[0] == 100 && (o[1] & 0xc0) == 64) // CGNAT 100.64.0.0/10
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_private_or_local_ip(std::net::IpAddr::V4(v4));
+            }
+            let seg0 = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (seg0 & 0xfe00) == 0xfc00 // fc00::/7 unique local
+                || (seg0 & 0xffc0) == 0xfe80 // fe80::/10 link-local
+        }
+    }
+}
+
+pub(crate) fn is_private_or_local_host(host: &str) -> bool {
+    let h = host.trim().trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    if h.is_empty()
+        || h == "localhost"
+        || h.ends_with(".localhost")
+        || h.ends_with(".local")
+        || h.ends_with(".internal")
+    {
+        return true;
+    }
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return is_private_or_local_ip(ip);
+    }
+    false
+}
+
+pub(crate) fn validate_fetch_url(raw: &str) -> Result<reqwest::Url, String> {
+    let parsed = reqwest::Url::parse(raw.trim()).map_err(|_| "Ungültige Web-Adresse.".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Nur http://- und https://-Adressen sind zulässig.".into());
+    }
+    if parsed.host_str().is_none() {
+        return Err("Die Web-Adresse enthält keinen gültigen Hostnamen.".into());
+    }
+    Ok(parsed)
+}
+
+pub(crate) fn validate_redirect_url(origin_is_public: bool, next: &reqwest::Url) -> Result<(), String> {
+    if !matches!(next.scheme(), "http" | "https") {
+        return Err("Weiterleitung zu einem nicht erlaubten Protokoll blockiert.".into());
+    }
+    if origin_is_public {
+        let host = next.host_str().unwrap_or("");
+        if is_private_or_local_host(host) {
+            return Err("Weiterleitung zu einer lokalen oder privaten Adresse blockiert.".into());
+        }
+        // Also inspect DNS resolution if host is a domain name to mitigate DNS-rebinding redirects.
+        if host.parse::<std::net::IpAddr>().is_err() {
+            let port = next.port_or_known_default().unwrap_or(80);
+            if let Ok(addrs) = std::net::ToSocketAddrs::to_socket_addrs(&(host, port)) {
+                for addr in addrs {
+                    if is_private_or_local_ip(addr.ip()) {
+                        return Err("Weiterleitung zu einer lokalen oder privaten IP blockiert.".into());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -1259,6 +1666,26 @@ static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
         .timeout(std::time::Duration::from_secs(900))
         .build()
         .expect("http client")
+});
+
+/// HTTP client for public internet requests: blocks redirects to loopback/private/link-local hosts (SSRF guard).
+static PUBLIC_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    reqwest::Client::builder()
+        .user_agent(concat!("Merkora/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .read_timeout(std::time::Duration::from_secs(300))
+        .timeout(std::time::Duration::from_secs(900))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                return attempt.error("Zu viele Weiterleitungen");
+            }
+            match validate_redirect_url(true, attempt.url()) {
+                Ok(()) => attempt.follow(),
+                Err(msg) => attempt.error(msg),
+            }
+        }))
+        .build()
+        .expect("public http client")
 });
 
 static HTTP_ABORTS: Lazy<Mutex<HashMap<String, Arc<AtomicBool>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
@@ -1308,6 +1735,8 @@ fn http_abort(request_id: String) {
 
 #[tauri::command]
 async fn http_fetch(req: FetchReq) -> Result<FetchRes, String> {
+    let parsed_url = validate_fetch_url(&req.url)?;
+    let origin_is_public = !is_private_or_local_host(parsed_url.host_str().unwrap_or(""));
     let cancelled = Arc::new(AtomicBool::new(false));
     let _guard = if let Some(ref id) = req.request_id {
         if let Ok(mut map) = HTTP_ABORTS.lock() {
@@ -1318,7 +1747,8 @@ async fn http_fetch(req: FetchReq) -> Result<FetchRes, String> {
         AbortGuard(None)
     };
     let method = reqwest::Method::from_bytes(req.method.as_deref().unwrap_or("GET").as_bytes()).map_err(|e| e.to_string())?;
-    let mut rb = CLIENT.request(method, &req.url);
+    let client = if origin_is_public { &*PUBLIC_CLIENT } else { &*CLIENT };
+    let mut rb = client.request(method, parsed_url);
     if let Some(secs) = req.timeout_secs {
         rb = rb.timeout(std::time::Duration::from_secs(secs.clamp(10, 900)));
     }
@@ -1335,12 +1765,18 @@ async fn http_fetch(req: FetchReq) -> Result<FetchRes, String> {
     if cancelled.load(Ordering::Relaxed) {
         return Err("Abgebrochen".to_string());
     }
+    if res.content_length().is_some_and(|n| n > MAX_HTTP_BYTES as u64) {
+        return Err("Die Antwort überschreitet das Limit von 20 MB.".to_string());
+    }
     let status = res.status();
     let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let mut buf = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|e| format_reqwest_err(&e))? {
         if cancelled.load(Ordering::Relaxed) {
             return Err("Abgebrochen".to_string());
+        }
+        if buf.len().saturating_add(chunk.len()) > MAX_HTTP_BYTES {
+            return Err("Die Antwort überschreitet das Limit von 20 MB.".to_string());
         }
         buf.extend_from_slice(&chunk);
     }
@@ -1361,8 +1797,14 @@ struct SmokeInfo {
     update_download: bool,
 }
 #[tauri::command]
-fn smoke_info() -> Option<SmokeInfo> {
-    std::env::var("MERKORA_SMOKE").ok().map(|_| SmokeInfo { apkg: std::env::var("MERKORA_SMOKE_APKG").ok(), update_download: std::env::var("MERKORA_SMOKE_UPDATE").is_ok() })
+fn smoke_info(approved: tauri::State<'_, ApprovedPaths>) -> Option<SmokeInfo> {
+    std::env::var("MERKORA_SMOKE").ok().map(|_| {
+        let apkg = std::env::var("MERKORA_SMOKE_APKG").ok();
+        if let Some(ref p) = apkg {
+            let _ = approved.approve_file(Path::new(p));
+        }
+        SmokeInfo { apkg, update_download: std::env::var("MERKORA_SMOKE_UPDATE").is_ok() }
+    })
 }
 #[tauri::command]
 fn smoke_done(app: AppHandle, report: serde_json::Value, exit: Option<bool>) {
@@ -1469,15 +1911,16 @@ fn sync_folder_safe_id(raw: &str) -> Result<&str, String> {
 }
 
 #[tauri::command]
-fn sync_folder_read(dir: String) -> Result<Option<String>, String> {
+fn sync_folder_read(state: tauri::State<'_, ApprovedPaths>, dir: String) -> Result<Option<String>, String> {
     #[cfg(mobile)]
     {
-        let _ = dir;
+        let _ = (state, dir);
         Err("Ordner-Sync ist nur am Computer verfügbar.".into())
     }
     #[cfg(desktop)]
     {
-        let path = std::path::Path::new(&dir).join("merkora-sync.json");
+        let base = state.check_dir(Path::new(&dir))?;
+        let path = base.join("merkora-sync.json");
         if !path.exists() {
             return Ok(None);
         }
@@ -1486,33 +1929,31 @@ fn sync_folder_read(dir: String) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-fn sync_folder_write(dir: String, json: String) -> Result<(), String> {
+fn sync_folder_write(state: tauri::State<'_, ApprovedPaths>, dir: String, json: String) -> Result<(), String> {
     #[cfg(mobile)]
     {
-        let _ = (dir, json);
+        let _ = (state, dir, json);
         Err("Ordner-Sync ist nur am Computer verfügbar.".into())
     }
     #[cfg(desktop)]
     {
-        let base = std::path::Path::new(&dir);
-        std::fs::create_dir_all(base).map_err(|e| e.to_string())?;
+        let base = state.check_dir(Path::new(&dir))?;
         let target = base.join("merkora-sync.json");
-        let tmp = base.join("merkora-sync.json.tmp");
-        std::fs::write(&tmp, json.as_bytes()).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &target).map_err(|e| e.to_string())
+        storage::write_atomic(&target, json.as_bytes()).map_err(|e| e.to_string())
     }
 }
 
 #[tauri::command]
-fn sync_folder_media_list(dir: String) -> Result<Vec<String>, String> {
+fn sync_folder_media_list(state: tauri::State<'_, ApprovedPaths>, dir: String) -> Result<Vec<String>, String> {
     #[cfg(mobile)]
     {
-        let _ = dir;
+        let _ = (state, dir);
         Ok(Vec::new())
     }
     #[cfg(desktop)]
     {
-        let media = std::path::Path::new(&dir).join("media");
+        let base = state.check_dir(Path::new(&dir))?;
+        let media = base.join("media");
         if !media.exists() {
             return Ok(Vec::new());
         }
@@ -1521,7 +1962,7 @@ fn sync_folder_media_list(dir: String) -> Result<Vec<String>, String> {
         for entry in rd.flatten() {
             if entry.path().is_file() {
                 if let Some(name) = entry.file_name().to_str() {
-                    if !name.ends_with(".tmp") {
+                    if !name.ends_with(".tmp") && !name.contains(".tmp.") {
                         out.push(name.to_string());
                     }
                 }
@@ -1532,38 +1973,47 @@ fn sync_folder_media_list(dir: String) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-fn sync_folder_media_put(dir: String, id: String, data_b64: String) -> Result<(), String> {
+fn sync_folder_media_put(
+    state: tauri::State<'_, ApprovedPaths>,
+    dir: String,
+    id: String,
+    data_b64: String,
+) -> Result<(), String> {
     #[cfg(mobile)]
     {
-        let _ = (dir, id, data_b64);
+        let _ = (state, dir, id, data_b64);
         Err("Ordner-Sync ist nur am Computer verfügbar.".into())
     }
     #[cfg(desktop)]
     {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let base = state.check_dir(Path::new(&dir))?;
         let safe = sync_folder_safe_id(&id)?;
         let bytes = STANDARD.decode(data_b64.as_bytes()).map_err(|e| e.to_string())?;
-        let media = std::path::Path::new(&dir).join("media");
+        let media = base.join("media");
         std::fs::create_dir_all(&media).map_err(|e| e.to_string())?;
         let target = media.join(safe);
-        let tmp = media.join(format!("{safe}.tmp"));
-        std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &target).map_err(|e| e.to_string())
+        storage::write_atomic(&target, &bytes).map_err(|e| e.to_string())
     }
 }
 
 #[tauri::command]
-fn sync_folder_media_get(dir: String, id: String) -> Result<Option<String>, String> {
+fn sync_folder_media_get(
+    state: tauri::State<'_, ApprovedPaths>,
+    dir: String,
+    id: String,
+) -> Result<Option<String>, String> {
     #[cfg(mobile)]
     {
-        let _ = (dir, id);
+        let _ = (state, dir, id);
         Ok(None)
     }
     #[cfg(desktop)]
     {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let base = state.check_dir(Path::new(&dir))?;
         let safe = sync_folder_safe_id(&id)?;
-        let target = std::path::Path::new(&dir).join("media").join(safe);
+        let target = base.join("media").join(safe);
         if !target.exists() {
             return Ok(None);
         }
@@ -1606,6 +2056,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(CloseState::default())
+        .manage(ApprovedPaths::new_persistent())
         .on_window_event(|window, event| {
             match event {
                 tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
@@ -1680,6 +2131,9 @@ pub fn run() {
             scan_local_folder,
             read_local_file,
             open_local_path,
+            pick_local_folder,
+            pick_sync_folder,
+            pick_apkg,
             list_installed_apps,
             launch_local_app,
             set_global_shortcut,
@@ -1704,6 +2158,12 @@ pub fn run() {
             if std::env::var("MERKORA_DATA_DIR").is_err() {
                 if let Ok(dir) = app.path().app_data_dir() {
                     std::env::set_var("MERKORA_DATA_DIR", dir);
+                }
+            }
+            // Approve any `.apkg`/`.colpkg` files passed on the command line at startup.
+            if let Some(approved) = app.try_state::<ApprovedPaths>() {
+                for f in anki_paths(&std::env::args().collect::<Vec<_>>()) {
+                    let _ = approved.approve_file(Path::new(&f));
                 }
             }
             let handle = app.handle().clone();
@@ -2074,7 +2534,7 @@ fn local_ai_stop() {
 }
 
 #[cfg(all(test, desktop))]
-mod tests {
+mod tool_window_tests {
     use super::*;
 
     #[test]

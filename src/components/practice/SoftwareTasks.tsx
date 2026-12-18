@@ -14,10 +14,10 @@ import {
   type TerminalTask,
 } from '../../lib/tasks';
 import { useResolvedTheme } from '../../lib/theme';
-import { CardContent } from '../CardContent';
+import { CardContent, sanitizeDiagramSvg } from '../CardContent';
 import { IconCheck, IconClose, IconSearch } from '../Icons';
 import { TerminalShell } from '../labs/TerminalLabView';
-import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './PracticeSetView';
+import { CheckButton, Hints, TaskFooter, Verdict, type TaskCtx } from './TaskPrimitives';
 
 const seedOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -73,7 +73,7 @@ export function HotspotTaskView({ ctx, task }: { ctx: TaskCtx; task: HotspotTask
     <div className="practice-task hotspot-task">
       <CardContent text={task.prompt} className="practice-problem" />
       <p className="muted small">Klicke direkt auf den gesuchten Bereich in der Grafik oder wähle unten den Namen:</p>
-      <div className="hotspot-svg-wrap" onClick={onSvgClick} dangerouslySetInnerHTML={{ __html: svg }} />
+      <div className="hotspot-svg-wrap" onClick={onSvgClick} dangerouslySetInnerHTML={{ __html: sanitizeDiagramSvg(svg) }} />
       <div className="hotspot-chips" role="radiogroup" aria-label="Bereiche zur Auswahl">
         {parts.map((pt) => {
           const isPicked = picked.toLowerCase() === pt.id.toLowerCase();

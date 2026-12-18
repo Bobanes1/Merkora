@@ -49,17 +49,37 @@ export function CodeEditor({
   const [popPos, setPopPos] = useState<{ top: number; left: number; above: boolean } | null>(null);
 
   // The text field always has exactly the size of the code (height and width), so it never scrolls by itself –
-  // otherwise the cursor and the coloured text behind it drift apart. The whole editor scrolls sideways instead.
+  // otherwise the cursor and the coloured text behind it drift apart. The whole editor scrolls sideways only when a line truly overflows.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const area = el.parentElement;
-    el.style.height = '0px';
-    el.style.width = '0px';
-    el.style.height = `${el.scrollHeight}px`;
-    el.style.width = `${Math.max(area?.clientWidth ?? 0, el.scrollWidth)}px`;
-    el.scrollTop = 0;
-    el.scrollLeft = 0;
+    const syncSize = () => {
+      const pre = hl.current;
+      el.style.height = '0px';
+      el.style.height = `${el.scrollHeight}px`;
+      if (pre) pre.style.width = '';
+      el.style.minWidth = '0px';
+      el.style.width = '0px';
+      const contentWidth = Math.max(el.scrollWidth, pre ? pre.scrollWidth : 0);
+      el.style.minWidth = '';
+      const availWidth = area?.clientWidth ?? 0;
+      if (availWidth > 0 && contentWidth > availWidth + 2) {
+        const w = `${Math.ceil(contentWidth)}px`;
+        el.style.width = w;
+        if (pre) pre.style.width = w;
+      } else {
+        el.style.width = '100%';
+        if (pre) pre.style.width = '';
+      }
+      el.scrollTop = 0;
+      el.scrollLeft = 0;
+    };
+    syncSize();
+    if (!area || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(area);
+    return () => ro.disconnect();
   }, [value]);
 
   // Close popup when language changes

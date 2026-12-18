@@ -4,19 +4,28 @@
  * every task like a careful tutor and repairs broken ones. Only untouched tasks are changed.
  * The pure parts are tested in scripts/test-srs.mts.
  */
-import { LANG_RULE, type Prompt } from './ai';
+import { LANG_RULE, type Prompt } from './aiRules';
 import {
   biteTextOf,
   extractShortcutCombos,
   extractSymbolsFromText,
   normShortcutCombo,
   sanitizeBiteChecks,
+  symbolExplainedInText,
   symbolPresentInText,
   unexplainedBiteCheck,
 } from './biteCheck';
 import { parseTask, taskList, type PracticeSet, type ProblemProgress, type Task } from './practice';
 
-export { biteTextOf, extractShortcutCombos, extractSymbolsFromText, sanitizeBiteChecks, symbolPresentInText, unexplainedBiteCheck };
+export {
+  biteTextOf,
+  extractShortcutCombos,
+  extractSymbolsFromText,
+  sanitizeBiteChecks,
+  symbolExplainedInText,
+  symbolPresentInText,
+  unexplainedBiteCheck,
+};
 
 /** Collects the visible/prompt text fragments of a task across all supported task types. Pure – tested. */
 export function taskTexts(t: Task): string[] {
@@ -28,9 +37,9 @@ export function taskTexts(t: Task): string[] {
     case 'spotError':
       return [t.prompt, t.context ?? '', ...t.steps, ...(t.fixes ?? [])];
     case 'code':
-      return [t.title ?? '', t.task, t.starter, t.solution, ...t.tests.map((x) => x.call)];
+      return [t.title ?? '', t.task, t.starter, t.solution, ...(t.hints ?? []), ...t.tests.map((x) => x.call)];
     case 'calc':
-      return [t.problem, t.answer.value, ...(t.answer.options ?? [])];
+      return [t.problem, t.answer.value, ...(t.answer.options ?? []), ...(t.hints ?? []), ...(t.steps ?? [])];
     case 'scenario':
       return [t.prompt, ...t.nodes.flatMap((n) => [n.text, ...n.choices.map((c) => c.text)])];
     case 'label':
@@ -172,10 +181,25 @@ export function explanationOf(set: PracticeSet): string {
 
 /**
  * Deterministic pre-check flagging tasks that reference commands, imports, methods, or technical terms
- * never explained in `bites`/`example`/`program` (or placed too early via `afterBite`). Pure – tested.
+ * never explained (or only barely name-dropped without explanation) in `bites`/`example`/`program`
+ * (or placed too early via `afterBite`). Pure – tested.
  */
 export function unexplainedTaskTerms(task: Task, set: PracticeSet): string | null {
-  const symbols = extractTaskCodeSymbols(task);
+  const rawSymbols = extractTaskCodeSymbols(task);
+  if (!rawSymbols.length) return null;
+  // For code tasks, ignore identifiers already declared in the starter template (e.g. `Solution`, `lastDigit`, `Solution.lastDigit`)
+  const starterLow = task.type === 'code' ? task.starter.toLowerCase() : '';
+  const isInStarter = (sym: string) => {
+    if (!starterLow) return false;
+    const low = sym.toLowerCase();
+    if (starterLow.includes(low)) return true;
+    if (low.includes('.')) {
+      const segs = low.split('.').filter(Boolean);
+      if (segs.length >= 2 && segs.every((seg) => starterLow.includes(seg))) return true;
+    }
+    return false;
+  };
+  const symbols = starterLow ? rawSymbols.filter((sym) => !isInStarter(sym)) : rawSymbols;
   if (!symbols.length) return null;
   const fullText = explanationOf(set);
   if (!fullText.trim()) return null;
@@ -183,6 +207,14 @@ export function unexplainedTaskTerms(task: Task, set: PracticeSet): string | nul
   const missingInLesson = symbols.filter((sym) => !symbolPresentInText(sym, fullText));
   if (missingInLesson.length > 0) {
     return `Unerklärte Befehle/Begriffe in der Aufgabe: ${missingInLesson.slice(0, 6).map((x) => `„${x}“`).join(', ')} kommen in keiner Erklärung (bites/example/program) vor – ersetze oder passe die Aufgabe streng an die tatsächlich erklärten Inhalte an.`;
+  }
+
+  // Catch bare name-dropping of qualified library APIs/constants (e.g. „Math.abs(n) % 10 tut es immer“ without explaining Math.abs)
+  const barelyMentioned = symbols.filter(
+    (sym) => sym.includes('.') && !symbolExplainedInText(sym, fullText, set.commands),
+  );
+  if (barelyMentioned.length > 0) {
+    return `Nur beiläufig erwähnt, aber NICHT erklärt: ${barelyMentioned.slice(0, 6).map((x) => `„${x}“`).join(', ')} wird in den Häppchen nicht mit Wirkung/Beispiel erklärt – formuliere Aufgabe/Musterlösung/Hinweise entweder ohne diesen Befehl oder ergänze im Aufgabentext eine klare 1-Satz-Erklärung (Wirkung + Beispiel).`;
   }
 
   if (typeof task.afterBite === 'number' && (set.bites?.length ?? 0) > 0 && task.afterBite < set.bites!.length - 1) {
@@ -210,7 +242,7 @@ ${extraRule ? extraRule + '\n' : ''}Prüfe JEDE Aufgabe:
 4. Fallaufgaben: Erfüllt die Musterlösung jedes Kriterium des Schemas, und verlangt das Schema nichts, was nicht in der Musterlösung steht?
 5. Code: Passen Tests, Startcode und Musterlösung zusammen? Ein BEFUND aus dem Ausführen ist verlässlich.
 6. Passt der Aufgabentyp zum Thema? Eine unpassende Aufgabe (z. B. eine Rechentabelle mit erfundenen Zahlen zu einem Theorie-Thema) ersetzt du durch einen passenden Typ zum selben Inhalt.
-${explained ? '7. Wurde alles, was die Aufgabe verlangt, ausdrücklich in der ERKLÄRUNG DER LEKTION behandelt (insbesondere bei Reihenfolge-Aufgaben „order“, Lücken „cloze“, Fehlersuche „spotError“ und „code“)? Prüfe JEDEN Befehl, jeden Import, jeden Methodennamen, jede Abkürzung (z. B. „IPv4“, „Orderbuch“) und jede Reihenfolge-Regel! Fragt eine Aufgabe etwas ab, das nicht ausdrücklich vorher erklärt wurde – oder steht sie per „afterBite“ zu früh – ersetze sie streng durch eine Aufgabe zum tatsächlich erklärten Inhalt (ggf. ohne „afterBite“) oder nimm sie in „drop“ auf!\n' : ''}
+${explained ? '7. Wurde alles, was die Aufgabe (inkl. Musterlösung und Hinweise „hints“!) verlangt, ausdrücklich UND verständlich in der ERKLÄRUNG DER LEKTION erklärt (insbesondere bei Reihenfolge-Aufgaben „order“, Lücken „cloze“, Fehlersuche „spotError“ und „code“)? Prüfe JEDEN Befehl, jeden Import, jede Bibliotheksfunktion/Konstante (z. B. „Math.abs“, „Integer.MIN_VALUE“, „Arrays.sort“) und jede Abkürzung bzw. jeden Fachbegriff (z. B. „IPv4“, „Orderbuch“)! ACHTUNG – bloßes Name-Dropping in einem Halbsatz (z. B. „Math.abs(n) % 10 tut es immer“, ohne zu erklären, WAS Math.abs macht) zählt NICHT als Erklärung! Wenn ein Befehl gar nicht oder nur beiläufig erwähnt wurde (oder per „afterBite“ zu früh kommt): (a) formuliere Aufgabe/Musterlösung/Hinweise so um, dass sie AUSSCHLIESSLICH mit den wirklich erklärten Mitteln lösbar sind, ODER (b) ergänze direkt im Aufgabentext eine klare 1-Satz-Erklärung mit Mini-Beispiel (z. B. „Tipp: Math.abs(x) bildet den Betrag, macht also aus -37 die 37.“), niemals erst in den Hinweisen verstecken!\n' : ''}
 Liste NUR Aufgaben mit einem echten Fehler. Korrigiere sie so wenig wie nötig (gleicher Typ, gleiches Thema, gleiche Schwierigkeit) und gib die vollständige korrigierte Aufgabe im selben JSON-Format zurück. Eine Aufgabe, die sich nicht sinnvoll reparieren lässt, kommt in "drop".
 Format: {"fixes":[{"task":3,"why":"kurzer Grund","fixed":{…vollständige Aufgabe…}}],"drop":[5]} – ist alles in Ordnung: {"fixes":[],"drop":[]}.
 Antworte ausschließlich mit gültigem JSON.`,

@@ -37,7 +37,9 @@ import {
   IconSpeaker,
   IconTrophy,
 } from '../Icons';
+import { EmptyState } from '../EmptyState';
 import { ReferenceDrawer } from '../ReferenceDrawer';
+import { SaveCardButton } from '../SaveCardButton';
 
 type StudioMode = 'verbs' | 'articles' | 'listen' | 'cloze' | 'dialog';
 type DialogLogItem = { who: 'partner' | 'user'; text: string; speaker?: string; eval?: DialogTurnEvaluation };
@@ -479,15 +481,22 @@ export function LanguageStudioTool() {
                     Lösung: {tenseData.pronouns[pIdx]} <b>{verdict.expected}</b>
                   </p>
                 </div>
-                {lang !== 'la' && (
-                  <button
-                    type="button"
-                    className="btn outline sm"
-                    onClick={() => speak(`${tenseData.pronouns[pIdx]} ${verdict.expected}`, undefined, { lang: lang as SpeechLang })}
-                  >
-                    <IconSpeaker size={14} /> Vorlesen
-                  </button>
-                )}
+                <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                  <SaveCardButton
+                    compact
+                    front={`${DRILL_LANG_LABEL[lang]} (${activeTense}): ${tenseData.pronouns[pIdx]} _____ (${verb.infinitive} – ${verb.meaning})`}
+                    back={`${tenseData.pronouns[pIdx]} **${verdict.expected}**`}
+                  />
+                  {lang !== 'la' && (
+                    <button
+                      type="button"
+                      className="btn outline sm"
+                      onClick={() => speak(`${tenseData.pronouns[pIdx]} ${verdict.expected}`, undefined, { lang: lang as SpeechLang })}
+                    >
+                      <IconSpeaker size={14} /> Vorlesen
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -655,7 +664,12 @@ export function LanguageStudioTool() {
                   {curArticle.meaning ? ` — ${curArticle.meaning}` : ''}
                 </p>
               </div>
-              <div className="row-gap">
+              <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                <SaveCardButton
+                  compact
+                  front={`Artikel: ___ ${curArticle.noun}${curArticle.meaning ? ` (${curArticle.meaning})` : ''}`}
+                  back={`**${curArticle.article} ${curArticle.noun}**${curArticle.meaning ? ` — ${curArticle.meaning}` : ''}`}
+                />
                 <button
                   type="button"
                   className="btn outline sm"
@@ -675,10 +689,11 @@ export function LanguageStudioTool() {
       {(mode === 'listen' || mode === 'cloze') && (
         <div className="lang-drill-card">
           {!activeDecks.length || !curCard ? (
-            <div className="empty-box">
-              <b>Noch kein Deck vorhanden</b>
-              <p className="muted small">Erstelle oder importiere zuerst ein Vokabel- oder Lern-Deck in der Bibliothek.</p>
-            </div>
+            <EmptyState
+              icon={<IconDoc size={22} />}
+              title="Noch kein Deck vorhanden"
+              text="Erstelle oder importiere zuerst ein Vokabel- oder Lern-Deck in der Bibliothek."
+            />
           ) : (
             <>
               <div className="row-gap between" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
@@ -803,13 +818,21 @@ export function LanguageStudioTool() {
                       Erwartet: <b>{verdict.expected}</b>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="btn outline sm"
-                    onClick={() => speak(verdict.expected, undefined, { lang: detectSpeechLang(verdict.expected, deckLangHint) })}
-                  >
-                    <IconSpeaker size={14} /> Anhören
-                  </button>
+                  <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                    <SaveCardButton
+                      compact
+                      front={mode === 'cloze' && clozeItem ? clozeItem.prompt : curFrontPlain}
+                      back={verdict.expected}
+                      hint={mode === 'cloze' && clozeItem ? clozeItem.hint : undefined}
+                    />
+                    <button
+                      type="button"
+                      className="btn outline sm"
+                      onClick={() => speak(verdict.expected, undefined, { lang: detectSpeechLang(verdict.expected, deckLangHint) })}
+                    >
+                      <IconSpeaker size={14} /> Anhören
+                    </button>
+                  </div>
                 </div>
               )}
             </>
@@ -959,6 +982,12 @@ export function LanguageStudioTool() {
                       {dlgShowSample ? 'Musterantwort ausblenden' : 'Musterantwort zeigen'}
                     </button>
                     {dlgShowSample && <span className="small">Muster: <b>{dlgTurn.sampleAnswer}</b></span>}
+                    <SaveCardButton
+                      compact
+                      front={`${activeDialog.title}: „${dlgTurn.promptText}“ (${dlgTurn.userGoal})`}
+                      back={dlgTurn.sampleAnswer}
+                      hint={dlgTurn.translation}
+                    />
                   </div>
 
                   {dlgEval && dlgEval.tier === 'retry' && (
