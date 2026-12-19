@@ -25,6 +25,7 @@ import type { UiLang } from './i18n';
 import type { CoverIcon } from './look';
 import type { LearnerDomain } from './learnerBlueprints';
 import type { HomeWidgetId } from './homeLayout';
+import { resolveBannerCreatures, toggleBannerCreatureList } from './aquarium';
 import {
   normalizeQuickLinks,
   normalizeQuickLinkTarget,
@@ -321,6 +322,8 @@ export type Game = {
   masterySnaps?: Record<string, Record<string, number>>;
   /** Aquarium: unlocked inhabitants (id → time). */
   aquarium?: Record<string, number>;
+  /** Sea creature IDs manually selected to appear in the Start-page hero banner (`undefined` = auto). */
+  bannerCreatures?: string[];
   /** Week (its Sunday) whose review was closed. */
   weekSeen?: string;
   /** Streak protection: up to 2 freezes (earned every 7 streak days) and dates frozen YYYY-MM-DD. */
@@ -691,6 +694,14 @@ export function normalize(raw: unknown): Data | null {
     for (const id of twins) deleted[id] = now;
     decks = decks.map((x) => ({ ...x, cards: (x.cards ?? []).filter((c) => !c.reverseOf) }));
   }
+  const rawGame: Game = { ...defaultGame(), ...(d.game ?? {}) };
+  if (rawGame.bannerCreatures !== undefined) {
+    if (Array.isArray(rawGame.bannerCreatures)) {
+      rawGame.bannerCreatures = rawGame.bannerCreatures.filter((id): id is string => typeof id === 'string');
+    } else {
+      delete rawGame.bannerCreatures;
+    }
+  }
   return {
     version: 2,
     workspaces: d.workspaces ?? [],
@@ -698,7 +709,7 @@ export function normalize(raw: unknown): Data | null {
     decks: decks.map((x) => ({ ...x, chat: x.chat ?? [], source: x.source ?? '', cards: x.cards ?? [] })),
     reviews,
     settings: migrateSettings({ ...defaultSettings(), ...(d.settings ?? {}) }),
-    game: { ...defaultGame(), ...(d.game ?? {}) },
+    game: rawGame,
     jobs: d.jobs ?? [],
     exams: d.exams ?? [],
     todos: d.todos ?? [],
@@ -2164,6 +2175,20 @@ export function setDailyGoal(n: number) {
 }
 export function setPipCustomization(patch: { pipName?: string; pipAccessory?: PipAccessory }) {
   update((d) => ({ ...d, game: { ...d.game, ...patch } }));
+}
+/** Persists the user's explicit sea creature selection for the Start-page banner. */
+export function setBannerCreatures(ids: string[]) {
+  const clean = [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+  update((d) => ({ ...d, game: { ...d.game, bannerCreatures: clean } }));
+}
+/** Toggles an unlocked sea creature on/off for the Start-page banner (capped at `maxActive`). */
+export function toggleBannerCreature(id: string, maxActive = 5): { active: boolean; limited: boolean; list: string[] } {
+  const prevBase = resolveBannerCreatures(data.game.aquarium, data.game.bannerCreatures, maxActive).map((i) => i.id);
+  const res = toggleBannerCreatureList(data.game.bannerCreatures, data.game.aquarium, id, maxActive);
+  if (!res.limited && (res.active || prevBase.includes(id))) {
+    update((d) => ({ ...d, game: { ...d.game, bannerCreatures: res.list } }));
+  }
+  return res;
 }
 /**
  * Protects missed days automatically:

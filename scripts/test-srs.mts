@@ -7687,6 +7687,10 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
   const reorderedClamp = HL.reorderHomeWidget([...HL.DEFAULT_HOME_ORDER], 'weekReview', 99);
   const presetDefault = HL.HOME_PRESETS.find((p) => p.id === 'default');
   const presetAll = HL.HOME_PRESETS.find((p) => p.id === 'all');
+  const legacyAquaLayout = HL.resolveHomeLayout({
+    homeHidden: ['aquarium', 'todos'] as any,
+    homeOrder: ['aquarium', 'dueDecks'] as any,
+  });
   ok(
     defLayout.order.join(',') === HL.DEFAULT_HOME_ORDER.join(',') &&
       defLayout.hidden.size === HL.DEFAULT_HOME_HIDDEN.length &&
@@ -7694,13 +7698,18 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
       !defLayout.hidden.has('dailyPlan') &&
       !defLayout.hidden.has('dueDecks') &&
       !defLayout.hidden.has('tiles') &&
-      defLayout.hidden.has('aquarium') &&
+      !(HL.DEFAULT_HOME_ORDER as string[]).includes('aquarium') &&
+      !(HL.DEFAULT_HOME_HIDDEN as string[]).includes('aquarium') &&
+      !(legacyAquaLayout.order as string[]).includes('aquarium') &&
+      !(legacyAquaLayout.hidden as Set<string>).has('aquarium') &&
+      legacyAquaLayout.order[0] === 'dueDecks' &&
+      legacyAquaLayout.hidden.has('todos') &&
       !!presetDefault &&
       presetDefault.hidden.join(',') === HL.DEFAULT_HOME_HIDDEN.join(',') &&
       !!presetAll &&
       !presetAll.hidden.includes('cockpit') &&
       !presetAll.hidden.includes('dueDecks') &&
-      presetAll.hidden.includes('aquarium') &&
+      !(presetAll.hidden as string[]).includes('aquarium') &&
       legLayout.hidden.has('cockpit') &&
       legLayout.order[0] === 'todos' &&
       legLayout.order.length === HL.DEFAULT_HOME_ORDER.length &&
@@ -7717,13 +7726,11 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
       reorderedClamp[HL.DEFAULT_HOME_ORDER.length - 1] === 'weekReview' &&
       HL.DEFAULT_HOME_ORDER.includes('sounds') &&
       HL.DEFAULT_HOME_ORDER.includes('dueDecks') &&
-      HL.DEFAULT_HOME_ORDER.includes('aquarium') &&
       HL.homeWidgetCopy('sounds', 'de').label.length > 0 &&
       HL.homeWidgetCopy('sounds', 'en').label.length > 0 &&
       HL.homeWidgetCopy('sounds', 'fr').label.length > 0 &&
-      HL.homeWidgetCopy('dueDecks', 'de').label.length > 0 &&
-      HL.homeWidgetCopy('aquarium', 'en').label.length > 0,
-    'homeLayout: resolveHomeLayout (ruhiger Default, cockpitHidden, dueDecks, aquarium & Preset all), buildHomeWidgetPatch, moveHomeWidget & reorderHomeWidget korrekt',
+      HL.homeWidgetCopy('dueDecks', 'de').label.length > 0,
+    'homeLayout: resolveHomeLayout (ruhiger Default, cockpitHidden, dueDecks, Legacy-aquarium ignoriert & Preset all), buildHomeWidgetPatch, moveHomeWidget & reorderHomeWidget korrekt',
   );
 
   // ---------- lessonTimeline: Brilliant-style hook + interleaved afterBite + legacy compatibility ----------
@@ -9905,24 +9912,31 @@ console.log('Kalender (.ics Import & Serien), Quick-Capture 2.0 & Notizbuch 2.0'
 
     // CLEAN-01 / CLEAN-08: homeLayout Default-Preset & usesUniTerms
     const cleanDefault = HL_UX.resolveHomeLayout({});
+    const cleanLegacy = HL_UX.resolveHomeLayout({
+      homeHidden: ['aquarium', 'cockpit'] as any,
+      homeOrder: ['aquarium', 'dailyPlan'] as any,
+    });
     const cleanAllPreset = HL_UX.HOME_PRESETS.find((p) => p.id === 'all');
     ok(
       cleanDefault.hidden.has('cockpit') &&
-        cleanDefault.hidden.has('aquarium') &&
+        !(cleanDefault.order as string[]).includes('aquarium') &&
+        !(cleanDefault.hidden as Set<string>).has('aquarium') &&
+        !(cleanLegacy.order as string[]).includes('aquarium') &&
+        !(cleanLegacy.hidden as Set<string>).has('aquarium') &&
         !cleanDefault.hidden.has('dailyPlan') &&
         !cleanDefault.hidden.has('dueDecks') &&
         !cleanDefault.hidden.has('tiles') &&
         !!cleanAllPreset &&
         !cleanAllPreset.hidden.includes('cockpit') &&
         !cleanAllPreset.hidden.includes('pomodoro') &&
-        cleanAllPreset.hidden.includes('aquarium') &&
+        !(cleanAllPreset.order as string[]).includes('aquarium') &&
         FP_UX.usesUniTerms(undefined) === true &&
         FP_UX.usesUniTerms('all') === true &&
         FP_UX.usesUniTerms('uni_stem') === true &&
         FP_UX.usesUniTerms('school') === false &&
         FP_UX.usesUniTerms('minimal') === false &&
         FP_UX.usesUniTerms('languages') === false,
-      'CLEAN-01/CLEAN-08: schlankes homeLayout-Standard-Preset (+ Preset all) & usesUniTerms pro Fokus-Profil korrekt',
+      'CLEAN-01/CLEAN-08: schlankes homeLayout-Standard-Preset (ohne aquarium + Legacy-Ignorierung) & usesUniTerms pro Fokus-Profil korrekt',
     );
 
     // FEAT-09: buildShare / parseShare Medien-Roundtrip (+ extractShareMediaIds)
@@ -9989,6 +10003,381 @@ console.log('Kalender (.ics Import & Serien), Quick-Capture 2.0 & Notizbuch 2.0'
         !!byteSvgBrokenSaved &&
         byteSvgBrokenSaved.svg === byteSvgFresh.svg,
       'sanitizeSvg schließt Leaf-Shapes (<rect/>, <circle/>, <path/>) sauber selbst, sodass Hintergrund-Rechtecke keine Inhalte mehr verschlucken',
+    );
+
+    // Neue Visualisierungen: segments, memory, automatisches Upgrade von sized layers & 4 Informatik-Presets
+    const VP_CS = await import('../src/lib/visualPresets');
+    const PR_CS = await import('../src/lib/practice');
+
+    const segParsed = DG_FIX.parseDiagram({
+      type: 'segments',
+      title: 'Ein double in 64 Bits',
+      unit: 'Bits',
+      segments: [
+        { label: 'Vorzeichen', size: 1, range: 'Bit 63', note: 'plus oder minus', sample: '0' },
+        { label: 'Exponent', size: 11, range: 'Bits 62–52', note: 'wo das Komma steht', sample: '01111111011' },
+        { label: 'Mantisse', size: 52, range: 'Bits 51–0', note: 'die Ziffern', sample: '10011001…' },
+      ],
+      states: [
+        { name: '0.1', samples: ['0', '01111111011', '10011001…'], note: 'periodisch' },
+        { name: '-5.0', samples: ['1', '10000000001', '01000000…'], note: 'exakt' },
+      ],
+    });
+    const segSvg0 = segParsed ? DG_FIX.renderDiagram(segParsed, DG_FIX.PALETTES.dark, { state: 0 }) : '';
+    const segSvg1 = segParsed ? DG_FIX.renderDiagram(segParsed, DG_FIX.PALETTES.dark, { state: 1, focus: 'seg-2' }) : '';
+    ok(
+      !!segParsed &&
+        segParsed.type === 'segments' &&
+        segParsed.segments.length === 3 &&
+        segParsed.states?.length === 2 &&
+        segSvg0.includes('class="dg-segments"') &&
+        segSvg0.includes('data-part="seg-0"') &&
+        segSvg0.includes('01111111011') &&
+        segSvg1.includes('10000000001') &&
+        segSvg1.includes('ps-focus'),
+      'segments-Diagramm: parst proportionale Segmente + Zustände und rendert interaktive SVG-Streifen',
+    );
+
+    const legacyDouble = DG_FIX.parseDiagram({
+      type: 'layers',
+      title: 'Ein double in 64 Bits',
+      layers: [
+        { label: '1 Bit Vorzeichen', note: 'plus oder minus' },
+        { label: '11 Bits Exponent', note: 'wo das Komma steht' },
+        { label: '52 Bits Mantisse', note: 'die Ziffern – hier endet 0.1' },
+      ],
+    });
+    const upgradedDouble = legacyDouble && legacyDouble.type === 'layers' ? DG_FIX.upgradeSizedLayers(legacyDouble) : null;
+    const upgradedSvg = legacyDouble ? DG_FIX.renderDiagram(legacyDouble, DG_FIX.PALETTES.dark) : '';
+    const normalLayers = DG_FIX.parseDiagram({
+      type: 'layers',
+      title: 'Erdschichten',
+      layers: [
+        { label: 'Erdkruste', note: 'äußerste dünne Schicht' },
+        { label: 'Erdmantel', note: 'zähflüssiges Gestein' },
+        { label: 'Erdkern', note: 'Eisen und Nickel' },
+      ],
+    });
+    const normalLayersSvg = normalLayers ? DG_FIX.renderDiagram(normalLayers, DG_FIX.PALETTES.light) : '';
+    ok(
+      !!upgradedDouble &&
+        upgradedDouble.unit === 'Bits' &&
+        upgradedDouble.segments.map((s) => s.size).join(',') === '1,11,52' &&
+        upgradedDouble.segments[0].range === 'Bit 63' &&
+        upgradedDouble.segments[2].range === 'Bits 51 … 0' &&
+        upgradedSvg.includes('class="dg-segments"') &&
+        !!normalLayers &&
+        normalLayers.type === 'layers' &&
+        DG_FIX.upgradeSizedLayers(normalLayers) === null &&
+        normalLayersSvg.includes('data-part="layer-0"'),
+      'upgradeSizedLayers: alte Bit-/Byte-layers werden automatisch zu proportionalen segments, normale layers bleiben klickbare Schichten',
+    );
+
+    const memParsed = DG_FIX.parseDiagram({
+      type: 'memory',
+      title: 'Array im Speicher',
+      cells: [
+        { index: '0', value: '10', label: 'Start', note: 'Basisadresse' },
+        { index: '1', value: '20', note: 'Index 1' },
+        { index: '2', value: '30', note: 'Index 2' },
+      ],
+      pointers: [{ label: 'i', to: 1 }],
+      states: [
+        { name: 'Schritt 1', values: ['10', '20', '30'], pointerTo: 1 },
+        { name: 'Schritt 2', values: ['10', '99', '30'], pointerTo: 2 },
+      ],
+    });
+    const memSvg1 = memParsed ? DG_FIX.renderDiagram(memParsed, DG_FIX.PALETTES.dark, { state: 1 }) : '';
+    ok(
+      !!memParsed &&
+        memParsed.type === 'memory' &&
+        memParsed.cells.length === 3 &&
+        memParsed.pointers?.length === 1 &&
+        memSvg1.includes('class="dg-memory"') &&
+        memSvg1.includes('data-part="cell-1"') &&
+        memSvg1.includes('>99<'),
+      'memory-Diagramm: rendert Speicherzellen, Zeiger und umschaltbare Zustände sauber',
+    );
+
+    const csIds = ['ieee754_double', 'twos_complement', 'stack_heap', 'array_memory'];
+    const allPresetsOk = csIds.every((pid) => {
+      const pr = VP_CS.resolveVisualPreset(pid);
+      if (!pr || !pr.states || pr.states.length < 2) return false;
+      const svgA = DG_FIX.renderDiagram({ type: 'preset', preset: pid, title: pr.title }, DG_FIX.PALETTES.dark, { state: 0 });
+      const svgB = DG_FIX.renderDiagram({ type: 'preset', preset: pid, title: pr.title }, DG_FIX.PALETTES.light, { state: 1 });
+      return svgA.includes('data-part=') && svgB.includes('data-part=') && svgA !== svgB;
+    });
+    ok(
+      allPresetsOk &&
+        VP_CS.matchVisualPresetForTopic('java', 'IEEE 754 Gleitkommazahl double')?.id === 'ieee754_double' &&
+        VP_CS.matchVisualPresetForTopic('java', 'Zweierkomplement und Vorzeichenbit')?.id === 'twos_complement' &&
+        VP_CS.matchVisualPresetForTopic('java', 'Stack und Heap Objektreferenz')?.id === 'stack_heap' &&
+        VP_CS.matchVisualPresetForTopic('java', 'Array im Speicher Direktzugriff')?.id === 'array_memory' &&
+        !VP_CS.isPresetPlausibleForContext('ieee754_double', 'java', 'Mitose und Zellteilung in der Biologie') &&
+        PR_CS.figureRuleFor('java').includes('"segments"') &&
+        PR_CS.figureRuleFor('java').includes('"memory"'),
+      '4 neue Informatik-Presets (IEEE 754, Zweierkomplement, Stack/Heap, Array) + KI-Prompt-Regeln verifiziert',
+    );
+  }
+
+  // ---- Meerestiere im Startseiten-Banner: Starter, Auswahl, Toggle & Sync-Merge ----
+  console.log('Meerestiere für Startseiten-Banner');
+  {
+    const AQ = await import('../src/lib/aquarium');
+    const SY_AQ = await import('../src/lib/sync');
+
+    // 1. Starter minnow (Leuchtfisch) unlocks at 1 card & BANNER_CREATURES contains 15 real sea creatures (excluding static props)
+    const zeroStats = {
+      cards: 0,
+      streak: 0,
+      minutes: 0,
+      decksMastered: 0,
+      pathStars: 0,
+      skillLessons: 0,
+      mockPassed: 0,
+      todosDone: 0,
+      xp: 0,
+      skillsCompleted: 0,
+    };
+    const oneCardUnlocked = AQ.unlockedBy({ ...zeroStats, cards: 1 });
+    const staticProps = ['shell', 'weed', 'coral', 'chest', 'anemone'];
+    const minnowItem = AQ.BANNER_CREATURES.find((i) => i.id === 'minnow');
+    ok(
+      AQ.MAX_BANNER_CREATURES === 5 &&
+        !AQ.unlockedBy(zeroStats).includes('minnow') &&
+        oneCardUnlocked.includes('minnow') &&
+        !!minnowItem &&
+        minnowItem.name === 'Leuchtfisch' &&
+        minnowItem.kind === 'swim' &&
+        minnowItem.stat === 'cards' &&
+        minnowItem.need === 1 &&
+        Boolean(AQ.AQUA_FACTS.minnow) &&
+        AQ.BANNER_CREATURES.length === 15 &&
+        AQ.BANNER_CREATURE_IDS.size === 15 &&
+        staticProps.every((id) => AQ.AQUA_ITEMS.some((i) => i.id === id) && !AQ.isBannerCreature({ id })) &&
+        AQ.BANNER_CREATURES.every((item) => AQ.isBannerCreature(item) && Boolean(AQ.AQUA_FACTS[item.id])),
+      'Meerestiere: Starter minnow (Leuchtfisch) ab 1 Karte, exakt 15 Banner-Meerestiere ohne statische Deko-Props',
+    );
+
+    // 2. resolveBannerCreatures: default auto-select (up to 3, swimmers/floaters first, newest desc), explicit order/dedupe/cap, [] -> [], locked/props ignored
+    const unlockedMap: Record<string, number> = {
+      shell: 999,
+      weed: 998,
+      starfish: 500, // ground
+      crab: 600, // ground
+      minnow: 100, // swim
+      clownfish: 200, // swim
+      jelly: 300, // float
+      turtle: 400, // swim
+      whale: 450, // swim
+      dolphin: 460, // swim
+    };
+    const autoDefault = AQ.resolveBannerCreatures(unlockedMap, undefined);
+    const autoGroundFallback = AQ.resolveBannerCreatures({ shell: 999, starfish: 100, crab: 300, minnow: 50 }, undefined);
+    const explicitOrdered = AQ.resolveBannerCreatures(
+      unlockedMap,
+      ['turtle', 'shell', 'clownfish', 'turtle', 'goldfish', 'minnow', 'starfish', 'jelly', 'whale'],
+    );
+    const explicitEmpty = AQ.resolveBannerCreatures(unlockedMap, []);
+    ok(
+      autoDefault.map((i) => i.id).join(',') === 'dolphin,whale,turtle' &&
+        autoGroundFallback.map((i) => i.id).join(',') === 'minnow,crab,starfish' &&
+        explicitOrdered.map((i) => i.id).join(',') === 'turtle,clownfish,minnow,starfish,jelly' &&
+        explicitOrdered.length === AQ.MAX_BANNER_CREATURES &&
+        explicitEmpty.length === 0 &&
+        AQ.resolveBannerCreatures(undefined, ['minnow']).length === 0 &&
+        AQ.resolveBannerCreatures(unlockedMap, undefined, 0).length === 0,
+      'resolveBannerCreatures: Auto-Auswahl (max 3, Schwimmer zuerst, neueste zuerst), explizite Reihenfolge/Dedupe/Cap 5, [] leer, gesperrte/Props ignoriert',
+    );
+
+    // 3. toggleBannerCreatureList: toggle off/on, 6th creature rejected with limited: true, locked/non-banner ignored
+    const toggledOff = AQ.toggleBannerCreatureList(['minnow', 'turtle'], unlockedMap, 'minnow');
+    const toggledOffLast = AQ.toggleBannerCreatureList(['minnow'], unlockedMap, 'minnow');
+    const toggledOn = AQ.toggleBannerCreatureList(['minnow', 'turtle'], unlockedMap, 'crab');
+    const fiveActive = ['minnow', 'clownfish', 'jelly', 'turtle', 'whale'];
+    const sixthRefused = AQ.toggleBannerCreatureList(fiveActive, unlockedMap, 'dolphin');
+    const lockedIgnored = AQ.toggleBannerCreatureList(['minnow'], unlockedMap, 'goldfish');
+    const propIgnored = AQ.toggleBannerCreatureList(['minnow'], unlockedMap, 'shell');
+    const fromUndefined = AQ.toggleBannerCreatureList(undefined, unlockedMap, 'dolphin');
+    ok(
+      !toggledOff.active &&
+        !toggledOff.limited &&
+        toggledOff.list.join(',') === 'turtle' &&
+        !toggledOffLast.active &&
+        !toggledOffLast.limited &&
+        toggledOffLast.list.length === 0 &&
+        toggledOn.active &&
+        !toggledOn.limited &&
+        toggledOn.list.join(',') === 'minnow,turtle,crab' &&
+        !sixthRefused.active &&
+        sixthRefused.limited &&
+        sixthRefused.list.join(',') === fiveActive.join(',') &&
+        !lockedIgnored.active &&
+        !lockedIgnored.limited &&
+        lockedIgnored.list.join(',') === 'minnow' &&
+        !propIgnored.active &&
+        !propIgnored.limited &&
+        propIgnored.list.join(',') === 'minnow' &&
+        !fromUndefined.active &&
+        !fromUndefined.limited &&
+        fromUndefined.list.join(',') === 'whale,turtle',
+      'toggleBannerCreatureList: Ein-/Ausschalten, 6. Tier blockiert (limited: true), gesperrte & Deko-Props ignoriert',
+    );
+
+    // 4. sync.mergeData(): merges game.aquarium union (earliest timestamp) & preserves game.bannerCreatures
+    const baseSyncData = {
+      version: 2,
+      workspaces: [],
+      courses: [],
+      decks: [],
+      reviews: [],
+      settings: {},
+      game: { xpByDay: {}, dailyGoal: 50 },
+      jobs: [],
+      exams: [],
+      todos: [],
+      skills: [],
+      deleted: {},
+    } as any;
+    const localAquaData = {
+      ...baseSyncData,
+      game: {
+        ...baseSyncData.game,
+        aquarium: { minnow: 2000, turtle: 5000, badZero: 0 },
+        bannerCreatures: ['turtle', 'minnow'],
+      },
+    };
+    const remoteAquaData = {
+      ...baseSyncData,
+      game: {
+        ...baseSyncData.game,
+        aquarium: { minnow: 1200, crab: 3000 },
+        bannerCreatures: ['crab'],
+      },
+    };
+    const mergedBoth = SY_AQ.mergeData(localAquaData, remoteAquaData);
+    const mergedLocalEmpty = SY_AQ.mergeData(
+      { ...baseSyncData, game: { ...baseSyncData.game, aquarium: { minnow: 100 }, bannerCreatures: [] } },
+      remoteAquaData,
+    );
+    const mergedFallbackRemote = SY_AQ.mergeData(
+      { ...baseSyncData, game: { ...baseSyncData.game, aquarium: { minnow: 100 } } },
+      remoteAquaData,
+    );
+    ok(
+      mergedBoth.game.aquarium?.minnow === 1200 &&
+        mergedBoth.game.aquarium?.turtle === 5000 &&
+        mergedBoth.game.aquarium?.crab === 3000 &&
+        mergedBoth.game.aquarium?.badZero === undefined &&
+        mergedBoth.game.bannerCreatures?.join(',') === 'turtle,minnow' &&
+        Array.isArray(mergedLocalEmpty.game.bannerCreatures) &&
+        mergedLocalEmpty.game.bannerCreatures.length === 0 &&
+        mergedFallbackRemote.game.bannerCreatures?.join(',') === 'crab',
+      'sync.mergeData: game.aquarium-Union (frühester Zeitstempel) & game.bannerCreatures (inkl. [] und Remote-Fallback) erhalten',
+    );
+
+    // 5. DailyPlan Zeitbudget-Skalierung (15 / 30 / 45 Min.): kein Rückfall auf 15 Min. & Auffüllen freier Zeit
+    const DP_FIX = await import('../src/lib/dailyPlan');
+    const dpNowFix = Date.UTC(2026, 11, 19, 12, 0);
+    const mkCards = (n: number, dueOffsetMs = -60_000, reps = 2) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `c-${i}`,
+        front: `F${i}`,
+        back: `A${i}`,
+        createdAt: dpNowFix - 10 * DAY,
+        srs: { ease: 2.5, interval: 5, reps, lapses: 0, due: dpNowFix + dueOffsetMs, last: dpNowFix - 5 * DAY },
+      }));
+    const mkSkill = (id: string, title: string, openLessons: number) => ({
+      id,
+      topic: title,
+      title,
+      domain: 'java',
+      levels: ['Start'],
+      targetLevel: 0,
+      level: 'Uni',
+      status: 'active',
+      createdAt: dpNowFix - DAY,
+      updatedAt: dpNowFix - 1000,
+      stages: [
+        {
+          id: `${id}-s1`,
+          title: 'Grundlagen',
+          goal: 'Start',
+          lessons: Array.from({ length: openLessons }, (_, i) => ({
+            id: `${id}-l${i + 1}`,
+            title: `Lektion ${i + 1}`,
+            summary: 'Übung',
+          })),
+        },
+      ],
+    });
+    // Fall A: 10 fällige Karten (~2 Min.) + 1 aktiver Skill mit 4 offenen Lektionen bei 30 Min. Budget → 1 gebündelter Block statt Ping-Pong
+    const dataFewCards = {
+      ...baseSyncData,
+      decks: [{ id: 'dk1', courseId: 'c1', name: 'Deck', slug: 'deck', createdAt: 1, source: '', chat: [], cards: mkCards(10) }],
+      skills: [mkSkill('sk-py', 'Python', 4)],
+    } as any;
+    const planFew30 = DP_FIX.buildDailyPlan(dataFewCards, [], 30, dpNowFix);
+    const pyStepsFew = planFew30.steps.filter((s) => s.kind === 'skill');
+    // Fall A2: 10 fällige Karten + 2 aktive Skills bei 30 Min. → 2 gebündelte 14-Min.-Blöcke (je 1 Zeile pro Skill, kein Hin-und-Her)
+    const dataTwoSkills = {
+      ...baseSyncData,
+      decks: [{ id: 'dk1', courseId: 'c1', name: 'Deck', slug: 'deck', createdAt: 1, source: '', chat: [], cards: mkCards(10) }],
+      skills: [mkSkill('sk-py', 'Python', 4), mkSkill('sk-dig', 'Digitaltechnik', 4)],
+    } as any;
+    const planTwo30 = DP_FIX.buildDailyPlan(dataTwoSkills, [], 30, dpNowFix);
+    const twoSkillSteps = planTwo30.steps.filter((s) => s.kind === 'skill');
+    // Fall B: 150 fällige Karten + 1 aktiver Skill bei 30 Min. Budget → nutzt volles 30-Min-Budget statt 20-Karten-Cap
+    const dataManyCards = {
+      ...baseSyncData,
+      decks: [{ id: 'dk2', courseId: 'c1', name: 'Großes Deck', slug: 'gross', createdAt: 1, source: '', chat: [], cards: mkCards(150) }],
+      skills: [mkSkill('sk-java', 'Java', 2)],
+    } as any;
+    const planMany30 = DP_FIX.buildDailyPlan(dataManyCards, [], 30, dpNowFix);
+    const planMany30Cards = planMany30.steps.find((s) => s.kind === 'cards');
+    // Fall C: Zu wenig offener Stoff im gesamten Konto → shortfall: true
+    const dataTiny = {
+      ...baseSyncData,
+      decks: [{ id: 'dk3', courseId: 'c1', name: 'Klein', slug: 'klein', createdAt: 1, source: '', chat: [], cards: mkCards(6) }],
+      skills: [],
+    } as any;
+    const planTiny30 = DP_FIX.buildDailyPlan(dataTiny, [], 30, dpNowFix);
+    ok(
+      planFew30.totalMinutes >= 25 &&
+        planFew30.totalMinutes <= 32 &&
+        pyStepsFew.length === 1 &&
+        pyStepsFew[0].kind === 'skill' &&
+        (pyStepsFew[0].lessonCount ?? 1) >= 3 &&
+        pyStepsFew[0].estMinutes >= 21 &&
+        !planFew30.shortfall &&
+        planTwo30.totalMinutes >= 28 &&
+        planTwo30.totalMinutes <= 32 &&
+        twoSkillSteps.length === 2 &&
+        twoSkillSteps.every((s) => s.kind === 'skill' && s.estMinutes === 14 && s.lessonCount === 2) &&
+        !!planMany30Cards &&
+        planMany30Cards.kind === 'cards' &&
+        planMany30Cards.cards.length >= 60 &&
+        planMany30.totalMinutes >= 24 &&
+        planMany30.totalMinutes <= 32 &&
+        planTiny30.shortfall === true,
+      'DailyPlan Zeitbudget: bündelt Lektionen pro Skill in einen zusammenhängenden Fokus-Block (kein Ping-Pong) & skaliert Karten nach echtem Tempo',
+    );
+
+    // 6. Kursdateien & Audio-Aufnahmen: fileKind erkennt Audio, Video, Code & beliebige Dateien + audioExtFor
+    const FK_AUD = await import('../src/lib/fileKind');
+    const DF_AUD = await import('../src/lib/deckFiles');
+    ok(
+      FK_AUD.fileKind('Vorlesung 1.webm', 'audio/webm') === 'audio' &&
+        FK_AUD.fileKind('aufnahme.mp3') === 'audio' &&
+        FK_AUD.fileKind('notiz.m4a') === 'audio' &&
+        FK_AUD.fileKind('clip.mp4') === 'video' &&
+        FK_AUD.fileKind('uebung.py') === 'text' &&
+        FK_AUD.fileKind('daten.xlsx') === 'other' &&
+        FK_AUD.mimeOf('aufnahme.mp3') === 'audio/mpeg' &&
+        DF_AUD.audioExtFor('audio/mp4') === 'm4a' &&
+        DF_AUD.audioExtFor('audio/webm;codecs=opus') === 'webm' &&
+        DF_AUD.audioExtFor('', 'vorlesung.wav') === 'wav',
+      'fileKind & audioExtFor: Audio-Aufnahmen, Videos, Code- und allgemeine Kursdateien sauber erkannt',
     );
   }
 }

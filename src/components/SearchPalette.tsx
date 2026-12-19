@@ -431,9 +431,9 @@ export function SearchPalette({
       {
         id: 'act-stats',
         group: gNav,
-        title: l('Statistik & Aquarium', 'Statistics & Aquarium', 'Statistiques & Aquarium'),
-        sub: l('Serie, Lernzeit und 30-Tage-Prognose', 'Streak, study time & 30-day forecast', 'Série, temps et prévisions'),
-        keywords: 'statistik aquarium xp serie stats',
+        title: l('Statistik & Meerestiere', 'Statistics & Sea Creatures', 'Statistiques & Animaux marins'),
+        sub: l('Serie, Lernzeit, Meerestiere und 30-Tage-Prognose', 'Streak, study time, sea creatures & 30-day forecast', 'Série, temps, animaux marins et prévisions'),
+        keywords: 'statistik meerestiere banner tiere aquarium xp serie stats sea creatures',
         color: 'nav-c5',
         icon: <IconChart size={16} />,
         run: () => navigate('/stats'),

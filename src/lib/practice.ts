@@ -1136,7 +1136,9 @@ export function figureRuleFor(domain: Domain, opts?: { compact?: boolean }): str
     );
   } else if (domain === 'java' || domain === 'software') {
     coreLines.push(
-      '- Ablauf/Algorithmus → "flow" (steps); Datenfluss/Akteure → "scene" (icon + Pfeile); Aufbau/Teile → "callout"; Schichten/Speicher → "layers"; Vergleich → "compare" (icon); Zahlen/Laufzeit → "bars" oder "axes".',
+      '- Proportionale Aufteilung (Bits, IEEE 754, Header, Speicher-Layout, Anteile) → "segments" {"unit":"Bits","segments":[{"label":"Vorzeichen","size":1,"range":"Bit 63","note":"…","sample":"0"},…],"states":[{"name":"Beispiel","samples":[…],"note":"…"}]} (NIE "layers" für Bit-Breiten!).',
+      '- Arrays, Variablen, Speicherzellen & Zeiger → "memory" {"cells":[{"index":"0","value":"10","label":"…","note":"…"},…],"pointers":[{"label":"i","to":1}],"states":[{"name":"…","values":[…],"pointerTo":2,"note":"…"}]}.',
+      '- Ablauf/Algorithmus → "flow" (steps); Datenfluss/Akteure → "scene" (icon + Pfeile); Aufbau/Teile → "callout"; echte Ebenen/Architektur-Schichten → "layers"; Vergleich → "compare" (icon); Zahlen/Laufzeit → "bars" oder "axes".',
     );
     if (domain === 'software') {
       coreLines.push('- Programmoberfläche → "workspace" (app, regions mit area: topbar|left|main|right|bottom|status).');
@@ -1152,7 +1154,7 @@ export function figureRuleFor(domain: Domain, opts?: { compact?: boolean }): str
   }
   if (domain === 'math' || domain === 'general') {
     coreLines.push(
-      '- Akteure/Fluss → "scene" (icon + Pfeile); Aufbau/Teile → "callout"; Schichten → "layers"; Vergleich → "compare" (icon); Ablauf → "flow"; Kreislauf → "cycle"; Gliederung → "hierarchy"; Zeit → "timeline".',
+      '- Akteure/Fluss → "scene" (icon + Pfeile); Aufbau/Teile → "callout"; proportionale Aufteilung (Bits, Anteile, Pakete) → "segments"; echte Schichten → "layers"; Vergleich → "compare" (icon); Ablauf → "flow"; Kreislauf → "cycle"; Gliederung → "hierarchy"; Zeit → "timeline".',
     );
   }
   coreLines.push(`- Icons ("icon"): ${DOMAIN_ICONS[domain].join(',')}.`);
@@ -1177,7 +1179,9 @@ export const FIGURE_RULE = `Bilder: Gib der Erklärung ein Feld "figures" mit 1�
 - Zoom-Stufen (Makro → Mikro oder grob → fein, z. B. Körper → Organ → Zelle → DNA) → "zoom" {"levels":[{"label":"…","scale":"1 m","icon":"…","note":"…"}]}.
 - Akteure, Datenflüsse & Wechselwirkung (z. B. Sender → Router → Empfänger, Käufer ↔ Verkäufer, Sonne → Pflanze → Tier, Client ↔ Server) → "scene" mit großen Bildmotiven ("icon") und beschrifteten Pfeilen.
 - Aufbau / Teile eines Objekts (z. B. Zelle, Herz, Tragfläche, Atom, Haus, Datenpaket, Router) → "callout" (mit optionalem "note" je Teil).
-- Schichten / Ebenen / Stapel (z. B. OSI-Modell, TCP/IP, Erdschichten, Atmosphäre, Hautschichten, Speicherhierarchie) → "layers" {"layers":[{"label":"…","note":"…","icon":"…"}]}.
+- Proportionale Aufteilung / Bit-Felder / Datenpakete (z. B. 1 Bit Vorzeichen · 11 Bits Exponent · 52 Bits Mantisse, TCP-Header, Anteile) → "segments" {"unit":"Bits","segments":[{"label":"…","size":1,"range":"Bit 63","note":"…","sample":"0"}],"states":[{"name":"…","samples":[…],"note":"…"}]} (NIE "layers" für Größenverhältnisse!).
+- Speicherzellen, Arrays, Variablen & Zeiger → "memory" {"cells":[{"index":"0","value":"42","label":"…","note":"…"}],"pointers":[{"label":"i","to":0}],"states":[{"name":"…","values":[…],"pointerTo":1,"note":"…"}]}.
+- Echte Schichten / Ebenen / Stapel (z. B. OSI-Modell, Erdschichten, Atmosphäre, Hautschichten) → "layers" {"layers":[{"label":"…","note":"…","icon":"…"}]}.
 - Gegenüberstellung zweier Prinzipien (z. B. Leitungsvermittlung vs. Paketvermittlung) → "compare" MIT passendem "icon" pro Spalte (Merkora zeichnet dann eine bildhafte VS-Bühne statt einer trockenen Tabelle!).
 - Formel, Wachstum oder Abnahme → "plot" mit der Formel als "expr" in x (z. B. "100/(1+3/100)^x", beide Achsen mit "label" UND Einheit); Trend ohne Formel → "axes"; Bild-Ablauf → "flow"; Kreislauf → "cycle"; Gliederung → "hierarchy"; Anteile → "pie"; Zahlen → "bars"; Zeitliches → "timeline".
 - Bildmotive ("icon") für forces/scene/callout/layers/compare/zoom: ${ILLUSTRATION_NAMES.join(',')}.

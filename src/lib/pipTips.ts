@@ -31,7 +31,7 @@ export const PIP_TIPS: Record<string, string[]> = {
     'Prüfungstermine eintragen lohnt sich: dann plant Merkora deine Wiederholungen.',
   ],
   stats: [
-    'Für jeden Lernerfolg zieht jemand Neues in dein Aquarium – schau, was noch fehlt.',
+    'Für jeden Lernerfolg schaltest du neue Meerestiere für dein Startseiten-Banner frei – schau, was noch fehlt.',
     'Die Heatmap zeigt, an welchen Tagen du gelernt hast. Lücken sind okay – Hauptsache dranbleiben.',
   ],
   settings: [

@@ -119,8 +119,10 @@ export function removeSkillFile(skillId: string, id: string) {
 }
 
 /**
- * Uploads files directly into a course/module Materialbox:
- * extracts their text once and stores each binary file once in the media store.
+ * Uploads any course file directly into a course/module Materialbox:
+ * - Extracts text when possible (PDF, Word, PowerPoint, OpenDocument, images/OCR, Markdown, CSV, code/text)
+ * - Stores ALL files (including audio recordings, videos, spreadsheets, archives, photos without text, etc.)
+ *   directly in the media store so learners can keep every course resource in one place.
  */
 export async function uploadCourseFiles(
   courseId: string,
@@ -134,20 +136,31 @@ export async function uploadCourseFiles(
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     onProgress?.(i, files.length, f.name);
-    let text = '';
-    try {
-      text = (await readFileText(f, (detail) => onProgress?.(i, files.length, f.name, detail))).trim();
-    } catch (e) {
-      failed.push(`${f.name}: ${(e as Error).message}`);
-      continue;
-    }
     const kind = fileKind(f.name, f.type);
-    const id = 'mat-' + uid();
     const type = mimeOf(f.name, f.type);
-    const isFile = kind !== 'other';
-    if (isFile) {
-      mediaBatch.push({ id, rec: { blob: f, name: f.name, type } });
+    let text = '';
+    if (kind === 'text' || kind === 'markdown' || kind === 'csv' || kind === 'html') {
+      try {
+        if (f.size <= 1_000_000) {
+          const raw = await f.text();
+          text =
+            kind === 'html'
+              ? new DOMParser().parseFromString(raw, 'text/html').body.innerText.trim()
+              : raw.trim();
+        }
+      } catch {
+        text = '';
+      }
+    } else if (kind === 'pdf' || kind === 'word' || kind === 'powerpoint' || kind === 'odt' || kind === 'odp' || kind === 'image') {
+      try {
+        text = (await readFileText(f, (detail) => onProgress?.(i, files.length, f.name, detail))).trim();
+      } catch {
+        // Keep the original file even if no text/OCR was found (e.g., diagram photo or graphic-only PDF)
+        text = '';
+      }
     }
+    const id = 'mat-' + uid();
+    mediaBatch.push({ id, rec: { blob: f, name: f.name, type } });
     added.push({
       id,
       name: f.name,
@@ -155,7 +168,7 @@ export async function uploadCourseFiles(
       addedAt: Date.now(),
       type,
       text,
-      isFile,
+      isFile: true,
     });
   }
 
@@ -166,6 +179,48 @@ export async function uploadCourseFiles(
     addCourseMaterials(courseId, added);
   }
   return { added, failed };
+}
+
+/** Picks a clean file extension matching an audio blob's MIME type or original filename. */
+export function audioExtFor(mime = '', originalName = ''): string {
+  const fromName = (originalName.toLowerCase().match(/\.([a-z0-9]+)$/) ?? [])[1];
+  if (fromName && /^(mp3|wav|m4a|webm|ogg|oga|opus|aac|flac)$/.test(fromName)) return fromName;
+  const t = mime.toLowerCase();
+  if (t.includes('mp4') || t.includes('m4a') || t.includes('aac')) return 'm4a';
+  if (t.includes('mpeg') || t.includes('mp3')) return 'mp3';
+  if (t.includes('wav')) return 'wav';
+  if (t.includes('ogg')) return 'ogg';
+  if (t.includes('flac')) return 'flac';
+  return 'webm';
+}
+
+/**
+ * Saves a recorded or uploaded lecture audio directly into a course's Materialbox
+ * without requiring transcription (optional notes/transcript are stored alongside if provided).
+ */
+export async function saveCourseAudioRecording(
+  courseId: string,
+  blob: Blob,
+  opts: { title?: string; originalName?: string; transcript?: string } = {},
+): Promise<CourseMaterial> {
+  const ext = audioExtFor(blob.type, opts.originalName);
+  const rawTitle = (opts.title ?? '').trim() || (opts.originalName ? opts.originalName.replace(/\.[^.]+$/, '') : '') || 'Vorlesung-Aufnahme';
+  const safeBase = rawTitle.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Vorlesung-Aufnahme';
+  const name = safeBase.toLowerCase().endsWith(`.${ext}`) ? safeBase : `${safeBase}.${ext}`;
+  const type = mimeOf(name, blob.type);
+  const id = 'mat-' + uid();
+  await mediaPutMany([{ id, rec: { blob, name, type } }]);
+  const item: CourseMaterial = {
+    id,
+    name,
+    size: blob.size,
+    addedAt: Date.now(),
+    type,
+    text: (opts.transcript ?? '').trim(),
+    isFile: true,
+  };
+  addCourseMaterials(courseId, [item]);
+  return item;
 }
 
 /** Saves a pasted text / lecture notes block into the course's Materialbox. */

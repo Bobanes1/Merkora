@@ -2979,6 +2979,384 @@ export const VISUAL_PRESETS: VisualPreset[] = [
       </g>
     `,
   },
+
+  // ==================== 43. IEEE 754 DOUBLE (64-BIT GLEITKOMMAZAHL) ====================
+  {
+    id: 'ieee754_double',
+    title: 'IEEE 754: Ein double in 64 Bits',
+    summary: 'Proportionale Aufteilung: 1 Bit Vorzeichen, 11 Bits Exponent, 52 Bits Mantisse',
+    aliases: ['ieee754', 'ieee 754', 'gleitkommazahl', 'floating point', 'double 64 bit', 'mantisse exponent', '64 bit double'],
+    tags: ['ieee754', 'double', 'float', 'gleitkommazahl', 'mantisse', 'exponent', 'vorzeichenbit', 'rundungsfehler', '64bit', 'fliesskomma'],
+    domains: ['java', 'math', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'vorzeichen', label: '1 Bit · Vorzeichen', note: 'Bit 63: 0 steht für positiv (+), 1 steht für negativ (−). Ein einziges Bit bestimmt das Vorzeichen.' },
+      { id: 'exponent', label: '11 Bits · Exponent', note: 'Bits 62–52: verschieben das Komma nach links oder rechts (gespeichert mit Bias +1023, Bereich bis ±10³⁰⁸).' },
+      { id: 'mantisse', label: '52 Bits · Mantisse', note: 'Bits 51–0: speichern die binären Ziffern (mit versteckter führender 1). Weil 0,1 binär periodisch ist, bricht sie hier ab!' },
+      { id: 'ergebnis', label: 'Formel & Wert', note: 'Wert = (−1)ˢ × (1 + Mantisse) × 2^(Exponent − 1023). Genau dadurch entsteht z. B. 0.1 + 0.2 = 0.30000000000000004.' },
+    ],
+    states: [
+      { id: 'point1', name: '0.1 (periodisch)', note: '0,1 ist binär 0,0001100110011… (unendlich). Nach 52 Mantissen-Bits wird gerundet → minimal größer als 0,1!' },
+      { id: 'minus5', name: '-5.0 (exakt)', note: '−5,0 = −1,25 × 2² → Vorzeichen 1, Exponent 1025 (1023 + 2), Mantisse 0,25 (01000…) → passt exakt ohne Rundung.' },
+      { id: 'inf', name: '∞ / NaN (Sonderfall)', note: 'Alle 11 Exponent-Bits = 1 reserviert IEEE 754 für Sonderwerte: Mantisse 0 → ∞, Mantisse ≠ 0 → NaN.' },
+    ],
+    render: (p, o) => {
+      const st = Math.min(2, Math.max(0, o.state ?? 0));
+      const cfg = [
+        {
+          badge: 'Beispiel: double x = 0.1',
+          sBit: '0',
+          sVal: '+1 (positiv)',
+          eBits: '01111111011',
+          eVal: '1019 − 1023 = −4',
+          mBits: '1001100110011001100110011001100110011001100110011010',
+          mShort: '1001 1001 1001 1001 … 1010 (gerundet)',
+          mVal: '1,6000000000000000888…',
+          formula: '(+1) × 1,6000… × 2⁻⁴ ≈ 0,10000000000000000555',
+        },
+        {
+          badge: 'Beispiel: double x = -5.0',
+          sBit: '1',
+          sVal: '−1 (negativ)',
+          eBits: '10000000001',
+          eVal: '1025 − 1023 = +2',
+          mBits: '0100000000000000000000000000000000000000000000000000',
+          mShort: '0100 0000 0000 0000 … 0000 (exakt)',
+          mVal: '1 + 0,25 = 1,25 (exakt)',
+          formula: '(−1) × 1,25 × 2² = −5,0 (kein Rundungsfehler)',
+        },
+        {
+          badge: 'Sonderfall: +∞ (Double.POSITIVE_INFINITY)',
+          sBit: '0',
+          sVal: '+ (positives ∞)',
+          eBits: '11111111111',
+          eVal: 'Alle 11 Bits = 1',
+          mBits: '0000000000000000000000000000000000000000000000000000',
+          mShort: '0000 0000 0000 0000 … 0000 (= ∞)',
+          mVal: '0 → ∞ · sonst → NaN',
+          formula: 'Exponent 2047 + Mantisse 0 ⇒ +∞ (z. B. 1.0 / 0.0)',
+        },
+      ][st];
+      // Proportional 64-bit strip across x=26..574 (total width 548; 1 Bit gets safe readable minimum 42px)
+      const xS = 26, wS = 42;
+      const xE = xS + wS + 4, wE = 114;
+      const xM = xE + wE + 4, wM = 574 - xM;
+      return `
+        <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.bg}" stroke="${p.amber}" stroke-opacity="0.28" stroke-width="1.6"/>
+        ${pill(170, 18, 260, cfg.badge, p.blue, p.blueSoft, p.blue, 11.5)}
+
+        <!-- Bit index ruler above proportional strip -->
+        <text x="${xS + wS / 2}" y="62" font-size="9.8" font-weight="800" fill="${p.teal}" text-anchor="middle">Bit 63</text>
+        <text x="${xE + wE / 2}" y="62" font-size="9.8" font-weight="800" fill="${p.berry}" text-anchor="middle">Bits 62 … 52 (11 Bits)</text>
+        <text x="${xM + wM / 2}" y="62" font-size="9.8" font-weight="800" fill="${p.amber}" text-anchor="middle">Bits 51 … 0 (52 Bits · 81 % des Platzes)</text>
+
+        <!-- Proportional 64-bit bar -->
+        <g ${partAttrs('vorzeichen', o.highlight)}>
+          <rect x="${xS}" y="70" width="${wS}" height="52" rx="10" fill="${p.tealNode}" stroke="${p.teal}" stroke-width="2.2"/>
+          <text x="${xS + wS / 2}" y="91" font-size="16" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${p.teal}" text-anchor="middle">${cfg.sBit}</text>
+          <text x="${xS + wS / 2}" y="111" font-size="9.2" font-weight="700" fill="${p.text}" text-anchor="middle">1 Bit</text>
+        </g>
+
+        <g ${partAttrs('exponent', o.highlight)}>
+          <rect x="${xE}" y="70" width="${wE}" height="52" rx="10" fill="${p.berryNode}" stroke="${p.berry}" stroke-width="2.2"/>
+          <text x="${xE + wE / 2}" y="91" font-size="11.5" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${p.berry}" text-anchor="middle">${cfg.eBits}</text>
+          <text x="${xE + wE / 2}" y="111" font-size="9.5" font-weight="700" fill="${p.text}" text-anchor="middle">Exponent · 11 Bits</text>
+        </g>
+
+        <g ${partAttrs('mantisse', o.highlight)}>
+          <rect x="${xM}" y="70" width="${wM}" height="52" rx="10" fill="${p.amberNode}" stroke="${p.amber}" stroke-width="2.2"/>
+          <text x="${xM + wM / 2}" y="91" font-size="11" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${p.amber}" text-anchor="middle">${esc(cfg.mShort)}</text>
+          <text x="${xM + wM / 2}" y="111" font-size="9.5" font-weight="700" fill="${p.text}" text-anchor="middle">Mantisse (Genauigkeit) · 52 Bits</text>
+        </g>
+
+        <!-- Leader lines into 3 detail cards -->
+        <path d="M${xS + wS / 2} 122 L${xS + wS / 2} 142 L94 142 L94 156" fill="none" stroke="${p.teal}" stroke-width="1.7" stroke-dasharray="4 3"/>
+        <path d="M${xE + wE / 2} 122 L${xE + wE / 2} 142 L292 142 L292 156" fill="none" stroke="${p.berry}" stroke-width="1.7" stroke-dasharray="4 3"/>
+        <path d="M${xM + wM / 2} 122 L${xM + wM / 2} 142 L488 142 L488 156" fill="none" stroke="${p.amber}" stroke-width="1.7" stroke-dasharray="4 3"/>
+
+        <!-- 3 decoded meaning cards -->
+        <g ${partAttrs('vorzeichen', o.highlight)}>
+          <rect x="26" y="156" width="154" height="86" rx="12" fill="${p.tealSoft}" stroke="${p.teal}" stroke-width="1.6"/>
+          <text x="40" y="178" font-size="11.5" font-weight="800" fill="${p.teal}">Vorzeichen</text>
+          <text x="40" y="200" font-size="12.5" font-weight="800" fill="${p.text}">${esc(cfg.sVal)}</text>
+          <text x="40" y="222" font-size="10.2" fill="${p.muted}">0 = Plus · 1 = Minus</text>
+        </g>
+
+        <g ${partAttrs('exponent', o.highlight)}>
+          <rect x="192" y="156" width="194" height="86" rx="12" fill="${p.berrySoft}" stroke="${p.berry}" stroke-width="1.6"/>
+          <text x="206" y="178" font-size="11.5" font-weight="800" fill="${p.berry}">Exponent (Größenordnung)</text>
+          <text x="206" y="200" font-size="12" font-weight="800" fill="${p.text}">${esc(cfg.eVal)}</text>
+          <text x="206" y="222" font-size="10.2" fill="${p.muted}">verschiebt das Binärkomma</text>
+        </g>
+
+        <g ${partAttrs('mantisse', o.highlight)}>
+          <rect x="398" y="156" width="176" height="86" rx="12" fill="${p.amberSoft}" stroke="${p.amber}" stroke-width="1.6"/>
+          <text x="412" y="178" font-size="11.5" font-weight="800" fill="${p.amber}">Mantisse (Ziffern)</text>
+          <text x="412" y="200" font-size="11.5" font-weight="800" fill="${p.text}">${esc(cfg.mVal)}</text>
+          <text x="412" y="222" font-size="10.2" fill="${p.muted}">ca. 15–17 Dezimalstellen</text>
+        </g>
+
+        <!-- Bottom assembled formula banner -->
+        <g ${partAttrs('ergebnis', o.highlight)}>
+          <rect x="26" y="258" width="548" height="60" rx="13" fill="${p.violetSoft}" stroke="${p.violet}" stroke-width="1.8"/>
+          <circle class="ps-pulse" cx="48" cy="288" r="6" fill="${p.violet}"/>
+          <text x="64" y="279" font-size="10.5" font-weight="800" fill="${p.violet}">ZUSAMMENGESETZTER WERT</text>
+          <text x="64" y="301" font-size="12.5" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${p.text}">${esc(cfg.formula)}</text>
+        </g>
+      `;
+    },
+  },
+
+  // ==================== 44. ZWEIERKOMPLEMENT (8-BIT BYTE) ====================
+  {
+    id: 'twos_complement',
+    title: 'Zweierkomplement: Ein byte, Bit für Bit',
+    summary: '8 Bits mit Gewichten −128 bis +1 · das linke Bit zählt negativ',
+    aliases: ['zweierkomplement', 'twos complement', 'signed byte', 'vorzeichenbit', '8 bit byte', 'bitgewichte', 'integer overflow'],
+    tags: ['zweierkomplement', 'byte', 'vorzeichenbit', 'ueberlauf', 'overflow', 'binaerzahl', 'bitfolge', 'signed', 'unsigned', '8bit'],
+    domains: ['java', 'math', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'vorzeichenbit', label: 'Bit 7 · Vorzeichen (−128)', note: 'Das linke Bit zählt nicht +128, sondern −128! Sobald es auf 1 steht, ist die Zahl negativ.' },
+      { id: 'wertbits', label: 'Bits 6–0 · Positive Gewichte', note: 'Die sieben rechten Bits addieren wie gewohnt +64, +32, +16, +8, +4, +2 und +1 dazu.' },
+      { id: 'summe', label: 'Summe & Lesart', note: 'Im Speicher stehen immer dieselben 8 Bits – nur die Lesart (signed vs. unsigned) entscheidet, ob −128 oder +128 gezählt wird.' },
+    ],
+    states: [
+      { id: 'plus5', name: '+5 (00000101)', note: 'Linkes Bit ist 0 (positiv). Nur die Gewichte 4 und 1 sind aktiv: 0 + 4 + 1 = +5.' },
+      { id: 'minus5', name: '-5 (11111011)', note: 'Linkes Bit ist 1 (−128). Zusammen mit +64 +32 +16 +8 +2 +1 = +123 ergibt das −5 (unsigned: 251).' },
+      { id: 'overflow', name: 'Überlauf (127 → -128)', note: 'Bei 01111111 (+127) kippt +1 das linke Bit an → 10000000 = −128! Genau so entsteht ein Integer-Overflow.' },
+    ],
+    render: (p, o) => {
+      const st = Math.min(2, Math.max(0, o.state ?? 0));
+      const cfg = [
+        { bits: [0, 0, 0, 0, 0, 1, 0, 1], signed: '+5', unsigned: '5', eq: '4 + 1 = +5', tag: 'Positiv: Vorzeichenbit ist 0' },
+        { bits: [1, 1, 1, 1, 1, 0, 1, 1], signed: '−5', unsigned: '251', eq: '−128 + 64 + 32 + 16 + 8 + 2 + 1 = −5', tag: 'Negativ: −128-Bit ist aktiv!' },
+        { bits: [1, 0, 0, 0, 0, 0, 0, 0], signed: '−128', unsigned: '128', eq: '01111111 (+127) + 1 = 10000000 (−128)', tag: 'Überlauf: Sprung ans negative Ende' },
+      ][st];
+      const weights = [-128, 64, 32, 16, 8, 4, 2, 1];
+      const cellW = 58, gap = 10, startX = 33, boxY = 88, boxH = 74;
+      const cellSvg = (i: number) => {
+        const x = startX + i * (cellW + gap);
+        const on = cfg.bits[i] === 1;
+        const isSign = i === 0;
+        const stroke = isSign ? p.berry : on ? p.teal : p.muted;
+        const fill = isSign ? (on ? p.berryNode : p.berrySoft) : on ? p.tealNode : p.bg;
+        const wText = isSign ? '−128' : `+${weights[i]}`;
+        return `
+          <text x="${x + cellW / 2}" y="${boxY - 12}" font-size="11.5" font-weight="800" fill="${isSign ? p.berry : on ? p.teal : p.muted}" text-anchor="middle">${wText}</text>
+          <rect x="${x}" y="${boxY}" width="${cellW}" height="${boxH}" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="${on ? 2.4 : 1.4}" stroke-opacity="${on ? 1 : 0.45}"/>
+          <text x="${x + cellW / 2}" y="${boxY + 41}" font-size="24" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${on ? (isSign ? p.berry : p.teal) : p.muted}" text-anchor="middle">${cfg.bits[i]}</text>
+          <text x="${x + cellW / 2}" y="${boxY + 62}" font-size="9.5" font-weight="700" fill="${p.muted}" text-anchor="middle">Bit ${7 - i}</text>
+          ${on ? `<path class="ps-flow-fast" d="M${x + cellW / 2} ${boxY + boxH + 4} L${x + cellW / 2} 214" fill="none" stroke="${isSign ? p.berry : p.teal}" stroke-width="2.2" stroke-dasharray="6 6"/>` : ''}
+        `;
+      };
+      return `
+        <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.bg}" stroke="${p.teal}" stroke-opacity="0.26" stroke-width="1.6"/>
+        ${pill(174, 18, 252, cfg.tag, st === 0 ? p.teal : p.berry, st === 0 ? p.tealSoft : p.berrySoft, st === 0 ? p.teal : p.berry, 11.2)}
+
+        <!-- Sign bit (Bit 7) -->
+        <g ${partAttrs('vorzeichenbit', o.highlight)}>
+          <rect x="${startX - 7}" y="58" width="${cellW + 14}" height="122" rx="16" fill="${p.berrySoft}" fill-opacity="0.55" stroke="${p.berry}" stroke-dasharray="5 4" stroke-width="1.3"/>
+          ${cellSvg(0)}
+          <text x="${startX + cellW / 2}" y="196" font-size="9.5" font-weight="800" fill="${p.berry}" text-anchor="middle">Vorzeichen</text>
+        </g>
+
+        <!-- Value bits (Bits 6..0) -->
+        <g ${partAttrs('wertbits', o.highlight)}>
+          <rect x="${startX + cellW + gap - 6}" y="58" width="${7 * cellW + 6 * gap + 12}" height="122" rx="16" fill="${p.tealSoft}" fill-opacity="0.32" stroke="${p.teal}" stroke-opacity="0.45" stroke-width="1.2"/>
+          ${[1, 2, 3, 4, 5, 6, 7].map(cellSvg).join('')}
+          <text x="${startX + cellW + gap + (7 * cellW + 6 * gap) / 2}" y="196" font-size="9.5" font-weight="800" fill="${p.teal}" text-anchor="middle">Positive Wertbits (0 … +127)</text>
+        </g>
+
+        <!-- Bottom sum & signed/unsigned readout -->
+        <g ${partAttrs('summe', o.highlight)}>
+          <rect x="28" y="216" width="544" height="102" rx="14" fill="${p.blueSoft}" stroke="${p.blue}" stroke-width="1.8"/>
+          <text x="46" y="242" font-size="10.5" font-weight="800" fill="${p.blue}">GEWICHTSSUMME (AKTIVE 1-BITS)</text>
+          <text x="46" y="266" font-size="13.5" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${p.text}">${esc(cfg.eq)}</text>
+          ${pill(46, 282, 232, `signed byte: ${cfg.signed} (−128..127)`, p.berry, p.bg, p.berry, 11)}
+          ${pill(294, 282, 260, `unsigned Lesart: ${cfg.unsigned} (0..255)`, p.teal, p.bg, p.teal, 11)}
+        </g>
+      `;
+    },
+  },
+
+  // ==================== 45. STACK VS. HEAP IM SPEICHER ====================
+  {
+    id: 'stack_heap',
+    title: 'Stack vs. Heap im Speicher',
+    summary: 'Lokale Variablen & Referenzen auf dem Stack vs. Objekte auf dem Heap',
+    aliases: ['stack heap', 'stack und heap', 'speichermodell', 'objektreferenz', 'wert vs referenz', 'call stack', 'callstack'],
+    tags: ['stack', 'heap', 'referenz', 'zeiger', 'pointer', 'objekt', 'speicher', 'callstack', 'garbagecollection', 'wertkopie'],
+    domains: ['java', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'stack', label: 'Stack (Aufrufstapel)', note: 'Speichert lokale Variablen und Methoden-Aufrufe blitzschnell nach dem LIFO-Prinzip (zuletzt rein, zuerst raus).' },
+      { id: 'heap', label: 'Heap (Objektspeicher)', note: 'Großer dynamischer Speicher für Objekte & Arrays (mit new erzeugt). Lebt über Methodenaufrufe hinaus.' },
+      { id: 'wert', label: 'Wert-Kopie (Primitiv)', note: 'Primitive Werte (int, double, boolean) stehen direkt im Stack-Fach. b = a kopiert die Zahl – beide sind unabhängig.' },
+      { id: 'referenz', label: 'Referenz / Alias', note: 'Objektvariablen halten im Stack nur die Adresse (z. B. 0x4A) zum Heap-Objekt. p2 = p1 zeigt auf dasselbe Objekt!' },
+    ],
+    states: [
+      { id: 'value', name: 'Wert-Kopie (int)', note: 'int b = a; b = 99; → b ändert nur seine eigene Kopie im Stack. a bleibt sicher bei 42!' },
+      { id: 'ref', name: 'Objekt-Referenz (Alias)', note: 'Punkt p2 = p1; p2.x = 99; → Beide Referenzen zeigen auf 0x4A im Heap – auch p1.x ist jetzt 99!' },
+    ],
+    render: (p, o) => {
+      const isRef = (o.state ?? 0) === 1;
+      return `
+        <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.bg}" stroke="${p.blue}" stroke-opacity="0.26" stroke-width="1.6"/>
+        ${pill(144, 18, 312, isRef ? 'Punkt p2 = p1; p2.x = 99;  // Alias!' : 'int a = 42; int b = a; b = 99;  // Kopie', isRef ? p.berry : p.teal, isRef ? p.berrySoft : p.tealSoft, isRef ? p.berry : p.teal, 11)}
+
+        <!-- Left: Stack -->
+        <g ${partAttrs('stack', o.highlight)}>
+          <rect x="24" y="56" width="224" height="256" rx="15" fill="${p.blueSoft}" stroke="${p.blue}" stroke-width="2"/>
+          <text x="40" y="80" font-size="13" font-weight="800" fill="${p.blue}">STACK (main)</text>
+          <text x="40" y="96" font-size="10" fill="${p.muted}">feste Fächer · lokal &amp; schnell</text>
+          <g ${partAttrs(isRef ? 'referenz' : 'wert', o.highlight)}>
+            <rect x="40" y="114" width="192" height="62" rx="11" fill="${p.bg}" stroke="${isRef ? p.berry : p.teal}" stroke-width="2"/>
+            <text x="54" y="137" font-size="11" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${p.muted}">${isRef ? 'Punkt p1' : 'int a'}</text>
+            <text x="54" y="161" font-size="16" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${isRef ? p.berry : p.teal}">${isRef ? '→ 0x4A' : '42'}</text>
+            <rect x="40" y="192" width="192" height="62" rx="11" fill="${p.bg}" stroke="${isRef ? p.berry : p.amber}" stroke-width="2"/>
+            <text x="54" y="215" font-size="11" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${p.muted}">${isRef ? 'Punkt p2' : 'int b'}</text>
+            <text x="54" y="239" font-size="16" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${isRef ? p.berry : p.amber}">${isRef ? '→ 0x4A' : '99'}</text>
+          </g>
+          <text x="136" y="286" font-size="10.2" font-weight="700" fill="${isRef ? p.berry : p.teal}" text-anchor="middle">${isRef ? 'beide halten dieselbe Adresse' : 'zwei getrennte Zahlen-Fächer'}</text>
+        </g>
+
+        <!-- Connecting arrows -->
+        ${
+          isRef
+            ? `
+          <g ${partAttrs('referenz', o.highlight)}>
+            <path class="ps-flow-fast" d="M232 145 C292 145 304 166 350 166" fill="none" stroke="${p.berry}" stroke-width="3" stroke-dasharray="7 5"/>
+            <path class="ps-flow-fast" d="M232 223 C292 223 304 188 350 188" fill="none" stroke="${p.berry}" stroke-width="3" stroke-dasharray="7 5"/>
+            <polygon points="348,160 360,166 348,172" fill="${p.berry}"/>
+            <polygon points="348,182 360,188 348,194" fill="${p.berry}"/>
+          </g>`
+            : `
+          <g ${partAttrs('wert', o.highlight)}>
+            <path class="ps-flow" d="M232 145 C278 145 278 223 232 223" fill="none" stroke="${p.teal}" stroke-width="2.4" stroke-dasharray="6 6"/>
+            ${pill(256, 173, 86, 'kopiert', p.teal, p.tealSoft, p.teal, 10.5)}
+          </g>`
+        }
+
+        <!-- Right: Heap -->
+        <g ${partAttrs('heap', o.highlight)}>
+          <rect x="352" y="56" width="224" height="256" rx="15" fill="${p.violetSoft}" stroke="${p.violet}" stroke-width="2"/>
+          <text x="368" y="80" font-size="13" font-weight="800" fill="${p.violet}">HEAP (Objekte)</text>
+          <text x="368" y="96" font-size="10" fill="${p.muted}">dynamisch · per new angelegt</text>
+          ${
+            isRef
+              ? `
+            <rect x="368" y="122" width="192" height="114" rx="14" fill="${p.bg}" stroke="${p.berry}" stroke-width="2.4"/>
+            <rect x="368" y="122" width="192" height="30" rx="14" fill="${p.berrySoft}"/>
+            <text x="382" y="141" font-size="11" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${p.berry}">0x4A · Punkt</text>
+            <text x="382" y="178" font-size="13.5" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${p.text}">x = 99  (geändert!)</text>
+            <text x="382" y="204" font-size="13" font-family="ui-monospace, Consolas, monospace" fill="${p.muted}">y = 20</text>
+            <circle class="ps-pulse" cx="542" cy="174" r="6" fill="${p.berry}"/>
+            <text x="464" y="274" font-size="10.2" font-weight="700" fill="${p.berry}" text-anchor="middle">p1.x und p2.x lesen beide 99!</text>`
+              : `
+            <rect x="368" y="132" width="192" height="96" rx="14" fill="${p.bg}" stroke="${p.muted}" stroke-dasharray="5 4" stroke-width="1.5"/>
+            <text x="464" y="172" font-size="12" font-weight="700" fill="${p.muted}" text-anchor="middle">(hier ungenutzt)</text>
+            <text x="464" y="194" font-size="10.2" fill="${p.muted}" text-anchor="middle">Primitive Werte brauchen</text>
+            <text x="464" y="210" font-size="10.2" fill="${p.muted}" text-anchor="middle">keinen Platz auf dem Heap.</text>
+            <text x="464" y="274" font-size="10.2" font-weight="700" fill="${p.teal}" text-anchor="middle">a = 42 bleibt völlig unberührt!</text>`
+          }
+        </g>
+      `;
+    },
+  },
+
+  // ==================== 46. ARRAY IM SPEICHER (INDEX & ADRESSE) ====================
+  {
+    id: 'array_memory',
+    title: 'Array im Speicher: Index & Adresse',
+    summary: 'Lückenloser Speicherblock · Direktzugriff O(1) vs. Einfügen O(n)',
+    aliases: ['array speicher', 'array im speicher', 'direktzugriff', 'array index', 'contiguous memory', 'zusammenhaengender speicher'],
+    tags: ['array', 'index', 'speicheradresse', 'direktzugriff', 'o1', 'element', 'einfuegen', 'verschieben', 'speicherzellen'],
+    domains: ['java', 'math', 'general'],
+    width: 600,
+    height: 340,
+    parts: [
+      { id: 'basis', label: 'Basisadresse (Start)', note: 'Ein Array liegt am Stück im RAM. Die Variable kennt nur die Startadresse von Element [0] (hier 1000).' },
+      { id: 'index', label: 'Index & Offset-Formel', note: 'Adresse(i) = Basis + i × 4 Bytes. Darum startet der Index bei 0 und jeder Direktzugriff kostet immer O(1)!' },
+      { id: 'zelle', label: 'Speicherzellen [0..4]', note: 'Jedes int belegt exakt 4 Bytes, direkt nebeneinander ohne Lücken – deshalb findet die CPU jedes Fach sofort.' },
+      { id: 'verschieben', label: 'Einfügen · O(n)', note: 'Soll ein neuer Wert mitten ins Array (z. B. an [1]), müssen alle rechten Nachbarn eins weiter rutschen.' },
+    ],
+    states: [
+      { id: 'access', name: 'Direktzugriff arr[3] · O(1)', note: '1000 + 3 × 4 = 1012 → ein einziger Rechenschritt springt direkt zu Zelle [3], egal wie lang das Array ist!' },
+      { id: 'insert', name: 'Einfügen bei [1] · O(n)', note: 'Um 99 an [1] einzufügen, müssen 20, 30 und 40 erst nach rechts aufrücken – je länger das Array, desto mehr Arbeit.' },
+    ],
+    render: (p, o) => {
+      const isIns = (o.state ?? 0) === 1;
+      const vals = isIns ? ['10', '99', '20', '30', '40'] : ['10', '20', '30', '40', '—'];
+      const addrs = ['1000', '1004', '1008', '1012', '1016'];
+      const cellW = 96, gap = 8, startX = 44, boxY = 128, boxH = 68;
+      const cx = (i: number) => startX + i * (cellW + gap) + cellW / 2;
+      return `
+        <rect x="6" y="6" width="588" height="328" rx="18" fill="${p.bg}" stroke="${p.teal}" stroke-opacity="0.26" stroke-width="1.6"/>
+        ${pill(144, 18, 312, isIns ? 'Einfügen an Index [1] → Nachbarn rücken nach rechts' : 'int[] arr = {10, 20, 30, 40};  // 4 Bytes pro int', isIns ? p.amber : p.teal, isIns ? p.amberSoft : p.tealSoft, isIns ? p.amber : p.teal, 10.8)}
+
+        <!-- Jump arc (O(1)) or Shift arcs (O(n)) above the array -->
+        ${
+          !isIns
+            ? `
+          <g ${partAttrs('index', o.highlight)}>
+            <path class="ps-flow-fast" d="M${cx(0)} ${boxY - 24} Q${(cx(0) + cx(3)) / 2} 48 ${cx(3)} ${boxY - 26}" fill="none" stroke="${p.teal}" stroke-width="2.8" stroke-dasharray="7 5"/>
+            <polygon points="${cx(3) - 6},${boxY - 34} ${cx(3)},${boxY - 22} ${cx(3) + 6},${boxY - 34}" fill="${p.teal}"/>
+            ${pill(184, 54, 178, '+ 3 × 4 Bytes = +12', p.teal, p.bg, p.teal, 10.5)}
+          </g>`
+            : `
+          <g ${partAttrs('verschieben', o.highlight)}>
+            ${[1, 2, 3]
+              .map(
+                (i) => `
+              <path class="ps-flow-fast" d="M${cx(i)} ${boxY - 24} Q${(cx(i) + cx(i + 1)) / 2} 66 ${cx(i + 1)} ${boxY - 26}" fill="none" stroke="${p.amber}" stroke-width="2.5" stroke-dasharray="8 4"/>
+              <polygon points="${cx(i + 1) - 5},${boxY - 33} ${cx(i + 1)},${boxY - 22} ${cx(i + 1) + 5},${boxY - 33}" fill="${p.amber}"/>`,
+              )
+              .join('')}
+            <path class="ps-flow-fast" d="M${cx(1)} 52 L${cx(1)} ${boxY - 26}" fill="none" stroke="${p.berry}" stroke-width="2.8" stroke-dasharray="6 6"/>
+            ${pill(cx(1) - 36, 46, 72, 'neu: 99', p.berry, p.berrySoft, p.berry, 10.5)}
+          </g>`
+        }
+
+        <!-- Contiguous array memory cells -->
+        <g ${partAttrs('zelle', o.highlight)}>
+          ${vals
+            .map((v, i) => {
+              const x = startX + i * (cellW + gap);
+              const hit = (!isIns && i === 3) || (isIns && i === 1);
+              const shifted = isIns && i >= 2;
+              const stroke = hit ? (isIns ? p.berry : p.teal) : shifted ? p.amber : p.blue;
+              const fill = hit ? (isIns ? p.berryNode : p.tealNode) : shifted ? p.amberSoft : p.blueSoft;
+              return `
+                <text x="${x + cellW / 2}" y="${boxY - 8}" font-size="10.2" font-family="ui-monospace, Consolas, monospace" font-weight="700" fill="${i === 0 ? p.violet : p.muted}" text-anchor="middle">${addrs[i]}</text>
+                <rect x="${x}" y="${boxY}" width="${cellW}" height="${boxH}" rx="11" fill="${fill}" stroke="${stroke}" stroke-width="${hit ? 2.6 : 1.6}"/>
+                <text x="${x + cellW / 2}" y="${boxY + 37}" font-size="20" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${hit ? stroke : p.text}" text-anchor="middle">${v}</text>
+                <text x="${x + cellW / 2}" y="${boxY + 58}" font-size="10.2" font-family="ui-monospace, Consolas, monospace" font-weight="700" fill="${p.muted}" text-anchor="middle">[${i}]</text>
+              `;
+            })
+            .join('')}
+        </g>
+
+        <!-- Base pointer badge -->
+        <g ${partAttrs('basis', o.highlight)}>
+          <line x1="${cx(0)}" y1="${boxY + boxH + 4}" x2="${cx(0)}" y2="226" stroke="${p.violet}" stroke-width="2.2"/>
+          <polygon points="${cx(0) - 5},${boxY + boxH + 10} ${cx(0)},${boxY + boxH + 2} ${cx(0) + 5},${boxY + boxH + 10}" fill="${p.violet}"/>
+          ${pill(startX - 8, 228, 120, 'Basis = 1000', p.violet, p.violetSoft, p.violet, 10.8)}
+        </g>
+
+        <!-- Bottom formula & complexity box -->
+        <g ${partAttrs(isIns ? 'verschieben' : 'index', o.highlight)}>
+          <rect x="180" y="226" width="388" height="86" rx="14" fill="${isIns ? p.amberSoft : p.tealSoft}" stroke="${isIns ? p.amber : p.teal}" stroke-width="1.8"/>
+          <text x="198" y="250" font-size="10.5" font-weight="800" fill="${isIns ? p.amber : p.teal}">${isIns ? 'AUFWAND BEIM EINFÜGEN · O(n)' : 'ADRESSE BERECHNEN · O(1)'}</text>
+          <text x="198" y="275" font-size="13" font-family="ui-monospace, Consolas, monospace" font-weight="800" fill="${p.text}">${isIns ? '3 Elemente nach rechts kopieren' : '1000 + 3 × 4 Bytes = Adresse 1012'}</text>
+          <text x="198" y="297" font-size="10.8" fill="${p.muted}">${isIns ? 'Bei 1 Million Elementen müssten bis zu 1 Mio. rücken!' : 'Sofortiger Sprung zu arr[3] (= 40) ohne Durchsuchen.'}</text>
+        </g>
+      `;
+    },
+  },
 ];
 
 export const VISUAL_PRESET_IDS = VISUAL_PRESETS.map((p) => p.id);

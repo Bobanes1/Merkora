@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Aquarium } from '../components/Aquarium';
+import { SeaCreaturesCollection } from '../components/Aquarium';
 import { Link, useLocation } from 'react-router-dom';
 import { groupTotals, levelCounts, masteryPercent, statsTree, type DeckStat, type StatTotals } from '../lib/stats';
 import { ratingBreakdown, statsToCsv, timeOfDayStats, weekdayStats } from '../lib/appExtras';
@@ -56,11 +56,11 @@ export default function Stats() {
   const [hmFilter, setHmFilter] = useState<'all' | 'cards' | 'skills'>('all');
   const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(7);
   const [selectedHmDay, setSelectedHmDay] = useState<number | null>(null);
-  // /stats#aquarium (from the start page or a „new inhabitant“ message) opens Tab 1 and scrolls to the aquarium
+  // /stats#meerestiere (or legacy #aquarium) opens Tab 1 and scrolls to the sea creatures collection
   useEffect(() => {
-    if (location.hash === '#aquarium') {
+    if (location.hash === '#meerestiere' || location.hash === '#aquarium') {
       setTab('overview');
-      window.setTimeout(() => document.getElementById('aquarium')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 220);
+      window.setTimeout(() => document.getElementById('meerestiere')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 220);
     }
   }, [location.hash]);
   useEffect(() => {
@@ -324,7 +324,7 @@ export default function Stats() {
       <div className="stats-tabs" role="tablist" aria-label={l('Statistik-Bereiche', 'Statistics sections', 'Sections des statistiques')}>
         {(
           [
-            ['overview', l('Überblick & Aquarium', 'Overview & Aquarium', 'Aperçu & Aquarium'), <IconSparkle key="ov" size={15} />],
+            ['overview', l('Überblick & Meerestiere', 'Overview & Sea Creatures', 'Aperçu & Animaux marins'), <IconSparkle key="ov" size={15} />],
             ['activity', l('Aktivität & Prognose', 'Activity & Forecast', 'Activité & Prévisions'), <IconChart key="ac" size={15} />],
             ['decks', l('Decks & Details', 'Decks & Details', 'Paquets & Détails'), <IconCards key="dk" size={15} />],
           ] as const
@@ -399,12 +399,18 @@ export default function Stats() {
             </div>
           </div>
 
-          <section className="panel aquarium-panel" id="aquarium">
+          <section className="panel creatures-panel" id="meerestiere">
             <div className="panel-head">
-              <h2>{l('Dein Aquarium', 'Your Aquarium', 'Votre Aquarium')}</h2>
-              <small className="muted">{l('für jeden Lernerfolg zieht jemand Neues ein', 'new sea creatures unlock as you study', 'de nouveaux habitants à chaque progrès')}</small>
+              <h2>{l('Meerestiere für dein Banner', 'Sea Creatures for Your Banner', 'Animaux marins pour votre bannière')}</h2>
+              <small className="muted">
+                {l(
+                  'Schalte Tiere durchs Lernen frei und aktiviere bis zu 5 für dein Startseiten-Banner bei Pip',
+                  'Unlock sea creatures as you study and activate up to 5 for your home banner with Pip',
+                  'Débloquez des animaux marins en étudiant et activez-en jusqu’à 5 pour votre bannière avec Pip',
+                )}
+              </small>
             </div>
-            <Aquarium />
+            <SeaCreaturesCollection />
           </section>
 
           <WeekReview always />

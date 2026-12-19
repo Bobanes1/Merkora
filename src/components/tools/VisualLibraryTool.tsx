@@ -20,6 +20,7 @@ const CAT_OF: Record<string, Cat> = {
   anatomie: 'bio', herz: 'bio', blutkreislauf: 'bio', atmung: 'bio', gehirn: 'bio', zelle: 'bio', dna: 'bio', synapse: 'bio', fotosynthese: 'bio',
   stromkreis: 'phys', tragflaeche: 'phys', optik: 'phys', atom: 'phys', motor: 'phys', hebel: 'phys', aggregatzustaende: 'phys', saeure_base: 'phys',
   computer: 'tech', internet: 'tech', datenbank: 'tech',
+  ieee754_double: 'tech', twos_complement: 'tech', stack_heap: 'tech', array_memory: 'tech',
   wirtschaftskreislauf: 'soc', angebot_nachfrage: 'soc', gewaltenteilung: 'soc', musik_kreis: 'soc',
 };
 

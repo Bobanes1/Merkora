@@ -38,6 +38,39 @@ export type WorkspaceRegion = {
   items?: string[];
   active?: boolean;
 };
+export type SegmentItem = {
+  id: string;
+  label: string;
+  size: number;
+  range?: string;
+  note?: string;
+  sample?: string;
+};
+export type SegmentState = {
+  name: string;
+  samples?: string[];
+  highlight?: string;
+  note?: string;
+};
+export type MemoryCell = {
+  id: string;
+  index?: string;
+  label?: string;
+  value: string;
+  note?: string;
+  highlight?: boolean;
+};
+export type MemoryPointer = {
+  label: string;
+  to: number;
+};
+export type MemoryState = {
+  name: string;
+  values?: string[];
+  pointerTo?: number;
+  highlight?: string;
+  note?: string;
+};
 
 export type Diagram = DiagramBase & {
   /** Small symbol per box: box label → symbol name (see lib/diagramIcons.ts). */
@@ -74,6 +107,8 @@ type DiagramBase =
   | { type: 'balance'; title?: string; left: BalanceSide; right: BalanceSide; fulcrum?: string; states?: BalanceState[] }
   | { type: 'zoom'; title?: string; levels: ZoomLevel[] }
   | { type: 'workspace'; title?: string; app?: string; regions: WorkspaceRegion[]; highlight?: string }
+  | { type: 'segments'; title?: string; unit?: string; total?: number; segments: SegmentItem[]; states?: SegmentState[]; highlight?: string }
+  | { type: 'memory'; title?: string; cells: MemoryCell[]; pointers?: MemoryPointer[]; states?: MemoryState[]; highlight?: string }
   | { type: 'illustration'; title?: string; width: number; height: number; svg: string; parts?: IllustrationPart[]; highlight?: string };
 
 export type PlotAxis = { label: string; min: number; max: number };
@@ -206,6 +241,10 @@ function boxLabels(d: DiagramBase): string[] {
     }
     case 'workspace':
       return d.regions.map((rg) => rg.label);
+    case 'segments':
+      return d.segments.map((sg) => sg.label);
+    case 'memory':
+      return d.cells.map((c) => c.label || c.value);
     default:
       return [];
   }
@@ -249,6 +288,8 @@ const TYPE_ALIASES: Record<string, string> = {
   massstab: 'zoom', maßstab: 'zoom', lupe: 'zoom', skalierung: 'zoom', 'ebenen-zoom': 'zoom',
   oberflaeche: 'workspace', oberfläche: 'workspace', ide: 'workspace', ui: 'workspace', fenster: 'workspace', layout: 'workspace',
   svg: 'illustration', skizze: 'illustration', zeichnung: 'illustration', bild: 'illustration', sketch: 'illustration',
+  segment: 'segments', segmente: 'segments', bitlayout: 'segments', bits: 'segments', bitstreifen: 'segments', header: 'segments', paketaufbau: 'segments', aufteilung: 'segments', strip: 'segments',
+  speicher: 'memory', array: 'memory', ram: 'memory', pointer: 'memory', zeiger: 'memory', cells: 'memory', zellen: 'memory', heap: 'memory', speicherzellen: 'memory',
 };
 
 /**
@@ -801,6 +842,127 @@ function parseBase(raw: unknown): DiagramBase | null {
         ...(hlMatch ? { highlight: hlMatch.id } : {}),
       };
     }
+    case 'segments': {
+      const rawSegs = Array.isArray(r.segments ?? r.parts ?? r.blocks ?? r.items)
+        ? ((r.segments ?? r.parts ?? r.blocks ?? r.items) as unknown[])
+        : [];
+      const segments: SegmentItem[] = [];
+      const usedIds = new Set<string>();
+      rawSegs.forEach((rawS, idx) => {
+        if (segments.length >= 8) return;
+        const o = (rawS ?? {}) as Record<string, unknown>;
+        const label = typeof rawS === 'string' ? str(rawS, 40) : str(o.label ?? o.name ?? o.title, 40);
+        if (!label) return;
+        const rawSize = Number(o.size ?? o.bits ?? o.bytes ?? o.value ?? o.width ?? o.weight ?? 1);
+        const size = Number.isFinite(rawSize) && rawSize > 0 ? rawSize : 1;
+        let id = str(o.id ?? `seg-${idx}`, 28)
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]/g, '');
+        if (!id || usedIds.has(id)) id = `seg-${idx}`;
+        usedIds.add(id);
+        const range = str(o.range ?? o.span ?? o.pos, 24) || undefined;
+        const note = str(o.note ?? o.desc ?? o.sub, 96) || undefined;
+        const sample = str(o.sample ?? o.example ?? o.valueText, 36) || undefined;
+        segments.push({ id, label, size, ...(range ? { range } : {}), ...(note ? { note } : {}), ...(sample ? { sample } : {}) });
+      });
+      if (segments.length < 2) return null;
+      const unit = str(r.unit, 16) || undefined;
+      const rawTotal = Number(r.total);
+      const total = Number.isFinite(rawTotal) && rawTotal > 0 ? rawTotal : undefined;
+      const states: SegmentState[] = [];
+      for (const rawSt of Array.isArray(r.states) ? (r.states as unknown[]) : []) {
+        if (states.length >= 4) break;
+        const o = (rawSt ?? {}) as Record<string, unknown>;
+        const name = str(o.name ?? o.label, 28);
+        if (!name) continue;
+        const samples = Array.isArray(o.samples) ? (o.samples as unknown[]).map((x) => str(x, 36)) : undefined;
+        const highlight = str(o.highlight ?? o.focus, 28) || undefined;
+        const note = str(o.note ?? o.desc, 120) || undefined;
+        states.push({ name, ...(samples?.length ? { samples } : {}), ...(highlight ? { highlight } : {}), ...(note ? { note } : {}) });
+      }
+      const hlRaw = str(r.highlight ?? r.focus, 32).toLowerCase();
+      const hlMatch = hlRaw ? segments.find((sg) => sg.id === hlRaw || key(sg.label) === key(hlRaw)) : undefined;
+      return {
+        type: 'segments',
+        title,
+        ...(unit ? { unit } : {}),
+        ...(total ? { total } : {}),
+        segments,
+        ...(states.length >= 2 ? { states } : {}),
+        ...(hlMatch ? { highlight: hlMatch.id } : {}),
+      };
+    }
+    case 'memory': {
+      const rawCells = Array.isArray(r.cells ?? r.items ?? r.slots ?? r.values)
+        ? ((r.cells ?? r.items ?? r.slots ?? r.values) as unknown[])
+        : [];
+      const cells: MemoryCell[] = [];
+      const usedIds = new Set<string>();
+      rawCells.forEach((rawC, idx) => {
+        if (cells.length >= 8) return;
+        if (typeof rawC === 'string' || typeof rawC === 'number') {
+          const val = str(rawC, 22);
+          if (!val) return;
+          cells.push({ id: `cell-${idx}`, index: String(idx), value: val });
+          usedIds.add(`cell-${idx}`);
+          return;
+        }
+        const o = (rawC ?? {}) as Record<string, unknown>;
+        const value = str(o.value ?? o.val ?? o.content ?? o.text, 22);
+        if (!value) return;
+        let id = str(o.id ?? `cell-${idx}`, 28)
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]/g, '');
+        if (!id || usedIds.has(id)) id = `cell-${idx}`;
+        usedIds.add(id);
+        const index = o.index !== undefined ? str(o.index, 14) : String(idx);
+        const label = str(o.label ?? o.name ?? o.var, 20) || undefined;
+        const note = str(o.note ?? o.desc, 96) || undefined;
+        const highlight = o.highlight === true ? true : undefined;
+        cells.push({ id, index, value, ...(label ? { label } : {}), ...(note ? { note } : {}), ...(highlight ? { highlight } : {}) });
+      });
+      if (cells.length < 2) return null;
+      const pointers: MemoryPointer[] = [];
+      for (const rawP of Array.isArray(r.pointers) ? (r.pointers as unknown[]) : []) {
+        if (pointers.length >= 3) break;
+        const o = (rawP ?? {}) as Record<string, unknown>;
+        const label = str(o.label ?? o.name, 18);
+        const to = Math.round(Number(o.to ?? o.index ?? o.target));
+        if (!label || !Number.isFinite(to) || to < 0 || to >= cells.length) continue;
+        pointers.push({ label, to });
+      }
+      const states: MemoryState[] = [];
+      for (const rawSt of Array.isArray(r.states) ? (r.states as unknown[]) : []) {
+        if (states.length >= 4) break;
+        const o = (rawSt ?? {}) as Record<string, unknown>;
+        const name = str(o.name ?? o.label, 28);
+        if (!name) continue;
+        const values = Array.isArray(o.values) ? (o.values as unknown[]).map((x) => str(x, 22)) : undefined;
+        const ptRaw = o.pointerTo !== undefined ? Math.round(Number(o.pointerTo)) : NaN;
+        const pointerTo = Number.isFinite(ptRaw) && ptRaw >= 0 && ptRaw < cells.length ? ptRaw : undefined;
+        const highlight = str(o.highlight ?? o.focus, 28) || undefined;
+        const note = str(o.note ?? o.desc, 120) || undefined;
+        states.push({
+          name,
+          ...(values?.length ? { values } : {}),
+          ...(pointerTo !== undefined ? { pointerTo } : {}),
+          ...(highlight ? { highlight } : {}),
+          ...(note ? { note } : {}),
+        });
+      }
+      const hlRaw = str(r.highlight ?? r.focus, 32).toLowerCase();
+      const hlMatch = hlRaw
+        ? cells.find((c) => c.id === hlRaw || key(c.label ?? '') === key(hlRaw) || key(c.index ?? '') === key(hlRaw))
+        : cells.find((c) => c.highlight);
+      return {
+        type: 'memory',
+        title,
+        cells,
+        ...(pointers.length ? { pointers } : {}),
+        ...(states.length >= 2 ? { states } : {}),
+        ...(hlMatch ? { highlight: hlMatch.id } : {}),
+      };
+    }
     case 'illustration': {
       const cleaned = sanitizeSvg(r.svg, r.width, r.height);
       if (!cleaned) return null;
@@ -1034,6 +1196,8 @@ export type Box = {
   icon?: string;
   /** optional small circular step badge drawn on the top-left corner */
   badge?: string;
+  /** optional interactive part id for click-to-inspect focus */
+  partId?: string;
   /** 0-based step index for step-by-step tag/connector reveal */
   step?: number;
 };
@@ -1138,8 +1302,127 @@ export type Layout = {
     highlight?: string;
     regions: (WorkspaceRegion & { rx: number; ry: number; rw: number; rh: number; tone: number })[];
   };
+  segmentsSlot?: {
+    x: number;
+    y: number;
+    barY: number;
+    barH: number;
+    sampleY?: number;
+    unit?: string;
+    total: number;
+    highlight?: string;
+    items: {
+      id: string;
+      label: string;
+      size: number;
+      pct: number;
+      range?: string;
+      note?: string;
+      sample?: string;
+      sx: number;
+      sw: number;
+      ly: number;
+      lh: number;
+      noteLines: string[];
+      tone: number;
+    }[];
+  };
+  memorySlot?: {
+    x: number;
+    y: number;
+    cellsY: number;
+    cellH: number;
+    highlight?: string;
+    cells: {
+      id: string;
+      index: string;
+      label?: string;
+      value: string;
+      note?: string;
+      cx: number;
+      cw: number;
+      tone: number;
+      active: boolean;
+    }[];
+    pointers: { label: string; to: number; px: number; tone: number }[];
+  };
+  layersSlot?: {
+    x: number;
+    w: number;
+    rows: {
+      id: string;
+      label: string;
+      note?: string;
+      icon?: string;
+      y: number;
+      h: number;
+      tone: number;
+      labelLines: string[];
+      noteLines: string[];
+      labelW: number;
+      iconCol: number;
+    }[];
+    gapY: number;
+  };
   fs: number;
 };
+
+const SIZED_LAYER_RE = /^(\d+(?:[.,]\d+)?)\s*(Bits?|Bytes?|KiB|MiB|KB|MB|GB|%)\b(?:\s*[:–—-]\s*|\s+)?(.*)$/i;
+
+function canonicalSizeUnit(raw: string): string {
+  const low = raw.toLowerCase();
+  if (low === 'bit' || low === 'bits') return 'Bits';
+  if (low === 'byte' || low === 'bytes') return 'Bytes';
+  if (low === '%') return '%';
+  return raw;
+}
+
+/**
+ * Automatically upgrades a `layers` diagram whose entries describe proportional bit/byte/% parts
+ * (e.g. "1 Bit Vorzeichen", "11 Bits Exponent", "52 Bits Mantisse") into an interactive proportional `segments` strip.
+ */
+export function upgradeSizedLayers(d: Extract<Diagram, { type: 'layers' }>): Extract<Diagram, { type: 'segments' }> | null {
+  if (d.layers.length < 2) return null;
+  const parsed: { size: number; unit: string; label: string; note?: string }[] = [];
+  for (const layer of d.layers) {
+    const m = SIZED_LAYER_RE.exec(layer.label.trim());
+    if (!m) return null;
+    const size = Number(m[1].replace(',', '.'));
+    if (!Number.isFinite(size) || size <= 0) return null;
+    const unit = canonicalSizeUnit(m[2]);
+    const rest = (m[3] || '').trim() || layer.label.trim();
+    parsed.push({ size, unit, label: rest, note: layer.note });
+  }
+  const unit0 = parsed[0].unit;
+  if (!parsed.every((p) => p.unit === unit0)) return null;
+  const sum = parsed.reduce((acc, p) => acc + p.size, 0);
+  // Compute MSB-first bit ranges when total is a standard bit width (8, 16, 32, 64)
+  const isBitWidth = unit0 === 'Bits' && [8, 16, 32, 64].includes(Math.round(sum)) && parsed.every((p) => Number.isInteger(p.size));
+  let cursor = Math.round(sum) - 1;
+  const segments: SegmentItem[] = parsed.map((p, idx) => {
+    let range: string | undefined;
+    if (isBitWidth) {
+      const hi = cursor;
+      const lo = cursor - p.size + 1;
+      range = hi === lo ? `Bit ${hi}` : `Bits ${hi} … ${lo}`;
+      cursor = lo - 1;
+    }
+    return {
+      id: `seg-${idx}`,
+      label: p.label,
+      size: p.size,
+      ...(range ? { range } : {}),
+      ...(p.note ? { note: p.note } : {}),
+    };
+  });
+  return {
+    type: 'segments',
+    ...(d.title ? { title: d.title } : {}),
+    unit: unit0,
+    total: sum,
+    segments,
+  };
+}
 
 let NF = FS; // font size of the boxes of the diagram being laid out
 /** Symbols of the diagram being laid out (by label, spaces/hyphens ignored); a box with a symbol has 24 px less room for text. */
@@ -1487,6 +1770,9 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
   let pieSlot: Layout['pieSlot'];
   let tableSlot: Layout['tableSlot'];
   let workspaceSlot: Layout['workspaceSlot'];
+  let segmentsSlot: Layout['segmentsSlot'];
+  let memorySlot: Layout['memorySlot'];
+  let layersSlot: Layout['layersSlot'];
   let y = PAD;
   if (d.title) {
     const tl = wrap(d.title, W - 2 * PAD, 17);
@@ -2482,33 +2768,181 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     placeCol(lefts, true, 0);
     placeCol(rights, false, lefts.length);
     y = maxY + 4;
-  } else if (d.type === 'layers') {
-    const iconCol = 64;
-    const labelW = d.layers.some((l) => !!l.note) ? 200 : inner - iconCol - 24;
-    const noteW = inner - iconCol - labelW - 30;
-    const gapY = 10;
-    d.layers.forEach((layer, idx) => {
-      const tone = semanticTone(`${layer.label} ${layer.note ?? ''}`, idx);
-      const ll = wrap(layer.label, labelW - 18, 14);
-      const nl = layer.note ? wrap(layer.note, noteW - 12, 13) : [];
-      const rowH = Math.max(54, ll.length * 18 + 16, nl.length * 17 + 16);
-      // Full-width Studyflix layer ribbon backdrop
-      boxes.push({ x: PAD, y, w: inner, h: rowH, lines: [], kind: 'soft', tone });
-      const m = layer.icon || matchIllustration(layer.label) || matchIllustration(layer.note);
-      if (m) art.push({ icon: m, subject: layer.label, x: PAD + 8, y: y + (rowH - 42) / 2, w: 54, h: 42, tone });
-      else art.push({ badge: String(idx + 1), x: PAD + 17, y: y + (rowH - 34) / 2, w: 34, h: 34, tone });
-      const lh = ll.length * 18 + 12;
-      boxes.push({ x: PAD + iconCol + 8, y: y + (rowH - lh) / 2, w: labelW, h: lh, lines: ll, kind: 'node', fs: 14, tone });
-      if (nl.length) {
-        const nh = nl.length * 17 + 4;
-        boxes.push({ x: PAD + iconCol + labelW + 20, y: y + (rowH - nh) / 2, w: noteW, h: nh, lines: nl, kind: 'label', align: 'start', fs: 13 });
-      }
-      if (idx < d.layers.length - 1) {
-        lines.push({ pts: [[PAD + iconCol / 2 + 4, y + rowH + 1], [PAD + iconCol / 2 + 4, y + rowH + gapY - 1]], tone, width: 2.2 });
-      }
-      y += rowH + gapY;
+  } else if (d.type === 'layers' || d.type === 'segments') {
+    const segDiag = d.type === 'segments' ? d : upgradeSizedLayers(d);
+    if (segDiag) {
+      const st = segDiag.states?.length ? segDiag.states[Math.max(0, Math.min(stateIndex ?? 0, segDiag.states.length - 1))] : undefined;
+      const n = segDiag.segments.length;
+      const total = segDiag.total ?? segDiag.segments.reduce((s, sg) => s + sg.size, 0);
+      const sum = Math.max(0.0001, segDiag.segments.reduce((s, sg) => s + sg.size, 0));
+      const gapX = 4;
+      const availW = inner - gapX * (n - 1);
+      const minW = Math.min(66, Math.floor(availW / (n * 2.2)));
+      const flexW = Math.max(0, availW - minW * n);
+      const widths = segDiag.segments.map((sg) => minW + (sg.size / sum) * flexW);
+      const hasRange = segDiag.segments.some((sg) => !!sg.range);
+      const barY = y + (hasRange ? 22 : 6);
+      const barH = 62;
+      const activeSamples = segDiag.segments.map((sg, idx) => st?.samples?.[idx] ?? sg.sample);
+      const hasSample = activeSamples.some(Boolean);
+      const sampleY = hasSample ? barY + barH + 10 : undefined;
+      let ly = (sampleY !== undefined ? sampleY + 30 : barY + barH) + 14;
+      const legendNoteW = inner - 260;
+      let curX = PAD;
+      const items = segDiag.segments.map((sg, idx) => {
+        const sw = widths[idx];
+        const sx = curX;
+        curX += sw + gapX;
+        const pct = Math.round((sg.size / sum) * 1000) / 10;
+        const noteLines = sg.note ? wrap(sg.note, Math.max(120, legendNoteW), 12.5) : [];
+        const lh = Math.max(38, noteLines.length * 16 + 14);
+        const itemY = ly;
+        ly += lh + 7;
+        return {
+          id: sg.id,
+          label: sg.label,
+          size: sg.size,
+          pct,
+          range: sg.range,
+          note: sg.note,
+          sample: activeSamples[idx],
+          sx,
+          sw,
+          ly: itemY,
+          lh,
+          noteLines,
+          tone: semanticTone(`${sg.label} ${sg.note ?? ''}`, idx),
+        };
+      });
+      segmentsSlot = {
+        x: PAD,
+        y,
+        barY,
+        barH,
+        ...(sampleY !== undefined ? { sampleY } : {}),
+        unit: segDiag.unit,
+        total,
+        highlight: st?.highlight ?? segDiag.highlight,
+        items,
+      };
+      y = ly - 4;
+    } else if (d.type === 'layers') {
+      const hasNotes = d.layers.some((l) => !!l.note);
+      const iconW = 62;
+      const labelW = hasNotes ? 210 : inner - iconW - 24;
+      const noteW = inner - iconW - labelW - 32;
+      const gapY = 10;
+      d.layers.forEach((layer, idx) => {
+        const tone = semanticTone(`${layer.label} ${layer.note ?? ''}`, idx);
+        const labelLines = wrap(layer.label, labelW - 18, 14);
+        const noteLines = layer.note ? wrap(layer.note, noteW - 10, 13) : [];
+        const h = Math.max(56, labelLines.length * 18 + 16, noteLines.length * 17 + 16);
+        const partId = `layer-${idx}`;
+        // Soft full-width layer ribbon
+        boxes.push({ x: PAD, y, w: inner, h, lines: [], kind: 'soft', tone, partId });
+        // Studyflix illustration icon or numbered badge
+        const iconName = layer.icon || matchIllustration(layer.label) || matchIllustration(layer.note) || 'stufen';
+        art.push({
+          icon: iconName,
+          subject: layer.label,
+          x: PAD + 8,
+          y: y + (h - 42) / 2,
+          w: 50,
+          h: 42,
+          tone,
+        });
+        // Label node box (quiz-eligible!)
+        const lh = labelLines.length * 18 + 14;
+        const ly = y + (h - lh) / 2;
+        boxes.push({
+          x: PAD + iconW + 6,
+          y: ly,
+          w: labelW,
+          h: lh,
+          lines: labelLines,
+          kind: 'node',
+          tone,
+          partId,
+        });
+        // Optional explanation note
+        if (noteLines.length) {
+          const nh = noteLines.length * 17 + 4;
+          boxes.push({
+            x: PAD + iconW + labelW + 18,
+            y: y + (h - nh) / 2,
+            w: noteW,
+            h: nh,
+            lines: noteLines,
+            kind: 'label',
+            align: 'start',
+            tone,
+            partId,
+          });
+        }
+        if (idx < d.layers.length - 1) {
+          lines.push({
+            pts: [
+              [PAD + 33, y + h],
+              [PAD + 33, y + h + gapY],
+            ],
+            tone,
+          });
+        }
+        y += h + gapY;
+      });
+      y -= gapY;
+    }
+  } else if (d.type === 'memory') {
+    const st = d.states?.length ? d.states[Math.max(0, Math.min(stateIndex ?? 0, d.states.length - 1))] : undefined;
+    const n = d.cells.length;
+    const gapX = 6;
+    const cellW = Math.min(118, (inner - gapX * (n - 1)) / n);
+    const totalW = n * cellW + gapX * (n - 1);
+    const startX = PAD + (inner - totalW) / 2;
+    const rawPointers = (d.pointers ?? []).map((pt, idx) => ({
+      label: pt.label,
+      to: idx === 0 && st?.pointerTo !== undefined ? st.pointerTo : pt.to,
+    }));
+    const hasPointers = rawPointers.length > 0;
+    const hasLabels = d.cells.some((c) => !!c.label);
+    const cellsY = y + (hasPointers ? 54 : 24);
+    const cellH = 56;
+    const cells = d.cells.map((c, idx) => {
+      const cx = startX + idx * (cellW + gapX);
+      const val = st?.values?.[idx] ?? c.value;
+      const pointed = rawPointers.some((pt) => pt.to === idx);
+      const active = pointed || Boolean(c.highlight) || (st?.highlight ? c.id === st.highlight : false);
+      return {
+        id: c.id,
+        index: c.index ?? String(idx),
+        label: c.label,
+        value: val,
+        note: c.note,
+        cx,
+        cw: cellW,
+        tone: active ? 1 : hueOf(idx),
+        active,
+      };
     });
-    y -= gapY;
+    const pointers = rawPointers.map((pt, idx) => {
+      const target = cells[Math.max(0, Math.min(pt.to, cells.length - 1))];
+      return {
+        label: pt.label,
+        to: pt.to,
+        px: target.cx + target.cw / 2,
+        tone: hueOf(idx + 1),
+      };
+    });
+    memorySlot = {
+      x: startX,
+      y,
+      cellsY,
+      cellH,
+      highlight: st?.highlight ?? d.highlight,
+      cells,
+      pointers,
+    };
+    y = cellsY + cellH + (hasLabels ? 28 : 10);
   } else if (d.type === 'preset') {
     const pr = resolveVisualPreset(d.preset);
     if (pr) {
@@ -2756,6 +3190,9 @@ export function layoutDiagram(d: Diagram, stateIndex?: number): Layout {
     ...(pieSlot ? { pieSlot } : {}),
     ...(tableSlot ? { tableSlot } : {}),
     ...(workspaceSlot ? { workspaceSlot } : {}),
+    ...(segmentsSlot ? { segmentsSlot } : {}),
+    ...(memorySlot ? { memorySlot } : {}),
+    ...(layersSlot ? { layersSlot } : {}),
     fs: NF,
   };
 }
@@ -2886,6 +3323,9 @@ function isStepBox(b: Box, bi: number, d: Diagram): boolean {
 /** How many text boxes a graphic has (the steps when it is built up). */
 export function diagramBoxCount(d: Diagram): number {
   if (d.type === 'workspace') return d.regions.length;
+  if (d.type === 'segments') return d.segments.length;
+  if (d.type === 'memory') return d.cells.length;
+  if (d.type === 'layers') return d.layers.length;
   return layoutDiagram(d).boxes.filter((b, bi) => isStepBox(b, bi, d)).length;
 }
 
@@ -3617,6 +4057,167 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
     });
     out.push(`</g>`);
   }
+  if (L.segmentsSlot) {
+    const sg = L.segmentsSlot;
+    const fk = (view?.focus ?? sg.highlight ?? '').toLowerCase();
+    const hasFocus = !!fk && sg.items.some((it) => it.id.toLowerCase() === fk);
+    const fmtSize = (size: number) => {
+      const nStr = Number.isInteger(size) ? String(size) : String(size).replace('.', ',');
+      if (!sg.unit) return nStr;
+      if (sg.unit === '%') return `${nStr} %`;
+      if (sg.unit === 'Bits' && size === 1) return '1 Bit';
+      if (sg.unit === 'Bytes' && size === 1) return '1 Byte';
+      return `${nStr} ${sg.unit}`;
+    };
+    out.push(`<g class="dg-segments">`);
+    // Proportional top bar segments
+    sg.items.forEach((it, idx) => {
+      const t = tn(it.tone);
+      const isFocused = !!fk && it.id.toLowerCase() === fk;
+      const cls = ['dg-part', 'ps-part', isFocused ? 'ps-focus focus' : hasFocus ? 'ps-dim' : ''].filter(Boolean).join(' ');
+      const animAttr = anim ? ` style="animation-delay:${dly(0.06, idx, 0.08, 0.6)}s"` : '';
+      const cx = it.sx + it.sw / 2;
+      const sizeTxt = fmtSize(it.size);
+      const pctTxt = `${Math.round(it.pct)} %`;
+      out.push(`<g class="${cls}"${animAttr} data-part="${esc(it.id)}" tabindex="0" role="button" aria-label="${esc(`${it.label}: ${sizeTxt}`)}">`);
+      if (it.range) {
+        const rangeMax = Math.max(5, Math.floor(it.sw / 6.2));
+        const rTxt = it.range.length > rangeMax ? it.range.replace(/^Bits?\s+/i, '') : it.range;
+        out.push(`<text x="${r1(cx)}" y="${r1(sg.barY - 9)}" font-size="10.5" font-weight="600" font-family="ui-monospace, Consolas, monospace" fill="${isFocused ? t.line : p.muted}" text-anchor="middle">${esc(rTxt)}</text>`);
+        out.push(`<line x1="${r1(it.sx + 1)}" y1="${r1(sg.barY - 4)}" x2="${r1(it.sx + 1)}" y2="${r1(sg.barY - 1)}" stroke="${t.stroke}" stroke-opacity="0.45" stroke-width="1.2"/>`);
+      }
+      out.push(
+        `<rect x="${r1(it.sx)}" y="${r1(sg.barY)}" width="${r1(it.sw)}" height="${r1(sg.barH)}" rx="10" fill="${isFocused ? t.accent : t.node}" stroke="${isFocused ? t.accent : t.line}" stroke-width="${isFocused ? 2.4 : 1.7}" filter="url(#${id}-s)"/>`,
+      );
+      const fgMain = isFocused ? p.onAccent : p.text;
+      const fgSub = isFocused ? p.onAccent : t.line;
+      if (it.sw >= 115) {
+        const lblMax = Math.max(8, Math.floor((it.sw - 16) / 7.8));
+        const lbl = it.label.length > lblMax ? it.label.slice(0, lblMax - 1) + '…' : it.label;
+        out.push(`<text x="${r1(cx)}" y="${r1(sg.barY + 24)}" font-size="13.5" font-weight="700" fill="${fgMain}" text-anchor="middle" dominant-baseline="central">${esc(lbl)}</text>`);
+        out.push(`<text x="${r1(cx)}" y="${r1(sg.barY + 44)}" font-size="11" font-weight="700" fill="${fgSub}" fill-opacity="${isFocused ? 0.92 : 0.95}" text-anchor="middle" dominant-baseline="central">${esc(`${sizeTxt} · ${pctTxt}`)}</text>`);
+      } else {
+        const shortSize = sizeTxt.replace(/\s+/g, ' ');
+        out.push(`<text x="${r1(cx)}" y="${r1(sg.barY + 23)}" font-size="11.5" font-weight="800" fill="${fgMain}" text-anchor="middle" dominant-baseline="central">${esc(shortSize)}</text>`);
+        const tinyMax = Math.max(3, Math.floor((it.sw - 10) / 6.6));
+        const shortLbl = it.label.length > tinyMax ? it.label.slice(0, tinyMax - 1) + '…' : it.label;
+        out.push(`<text x="${r1(cx)}" y="${r1(sg.barY + 42)}" font-size="10.5" font-weight="600" fill="${fgSub}" text-anchor="middle" dominant-baseline="central">${esc(shortLbl)}</text>`);
+      }
+      if (sg.sampleY !== undefined && it.sample) {
+        const sMax = Math.max(3, Math.floor((it.sw - 10) / 6.8));
+        const sTxt = it.sample.length > sMax ? it.sample.slice(0, sMax - 1) + '…' : it.sample;
+        out.push(`<rect x="${r1(it.sx)}" y="${r1(sg.sampleY)}" width="${r1(it.sw)}" height="24" rx="6" fill="${t.soft}" stroke="${t.stroke}" stroke-opacity="0.45" stroke-width="1"/>`);
+        out.push(`<text x="${r1(cx)}" y="${r1(sg.sampleY + 12)}" font-size="11" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="${t.line}" text-anchor="middle" dominant-baseline="central">${esc(sTxt)}</text>`);
+      }
+      // Clean detail card row below bar
+      out.push(
+        `<rect x="${r1(sg.x)}" y="${r1(it.ly)}" width="${r1(W - 2 * PAD)}" height="${r1(it.lh)}" rx="10" fill="${isFocused ? t.node : t.soft}" stroke="${isFocused ? t.accent : t.stroke}" stroke-opacity="${isFocused ? 0.95 : 0.42}" stroke-width="${isFocused ? 1.8 : 1.1}"/>`,
+      );
+      out.push(`<rect x="${r1(sg.x + 8)}" y="${r1(it.ly + 8)}" width="4" height="${r1(it.lh - 16)}" rx="2" fill="${t.line}"/>`);
+      const pillW = Math.min(92, Math.max(54, sizeTxt.length * 7 + 16));
+      out.push(`<rect x="${r1(sg.x + 20)}" y="${r1(it.ly + (it.lh - 22) / 2)}" width="${r1(pillW)}" height="22" rx="11" fill="${t.node}" stroke="${t.line}" stroke-opacity="0.65" stroke-width="1"/>`);
+      out.push(`<text x="${r1(sg.x + 20 + pillW / 2)}" y="${r1(it.ly + it.lh / 2)}" font-size="11" font-weight="800" fill="${t.line}" text-anchor="middle" dominant-baseline="central">${esc(sizeTxt)}</text>`);
+      const titleX = sg.x + 20 + pillW + 10;
+      const lblShown = it.label.length > 20 ? it.label.slice(0, 19) + '…' : it.label;
+      out.push(`<text x="${r1(titleX)}" y="${r1(it.ly + it.lh / 2)}" font-size="13" font-weight="700" fill="${p.text}" text-anchor="start" dominant-baseline="central">${esc(lblShown)}</text>`);
+      if (it.noteLines.length) {
+        const noteX = sg.x + 250;
+        const nTop = it.ly + it.lh / 2 - ((it.noteLines.length - 1) * 16) / 2;
+        it.noteLines.forEach((nl, li) => {
+          out.push(`<text x="${r1(noteX)}" y="${r1(nTop + li * 16)}" font-size="12.5" font-weight="500" fill="${p.muted}" text-anchor="start" dominant-baseline="central">${esc(nl)}</text>`);
+        });
+      }
+      out.push(`</g>`);
+    });
+    out.push(`</g>`);
+  }
+  if (L.memorySlot) {
+    const ms = L.memorySlot;
+    const fk = (view?.focus ?? ms.highlight ?? '').toLowerCase();
+    const hasFocus = !!fk && ms.cells.some((c) => c.id.toLowerCase() === fk);
+    out.push(`<g class="dg-memory">`);
+    ms.pointers.forEach((pt) => {
+      const t = tn(pt.tone);
+      const pw = Math.max(44, pt.label.length * 7.6 + 18);
+      out.push(`<g class="dg-mem-ptr">`);
+      out.push(`<rect x="${r1(pt.px - pw / 2)}" y="${r1(ms.y)}" width="${r1(pw)}" height="22" rx="11" fill="${t.accent}"/>`);
+      out.push(`<text x="${r1(pt.px)}" y="${r1(ms.y + 11)}" font-size="11.5" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="${p.onAccent}" text-anchor="middle" dominant-baseline="central">${esc(pt.label)}</text>`);
+      out.push(`<line x1="${r1(pt.px)}" y1="${r1(ms.y + 23)}" x2="${r1(pt.px)}" y2="${r1(ms.cellsY - 19)}" stroke="${t.line}" stroke-width="2" marker-end="url(#${id}-a${((pt.tone - 1) % p.tones.length) + 1})"/>`);
+      out.push(`</g>`);
+    });
+    ms.cells.forEach((c, idx) => {
+      const t = tn(c.tone);
+      const isFocused = !!fk && c.id.toLowerCase() === fk;
+      const cls = ['dg-part', 'ps-part', isFocused ? 'ps-focus focus' : hasFocus ? 'ps-dim' : ''].filter(Boolean).join(' ');
+      const animAttr = anim ? ` style="animation-delay:${dly(0.06, idx, 0.06, 0.6)}s"` : '';
+      const midX = c.cx + c.cw / 2;
+      out.push(`<g class="${cls}"${animAttr} data-part="${esc(c.id)}" tabindex="0" role="button" aria-label="${esc(`${c.label || `[${c.index}]`}: ${c.value}`)}">`);
+      out.push(`<text x="${r1(midX)}" y="${r1(ms.cellsY - 7)}" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="${c.active || isFocused ? t.line : p.muted}" text-anchor="middle">[${esc(c.index)}]</text>`);
+      out.push(
+        `<rect x="${r1(c.cx)}" y="${r1(ms.cellsY)}" width="${r1(c.cw)}" height="${r1(ms.cellH)}" rx="10" fill="${isFocused ? t.accent : c.active ? t.node : t.soft}" stroke="${isFocused || c.active ? t.line : t.stroke}" stroke-width="${isFocused || c.active ? 2.2 : 1.3}" filter="url(#${id}-s)"/>`,
+      );
+      const maxVal = Math.max(4, Math.floor((c.cw - 12) / 8.2));
+      const vTxt = c.value.length > maxVal ? c.value.slice(0, maxVal - 1) + '…' : c.value;
+      out.push(`<text x="${r1(midX)}" y="${r1(ms.cellsY + ms.cellH / 2)}" font-size="14" font-weight="800" font-family="ui-monospace, Consolas, monospace" fill="${isFocused ? p.onAccent : p.text}" text-anchor="middle" dominant-baseline="central">${esc(vTxt)}</text>`);
+      if (c.label) {
+        out.push(`<text x="${r1(midX)}" y="${r1(ms.cellsY + ms.cellH + 16)}" font-size="11.5" font-weight="600" fill="${p.muted}" text-anchor="middle">${esc(c.label)}</text>`);
+      }
+      out.push(`</g>`);
+    });
+    out.push(`</g>`);
+  }
+  if (L.layersSlot) {
+    const ls = L.layersSlot;
+    const fk = (view?.focus ?? '').toLowerCase();
+    const hasFocus = !!fk && ls.rows.some((rw) => rw.id.toLowerCase() === fk);
+    out.push(`<g class="dg-layers">`);
+    ls.rows.forEach((rw, idx) => {
+      const t = tn(rw.tone);
+      const isFocused = !!fk && rw.id.toLowerCase() === fk;
+      const cls = ['dg-part', 'ps-part', isFocused ? 'ps-focus focus' : hasFocus ? 'ps-dim' : ''].filter(Boolean).join(' ');
+      const animAttr = anim ? ` style="animation-delay:${dly(0.06, idx, 0.08, 0.6)}s"` : '';
+      out.push(`<g class="${cls}"${animAttr} data-part="${esc(rw.id)}" tabindex="0" role="button" aria-label="${esc(rw.label)}">`);
+      out.push(`<rect x="${r1(ls.x)}" y="${r1(rw.y)}" width="${r1(ls.w)}" height="${r1(rw.h)}" rx="14" fill="${isFocused ? t.node : t.soft}" stroke="${isFocused ? t.accent : t.stroke}" stroke-width="${isFocused ? 2 : 1.2}" stroke-opacity="${isFocused ? 0.95 : 0.55}"/>`);
+      if (rw.icon) {
+        const artPal: IllustrationPalette = {
+          accent: t.accent,
+          node: t.node,
+          stroke: t.stroke,
+          text: p.text,
+          onAccent: p.onAccent,
+          berry: p.tones[1].line,
+          amber: p.tones[2].line,
+          blue: p.tones[3].line,
+          violet: p.tones[4].line,
+        };
+        out.push(renderIllustration(rw.icon, rw.label, ls.x + 8, rw.y + (rw.h - 42) / 2, 54, 42, artPal));
+      } else {
+        const bx = ls.x + 34, by = rw.y + rw.h / 2;
+        out.push(`<circle cx="${r1(bx)}" cy="${r1(by)}" r="16" fill="${t.accent}" stroke="${p.onAccent}" stroke-width="2" filter="url(#${id}-s)"/>`);
+        out.push(`<text x="${r1(bx)}" y="${r1(by)}" font-size="14" font-weight="800" fill="${p.onAccent}" text-anchor="middle" dominant-baseline="central">${idx + 1}</text>`);
+      }
+      const lh = rw.labelLines.length * 18 + 12;
+      const ly = rw.y + (rw.h - lh) / 2;
+      const lx = ls.x + rw.iconCol + 8;
+      out.push(`<rect x="${r1(lx)}" y="${r1(ly)}" width="${r1(rw.labelW)}" height="${r1(lh)}" rx="10" fill="${isFocused ? t.accent : t.node}" stroke="${t.line}" stroke-width="1.4"/>`);
+      const lTop = ly + lh / 2 - ((rw.labelLines.length - 1) * 18) / 2;
+      rw.labelLines.forEach((line, li) => {
+        out.push(`<text x="${r1(lx + rw.labelW / 2)}" y="${r1(lTop + li * 18)}" font-size="14" font-weight="700" fill="${isFocused ? p.onAccent : p.text}" text-anchor="middle" dominant-baseline="central">${esc(line)}</text>`);
+      });
+      if (rw.noteLines.length) {
+        const nx = ls.x + rw.iconCol + rw.labelW + 20;
+        const nTop = rw.y + rw.h / 2 - ((rw.noteLines.length - 1) * 17) / 2;
+        rw.noteLines.forEach((line, li) => {
+          out.push(`<text x="${r1(nx)}" y="${r1(nTop + li * 17)}" font-size="13" font-weight="500" fill="${p.muted}" text-anchor="start" dominant-baseline="central">${esc(line)}</text>`);
+        });
+      }
+      if (idx < ls.rows.length - 1) {
+        out.push(`<line x1="${r1(ls.x + rw.iconCol / 2 + 2)}" y1="${r1(rw.y + rw.h + 1)}" x2="${r1(ls.x + rw.iconCol / 2 + 2)}" y2="${r1(rw.y + rw.h + ls.gapY - 1)}" stroke="${t.line}" stroke-width="2.2"/>`);
+      }
+      out.push(`</g>`);
+    });
+    out.push(`</g>`);
+  }
   if (L.rawSvg) {
     const safeRaw = sanitizeSvg(L.rawSvg.svg, L.rawSvg.width, L.rawSvg.height)?.svg ?? '';
     const scale = (L.width - 2 * PAD) / L.rawSvg.width;
@@ -3845,9 +4446,17 @@ export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: Di
   };
   let shown = 0;
   let boxIdx = 0;
+  const boxFk = (view?.focus ?? '').toLowerCase();
+  const hasBoxFocus = !!boxFk && L.boxes.some((bx) => bx.partId?.toLowerCase() === boxFk);
   L.boxes.forEach((b, bi) => {
     const mark = out.length;
     drawBox(b, bi);
+    if (b.partId && out.length > mark) {
+      const on = !!boxFk && b.partId.toLowerCase() === boxFk;
+      const cls = ['ps-part', on ? 'ps-focus' : hasBoxFocus ? 'ps-dim' : ''].filter(Boolean).join(' ');
+      out.splice(mark, 0, `<g class="${cls}" data-part="${esc(b.partId)}">`);
+      out.push('</g>');
+    }
     if (view?.upto !== undefined && out.length > mark && b.lines.length) {
       if (isStepBox(b, bi, d)) {
         // built up step by step: boxes from number `upto` on are hidden (they fade in when it is their turn)
@@ -3934,19 +4543,18 @@ export function diagramsToSvg(html: string): string {
 export const RULE_ICONS = ['person', 'gruppe', 'gehirn', 'idee', 'frage', 'warnung', 'haken', 'kreuz', 'uhr', 'kalender', 'geld', 'trend', 'ziel', 'suche', 'chat', 'megafon', 'fernseher', 'smartphone', 'internet', 'zeitung', 'buch', 'schule', 'herz', 'gesundheit', 'firma', 'gesetz', 'politik', 'natur', 'wasser', 'zahnrad', 'daten', 'dokument', 'liste', 'waage', 'forschung', 'experiment', 'rechnen', 'wachstum', 'austausch', 'beziehung', 'erfolg', 'schutz', 'gesellschaft', 'familie', 'technik', 'loesung', 'medizin', 'stufen'];
 
 /** What the AI is told when cards may get a graphic: describe it, never draw it. Kept short – it goes with every card request. */
-export const DIAGRAM_RULE = `Grafiken im Erklärvideo-Stil: Etwa jeder dritten Karte ein Feld "diagram" geben (scene, forces, callout, layers, plot, table) – max. 6 Wörter:
-forces {"subject":"Flugzeug","icon":"flugzeug","vectors":[{"dir":"up","label":"Auftrieb"},{"dir":"down","label":"Gewicht"}]} Kräfte (dir: up|down|left|right; nie concept!)
-scene {"actors":[{"id":"a","label":"Sender","icon":"computer"},{"id":"b","label":"Router","icon":"router"}],"arrows":[{"from":"a","to":"b","label":"Paket"}]} 2–4 Akteure & Pfeile (Abläufe, Netze, Handel, Bio)
-callout {"subject":"Zelle","icon":"zelle","parts":[{"side":"left","label":"Kern"},{"side":"right","label":"Membran"}]} 2–6 Teile · layers {"layers":[{"label":"Schicht","note":"Aufgabe","icon":"paket"}]} 2–7 Ebenen
-table {"headers":["Sp1","Sp2"],"rows":[["…","…"]]} Tabelle (Data Frames, Übersichten; nie matrix!)
-compare {"columns":[{"title":"A","icon":"kabel","items":["…"]},{"title":"B","icon":"paket","items":["…"]}]} Bild-Vergleich · venn {"sets":[{"label":"…","items":[…]},{…}],"shared":[…]}
-flow {"steps":["…","…"]} Ablauf 2–6 · cycle {"steps":[…]} Kreislauf 3–8 · timeline {"events":[{"when":"1990","label":"…"}]}
-hierarchy {"root":"…","children":[{"label":"…","children":["…"]}]} · concept {"center":"…","branches":[…]} · pyramid {"levels":["Spitze",…,"Basis"]}
-matrix {"x":"links → rechts","y":"unten → oben","cells":["o.l.","o.r.","u.l.","u.r."]} 2×2-Vierfeldertafel · decision {"question":"…?","yes":"…","no":{"question":"…?","yes":"…","no":"…"}}
-model {"nodes":["A","B","M"],"links":[{"from":"A","to":"B","label":"+"},{"from":"M","to":"A -> B","label":"moderiert"}]} · network {"nodes":[…],"links":[{"from":"A","to":"B","label":"…"}]}
+export const DIAGRAM_RULE = `Grafiken: Etwa jeder 3. Karte "diagram" geben (scene, forces, callout, segments, memory, layers, plot, table) – max. 6 Wörter:
+forces {"subject":"Flugzeug","icon":"flugzeug","vectors":[{"dir":"up","label":"Auftrieb"},{"dir":"down","label":"Gewicht"}]} Kräfte (dir: up|down|left|right)
+scene {"actors":[{"id":"a","label":"Sender","icon":"computer"},{"id":"b","label":"Router","icon":"router"}],"arrows":[{"from":"a","to":"b","label":"Paket"}]} Akteure & Pfeile
+callout {"subject":"Zelle","icon":"zelle","parts":[{"side":"left","label":"Kern"},{"side":"right","label":"Membran"}]} · layers {"layers":[{"label":"Schicht","note":"Info","icon":"paket"}]}
+segments {"unit":"Bits","segments":[{"label":"V","size":1},{"label":"E","size":11}]} Streifen · memory {"cells":[{"index":"0","value":"10"}],"pointers":[{"label":"i","to":0}]} Speicher
+table {"headers":["Sp1","Sp2"],"rows":[["…","…"]]} · compare {"columns":[{"title":"A","icon":"kabel","items":["…"]},{"title":"B","icon":"paket","items":["…"]}]} · venn {"sets":[{"label":"…","items":[…]},{…}],"shared":[…]}
+flow {"steps":["…","…"]} · cycle {"steps":[…]} · timeline {"events":[{"when":"1990","label":"…"}]} · hierarchy {"root":"…","children":[{"label":"…","children":["…"]}]} · concept {"center":"…","branches":[…]} · pyramid {"levels":["Spitze",…,"Basis"]}
+matrix {"x":"links → rechts","y":"unten → oben","cells":["o.l.","o.r.","u.l.","u.r."]} · decision {"question":"…?","yes":"…","no":{"question":"…?","yes":"…","no":"…"}}
+model {"nodes":["A","B","M"],"links":[{"from":"A","to":"B","label":"+"},{"from":"M","to":"A -> B","label":"mod."}]} · network {"nodes":[…],"links":[{"from":"A","to":"B","label":"…"}]}
 bars {"unit":"%","bars":[{"label":"…","value":42}]} · pie {"slices":[{"label":"…","value":40},…]} · numberline {"min":0,"max":14,"marks":[{"value":7,"label":"…"}]}
 plot {"x":{"label":"…","min":0,"max":10},"y":{…},"functions":[{"label":"…","expr":"10 - x"}]} · axes {"x":"…","y":"…","shape":"steigend|fallend|u|umgekehrtes-u|s-kurve|linear"} · fishbone {"effect":"…","causes":[{"label":"…","items":["…"]}]}
-Mit "type"+"title". Motive ("icon"): ${ILLUSTRATION_NAMES.slice(0, 32).join(',')} u.a. Optional "highlight" & "icons":{"Label":"symbol"}; Symbole: ${RULE_ICONS.join(',')}.`;
+Mit "type"+"title". Motive ("icon"): ${ILLUSTRATION_NAMES.slice(0, 28).join(',')} u.a. Optional "highlight" & "icons":{"Label":"symbol"}; Symbole: ${RULE_ICONS.join(',')}.`;
 
 // ---------- graphics of one card (improve per card) ----------
 const DIAGRAM_RE = /<div class="diagram" data-diagram="([^"]*)"><\/div>/;
@@ -3992,6 +4600,8 @@ export const DIAGRAM_KINDS: { id: Diagram['type']; label: string }[] = [
   { id: 'forces', label: 'Kräfte & Richtungen am Objekt' },
   { id: 'callout', label: 'Objekt-Aufbau (Beschriftung)' },
   { id: 'layers', label: 'Schichten / Ebenen (Aufbau)' },
+  { id: 'segments', label: 'Proportionaler Streifen (Bits / Speicher / Anteile)' },
+  { id: 'memory', label: 'Speicherzellen / Array & Zeiger' },
   { id: 'orbit', label: 'Umlaufbahnen / Schalen (Orbit)' },
   { id: 'wave', label: 'Schwingung / Welle (live)' },
   { id: 'balance', label: 'Waage / Abwägung' },

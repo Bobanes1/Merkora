@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { aiReady, completeJson } from '../../lib/ai';
 import { analyzeChronotype } from '../../lib/chronotype';
 import { examDecks } from '../../lib/exams';
+import { dueBucket, loadHomeworkDocs, subscribeHomework, type HomeworkDoc } from '../../lib/homework';
 import { pomodoro } from '../../lib/pomodoro';
 import { addStudyBlocks, addTodo, dueCards, updateTodo, useStore } from '../../lib/store';
 import type { StudyBlock, StudyBlockKind } from '../../lib/planner';
@@ -112,6 +113,22 @@ export function WorkPlanner({
   const [templates, setTemplates] = useState<PlanTemplate[]>(loadTemplates);
   const [tplName, setTplName] = useState('');
   const [sessionIdx, setSessionIdx] = useState<number | null>(null);
+  const [hwDocs, setHwDocs] = useState<HomeworkDoc[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      void loadHomeworkDocs().then((docs) => {
+        if (alive) setHwDocs(docs);
+      });
+    };
+    refresh();
+    const unsub = subscribeHomework(refresh);
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, []);
 
   const [title, setTitle] = useState('');
   const [motivation, setMotivation] = useState<Motivation>(2);
@@ -217,23 +234,91 @@ export function WorkPlanner({
     }
   };
 
-  // Quick suggestions from decks with due cards & skills
+  // Quick suggestions from open to-dos, open homework, decks with due cards & skills
   const quickSuggestions = useMemo(() => {
     const existing = new Set(tasks.map((t) => t.title.toLowerCase()));
-    const out: { label: string; title: string; size: TaskSize; deckId?: string; exam?: boolean }[] = [];
+    const todayKey = dayKey(Date.now());
+    const out: {
+      key: string;
+      label: string;
+      title: string;
+      size: TaskSize;
+      kind: 'todo' | 'homework' | 'deck' | 'skill';
+      deckId?: string;
+      todoId?: string;
+      important?: boolean;
+      exam?: boolean;
+    }[] = [];
+
+    // 1. Open To-dos (today/overdue first, then later/no-date)
+    const openTodos = [...candidates.today, ...candidates.later];
+    let todoCount = 0;
+    for (const td of openTodos) {
+      if (todoCount >= 5) break;
+      if (inPlan.has(td.id) || existing.has(td.text.toLowerCase())) continue;
+      out.push({
+        key: `todo:${td.id}`,
+        label: td.text,
+        title: td.text,
+        size: sizeFor(td.minutes),
+        kind: 'todo',
+        deckId: td.deckId,
+        todoId: td.id,
+        important: td.priority === 'high',
+      });
+      todoCount++;
+    }
+
+    // 2. Open Homework tasks
+    let hwCount = 0;
+    for (const hw of hwDocs) {
+      if (hwCount >= 4) break;
+      if (hw.status === 'done' || existing.has(hw.title.toLowerCase())) continue;
+      const b = dueBucket(hw, todayKey);
+      out.push({
+        key: `hw:${hw.id}`,
+        label: hw.title,
+        title: hw.title,
+        size: 'm',
+        kind: 'homework',
+        important: b === 'overdue' || b === 'today',
+      });
+      hwCount++;
+    }
+
+    // 3. Decks with due cards (exam decks first)
+    const deckSugs: typeof out = [];
     for (const d of data.decks) {
       const due = dueCards(d).length;
       if (due <= 0) continue;
       const t = `${d.name} (${due} fällig)`;
-      if (!existing.has(t.toLowerCase())) out.push({ label: d.name, title: t, size: due > 25 ? 'l' : due > 10 ? 'm' : 's', deckId: d.id, exam: examSoon.has(d.id) });
+      if (!existing.has(t.toLowerCase())) {
+        deckSugs.push({
+          key: `deck:${d.id}`,
+          label: d.name,
+          title: t,
+          size: due > 25 ? 'l' : due > 10 ? 'm' : 's',
+          kind: 'deck',
+          deckId: d.id,
+          exam: examSoon.has(d.id),
+        });
+      }
     }
-    out.sort((a, b) => Number(!!b.exam) - Number(!!a.exam));
+    deckSugs.sort((a, b) => Number(!!b.exam) - Number(!!a.exam));
+    out.push(...deckSugs.slice(0, 4));
+
+    // 4. Skills
+    let skCount = 0;
     for (const sk of data.skills ?? []) {
+      if (skCount >= 4) break;
       const t = `Skill üben: ${sk.title}`;
-      if (!existing.has(t.toLowerCase())) out.push({ label: sk.title, title: t, size: 'm' });
+      if (!existing.has(t.toLowerCase())) {
+        out.push({ key: `skill:${sk.id}`, label: sk.title, title: t, size: 'm', kind: 'skill' });
+        skCount++;
+      }
     }
-    return out.slice(0, 6);
-  }, [data.decks, data.skills, tasks, examSoon]);
+    return out.slice(0, 12);
+  }, [candidates, hwDocs, inPlan, data.decks, data.skills, tasks, examSoon]);
 
   const plan = useMemo(() => buildWorkPlan(effTasks, totalMin, withBreaks, { overrides, start, energy }), [effTasks, totalMin, withBreaks, overrides, start, energy]);
   const taskSteps = plan.steps.filter((s): s is PlanTaskStep => s.kind === 'task');
@@ -514,8 +599,8 @@ export function WorkPlanner({
               </div>
               {candidates.today.length > 0 && <small className="muted">Heute &amp; überfällig</small>}
               <ul className="wp-todo-list">
-                {[...candidates.today, ...(showLater ? candidates.later : [])].map((t, k) => (
-                  <li key={t.id} className={k === candidates.today.length ? 'wp-later-start' : ''}>
+                {[...candidates.today, ...(showLater || candidates.today.length === 0 ? candidates.later : [])].map((t, k) => (
+                  <li key={t.id} className={candidates.today.length > 0 && k === candidates.today.length ? 'wp-later-start' : ''}>
                     <label className="check-row">
                       <input type="checkbox" checked={inPlan.has(t.id)} onChange={() => toggleTodoInPlan(t)} />
                       <span className="grow">{t.text}</span>
@@ -536,7 +621,7 @@ export function WorkPlanner({
                   </li>
                 ))}
               </ul>
-              {candidates.later.length > 0 && (
+              {candidates.today.length > 0 && candidates.later.length > 0 && (
                 <button type="button" className="link-btn small" onClick={() => setShowLater(!showLater)}>
                   {showLater ? 'Spätere ausblenden' : `Ohne Datum / später (${candidates.later.length}) anzeigen`}
                 </button>
@@ -600,12 +685,26 @@ export function WorkPlanner({
 
           {quickSuggestions.length > 0 && (
             <div className="wp-quick">
-              <small className="muted">Aus Decks und Skills:</small>
+              <small className="muted">Aus To-dos, Decks &amp; Skills:</small>
               <div className="chips">
                 {quickSuggestions.map((q) => (
-                  <button key={q.title} type="button" className="chip" onClick={() => addTask({ title: q.title, size: q.size, motivation: 2, deckId: q.deckId })}>
+                  <button
+                    key={q.key}
+                    type="button"
+                    className={`chip${q.kind === 'todo' || q.kind === 'homework' ? ' wp-todo-chip' : ''}`}
+                    onClick={() =>
+                      addTask({
+                        title: q.title,
+                        size: q.size,
+                        motivation: 2,
+                        important: q.important,
+                        deckId: q.deckId,
+                        todoId: q.todoId,
+                      })
+                    }
+                  >
                     + {q.label}
-                    {q.exam ? ' · Prüfung bald' : ''}
+                    {q.kind === 'todo' ? ' · To-do' : q.kind === 'homework' ? ' · Aufgabe' : q.exam ? ' · Prüfung bald' : ''}
                   </button>
                 ))}
               </div>
@@ -640,8 +739,14 @@ export function WorkPlanner({
                           </button>
                         ))}
                       </div>
-                      <button type="button" className={`chip sm ${t.important ? 'active' : ''}`} onClick={() => updateTask(t.id, { important: !tasks.find((x) => x.id === t.id)?.important })}>
-                        Wichtig
+                      <button
+                        type="button"
+                        className={`chip sm wp-important-chip${t.important ? ' on active' : ''}`}
+                        aria-pressed={t.important}
+                        title={t.deckId && examSoon.has(t.deckId) ? 'Automatisch wichtig (Prüfung bald)' : 'Als wichtig markieren'}
+                        onClick={() => updateTask(t.id, { important: !tasks.find((x) => x.id === t.id)?.important })}
+                      >
+                        <IconFlag size={12} /> Wichtig
                       </button>
                     </div>
                   </li>

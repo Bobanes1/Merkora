@@ -849,6 +849,18 @@ html.phone .fv-head .btn.ghost.sm svg + * {
   background: rgba(216, 90, 48, 0.14);
   color: #d85a30;
 }
+.file-ico.k-audio {
+  background: rgba(168, 85, 247, 0.15);
+  color: #a855f7;
+}
+.file-ico.k-video {
+  background: rgba(236, 72, 153, 0.15);
+  color: #ec4899;
+}
+.file-ico.k-image {
+  background: rgba(20, 184, 166, 0.15);
+  color: #14b8a6;
+}
 /* deck header: progress ring and files */
 .mastery-chip,
 .files-chip {
@@ -2009,6 +2021,22 @@ html.phone .tool-win.minimized {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+.wp-task-controls .wp-important-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.wp-task-controls .wp-important-chip.on,
+.wp-task-controls .wp-important-chip.active {
+  background: color-mix(in srgb, var(--warn, #f59e0b) 20%, var(--surface));
+  border-color: var(--warn, #f59e0b);
+  color: var(--warn-ink, #f59e0b);
+  font-weight: 700;
+}
+.wp-quick .wp-todo-chip {
+  border-color: color-mix(in srgb, var(--primary) 36%, var(--line));
 }
 .seg.sm button {
   padding: 4px 9px;

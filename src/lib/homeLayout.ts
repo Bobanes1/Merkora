@@ -13,8 +13,7 @@ export type HomeWidgetId =
   | 'sounds'
   | 'todos'
   | 'weekPlan'
-  | 'quickLinks'
-  | 'aquarium';
+  | 'quickLinks';
 
 export const DEFAULT_HOME_ORDER: HomeWidgetId[] = [
   'weekReview',
@@ -27,7 +26,6 @@ export const DEFAULT_HOME_ORDER: HomeWidgetId[] = [
   'todos',
   'weekPlan',
   'quickLinks',
-  'aquarium',
 ];
 
 export const DEFAULT_HOME_HIDDEN: HomeWidgetId[] = [
@@ -37,7 +35,6 @@ export const DEFAULT_HOME_HIDDEN: HomeWidgetId[] = [
   'todos',
   'weekPlan',
   'quickLinks',
-  'aquarium',
 ];
 
 const VALID_IDS = new Set<string>(DEFAULT_HOME_ORDER);
@@ -53,7 +50,6 @@ export const HOME_WIDGETS: { id: HomeWidgetId; label: string; desc: string }[] =
   { id: 'weekPlan', label: 'Nächster Termin & Lernblock', desc: 'Zeigt deinen nächsten Stundenplan-Slot oder Lernblock aus dem Planer' },
   { id: 'sounds', label: 'Lern-Klänge (Soundplayer)', desc: 'Kompakter Audio-Player für Fokus-Geräusche & Musik' },
   { id: 'quickLinks', label: 'Quicklinks (Websites)', desc: 'Direktzugriff auf deine gespeicherten Lernportale & Websites' },
-  { id: 'aquarium', label: 'Mini-Aquarium', desc: 'Kompakter Blick auf deine freigeschalteten Meerestiere (optional)' },
 ];
 
 const HOME_WIDGET_EN: Record<HomeWidgetId, { label: string; desc: string }> = {
@@ -67,7 +63,6 @@ const HOME_WIDGET_EN: Record<HomeWidgetId, { label: string; desc: string }> = {
   sounds: { label: 'Study Sounds (Player)', desc: 'Compact sound player for ambient focus audio & music' },
   quickLinks: { label: 'Quicklinks (Websites)', desc: 'One-click access to your saved study portals & websites' },
   weekReview: { label: 'Weekly Review', desc: 'Weekly study summary on Sunday & Monday' },
-  aquarium: { label: 'Mini Aquarium', desc: 'Compact view of your unlocked ocean companions (optional)' },
 };
 
 const HOME_WIDGET_FR: Record<HomeWidgetId, { label: string; desc: string }> = {
@@ -81,7 +76,6 @@ const HOME_WIDGET_FR: Record<HomeWidgetId, { label: string; desc: string }> = {
   sounds: { label: 'Sons d’étude (Lecteur)', desc: 'Lecteur compact pour bruits ambiants et musique' },
   quickLinks: { label: 'Liens rapides (Sites)', desc: 'Accès direct à vos portails et sites d’étude' },
   weekReview: { label: 'Bilan hebdomadaire', desc: 'Résumé hebdomadaire dimanche & lundi' },
-  aquarium: { label: 'Mini-Aquarium', desc: 'Aperçu compact de vos compagnons marins débloqués (optionnel)' },
 };
 
 /** Localized label & description for each dashboard widget. */
@@ -109,19 +103,19 @@ export const HOME_PRESETS: HomePreset[] = [
   {
     id: 'all',
     label: 'Cockpit · Alle',
-    hidden: ['aquarium'],
-    order: ['weekReview', 'cockpit', 'dailyPlan', 'dueDecks', 'tiles', 'pomodoro', 'todos', 'weekPlan', 'sounds', 'quickLinks', 'aquarium'],
+    hidden: [],
+    order: ['weekReview', 'cockpit', 'dailyPlan', 'dueDecks', 'tiles', 'pomodoro', 'todos', 'weekPlan', 'sounds', 'quickLinks'],
   },
   {
     id: 'focus',
     label: 'Fokus & Planung',
-    hidden: ['cockpit', 'quickLinks', 'weekReview', 'aquarium'],
-    order: ['dailyPlan', 'dueDecks', 'weekPlan', 'pomodoro', 'todos', 'sounds', 'tiles', 'cockpit', 'quickLinks', 'weekReview', 'aquarium'],
+    hidden: ['cockpit', 'quickLinks', 'weekReview'],
+    order: ['dailyPlan', 'dueDecks', 'weekPlan', 'pomodoro', 'todos', 'sounds', 'tiles', 'cockpit', 'quickLinks', 'weekReview'],
   },
   {
     id: 'minimal',
     label: 'Minimalistisch',
-    hidden: ['cockpit', 'weekPlan', 'pomodoro', 'todos', 'sounds', 'quickLinks', 'weekReview', 'tiles', 'aquarium'],
+    hidden: ['cockpit', 'weekPlan', 'pomodoro', 'todos', 'sounds', 'quickLinks', 'weekReview', 'tiles'],
     order: [...DEFAULT_HOME_ORDER],
   },
 ];

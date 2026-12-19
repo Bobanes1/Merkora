@@ -8,7 +8,7 @@ import { highlightCode } from '../../lib/javaHighlight';
 import { playNote } from '../../lib/musicAudio';
 import { pythonLoaded, runJs, runPython, runSql } from '../../lib/codeRun';
 import { runJavaLocal } from '../../lib/javaRun';
-import { diagramBoxCount, PALETTES, renderDiagram, type Diagram } from '../../lib/diagram';
+import { diagramBoxCount, PALETTES, renderDiagram, upgradeSizedLayers, type Diagram } from '../../lib/diagram';
 import { resolveVisualPreset } from '../../lib/visualPresets';
 import { useResolvedTheme } from '../../lib/theme';
 import { CODE_LANG_LABEL } from '../../lib/practice';
@@ -563,8 +563,113 @@ export function TablesView({ tables, lang }: { tables: Table[]; lang?: SpeechLan
   );
 }
 
+// ---------- interactive 8-bit twos-complement toy ----------
+const BIT_WEIGHTS = [-128, 64, 32, 16, 8, 4, 2, 1] as const;
+const byteToBits = (signedVal: number): number[] => {
+  const u = ((signedVal % 256) + 256) % 256;
+  return BIT_WEIGHTS.map((_, i) => (u >> (7 - i)) & 1);
+};
+const bitsToUnsigned = (bits: number[]): number => bits.reduce((acc, b, i) => acc + (b ? 1 << (7 - i) : 0), 0);
+const bitsToSigned = (bits: number[]): number => bits.reduce((acc, b, i) => acc + (b ? BIT_WEIGHTS[i] : 0), 0);
+
+function BitExplorer({ initial = -5 }: { initial?: number }) {
+  const [bits, setBits] = useState<number[]>(() => byteToBits(initial));
+  const [overflowFlash, setOverflowFlash] = useState(false);
+
+  const signed = bitsToSigned(bits);
+  const unsigned = bitsToUnsigned(bits);
+  const activeTerms: number[] = BIT_WEIGHTS.filter((_, i) => bits[i] === 1);
+  const equation = activeTerms.length
+    ? `${activeTerms.map((w, idx) => (idx === 0 ? String(w) : `+ ${w}`)).join(' ')} = ${signed}`
+    : '0 = 0';
+
+  const toggleBit = (idx: number) => {
+    setOverflowFlash(false);
+    setBits((prev) => prev.map((b, i) => (i === idx ? (b ? 0 : 1) : b)));
+  };
+  const stepValue = (delta: number) => {
+    const nextUnsigned = (unsigned + delta + 256) % 256;
+    const wrapped = (signed === 127 && delta > 0) || (signed === -128 && delta < 0);
+    setOverflowFlash(wrapped);
+    setBits(byteToBits(nextUnsigned));
+  };
+  const pickPreset = (v: number) => {
+    setOverflowFlash(false);
+    setBits(byteToBits(v));
+  };
+
+  return (
+    <div className="bit-explorer" aria-label="Interaktiver 8-Bit-Rechner">
+      <div className="bit-explorer-head">
+        <div>
+          <span className="bit-explorer-kicker">Selbst ausprobieren · 8-Bit byte</span>
+          <small className="muted">Tippe Bits an (0 ↔ 1) oder klicke +1 bei 127 für den Überlauf</small>
+        </div>
+        <div className="bit-explorer-presets">
+          {[5, -5, 127, -128, 0].map((v) => (
+            <button
+              key={v}
+              type="button"
+              className={'bit-preset-chip' + (signed === v ? ' on' : '')}
+              onClick={() => pickPreset(v)}
+            >
+              {v > 0 ? `+${v}` : v}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="bit-cells" role="group" aria-label="8 Bits umschalten">
+        {bits.map((b, i) => {
+          const isSign = i === 0;
+          const weight = BIT_WEIGHTS[i];
+          return (
+            <button
+              key={i}
+              type="button"
+              className={'bit-cell' + (b ? ' on' : '') + (isSign ? ' sign' : '')}
+              aria-pressed={b === 1}
+              aria-label={`Bit ${7 - i}, Gewicht ${weight}, aktuell ${b}`}
+              onClick={() => toggleBit(i)}
+            >
+              <span className="bit-weight">{isSign ? '−128' : `+${weight}`}</span>
+              <span className="bit-digit">{b}</span>
+              <span className="bit-idx">Bit {7 - i}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="bit-readout">
+        <div className="bit-readout-vals">
+          <span className={'bit-badge signed' + (overflowFlash ? ' flash' : '')}>
+            signed byte: <strong>{signed}</strong>
+          </span>
+          <span className="bit-badge unsigned">
+            unsigned: <strong>{unsigned}</strong>
+          </span>
+          <div className="bit-stepper">
+            <button type="button" className="btn ghost sm" onClick={() => stepValue(-1)} title="Wert um 1 verringern">
+              −1
+            </button>
+            <button type="button" className="btn outline sm" onClick={() => stepValue(1)} title="Wert um 1 erhöhen (teste 127 + 1!)">
+              +1
+            </button>
+          </div>
+        </div>
+        <code className="bit-equation">{equation}</code>
+        {overflowFlash && (
+          <small className="bit-overflow-note">
+            Überlauf! Das Vorzeichenbit (−128) ist gekippt – genau wie bei einem 8-Bit-Wrap-Around.
+          </small>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ---------- a picture of the explanation ----------
-/** A Studyflix-style animated graphic of the explanation (with replay, state switches, interactive clickable parts + guided tour on `preset`/`illustration`, and step-by-step narration mode). */
+/** A Studyflix-style animated graphic of the explanation (with replay, state switches, interactive clickable parts + guided tour on `preset`/`illustration`/`segments`/`memory`/`layers`, and step-by-step narration mode). */
 export function BuildFigure({
   diagram,
   caption,
@@ -581,27 +686,68 @@ export function BuildFigure({
   const theme = useResolvedTheme();
   const [figRef, seen] = useInView<HTMLElement>();
   const preset = useMemo(() => (diagram.type === 'preset' ? resolveVisualPreset(diagram.preset) : undefined), [diagram]);
+  const upgradedLayers = useMemo(() => (diagram.type === 'layers' ? upgradeSizedLayers(diagram) : null), [diagram]);
   const parts: { id: string; label: string; note?: string }[] = useMemo(() => {
     if (preset?.parts.length) return preset.parts;
     if (diagram.type === 'illustration' && diagram.parts?.length) return diagram.parts;
     if (diagram.type === 'workspace') return diagram.regions.map((rg) => ({ id: rg.id, label: rg.label, note: rg.note }));
+    if (diagram.type === 'segments') {
+      return diagram.segments.map((sg) => ({
+        id: sg.id,
+        label: sg.label,
+        note: sg.note ?? (sg.range ? `${sg.range} · ${sg.size}${diagram.unit ? ` ${diagram.unit}` : ''}` : undefined),
+      }));
+    }
+    if (upgradedLayers) {
+      return upgradedLayers.segments.map((sg) => ({
+        id: sg.id,
+        label: sg.label,
+        note: sg.note ?? (sg.range ? `${sg.range} · ${sg.size}${upgradedLayers.unit ? ` ${upgradedLayers.unit}` : ''}` : undefined),
+      }));
+    }
+    if (diagram.type === 'layers' && diagram.layers.some((l) => l.note)) {
+      return diagram.layers.map((l, idx) => ({ id: `layer-${idx}`, label: l.label, note: l.note }));
+    }
+    if (diagram.type === 'memory') {
+      return diagram.cells.map((c) => ({
+        id: c.id,
+        label: c.label ? `${c.label} [${c.index ?? ''}]` : `[${c.index ?? ''}] = ${c.value}`,
+        note: c.note ?? `Speicherzelle [${c.index ?? ''}] enthält den Wert ${c.value}.`,
+      }));
+    }
     return [];
-  }, [preset, diagram]);
+  }, [preset, diagram, upgradedLayers]);
   const states: { name: string; note?: string }[] | undefined =
     diagram.type === 'forces' && diagram.states?.length
       ? diagram.states
       : diagram.type === 'balance' && diagram.states?.length
         ? diagram.states
-        : preset?.states?.length
-          ? preset.states
-          : undefined;
+        : diagram.type === 'segments' && diagram.states?.length
+          ? diagram.states
+          : diagram.type === 'memory' && diagram.states?.length
+            ? diagram.states
+            : preset?.states?.length
+              ? preset.states
+              : undefined;
+  const showBitExplorer = useMemo(() => {
+    if (preset?.id === 'twos_complement') return true;
+    const hay = `${diagram.title ?? ''} ${caption ?? ''}`.toLowerCase();
+    return /zweierkomplement|two'?s\s*complement/.test(hay) || (/\bbyte\b/.test(hay) && /\b(bit|bits|vorzeichen|gewichte)\b/.test(hay));
+  }, [preset, diagram.title, caption]);
   const boxTotal = useMemo(() => (narration && narration.length >= 2 ? diagramBoxCount(diagram) : 0), [diagram, narration]);
   const storySteps = narration && narration.length >= 2 && boxTotal >= 2 ? narration : undefined;
 
   const [stateIdx, setStateIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [playKey, setPlayKey] = useState(0);
-  const initialFocus = diagram.type === 'preset' || diagram.type === 'illustration' || diagram.type === 'workspace' ? diagram.highlight : undefined;
+  const initialFocus =
+    diagram.type === 'preset' ||
+    diagram.type === 'illustration' ||
+    diagram.type === 'workspace' ||
+    diagram.type === 'segments' ||
+    diagram.type === 'memory'
+      ? diagram.highlight
+      : undefined;
   const [focus, setFocus] = useState<string | undefined>(initialFocus);
   const [touring, setTouring] = useState(false);
   const [storyStep, setStoryStep] = useState<number | null>(null);
@@ -968,6 +1114,7 @@ export function BuildFigure({
           <CardContent text={stateNote} className="inline" />
         </p>
       )}
+      {showBitExplorer && <BitExplorer />}
       {caption && <figcaption>{caption}</figcaption>}
       {zoomed &&
         !inLightbox &&

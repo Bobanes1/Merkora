@@ -282,9 +282,8 @@ export function upcomingDueByDay(cards: Card[], days = 14, now = Date.now()): { 
   return buckets;
 }
 
-/** Estimates study minutes for `cardCount` cards based on recent review cadence (4–25 s/card, default 10 s). */
-export function estimateStudyMinutes(cardCount: number, reviews: Pick<Review, 'at'>[] = []): number {
-  if (cardCount <= 0) return 0;
+/** Estimates seconds per card based on recent review cadence (4–25 s/card, default 10 s). */
+export function estimateSecondsPerCard(reviews: Pick<Review, 'at'>[] = []): number {
   let secPerCard = 10;
   if (reviews.length >= 4) {
     const times = [...reviews]
@@ -302,7 +301,13 @@ export function estimateStudyMinutes(cardCount: number, reviews: Pick<Review, 'a
       secPerCard = Math.max(4, Math.min(25, med));
     }
   }
-  return Math.max(1, Math.round((cardCount * secPerCard) / 60));
+  return secPerCard;
+}
+
+/** Estimates study minutes for `cardCount` cards based on recent review cadence (4–25 s/card, default 10 s). */
+export function estimateStudyMinutes(cardCount: number, reviews: Pick<Review, 'at'>[] = []): number {
+  if (cardCount <= 0) return 0;
+  return Math.max(1, Math.round((cardCount * estimateSecondsPerCard(reviews)) / 60));
 }
 
 export function formatEstMinutes(min: number): string {

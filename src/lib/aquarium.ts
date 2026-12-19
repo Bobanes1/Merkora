@@ -41,6 +41,7 @@ export type AquaItem = { id: string; name: string; kind: Kind; how: string; stat
 
 /** In order of how soon they usually come; x/y = place in the tank (percent). */
 export const AQUA_ITEMS: AquaItem[] = [
+  { id: 'minnow', name: 'Leuchtfisch', kind: 'swim', how: 'Lerne deine erste Karte', stat: 'cards', need: 1, x: 18, y: 40 },
   { id: 'shell', name: 'Muschel', kind: 'ground', how: 'Lerne deine erste Karte', stat: 'cards', need: 1, x: 12, y: 86 },
   { id: 'weed', name: 'Seegras', kind: 'ground', how: 'Lerne 25 Karten', stat: 'cards', need: 25, x: 4, y: 70 },
   { id: 'starfish', name: 'Seestern', kind: 'ground', how: 'Lerne 3 Tage in Folge', stat: 'streak', need: 3, x: 30, y: 88 },
@@ -64,6 +65,7 @@ export const AQUA_ITEMS: AquaItem[] = [
 
 /** Short fun facts / study tips shown when clicking an unlocked aquarium inhabitant. */
 export const AQUA_FACTS: Record<string, string> = {
+  minnow: 'Jede große Lernreise beginnt mit einer ersten Karte – dein kleiner Leuchtfisch schwimmt ab jetzt mit dir!',
   shell: 'Muscheln wachsen Schicht für Schicht – genau wie dein Langzeitgedächtnis bei jeder Wiederholung!',
   weed: 'Seegras bindet CO₂ und gibt Struktur – wie gute Stichpunkte vor dem Lernen.',
   starfish: 'Seesterne haben fünf Arme – denk beim Abrufen an 5 Kernbegriffe.',
@@ -105,3 +107,96 @@ export function unlockedBy(s: AquaStats): string[] {
 }
 /** Progress towards an item (0–1). */
 export const progressOf = (i: AquaItem, s: AquaStats) => Math.min(1, s[i.stat] / i.need);
+
+/** Maximum number of sea creatures shown simultaneously in the Start-page hero banner. */
+export const MAX_BANNER_CREATURES = 5;
+
+/** Real sea creatures available for the Meerestiere collection & Start-page banner (excludes static tank props). */
+export const BANNER_CREATURE_IDS: ReadonlySet<string> = new Set([
+  'minnow',
+  'starfish',
+  'clownfish',
+  'crab',
+  'jelly',
+  'bluefish',
+  'seahorse',
+  'octopus',
+  'puffer',
+  'turtle',
+  'snail',
+  'ray',
+  'whale',
+  'goldfish',
+  'dolphin',
+]);
+
+export const isBannerCreature = (item: Pick<AquaItem, 'id'>): boolean => BANNER_CREATURE_IDS.has(item.id);
+
+export const BANNER_CREATURES: AquaItem[] = AQUA_ITEMS.filter(isBannerCreature);
+
+const BANNER_CREATURE_BY_ID = new Map(BANNER_CREATURES.map((item) => [item.id, item]));
+
+/**
+ * Resolves the active banner creatures for the Start-page hero banner.
+ * - Only returns unlocked items from `BANNER_CREATURES`.
+ * - When `selected === undefined`, auto-picks up to `Math.min(3, maxActive)` unlocked creatures,
+ *   preferring swimming/floating creatures first, sorted by newest unlock timestamp descending.
+ * - When `Array.isArray(selected)`, preserves order, deduplicates, filters to unlocked banner creatures,
+ *   and caps at `maxActive` (an explicit `[]` yields `[]`).
+ */
+export function resolveBannerCreatures(
+  unlocked: Record<string, number> | undefined,
+  selected: string[] | undefined,
+  maxActive = MAX_BANNER_CREATURES,
+): AquaItem[] {
+  const limit = Math.max(0, Math.floor(maxActive));
+  if (limit === 0 || !unlocked) return [];
+
+  if (Array.isArray(selected)) {
+    const out: AquaItem[] = [];
+    const seen = new Set<string>();
+    for (const id of selected) {
+      if (out.length >= limit) break;
+      if (seen.has(id) || !unlocked[id]) continue;
+      const item = BANNER_CREATURE_BY_ID.get(id);
+      if (!item) continue;
+      seen.add(id);
+      out.push(item);
+    }
+    return out;
+  }
+
+  const isSwimmer = (item: AquaItem) => item.kind === 'swim' || item.kind === 'float';
+  return BANNER_CREATURES.filter((item) => Boolean(unlocked[item.id]))
+    .sort((a, b) => {
+      const swimDiff = Number(isSwimmer(b)) - Number(isSwimmer(a));
+      if (swimDiff !== 0) return swimDiff;
+      return (unlocked[b.id] ?? 0) - (unlocked[a.id] ?? 0);
+    })
+    .slice(0, Math.min(3, limit));
+}
+
+/**
+ * Pure toggle helper for the Start-page banner creature selection list.
+ * Computes the baseline active list via `resolveBannerCreatures`, then removes `id` if present
+ * or appends it if unlocked, valid, and below `maxActive`.
+ */
+export function toggleBannerCreatureList(
+  current: string[] | undefined,
+  unlocked: Record<string, number> | undefined,
+  id: string,
+  maxActive = MAX_BANNER_CREATURES,
+): { list: string[]; active: boolean; limited: boolean } {
+  const limit = Math.max(0, Math.floor(maxActive));
+  const base = resolveBannerCreatures(unlocked, current, limit).map((i) => i.id);
+  if (!unlocked?.[id] || !BANNER_CREATURE_IDS.has(id)) {
+    return { list: base, active: false, limited: false };
+  }
+  if (base.includes(id)) {
+    return { list: base.filter((x) => x !== id), active: false, limited: false };
+  }
+  if (base.length >= limit) {
+    return { list: base, active: false, limited: true };
+  }
+  return { list: [...base, id], active: true, limited: false };
+}

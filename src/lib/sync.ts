@@ -517,6 +517,21 @@ export function mergeData(local: Data, remote: Data): Data {
   for (const [d, n] of Object.entries(local.game.xpByDay)) xp[d] = Math.max(n, xp[d] ?? 0);
   const minutes = { ...(remote.game?.minutesByDay ?? {}) };
   for (const [d, n] of Object.entries(local.game.minutesByDay ?? {})) minutes[d] = Math.max(n, minutes[d] ?? 0);
+  const localAqua = local.game.aquarium;
+  const remoteAqua = remote.game?.aquarium;
+  let aquarium: Record<string, number> | undefined;
+  if (localAqua || remoteAqua) {
+    aquarium = {};
+    for (const src of [remoteAqua, localAqua]) {
+      if (!src) continue;
+      for (const [k, ts] of Object.entries(src)) {
+        if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) continue;
+        const prev = aquarium[k];
+        aquarium[k] = prev && prev > 0 ? Math.min(prev, ts) : ts;
+      }
+    }
+  }
+  const bannerCreatures = local.game.bannerCreatures ?? remote.game?.bannerCreatures;
   const localG = local.grades;
   const remoteG = remote.grades;
   const grades =
@@ -565,7 +580,13 @@ export function mergeData(local: Data, remote: Data): Data {
     reviews: reviews.sort((x, y) => x.at - y.at),
     exams: unionById(local.exams ?? [], remote.exams ?? [], isDel, (x, y) => ((y.updatedAt ?? y.createdAt) > (x.updatedAt ?? x.createdAt) ? y : x)),
     todos: mergeTodos(local.todos ?? [], remote.todos ?? [], isDel),
-    game: { ...local.game, xpByDay: xp, minutesByDay: minutes },
+    game: {
+      ...local.game,
+      xpByDay: xp,
+      minutesByDay: minutes,
+      ...(aquarium ? { aquarium } : {}),
+      ...(bannerCreatures !== undefined ? { bannerCreatures } : {}),
+    },
     deleted,
   };
 }

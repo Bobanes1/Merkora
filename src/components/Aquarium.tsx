@@ -1,13 +1,40 @@
 import { useState, type ReactElement } from 'react';
-import { AQUA_FACTS, AQUA_ITEMS, PIP_ACCESSORIES, aquaStats, progressOf, unlockedAccessories, unlockedBy, type AquaItem } from '../lib/aquarium';
+import { Link } from 'react-router-dom';
+import {
+  AQUA_FACTS,
+  AQUA_ITEMS,
+  BANNER_CREATURES,
+  MAX_BANNER_CREATURES,
+  PIP_ACCESSORIES,
+  aquaStats,
+  isBannerCreature,
+  progressOf,
+  resolveBannerCreatures,
+  unlockedAccessories,
+  unlockedBy,
+  type AquaItem,
+} from '../lib/aquarium';
 import { useT } from '../lib/i18n';
 import { pushToast } from '../lib/jobs';
-import { getState, setPipCustomization, subscribe, update, useStore } from '../lib/store';
+import { getState, setPipCustomization, subscribe, toggleBannerCreature, update, useStore } from '../lib/store';
 import { Mascot } from './Mascot';
 import { playUi } from '../lib/uiSound';
 
-/** Friendly little drawings (60×40 box) for the inhabitants (shared with HeroScene). */
+/** Friendly little drawings (60×40 box) for the sea creatures (shared with HeroScene). */
 export const AQUA_ART: Record<string, ReactElement> = {
+  minnow: (
+    <g>
+      <ellipse cx="29" cy="20" rx="20" ry="11" fill="#7df9ff" opacity="0.22" />
+      <path d="M39 20l12-7-3 7 3 7z" fill="#38d9e8" />
+      <ellipse cx="26" cy="20" rx="14.5" ry="8" fill="#22c3d6" />
+      <path d="M23 12q5-4 10 0" fill="#67e8f9" />
+      <path d="M16 20q10-3 20 0" stroke="#ccf9ff" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+      <circle cx="17" cy="18.5" r="2.3" fill="#fff" />
+      <circle cx="16.5" cy="18.5" r="1.2" fill="#123" />
+      <circle cx="44" cy="11" r="1.4" fill="#baf7ff" opacity="0.9" />
+      <circle cx="50" cy="8" r="1" fill="#baf7ff" opacity="0.7" />
+    </g>
+  ),
   shell: (
     <g>
       <path d="M30 8c13 0 20 12 18 22H12C10 20 17 8 30 8z" fill="#ffc6d9" stroke="#f48fb1" strokeWidth="2" />
@@ -199,8 +226,13 @@ export function watchAquarium() {
         // first start (!have): no flood of messages for old successes
         for (const id of fresh) {
           const item = AQUA_ITEMS.find((i) => i.id === id);
-          if (item) {
-            pushToast({ text: `Neu in deinem Aquarium: ${item.name}!`, ok: true, to: '/stats#aquarium', toLabel: 'Ansehen' });
+          if (item && isBannerCreature(item)) {
+            pushToast({
+              text: `Neues Meerestier freigeschaltet: ${item.name}!`,
+              ok: true,
+              to: '/stats#meerestiere',
+              toLabel: 'Aktivieren',
+            });
             unlockedSomething = true;
           }
         }
@@ -260,125 +292,189 @@ export function watchAquarium() {
   });
 }
 
-function Creature({ item, locked }: { item: AquaItem; locked?: boolean }) {
+function CreatureIcon({ item, locked }: { item: AquaItem; locked?: boolean }) {
   return (
-    <svg viewBox="0 0 60 40" className={`aq-creature ${locked ? 'locked' : ''}`} aria-hidden="true">
+    <svg viewBox="0 0 60 40" className={locked ? 'creature-svg locked' : 'creature-svg'} aria-hidden="true">
       {AQUA_ART[item.id]}
     </svg>
   );
 }
 
-/** The aquarium: unlocked inhabitants swim in a tank; the others wait as silhouettes with „so schaltest du es frei“. */
-export function Aquarium({ compact = false }: { compact?: boolean }) {
+/** Collection of unlockable sea creatures that learners can toggle (up to 5) for Pip's home banner. */
+export function SeaCreaturesCollection() {
   const { l } = useT();
   const data = useStore((s) => s.data);
   const have = data.game.aquarium ?? {};
+  const bannerCreatures = data.game.bannerCreatures;
   const stats = aquaStats(data);
-  const inside = AQUA_ITEMS.filter((i) => have[i.id]);
-  const waiting = AQUA_ITEMS.filter((i) => !have[i.id]);
+  const activeList = resolveBannerCreatures(have, bannerCreatures, MAX_BANNER_CREATURES);
+  const activeIds = new Set(activeList.map((i) => i.id));
+  const unlocked = BANNER_CREATURES.filter((i) => Boolean(have[i.id]));
+  const locked = BANNER_CREATURES.filter((i) => !have[i.id]);
+  const ordered = [...unlocked, ...locked];
+  const limitReached = activeIds.size >= MAX_BANNER_CREATURES;
+
   const [selectedFact, setSelectedFact] = useState<{ id: string; name: string; text: string } | null>(null);
-  const [booped, setBooped] = useState<{ id: string; k: number } | null>(null);
   const [accPulse, setAccPulse] = useState(0);
   const unlockedAccs = unlockedAccessories(stats);
   const activeAcc = data.game.pipAccessory ?? 'none';
 
   return (
-    <div className={`aquarium ${compact ? 'compact' : ''}`}>
-      <div className="aq-tank" role="img" aria-label={`Dein Aquarium mit ${inside.length} von ${AQUA_ITEMS.length} Bewohnern`}>
-        <span className="aq-light" aria-hidden="true" />
-        <span className="aq-bubbles" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-          <i />
-        </span>
-        {inside.map((i, k) => (
-          <button
-            type="button"
-            key={booped?.id === i.id ? `${i.id}-${booped.k}` : i.id}
-            className={`aq-item aq-btn ${i.kind}${selectedFact?.id === i.id ? ' active' : ''}${booped?.id === i.id ? ' booped' : ''}`}
-            style={{ left: `${i.x}%`, top: `${i.y}%`, animationDelay: `${-k * 1.7}s` }}
-            title={`${i.name} – klicken für Fun-Fact`}
-            aria-label={`${i.name}: Wissenstipp anzeigen`}
-            onClick={() => {
-              setBooped({ id: i.id, k: Date.now() });
-              setSelectedFact({ id: i.id, name: i.name, text: AQUA_FACTS[i.id] ?? i.how });
-            }}
-          >
-            <Creature item={i} />
-          </button>
-        ))}
-        <span className="aq-sand" aria-hidden="true" />
-        {!inside.length && <p className="aq-empty">{l('Noch leer – lerne deine erste Karte, dann zieht die erste Muschel ein.', 'Empty so far – study your first card to unlock your first shell!', 'Vide pour l’instant – révisez votre première carte !')}</p>}
+    <div className="creatures-collection">
+      <div className="creatures-head-bar">
+        <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className="badge">
+            {l(
+              `${activeIds.size} / ${MAX_BANNER_CREATURES} im Banner aktiv`,
+              `${activeIds.size} / ${MAX_BANNER_CREATURES} active in banner`,
+              `${activeIds.size} / ${MAX_BANNER_CREATURES} actifs dans la bannière`,
+            )}
+          </span>
+          <span className="muted small">
+            {limitReached
+              ? l(
+                  `Max. ${MAX_BANNER_CREATURES} aktiv – deaktiviere ein Tier zum Tauschen.`,
+                  `Max ${MAX_BANNER_CREATURES} active – disable one to swap.`,
+                  `Max. ${MAX_BANNER_CREATURES} actifs – désactivez-en un pour échanger.`,
+                )
+              : l(
+                  `${unlocked.length} von ${BANNER_CREATURES.length} freigeschaltet`,
+                  `${unlocked.length} of ${BANNER_CREATURES.length} unlocked`,
+                  `${unlocked.length} sur ${BANNER_CREATURES.length} débloqués`,
+                )}
+          </span>
+        </div>
+        <Link to="/" className="small-link">
+          {l('Im Banner ansehen →', 'View in banner →', 'Voir dans la bannière →')}
+        </Link>
       </div>
+
       {selectedFact && (
         <div className="aq-fact-bubble" role="status">
           <span>
             <b>{selectedFact.name}:</b> {selectedFact.text}
           </span>
-          <button type="button" className="icon-btn sm" aria-label={l('Hinweis schließen', 'Close note', 'Fermer')} onClick={() => setSelectedFact(null)}>
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label={l('Hinweis schließen', 'Close note', 'Fermer')}
+            onClick={() => setSelectedFact(null)}
+          >
             ×
           </button>
         </div>
       )}
-      {compact && (
-        <span className="aq-count">
-          {l(`${inside.length} von ${AQUA_ITEMS.length} Bewohnern`, `${inside.length} of ${AQUA_ITEMS.length} creatures`, `${inside.length} sur ${AQUA_ITEMS.length} habitants`)}
-        </span>
-      )}
-      {!compact && (
-        <>
-          <p className="muted small">
-            {l(`${inside.length} von ${AQUA_ITEMS.length} Bewohnern · Tipp auf ein Tier für einen Lerntipp!`, `${inside.length} of ${AQUA_ITEMS.length} creatures · Tap any creature for a study tip!`, `${inside.length} sur ${AQUA_ITEMS.length} habitants · Touchez pour un conseil !`)}
-          </p>
-          <div className="pip-customize-panel">
-            <Mascot who="pip" mood="happy" size={64} pulse={accPulse} />
-            <div className="grow min0">
-              <div className="small muted" style={{ marginBottom: 6 }}>
-                {l('Pip-Accessoires', 'Pip accessories', 'Accessoires de Pip')}
+
+      <div className="creature-grid">
+        {ordered.map((item) => {
+          const isUnlocked = Boolean(have[item.id]);
+          if (isUnlocked) {
+            const isActive = activeIds.has(item.id);
+            const disabled = !isActive && limitReached;
+            const fact = AQUA_FACTS[item.id] ?? item.how;
+            return (
+              <article key={item.id} className={`creature-card unlocked${isActive ? ' active' : ''}`}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <button
+                    type="button"
+                    style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', flex: 'none', lineHeight: 0 }}
+                    title={`${item.name} – ${l('Lerntipp anzeigen', 'Show study tip', 'Afficher un conseil')}`}
+                    aria-label={`${item.name}: ${l('Lerntipp anzeigen', 'Show study tip', 'Afficher un conseil')}`}
+                    onClick={() =>
+                      setSelectedFact((cur) => (cur?.id === item.id ? null : { id: item.id, name: item.name, text: fact }))
+                    }
+                  >
+                    <CreatureIcon item={item} />
+                  </button>
+                  <div className="grow min0" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <b>{item.name}</b>
+                    <small className="muted">{item.how}</small>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className={`creature-toggle${isActive ? ' on' : ''}`}
+                  aria-pressed={isActive}
+                  disabled={disabled}
+                  title={
+                    disabled
+                      ? l(
+                          `Maximal ${MAX_BANNER_CREATURES} Tiere gleichzeitig aktiv – deaktiviere zuerst ein anderes.`,
+                          `Up to ${MAX_BANNER_CREATURES} creatures can be active – disable another one first.`,
+                          `Jusqu’à ${MAX_BANNER_CREATURES} animaux actifs – désactivez-en d’abord un autre.`,
+                        )
+                      : isActive
+                        ? l('Aus dem Startseiten-Banner entfernen', 'Remove from home banner', 'Retirer de la bannière')
+                        : l('Im Startseiten-Banner anzeigen', 'Show in home banner', 'Afficher dans la bannière')
+                  }
+                  onClick={() => {
+                    const res = toggleBannerCreature(item.id, MAX_BANNER_CREATURES);
+                    if (!res.limited) playUi('tick');
+                  }}
+                >
+                  {isActive
+                    ? l('Aktiv im Banner', 'Active in banner', 'Actif dans la bannière')
+                    : l('Aktivieren', 'Activate', 'Activer')}
+                </button>
+              </article>
+            );
+          }
+
+          const p = progressOf(item, stats);
+          const curVal = Math.min(stats[item.stat], item.need);
+          return (
+            <article key={item.id} className="creature-card locked">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <CreatureIcon item={item} locked />
+                <div className="grow min0" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <b>{item.name}</b>
+                  <small className="muted">{item.how}</small>
+                </div>
               </div>
-              <div className="chips">
-                {PIP_ACCESSORIES.map((acc) => {
-                  const ok = unlockedAccs.includes(acc.id);
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      disabled={!ok}
-                      className={`chip sm${activeAcc === acc.id ? ' on' : ''}`}
-                      title={ok ? acc.how : `Gesperrt: ${acc.how}`}
-                      onClick={() => {
-                        setPipCustomization({ pipAccessory: acc.id });
-                        setAccPulse((p) => p + 1);
-                      }}
-                    >
-                      {acc.label}
-                      {!ok && ' 🔒'}
-                    </button>
-                  );
-                })}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto' }}>
+                <span className="bar grow" aria-hidden="true">
+                  <i style={{ width: `${Math.round(p * 100)}%` }} />
+                </span>
+                <small className="muted" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                  {curVal} / {item.need}
+                </small>
               </div>
-            </div>
+            </article>
+          );
+        })}
+      </div>
+
+      <div className="pip-customize-panel">
+        <Mascot who="pip" mood="happy" size={64} pulse={accPulse} />
+        <div className="grow min0">
+          <div className="small muted" style={{ marginBottom: 6 }}>
+            {l('Pip-Accessoires', 'Pip accessories', 'Accessoires de Pip')}
           </div>
-          <ul className="aq-list">
-            {waiting.map((i) => {
-              const p = progressOf(i, stats);
+          <div className="chips">
+            {PIP_ACCESSORIES.map((acc) => {
+              const ok = unlockedAccs.includes(acc.id);
               return (
-                <li key={i.id}>
-                  <Creature item={i} locked />
-                  <span className="grow">
-                    <b>{i.name}</b>
-                    <small>{i.how}</small>
-                    <span className="bar" aria-hidden="true">
-                      <i style={{ width: `${Math.round(p * 100)}%` }} />
-                    </span>
-                  </span>
-                </li>
+                <button
+                  key={acc.id}
+                  type="button"
+                  disabled={!ok}
+                  className={`chip sm${activeAcc === acc.id ? ' on' : ''}`}
+                  title={ok ? acc.how : `Gesperrt: ${acc.how}`}
+                  onClick={() => {
+                    setPipCustomization({ pipAccessory: acc.id });
+                    setAccPulse((p) => p + 1);
+                  }}
+                >
+                  {acc.label}
+                  {!ok && ' 🔒'}
+                </button>
               );
             })}
-          </ul>
-        </>
-      )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
+
+export const Aquarium = SeaCreaturesCollection;

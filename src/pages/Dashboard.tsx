@@ -40,7 +40,6 @@ import { holisticStreak } from '../lib/holisticStats';
 import { studyMinutesForDay } from '../lib/studyTime';
 import { masteryPercent } from '../lib/stats';
 import { applyStreakProtection, deckUrl, dueCards, setSettings, spreadOverdueCards, useStore, type Deck } from '../lib/store';
-import { Aquarium } from '../components/Aquarium';
 import { notify } from '../lib/undo';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
 import type { SessionItem } from '../components/StudySession';
@@ -382,48 +381,6 @@ export default function Dashboard() {
 
         {!apiKey && data.settings.provider !== 'custom' && data.settings.provider !== 'local' && !data.settings.noKeyHintClosed && <NoKeyHint />}
 
-        {due >= 60 && !catchupDismissed && (
-          <section className="panel" style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 14 }} aria-label={l('Aufhol-Plan', 'Catch-up plan', 'Plan de rattrapage')}>
-            <Mascot who="pip" mood="happy" size={48} />
-            <div className="grow min0">
-              <b style={{ display: 'block', marginBottom: 2 }}>
-                {l(`Viele Karten warten (${due} fällig)`, `Lots of cards waiting (${due} due)`, `Beaucoup de cartes attendent (${due} dues)`)}
-              </b>
-              <p className="muted small" style={{ margin: 0 }}>
-                {l(
-                  `${pipName} hilft dir gern: Sollen wir den Rückstand entspannt auf mehrere Tage verteilen?`,
-                  `${pipName} can help: Spread the backlog gently over several days?`,
-                  `${pipName} peut t’aider : répartir doucement ce retard sur plusieurs jours ?`,
-                )}
-              </p>
-            </div>
-            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-              {([5, 7, 14] as const).map((days) => (
-                <button
-                  key={days}
-                  type="button"
-                  className="btn outline sm"
-                  onClick={() => {
-                    const moved = spreadOverdueCards(days);
-                    notify(
-                      l(
-                        `${moved} Karten entspannt auf ${days} Tage verteilt!`,
-                        `Spread ${moved} cards over ${days} days!`,
-                        `${moved} cartes réparties sur ${days} jours !`,
-                      ),
-                    );
-                  }}
-                >
-                  {days} {l('Tage', 'days', 'jours')} (~{Math.ceil(due / days)}/{l('Tag', 'day', 'j')})
-                </button>
-              ))}
-              <button type="button" className="btn ghost sm" onClick={dismissCatchup}>
-                {l('Alles heute schaffen', 'Do all today', 'Tout faire aujourd’hui')}
-              </button>
-            </div>
-          </section>
-        )}
-
         <div className="home-customize-bar">
           <button
             type="button"
@@ -438,6 +395,55 @@ export default function Dashboard() {
             {(() => {
               const hidden = homeLayout.hidden;
               const isVisible = (id: HomeWidgetId) => !hidden.has(id);
+              const showCatchupInDailyPlan = isVisible('dailyPlan') && dailyPlaylist.steps.length > 0;
+              const catchupStrip =
+                due >= 60 && !catchupDismissed ? (
+                  <div className="daily-catchup-bar" role="region" aria-label={l('Aufhol-Plan', 'Catch-up plan', 'Plan de rattrapage')}>
+                    <span className="daily-catchup-text">
+                      {l(
+                        `Rückstand (${due} fällig) – entspannt aufteilen:`,
+                        `Backlog (${due} due) – spread gently:`,
+                        `Retard (${due} dues) – répartir en douceur :`,
+                      )}
+                    </span>
+                    <div className="daily-catchup-actions">
+                      {([5, 7, 14] as const).map((days) => {
+                        const perDay = Math.ceil(due / days);
+                        return (
+                          <button
+                            key={days}
+                            type="button"
+                            className="daily-catchup-chip"
+                            title={`~${perDay}/${l('Tag', 'day', 'jour')}`}
+                            onClick={() => {
+                              const moved = spreadOverdueCards(days);
+                              notify(
+                                l(
+                                  `${moved} Karten entspannt auf ${days} Tage verteilt!`,
+                                  `Spread ${moved} cards over ${days} days!`,
+                                  `${moved} cartes réparties sur ${days} jours !`,
+                                ),
+                              );
+                            }}
+                          >
+                            {days === 5
+                              ? l(`5 Tage (~${perDay}/T.)`, `5 days (~${perDay}/d)`, `5 jours (~${perDay}/j)`)
+                              : `${days} ${l('Tage', 'days', 'jours')}`}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        className="daily-catchup-close"
+                        aria-label={l('Hinweis ausblenden', 'Dismiss notice', 'Masquer l’avis')}
+                        title={l('Hinweis ausblenden', 'Dismiss notice', 'Masquer l’avis')}
+                        onClick={dismissCatchup}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                ) : null;
 
               const renderStandaloneWidget = (id: 'pomodoro' | 'todos') =>
                 id === 'pomodoro' ? (
@@ -523,6 +529,7 @@ export default function Dashboard() {
                         collapsed={!!data.settings.homeDueCollapsed}
                         onToggle={() => setSettings({ homeDueCollapsed: !data.settings.homeDueCollapsed })}
                       >
+                        {!showCatchupInDailyPlan && catchupStrip}
                         <div className="deck-list">
                           {dueDecks.slice(0, 6).map((d) => {
                             const n = dueById.get(d.id) ?? 0;
@@ -535,27 +542,6 @@ export default function Dashboard() {
                       </FoldPanel>,
                     );
                   }
-                  continue;
-                }
-                if (id === 'aquarium') {
-                  nodes.push(
-                    <section key="aquarium" className="home-widget">
-                      <div className="home-widget-head">
-                        <div className="home-widget-title">
-                          <span className="home-widget-ico" aria-hidden="true">
-                            <IconStar size={15} />
-                          </span>
-                          <h2>{l('Dein Aquarium', 'Your Aquarium', 'Ton aquarium')}</h2>
-                        </div>
-                        <div className="home-widget-acts">
-                          <Link to="/stats#aquarium" className="small-link">
-                            {l('Alle Bewohner', 'All inhabitants', 'Voir tout')} <IconChevron size={12} />
-                          </Link>
-                        </div>
-                      </div>
-                      <Aquarium compact />
-                    </section>,
-                  );
                   continue;
                 }
                 if (id === 'weekReview') {
@@ -575,7 +561,8 @@ export default function Dashboard() {
                             <b>{t('dash.dailyPlan')}</b>
                             <small className="muted">
                               {' '}
-                              · ~{dailyPlaylist.totalMinutes} {l('Min.', 'min', 'min')} · {donePlanCount}/{dailyPlaylist.steps.length} {l('erledigt', 'done', 'fait')}
+                              · ~{dailyPlaylist.totalMinutes} {l('Min.', 'min', 'min')}
+                              {dailyPlaylist.shortfall ? ` (${l('alles Offene eingeplant', 'all open items planned', 'tout ce qui est ouvert')})` : ''} · {donePlanCount}/{dailyPlaylist.steps.length} {l('erledigt', 'done', 'fait')}
                             </small>
                           </div>
                           <div className="row-gap" style={{ flexWrap: 'wrap' }}>
@@ -594,6 +581,7 @@ export default function Dashboard() {
                         <div className="daily-plan-progress" aria-hidden="true">
                           <i style={{ width: `${Math.round((donePlanCount / dailyPlaylist.steps.length) * 100)}%` }} />
                         </div>
+                        {catchupStrip}
                         <div className="daily-plan-steps">
                           {dailyPlaylist.steps.map((step) => {
                             const isDone = !!doneSteps[step.id];

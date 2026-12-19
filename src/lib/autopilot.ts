@@ -6,6 +6,7 @@
  */
 import { timeOfDayStats } from './appExtras';
 import { isLeech } from './cardLinks';
+import { estimateSecondsPerCard, estimateStudyMinutes } from './deckTools';
 import { countdownText, examAt, examDecks, upcomingExams } from './exams';
 import { cardRetrievability } from './interference';
 import { DEFAULT_NEW_PER_DAY, pickDue } from './newCards';
@@ -54,15 +55,25 @@ function cardPriority(card: Card, _deck: Deck, isExamDeck: boolean, examTimestam
 /**
  * Builds a balanced, zero-API-cost study plan for `budget` minutes (15, 30 or 60).
  */
-export function buildAutopilotPlan(data: Data, budget: AutopilotBudget = 30, now = Date.now()): AutopilotPlan {
+export function buildAutopilotPlan(
+  data: Data,
+  budget: AutopilotBudget = 30,
+  now = Date.now(),
+  opts?: { maxCards?: number },
+): AutopilotPlan {
   const activeDecks = data.decks.filter((d) => !d.archived && d.cards.some((c) => !c.suspended));
   const exams = upcomingExams(data, now);
   const nextExam = exams[0];
   const nextExamTime = nextExam ? examAt(nextExam) : null;
   const examDeckIds = new Set<string>(nextExam ? examDecks(data, nextExam).map((d) => d.id) : []);
 
-  // Approximate pace: ~2.4 cards/min (leaving breathing room for skills / reflection)
-  const cardCap = budget === 15 ? 20 : budget === 30 ? 40 : 75;
+  // Scale card count with the learner's real review cadence (4–25 s/card, default 10 s)
+  const secPerCard = estimateSecondsPerCard(data.reviews);
+  const defaultCap = Math.max(
+    budget === 15 ? 20 : budget === 30 ? 40 : 75,
+    Math.min(budget === 15 ? 60 : budget === 30 ? 120 : 200, Math.round((budget * 60) / secPerCard)),
+  );
+  const cardCap = opts?.maxCards !== undefined ? Math.max(1, Math.round(opts.maxCards)) : defaultCap;
   const candidates: AutopilotCardItem[] = [];
   const defaultNew = data.settings.newPerDay ?? DEFAULT_NEW_PER_DAY;
 
@@ -135,7 +146,8 @@ export function buildAutopilotPlan(data: Data, budget: AutopilotBudget = 30, now
     ? parts.join(' · ')
     : 'Alles aktuell im grünen Bereich – ideal für eine kurze Feynman-Erklärung oder neue Karten.';
 
-  const estMinutes = Math.min(budget, Math.max(picked.length ? 3 : 0, Math.round(picked.length / 2.4) + (nextSkill ? 6 : 0)));
+  const cardMin = picked.length ? estimateStudyMinutes(picked.length, data.reviews) : 0;
+  const estMinutes = Math.min(budget, cardMin + (nextSkill ? 6 : 0));
 
   return {
     budget,

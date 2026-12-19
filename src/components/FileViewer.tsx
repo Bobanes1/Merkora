@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { hasKey } from '../lib/ai';
+import { hasKey, transcribeAudio } from '../lib/ai';
 import { cardFrontText } from '../lib/content';
+import { fileSize } from '../lib/courseDocs';
 import { deckFileBlob } from '../lib/deckFiles';
 import { inTauri, isAndroid, openLocalPath } from '../lib/desktop';
 import { FILE_KIND_LABEL, fileKind } from '../lib/fileKind';
@@ -18,7 +19,7 @@ import {
   type PdfAnnotationDoc,
   type PdfMarginNote,
 } from '../lib/pdfAnnotations';
-import { addCards, addDeck, setPdfAnnotations, useData, type Deck, type DeckFile } from '../lib/store';
+import { addCards, addCourseMaterials, addDeck, setPdfAnnotations, useData, type Deck, type DeckFile } from '../lib/store';
 import { notify } from '../lib/undo';
 import { download } from '../lib/util';
 import { CreateWithAI } from './CreateWithAI';
@@ -34,6 +35,9 @@ type Content =
   | { kind: 'error'; text: string }
   | { kind: 'pdf'; blob: Blob }
   | { kind: 'image'; blob: Blob }
+  | { kind: 'audio'; blob: Blob }
+  | { kind: 'video'; blob: Blob }
+  | { kind: 'binary'; blob: Blob }
   | { kind: 'html'; html: string }
   | { kind: 'slides'; slides: Slide[] }
   | { kind: 'markdown'; text: string }
@@ -46,6 +50,9 @@ async function load(file: DeckFile, directBlob?: Blob): Promise<Content> {
   const k = fileKind(file.name, file.type ?? 'application/pdf');
   if (k === 'pdf') return { kind: 'pdf', blob };
   if (k === 'image') return { kind: 'image', blob };
+  if (k === 'audio') return { kind: 'audio', blob };
+  if (k === 'video') return { kind: 'video', blob };
+  if (k === 'other') return { kind: 'binary', blob };
   if (k === 'word' || k === 'powerpoint' || k === 'odt' || k === 'odp') {
     const [{ unzipSync }, office, text] = await Promise.all([import('fflate'), import('../lib/officeHtml'), import('../lib/officeText')]);
     const zip = unzipSync(new Uint8Array(await blob.arrayBuffer()));
@@ -688,6 +695,9 @@ export function FileViewer({
               />
             ))}
           {content.kind === 'image' && <ImageDocument blob={content.blob} alt={file.name} />}
+          {content.kind === 'audio' && <AudioDocument blob={content.blob} file={file} courseId={resolvedCourseId} />}
+          {content.kind === 'video' && <VideoDocument blob={content.blob} file={file} />}
+          {content.kind === 'binary' && <BinaryDocument blob={content.blob} file={file} />}
           {content.kind === 'html' && <article className="fv-doc" dangerouslySetInnerHTML={{ __html: content.html }} />}
           {content.kind === 'slides' && (
             <div className="fv-deck">
@@ -851,6 +861,174 @@ function ImageDocument({ blob, alt }: { blob: Blob; alt: string }) {
   return (
     <div className="fv-doc" style={{ display: 'flex', justifyContent: 'center', padding: 16 }}>
       <img src={url} alt={alt} style={{ maxWidth: '100%', maxHeight: '78vh', borderRadius: 10, objectFit: 'contain' }} />
+    </div>
+  );
+}
+
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
+
+function AudioDocument({ blob, file, courseId }: { blob: Blob; file: DeckFile; courseId?: string }) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [url, setUrl] = useState('');
+  const [rate, setRate] = useState<number>(1);
+  const [transcript, setTranscript] = useState(file.text ?? '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    const u = URL.createObjectURL(blob);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [blob]);
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.playbackRate = rate;
+  }, [rate, url]);
+
+  const runWhisper = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      const txt = await transcribeAudio(blob, file.name);
+      if (!txt) {
+        setErr('Es wurde kein Text in der Audiodatei erkannt.');
+        return;
+      }
+      setTranscript(txt);
+      if (courseId) {
+        addCourseMaterials(courseId, [
+          {
+            id: file.id,
+            name: file.name,
+            size: file.size,
+            addedAt: file.addedAt,
+            type: file.type ?? blob.type ?? 'audio/webm',
+            text: txt,
+            isFile: true,
+          },
+        ]);
+        notify('Transkript zur Aufnahme gespeichert');
+      }
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fv-doc" style={{ maxWidth: 680, margin: '24px auto', display: 'grid', gap: 14 }}>
+      <div
+        style={{
+          padding: '18px 20px',
+          borderRadius: 'var(--r-lg)',
+          border: '1px solid var(--line)',
+          background: 'var(--surface-2)',
+          display: 'grid',
+          gap: 12,
+        }}
+      >
+        <div className="row-gap between" style={{ flexWrap: 'wrap' }}>
+          <div>
+            <b style={{ display: 'block', fontSize: 15 }}>{file.name}</b>
+            <small className="muted">Audio-Aufnahme · {fileSize(file.size || blob.size)}</small>
+          </div>
+          <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+            <button type="button" className="btn outline sm" onClick={() => download(file.name, blob, file.type || blob.type || 'audio/webm')}>
+              <IconDownload size={14} /> Herunterladen
+            </button>
+            <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void runWhisper()}>
+              <IconSparkle size={14} /> {busy ? 'Transkribiert …' : 'Optional transkribieren'}
+            </button>
+          </div>
+        </div>
+        {url && <audio ref={audioRef} controls src={url} style={{ width: '100%' }} />}
+        <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          <small className="muted">Tempo:</small>
+          <div className="seg compact" role="group" aria-label="Abspielgeschwindigkeit">
+            {PLAYBACK_RATES.map((r) => (
+              <button key={r} type="button" className={rate === r ? 'on' : ''} onClick={() => setRate(r)}>
+                {r}×
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {err && (
+        <div className="form-error" role="alert">
+          {err}
+        </div>
+      )}
+
+      {transcript.trim() ? (
+        <div
+          style={{
+            padding: '14px 16px',
+            borderRadius: 'var(--r-md)',
+            border: '1px solid var(--line)',
+            background: 'var(--surface)',
+          }}
+        >
+          <small className="muted" style={{ display: 'block', marginBottom: 6 }}>
+            Gespeicherte Notizen / Transkript
+          </small>
+          <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'inherit', lineHeight: 1.55 }}>{transcript}</pre>
+        </div>
+      ) : (
+        <p className="muted small" style={{ margin: 0, textAlign: 'center' }}>
+          Reine Audio-Aufnahme ohne Transkript – du kannst sie jederzeit hier anhören, herunterladen oder später optional transkribieren.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function VideoDocument({ blob, file }: { blob: Blob; file: DeckFile }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const u = URL.createObjectURL(blob);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [blob]);
+  return (
+    <div className="fv-doc" style={{ display: 'grid', gap: 12, justifyItems: 'center', padding: 16 }}>
+      {url && <video controls src={url} style={{ maxWidth: '100%', maxHeight: '72vh', borderRadius: 10 }} />}
+      <button type="button" className="btn outline sm" onClick={() => download(file.name, blob, file.type || blob.type || 'video/mp4')}>
+        <IconDownload size={14} /> Video herunterladen ({fileSize(file.size || blob.size)})
+      </button>
+    </div>
+  );
+}
+
+function BinaryDocument({ blob, file }: { blob: Blob; file: DeckFile }) {
+  const ext = (file.name.match(/\.([a-z0-9]+)$/i)?.[1] ?? '').toUpperCase();
+  return (
+    <div
+      className="fv-doc"
+      style={{
+        maxWidth: 520,
+        margin: '36px auto',
+        padding: '24px 22px',
+        borderRadius: 'var(--r-lg)',
+        border: '1px solid var(--line)',
+        background: 'var(--surface-2)',
+        textAlign: 'center',
+        display: 'grid',
+        gap: 12,
+        justifyItems: 'center',
+      }}
+    >
+      <b style={{ fontSize: 16 }}>{file.name}</b>
+      <small className="muted">
+        {ext ? `${ext}-Datei` : 'Kursdatei'} · {fileSize(file.size || blob.size)}
+      </small>
+      <p className="muted small" style={{ margin: 0 }}>
+        Diese Datei ist sicher in deinem Kurs gespeichert. Für eine Vorschau außerhalb von Merkora kannst du sie direkt herunterladen.
+      </p>
+      <button type="button" className="btn primary sm" onClick={() => download(file.name, blob, file.type || blob.type || 'application/octet-stream')}>
+        <IconDownload size={14} /> Datei herunterladen
+      </button>
     </div>
   );
 }

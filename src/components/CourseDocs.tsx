@@ -8,7 +8,6 @@ import { combineMaterialsText, fileSize, stemOfName, unifiedCourseMaterials, typ
 import { addCourseTextNote, linkExistingFilesToDeck, materialAsDeckFile, removeDeckFile, resolveMaterialItemsText, uploadCourseFiles } from '../lib/deckFiles';
 import { dismissAutoSyncFiles } from '../lib/localFolders';
 import { FILE_KIND_LABEL, fileKind } from '../lib/fileKind';
-import { MATERIAL_ACCEPT } from '../lib/files';
 import { importHomeworkFile } from '../lib/homeworkImport';
 import { pushToast, startCardJobs } from '../lib/jobs';
 import { notify } from '../lib/undo';
@@ -27,13 +26,14 @@ import {
 import { CostHint } from './CostHint';
 import { CreateWithAI } from './CreateWithAI';
 import { FileViewer } from './FileViewer';
-import { IconCards, IconDoc, IconImage, IconNote, IconPlus, IconSparkle, IconTrash, IconUpload } from './Icons';
+import { IconCards, IconDoc, IconImage, IconMic, IconNote, IconPlay, IconPlus, IconSparkle, IconTrash, IconUpload } from './Icons';
 import { LocalFoldersPanel } from './LocalFoldersPanel';
 import { Modal } from './Modal';
 import { StartSkillModal } from './StartSkillModal';
 
 const WebImportModal = lazy(() => import('./WebImportModal').then((m) => ({ default: m.WebImportModal })));
 const PhotoScannerModal = lazy(() => import('./PhotoScannerModal').then((m) => ({ default: m.PhotoScannerModal })));
+const LectureRecorderModal = lazy(() => import('./LectureRecorderModal').then((m) => ({ default: m.LectureRecorderModal })));
 
 /**
  * Modul-Materialbox: upload PDFs, PowerPoints, Word docs or notes once into a course/module,
@@ -76,6 +76,7 @@ export function CourseDocs({ course }: { course: Course }) {
   const [skillItems, setSkillItems] = useState<ModuleMaterialItem[] | null>(null);
   const [webOpen, setWebOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
+  const [recOpen, setRecOpen] = useState(false);
 
   const validKeys = useMemo(() => new Set(items.map((x) => x.key)), [items]);
   const pickedKeys = selected.filter((k) => validKeys.has(k));
@@ -135,6 +136,10 @@ export function CourseDocs({ course }: { course: Course }) {
   const onCreateDecks = async () => {
     if (!picked.length) return;
     const ready = await preparePicked(picked);
+    if (!ready.some((it) => it.text.trim())) {
+      notify('Die ausgewählten Dateien enthalten noch keinen Text – öffne Audio-Dateien zum Anhören oder Transkribieren.');
+      return;
+    }
     if (ready.length === 1 && hasKey()) {
       setAiDeckItems(ready);
     } else {
@@ -145,6 +150,10 @@ export function CourseDocs({ course }: { course: Course }) {
   const onCreateSkill = async () => {
     if (!picked.length) return;
     const ready = await preparePicked(picked);
+    if (!ready.some((it) => it.text.trim())) {
+      notify('Die ausgewählten Dateien enthalten noch keinen Text – füge Notizen hinzu oder transkribiere Audio zuerst.');
+      return;
+    }
     setSkillItems(ready);
   };
 
@@ -195,12 +204,15 @@ export function CourseDocs({ course }: { course: Course }) {
         <div className="mbox-drop-text">
           <b>Modul-Materialbox</b>
           <small className="muted">
-            PDFs (auch Scans per Offline-OCR), Fotos, PowerPoint, Word oder Skripte hier ablegen – daraus separat Kartendecks oder einen Skill erstellen.
+            PDFs, Folien, Vorlesungs-Audio, Fotos, Word, Code oder beliebige Kursdateien hier speichern – und bei Bedarf Decks oder Skills daraus erstellen.
           </small>
         </div>
         <div className="mbox-drop-actions">
           <button type="button" className="btn primary sm" disabled={Boolean(busy)} onClick={() => fileRef.current?.click()}>
             <IconUpload size={14} /> {busy || 'Dateien hochladen'}
+          </button>
+          <button type="button" className="btn outline sm" onClick={() => setRecOpen(true)} title="Vorlesung direkt als Audio aufnehmen & im Kurs speichern">
+            <IconMic size={14} /> Vorlesung aufnehmen
           </button>
           <button type="button" className="btn outline sm" onClick={() => setAddingNote((v) => !v)}>
             <IconPlus size={14} /> Text / Notiz
@@ -216,7 +228,6 @@ export function CourseDocs({ course }: { course: Course }) {
             type="file"
             multiple
             hidden
-            accept={MATERIAL_ACCEPT}
             onChange={(e) => {
               void handleFiles(e.target.files);
               e.target.value = '';
@@ -312,7 +323,7 @@ export function CourseDocs({ course }: { course: Course }) {
                       onClick={() => setOpenFile({ file: df, deckId: it.deckId })}
                     >
                       <span className={'file-ico k-' + k}>
-                        <IconDoc size={16} />
+                        {k === 'audio' ? <IconMic size={16} /> : k === 'video' ? <IconPlay size={16} /> : k === 'image' ? <IconImage size={16} /> : <IconDoc size={16} />}
                       </span>
                       <span className="doc-text">
                         <b title={it.name}>{it.name}</b>
@@ -427,6 +438,15 @@ export function CourseDocs({ course }: { course: Course }) {
       {scanOpen && (
         <Suspense fallback={null}>
           <PhotoScannerModal courseId={course.id} onClose={() => setScanOpen(false)} />
+        </Suspense>
+      )}
+      {recOpen && (
+        <Suspense fallback={null}>
+          <LectureRecorderModal
+            courseId={course.id}
+            onClose={() => setRecOpen(false)}
+            onSaved={(matId) => setSelected((cur) => [...new Set([...cur, `mat:${matId}`])])}
+          />
         </Suspense>
       )}
     </div>
