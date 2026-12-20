@@ -1885,10 +1885,10 @@ function Path({ skill }: { skill: Skill }) {
                   <span className="sk-more-label">Erklärungstiefe</span>
                   <div className="sk-more-seg" role="group" aria-label="Erklärungstiefe">
                     {([
-                      ['auto', 'Auto', 'Passt die Ausführlichkeit automatisch an dein Vorwissen und deine Ergebnisse an'],
-                      ['gentle', 'Ausführlich', 'Mehr Erklär-Häppchen, kleinere Schritte und extra Hinweise'],
-                      ['normal', 'Normal', 'Ausgewogene Mischung aus Erklärung und Übung'],
-                      ['fast', 'Kompakt', 'Kürzere Erklärungen, weniger Zwischenschritte – direkt zur Anwendung'],
+                      ['auto', 'Auto', 'Passt Erklärungstiefe und Aufgabenzahl (3–5) automatisch an Vorwissen & Tempo an'],
+                      ['gentle', 'Ausführlich', 'Mehr Erklär-Häppchen, kleinere Schritte & 5 Aufgaben pro Lektion'],
+                      ['normal', 'Normal', 'Ausgewogener Rhythmus: kompakte Theorie & 4 abwechslungsreiche Aufgaben'],
+                      ['fast', 'Kompakt', 'Direkt zur neuen Theorie mit 3 knackigen Transfer-Aufgaben pro Lektion'],
                     ] as const).map(([val, label, tip]) => (
                       <button
                         key={val}

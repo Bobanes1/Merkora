@@ -2781,7 +2781,16 @@ console.log('Nur Erklärtes abfragen, weniger Abfragen, Wörter statt Tippen');
   const C = await import('../src/lib/taskCheck');
   const sk = { id: 'k', topic: 'Börse', title: 'Börse', domain: 'general', levels: ['a'], targetLevel: 0, level: '', status: 'active', plan: {}, stages: [{ id: 'st', name: 'S', goal: '', lessons: [{ id: 'l', title: 'L', goal: '' }] }], createdAt: 1, updatedAt: 1 } as any;
   const sys = S.lessonPrompt(sk, sk.stages[0], sk.stages[0].lessons[0]).system;
-  ok(sys.includes('NUR ERKLÄRTES ABFRAGEN') && sys.includes('dann 5 Aufgaben') && sys.includes('Höchstens 2 Häppchen pro Lektion bekommen einen "check"'), 'Lektion: nur Erklärtes abfragen, 5 Aufgaben, höchstens 2 Kurz-Checks');
+  ok(
+    sys.includes('NUR ERKLÄRTES ABFRAGEN') &&
+      sys.includes('dann 4 Aufgaben') &&
+      sys.includes('KEIN Stoff-Wiederkäuen') &&
+      sys.includes('Höchstens 1 Häppchen pro Lektion bekommt einen "check"') &&
+      S.lessonTaskCount({ ...sk, paceOverride: 'fast' }) === 3 &&
+      S.lessonTaskCount({ ...sk, paceOverride: 'normal' }) === 4 &&
+      S.lessonTaskCount({ ...sk, paceOverride: 'gentle' }) === 5,
+    'Lektion: nur Erklärtes abfragen, Tempo-abhängige Aufgabenanzahl (3/4/5), Anti-Wiederkäuen & höchstens 1 Kurz-Check',
+  );
   const set = { id: 's', createdAt: 1, kind: 'general', topic: 'Börse', intro: 'x', labs: [], bites: [{ title: 'Kurs', text: 'Der Kurs ist der Preis des letzten Abschlusses.' }], tasks: [{ type: 'multi', prompt: 'p', options: ['a', 'b', 'c'], correct: [0], hints: [] }], progress: [{ tries: 0, hints: 0 }] } as any;
   const v = C.verifyPrompt(set);
   ok(v.user.includes('ERKLÄRUNG DER LEKTION') && v.user.includes('Preis des letzten Abschlusses') && v.system.includes('Orderbuch'), 'Gegenprüfung kennt die Erklärung und ersetzt Aufgaben zu nicht Erklärtem');
@@ -7974,8 +7983,8 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
   );
   ok(
     autoSteps.map((s) => s.id).join(',') === 'bite-0,bite-1,task-0,bite-2,example,lab,task-1,task-2,task-3' &&
-      retryList.join(',') === '0,1,2',
-    'lessonTimeline: Auto-Interleaving ab 3 Bites, example/lab-Split (ohne embedded Lab-Duplikat) & collectRetryTasks korrekt',
+      retryList.join(',') === '2,0',
+    'lessonTimeline: Auto-Interleaving ab 3 Bites, example/lab-Split (ohne embedded Lab-Duplikat) & collectRetryTasks (max. 2, ungelöst zuerst, kein 2.-Versuch-Nagging) korrekt',
   );
   const tfConcept: import('../src/lib/lessonTimeline').LessonStep = {
     id: 'bite-0',

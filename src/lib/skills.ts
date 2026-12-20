@@ -809,6 +809,15 @@ export function paceOf(skill: Skill): 'fast' | 'normal' | 'gentle' {
   }
   return priorPace(skill);
 }
+
+/** Pace-aware number of core tasks per lesson: crisp progress without repetitive drilling. */
+export function lessonTaskCount(skill: Skill): number {
+  if (skill.mini) return 4;
+  const pace = paceOf(skill);
+  if (pace === 'fast') return 3;
+  if (pace === 'gentle') return 5;
+  return 4;
+}
 function priorPace(skill: Skill): 'fast' | 'normal' {
   const qs = skill.plan.questions ?? [];
   const said = qs.some((q, i) => /vorwissen|vorkenntnis|erfahrung|kennst du|kannst du schon|bisher/i.test(q.q) && /etwas|viel|grundlagen|fortgeschritten|gut|sicher|einige|schon|mittel|erfahren/i.test(skill.plan.answers?.[i] ?? '') && !/keine?s?\b|nichts|gar nicht|null/i.test(skill.plan.answers?.[i] ?? ''));
@@ -836,7 +845,7 @@ export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (Brilliant-Stil: klar, bildhaf
   Bogen: 1. Grundidee + "analogy"/"takeaway" → 2. Mechanismus mit Grafik ("figure": 0) → 3. Vertiefung/Grenzfälle/Falle ("pitfall", gern "figure": 1) → optional 4. Kurz-Überblick ohne "check".
 - Mindestens ein Häppchen zeigt eine bildhafte Grafik ("figure": 0/1). Keine Doppelung zwischen "text" und "analogy"/"takeaway"/"pitfall". "intro" ist nur EIN Satz Zusammenfassung; "theory" weglassen.
 - Verzahnung ("afterBite"): Den ersten 1–2 schnellen Einstiegsaufgaben optional "afterBite": 0 oder 1 geben (nur mit bis dort erklärten Inhalten; KEIN "afterBite" bei Reihenfolge- ("order"), Fall- ("case") oder Erklär-Aufgaben ("explain")).
-- Mini-Checks: Höchstens 2 Häppchen pro Lektion bekommen einen "check" (kein "check" in Häppchen 1 bei vorhandenem "hook", kein "check" vor "afterBite", kein "type":"tf" auf Theorie-Häppchen; höchstens 1× "choice"):
+- Mini-Checks: Höchstens 1 Häppchen pro Lektion bekommt einen "check" (kein "check" in Häppchen 1 bei vorhandenem "hook", kein "check" vor "afterBite", kein "type":"tf" auf Theorie-Häppchen; höchstens 1× "choice"):
   • "gap": {"type":"gap","prompt":"Merksatz mit ___","answer":["Wort","Synonym"],"options":["Wort","Ablenker 1","Ablenker 2"],"why":"1 Satz"}
   • "reveal": {"type":"reveal","q":"Denkfrage","answer":"Antwort in 1–2 Sätzen","why":"optional"}
   • "estimate" (nur bei erklärter Größenordnung): {"type":"estimate","q":"Schätzfrage","min":0,"max":100,"answer":37,"tolerance":5,"unit":"%","why":"1 Satz"}
@@ -1079,7 +1088,7 @@ export function lessonPrompt(
   skill: Skill,
   stage: Stage,
   lesson: Lesson,
-  count = skill.mini ? 4 : 5,
+  count = lessonTaskCount(skill),
   opts?: { compact?: boolean },
 ): Prompt {
   const all = skill.stages.flatMap((st) => st.lessons);
@@ -1113,7 +1122,7 @@ export function lessonPrompt(
   return {
     system,
     user: `${context(skill)}\n\nSTUFE: ${stage.name} – ${stage.goal}\nLEKTION ${i + 1} von ${all.length}: ${lesson.title} – Ziel: ${lesson.goal}${before.length ? `\nVorher gelernt: ${before.slice(-8).join('; ')}` : ''}`,
-    maxTokens: Math.min(16000, (skill.mini ? 9500 : 8500) + count * (skill.domain === 'java' || skill.domain === 'law' ? 900 : 700)),
+    maxTokens: Math.min(16000, (skill.mini ? 9500 : 9200) + count * (skill.domain === 'java' || skill.domain === 'law' ? 900 : 700)),
     json: true,
   };
 }
@@ -1123,7 +1132,7 @@ export function stageTestPrompt(skill: Skill, stage: Stage): Prompt {
   const depth = skillDepth(skill, stageIndex);
   return {
     system: `Du erstellst einen Stufentest: gemischte, praxisnahe Transfer-Aufgaben quer durch alle Lektionen dieser Stufe, sodass man zeigt, dass man die Stufe wirklich anwenden kann. ${kindRule(skill, depth)}
-Mische in den 8 Aufgaben mindestens 5 verschiedene Formate (z. B. "scenario", "spotError", "order", "case"/"explain", "cloze"/"calc"/"code") mit jeweils frischem Praxis-Kontext statt trockenem Abfragen. Keine Erklärung nötig ("intro" 1 Satz, kein "example"). 8 Aufgaben. ${JSON_ONLY}`,
+Mische in den 6 Aufgaben mindestens 4 verschiedene Formate (z. B. "scenario", "spotError", "order", "case"/"explain", "cloze"/"calc"/"code") mit jeweils frischem Praxis-Kontext und ohne doppelte Themenabfrage. Keine Erklärung nötig ("intro" 1 Satz, kein "example"). 6 Aufgaben. ${JSON_ONLY}`,
     user: `${context(skill)}\n\nSTUFE: ${stage.name} – ${stage.goal}\nLektionen: ${stage.lessons.map((l) => `${l.title} (${l.goal})`).join('; ')}`,
     maxTokens: 9000,
     json: true,

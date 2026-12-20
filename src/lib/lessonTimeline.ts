@@ -159,9 +159,12 @@ export function buildLessonTimeline(
         bite: bites[b],
         label: bites[b].title || `Konzept ${b + 1}`,
       });
-      // Inject an early practice task after bite 1 (and optionally after bite 2 if enough tasks remain)
-      const shouldInject = b >= 1 && b < bites.length - 1 && nonBoss.length - used.size >= 2;
-      if (shouldInject) {
+      // Alternate theory & practice smoothly: inject a quick task after bite 0 (when 4+ non-boss tasks exist
+      // and bite 0 has no inline check) and after bite 1..n-2 so the learner never hits a wall of 4+ tasks in a row.
+      const remainingNonBoss = nonBoss.length - used.size;
+      const canAfterFirst = b === 0 && bites.length >= 3 && nonBoss.length >= 4 && !bites[0].check && !set.hook;
+      const canAfterMid = b >= 1 && b < bites.length - 1 && remainingNonBoss >= 2;
+      if (canAfterFirst || canAfterMid) {
         const ti = nonBoss.find((idx) => !used.has(idx) && canPlaceTaskAfterBite(tasks[idx], b, set, bites, true));
         if (ti !== undefined) {
           used.add(ti);
@@ -223,26 +226,25 @@ export function buildLessonTimeline(
 }
 
 /**
- * Collects unique core task indices that were missed, skipped, shown, or guessed so the learner
- * gets a concise end-of-lesson „Nochmal sichern“ retry loop (max 4 items). Pure – tested.
+ * Collects up to 2 unique core task indices that genuinely need reinforcement for a short
+ * end-of-lesson „Nochmal sichern“ pass (prioritising unsolved/skipped/guessed tasks over minor typos).
+ * Pure – tested.
  */
 export function collectRetryTasks(set: PracticeSet, sessionMissed?: Set<number>): number[] {
   const n = problemCount(set);
-  const out: number[] = [];
+  const high: number[] = [];
+  const medium: number[] = [];
   for (let i = 0; i < n; i++) {
     const p = set.progress[i];
     if (p?.extra) continue;
-    const struggled =
-      !!sessionMissed?.has(i) ||
-      !!p?.dunno ||
-      !!p?.shown ||
-      !!p?.guessed ||
-      ((p?.tries ?? 0) > 1 && p?.solved) ||
-      ((p?.tries ?? 0) > 0 && !p?.solved);
-    if (struggled) out.push(i);
-    if (out.length >= 4) break;
+    const unsolvedOrSkipped = !!p?.dunno || !!p?.shown || !!p?.guessed || ((p?.tries ?? 0) > 0 && !p?.solved);
+    if (unsolvedOrSkipped) {
+      high.push(i);
+    } else if (!!sessionMissed?.has(i) || ((p?.tries ?? 0) >= 3 && p?.solved)) {
+      medium.push(i);
+    }
   }
-  return out;
+  return [...high, ...medium].slice(0, 2);
 }
 
 export function stepStatus(step: LessonStep, set: PracticeSet, seen: Set<string>): StepStatus {

@@ -942,9 +942,10 @@ export const VISUAL_RULES: Record<Domain, string> = {
 };
 VISUAL_RULES.general = VISUAL_RULES.math.replace('bei Mehrfach-Variablen', 'bei Formeln in Physik/Wirtschaft/Alltag');
 
-export const CREATIVE_TASK_RULE = `KREATIVITÄT & ANTI-LANGEWEILE (Pflicht für jede Aufgabe):
-- KEINE trockenen Definitionsfragen („Was ist X?“, „Nenne Vorteile“)! Jede Aufgabe spielt in einer ANDEREN greifbaren Praxis-Situation mit wechselnden Rollen/Zahlen.
-- Abwechslung: Mische die erlaubten aktiven Aufgabentypen unten, setze nie denselben Typ zweimal direkt hintereinander und nutze höchstens 1× "multi" oder reines "choice" im gesamten Set.`;
+export const CREATIVE_TASK_RULE = `KREATIVITÄT & ANTI-LANGEWEILE:
+- Keine trockenen Definitionsfragen – jede Aufgabe spielt in einer anderen konkreten Praxis-Situation.
+- KEIN Stoff-Wiederkäuen: Jede Aufgabe prüft einen anderen Teilaspekt (Aspekt A → Aspekt B → Falle → Transfer) – nie dasselbe Konzept mehrfach nur in anderem Typ abfragen!
+- Mische erlaubte Typen, nie denselben Typ zweimal direkt hintereinander, höchstens 1× "multi"/"choice".`;
 
 export type SetFrameOpts = {
   /** True for bite-based skill lessons (omits conflicting bullet-list intro & duplicate Format skeleton). */
