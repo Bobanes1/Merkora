@@ -17,15 +17,56 @@ import { repairJsonInfo } from './jsonRepair';
 import { buildLearnerProfilePrompt } from './learnerProfile';
 import { langRuleFor } from './i18n';
 
+export type ModelTag = 'empfohlen' | 'schnell' | 'stark' | 'kostenlos' | 'code';
+export type ModelSuggestion = { id: string; note: string; tag?: ModelTag };
+
+/** True when a cloud model uses a free-tier endpoint that typically logs/trains on user inputs. */
+export function isFreeCloudModel(provider: Provider, model: string): boolean {
+  if (provider === 'local' || provider === 'custom') return false;
+  const m = model.trim().toLowerCase();
+  return m.endsWith(':free') || m === 'openrouter/free';
+}
+
 export const PROVIDERS: Record<
   Provider,
-  { label: string; short: string; defaultModel: string; models: string[]; keyUrl: string; keyHint: string; baseUrl: string; steps: string[] }
+  {
+    label: string;
+    short: string;
+    defaultModel: string;
+    models: string[];
+    suggestions?: ModelSuggestion[];
+    keyUrl: string;
+    keyHint: string;
+    baseUrl: string;
+    steps: string[];
+  }
 > = {
   openai: {
     label: 'OpenAI (ChatGPT)',
     short: 'OpenAI',
-    defaultModel: 'gpt-4o-mini',
-    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
+    defaultModel: 'gpt-6-luna',
+    models: [
+      'gpt-6-luna',
+      'gpt-4.1-mini',
+      'gpt-4.1-nano',
+      'gpt-4o-mini',
+      'gpt-6.1-terra',
+      'gpt-6.1-sol',
+      'gpt-6.2-sol',
+      'gpt-6.3-astra',
+      'gpt-5.4',
+      'gpt-5.3-codex',
+      'gpt-4.1',
+      'gpt-4o',
+    ],
+    suggestions: [
+      { id: 'gpt-6-luna', note: 'Schnell & sehr günstig', tag: 'empfohlen' },
+      { id: 'gpt-4.1-mini', note: 'Günstig · 1M Kontext', tag: 'empfohlen' },
+      { id: 'gpt-4.1-nano', note: 'Ultraschnell & extrem sparsam', tag: 'schnell' },
+      { id: 'gpt-4o-mini', note: 'Bewährt & günstig', tag: 'schnell' },
+      { id: 'gpt-6.1-terra', note: 'Ausgewogen (mittelpreisig)' },
+      { id: 'gpt-5.3-codex', note: 'Code-Spezialist (teurer)', tag: 'code' },
+    ],
     keyUrl: 'https://platform.openai.com/api-keys',
     keyHint: 'beginnt mit sk-',
     baseUrl: 'https://api.openai.com/v1',
@@ -39,8 +80,23 @@ export const PROVIDERS: Record<
   anthropic: {
     label: 'Anthropic (Claude)',
     short: 'Claude',
-    defaultModel: 'claude-sonnet-4-5',
-    models: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1'],
+    defaultModel: 'claude-haiku-5-5',
+    models: [
+      'claude-haiku-5-5',
+      'claude-haiku-4-5',
+      'claude-sonnet-5-5',
+      'claude-sonnet-4-6',
+      'claude-sonnet-4-5',
+      'claude-opus-5-5',
+      'claude-opus-4-6',
+      'claude-fable-5-2',
+    ],
+    suggestions: [
+      { id: 'claude-haiku-5-5', note: 'Ultraschnell, schlau & extrem günstig', tag: 'empfohlen' },
+      { id: 'claude-haiku-4-5', note: 'Bewährt & günstig', tag: 'schnell' },
+      { id: 'claude-sonnet-5-5', note: 'Hohe Qualität (deutlich teurer)' },
+      { id: 'claude-opus-5-5', note: 'Flaggschiff (sehr teuer)' },
+    ],
     keyUrl: 'https://console.anthropic.com/settings/keys',
     keyHint: 'beginnt mit sk-ant-',
     baseUrl: 'https://api.anthropic.com/v1',
@@ -54,8 +110,28 @@ export const PROVIDERS: Record<
   gemini: {
     label: 'Google Gemini',
     short: 'Gemini',
-    defaultModel: 'gemini-2.5-flash',
-    models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+    defaultModel: 'gemini-3.8-flash',
+    models: [
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash',
+      'gemini-3.1-flash-lite',
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-3-flash-preview',
+      'gemini-3.1-pro-preview',
+      'gemini-2.5-pro',
+      'gemini-2.0-flash',
+    ],
+    suggestions: [
+      { id: 'gemini-3.8-flash', note: 'Sehr schnell, stark & günstig', tag: 'empfohlen' },
+      { id: 'gemini-3.5-flash-lite', note: 'Ultraschnell & extrem sparsam', tag: 'empfohlen' },
+      { id: 'gemini-3.6-flash', note: 'Schnell & günstig', tag: 'schnell' },
+      { id: 'gemini-2.5-flash', note: 'Bewährt & stabil', tag: 'schnell' },
+      { id: 'gemini-2.5-flash-lite', note: 'Bewährt & sehr günstig', tag: 'schnell' },
+      { id: 'gemini-2.5-pro', note: 'Tiefe Analyse (teurer)' },
+    ],
     keyUrl: 'https://aistudio.google.com/app/apikey',
     keyHint: 'beginnt mit AIza',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
@@ -68,8 +144,51 @@ export const PROVIDERS: Record<
   openrouter: {
     label: 'OpenRouter (viele Modelle)',
     short: 'OpenRouter',
-    defaultModel: 'openai/gpt-4o-mini',
-    models: ['nvidia/nemotron-3.5-super-vl:free', 'openai/gpt-4o-mini', 'anthropic/claude-sonnet-4-5', 'google/gemini-2.5-flash', 'meta-llama/llama-3.3-70b-instruct'],
+    defaultModel: 'deepseek/deepseek-v4.1-flash',
+    models: [
+      'anthropic/claude-haiku-5.5',
+      'mistralai/mistral-5-nano',
+      'deepseek/deepseek-v4.1-flash',
+      'google/gemini-3.8-flash',
+      'google/gemini-3.5-flash-lite',
+      'openai/gpt-6-luna',
+      'google/gemini-3-flash',
+      'google/gemini-2.5-flash',
+      'google/gemini-2.5-flash-lite',
+      'openai/gpt-4.1-mini',
+      'openai/gpt-4o-mini',
+      'deepseek/deepseek-v4-flash',
+      'meta-llama/llama-4-scout',
+      'meta-llama/llama-3.3-70b-instruct',
+      'openrouter/free',
+      'z-ai/glm-5.3:free',
+      'google/gemma-4-31b-it:free',
+      'google/gemma-4-26b-a4b-it:free',
+      'nvidia/nemotron-3.5-super-vl:free',
+      'meta/muse-ember-1.1:free',
+      'anthropic/claude-sonnet-5.5',
+      'anthropic/claude-opus-5.5',
+      'openai/gpt-6.1-sol',
+      'openai/gpt-6.3-astra',
+      'google/gemini-2.5-pro',
+      'qwen/qwen-3.7-max',
+      'mistralai/mistral-large',
+      'x-ai/grok-4',
+    ],
+    suggestions: [
+      { id: 'anthropic/claude-haiku-5.5', note: 'Ultraschnell, stark & sehr günstig', tag: 'empfohlen' },
+      { id: 'mistralai/mistral-5-nano', note: 'EU-Anbieter · extrem sparsam & flink', tag: 'empfohlen' },
+      { id: 'deepseek/deepseek-v4.1-flash', note: 'Extrem günstig & schnell', tag: 'empfohlen' },
+      { id: 'google/gemini-3.8-flash', note: 'Sehr schnell & gutes Preis-Leistungs-Verhältnis', tag: 'empfohlen' },
+      { id: 'openai/gpt-6-luna', note: 'OpenAI · sehr günstig & schnell', tag: 'empfohlen' },
+      { id: 'google/gemini-3.5-flash-lite', note: 'Minimaler Preis für viele Karten', tag: 'schnell' },
+      { id: 'google/gemini-2.5-flash', note: 'Bewährt & günstig', tag: 'schnell' },
+      { id: 'meta-llama/llama-4-scout', note: 'Schnell & günstig (Open-Weight)', tag: 'schnell' },
+      { id: 'openrouter/free', note: 'Gratis – Anbieter können Eingaben fürs Training nutzen', tag: 'kostenlos' },
+      { id: 'z-ai/glm-5.3:free', note: 'Gratis (1M Kontext) – Daten können fürs Training genutzt werden', tag: 'kostenlos' },
+      { id: 'google/gemma-4-31b-it:free', note: 'Gratis (Gemma 4 31B) – Daten können fürs Training genutzt werden', tag: 'kostenlos' },
+      { id: 'nvidia/nemotron-3.5-super-vl:free', note: 'Gratis (Vision) – Daten können fürs Training genutzt werden', tag: 'kostenlos' },
+    ],
     keyUrl: 'https://openrouter.ai/keys',
     keyHint: 'beginnt mit sk-or-',
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -82,8 +201,16 @@ export const PROVIDERS: Record<
   custom: {
     label: 'Eigener Server (OpenAI-kompatibel)',
     short: 'Eigener Server',
-    defaultModel: 'llama3.1',
-    models: [],
+    defaultModel: 'qwen3.5:4b',
+    models: ['qwen3.5:4b', 'qwen3.5:9b', 'gemma4:12b', 'gemma4:26b', 'llama3.3', 'llama3.1', 'mistral', 'deepseek-r1:8b'],
+    suggestions: [
+      { id: 'qwen3.5:4b', note: 'Ollama · Schnell & sparsam', tag: 'empfohlen' },
+      { id: 'qwen3.5:9b', note: 'Ollama · Starkes Allround-Modell', tag: 'schnell' },
+      { id: 'gemma4:12b', note: 'Ollama · Gemma 4 12B', tag: 'stark' },
+      { id: 'gemma4:26b', note: 'Ollama · Gemma 4 26B MoE', tag: 'stark' },
+      { id: 'llama3.3', note: 'Ollama · Llama 3.3' },
+      { id: 'deepseek-r1:8b', note: 'Ollama · Reasoning', tag: 'code' },
+    ],
     keyUrl: 'https://ollama.com/download',
     keyHint: 'bei lokalen Servern oft beliebig',
     baseUrl: 'http://localhost:11434/v1',
@@ -98,6 +225,14 @@ export const PROVIDERS: Record<
     short: 'Lokal',
     defaultModel: 'qwen3.5-4b-q4',
     models: ['qwen3.5-2b-q4', 'qwen3.5-4b-q4', 'ministral-3-8b-q4', 'gemma-4-12b-q4', 'gemma-4-26b-a4b-q4', 'qwen3.8-27b-q4'],
+    suggestions: [
+      { id: 'qwen3.5-2b-q4', note: 'Sehr kompakt · für ältere PCs', tag: 'schnell' },
+      { id: 'qwen3.5-4b-q4', note: 'Ausgewogener Standard', tag: 'empfohlen' },
+      { id: 'ministral-3-8b-q4', note: 'Stark auf 8–16 GB RAM', tag: 'schnell' },
+      { id: 'gemma-4-12b-q4', note: 'Hohe Qualität (ab 16 GB)', tag: 'stark' },
+      { id: 'gemma-4-26b-a4b-q4', note: 'Schnelles MoE-Modell', tag: 'stark' },
+      { id: 'qwen3.8-27b-q4', note: 'Maximale lokale Qualität', tag: 'stark' },
+    ],
     keyUrl: '',
     keyHint: 'kein Zugangsschlüssel nötig (läuft lokal auf deinem Gerät)',
     baseUrl: 'http://127.0.0.1',
@@ -346,13 +481,58 @@ export function rememberVision(list: { id: string; architecture?: { input_modali
     /* no storage */
   }
 }
-/** Loads OpenRouter's model list once in the background (for supportsImages). */
+/** OpenRouter also reports live per-token pricing on `/models` (USD per 1 token). */
+const OR_PRICES_KEY = 'merkora.orPrices.v1';
+let orPrices: Record<string, { in: number; out: number }> | null = null;
+export function knownOpenRouterPrices(): Record<string, { in: number; out: number }> {
+  if (orPrices) return orPrices;
+  try {
+    orPrices = JSON.parse(localStorage.getItem(OR_PRICES_KEY) || '{}') as Record<string, { in: number; out: number }>;
+  } catch {
+    orPrices = {};
+  }
+  return orPrices;
+}
+function perMillionUsd(raw: unknown): number | null {
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+  if (!Number.isFinite(n) || n < 0) return null; // OpenRouter uses "-1" for dynamic/unknown router pricing
+  return Math.round(n * 1_000_000 * 10000) / 10000;
+}
+export function rememberOpenRouterPrices(
+  list: { id: string; pricing?: { prompt?: string | number; completion?: string | number } }[],
+): Record<string, { in: number; out: number }> {
+  const map: Record<string, { in: number; out: number }> = {};
+  for (const m of list) {
+    if (!m.pricing) continue;
+    const pin = perMillionUsd(m.pricing.prompt);
+    const pout = perMillionUsd(m.pricing.completion);
+    if (pin !== null && pout !== null) map[m.id] = { in: pin, out: pout };
+  }
+  if (Object.keys(map).length > 0) {
+    orPrices = map;
+    try {
+      localStorage.setItem(OR_PRICES_KEY, JSON.stringify(map));
+    } catch {
+      /* no storage */
+    }
+  }
+  return map;
+}
+/** Loads OpenRouter's model list once in the background (for supportsImages & live API prices). */
 export async function loadVisionInfo(): Promise<void> {
   const cfg = aiConfig('gen');
-  if (cfg.provider !== 'openrouter' || Object.keys(knownVision()).length) return;
+  if (cfg.provider !== 'openrouter' || (Object.keys(knownVision()).length && Object.keys(knownOpenRouterPrices()).length)) return;
   try {
     const res = await netFetch(`${cfg.baseUrl}/models`);
-    if (res.ok) rememberVision(((await res.json()).data || []) as { id: string }[]);
+    if (res.ok) {
+      const list = ((await res.json()).data || []) as {
+        id: string;
+        architecture?: { input_modalities?: string[] };
+        pricing?: { prompt?: string | number; completion?: string | number };
+      }[];
+      rememberVision(list);
+      rememberOpenRouterPrices(list);
+    }
   } catch {
     /* offline: the name rule below decides */
   }
@@ -1684,10 +1864,22 @@ export async function listModels(purpose: Purpose = 'gen'): Promise<string[]> {
     }
     const res = await netFetch(`${cfg.baseUrl}/models`, { headers: cfg.key ? { authorization: `Bearer ${cfg.key}` } : {} });
     if (!res.ok) await fail(res);
-    const list = ((await res.json()).data || []) as { id: string }[];
-    if (cfg.provider === 'openrouter') rememberVision(list);
+    const list = ((await res.json()).data || []) as {
+      id: string;
+      architecture?: { input_modalities?: string[] };
+      pricing?: { prompt?: string | number; completion?: string | number };
+    }[];
+    if (cfg.provider === 'openrouter') {
+      rememberVision(list);
+      rememberOpenRouterPrices(list);
+    }
     const ids: string[] = list.map((m) => m.id);
-    return cfg.provider === 'openai' ? ids.filter((id) => /^(gpt|o\d|chatgpt)/.test(id) && !/audio|realtime|tts|transcribe|image|search/.test(id)).sort() : ids.sort();
+    if (cfg.provider === 'openai') {
+      return ids
+        .filter((id) => /^(gpt|o\d|chatgpt)/.test(id) && !/audio|realtime|tts|transcribe|image|search|moderation|embedding/.test(id))
+        .sort((a, b) => b.localeCompare(a));
+    }
+    return ids.sort();
   } catch (e) {
     if (e instanceof AiError) throw e;
     throw new AiError(friendlyNetworkError(e));

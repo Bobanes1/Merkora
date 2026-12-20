@@ -10379,6 +10379,59 @@ console.log('Kalender (.ics Import & Serien), Quick-Capture 2.0 & Notizbuch 2.0'
         DF_AUD.audioExtFor('', 'vorlesung.wav') === 'wav',
       'fileKind & audioExtFor: Audio-Aufnahmen, Videos, Code- und allgemeine Kursdateien sauber erkannt',
     );
+
+    // 7. Aktualisierte KI-Modell-Listen & Preise für alle Anbieter
+    const AI_MOD = await import('../src/lib/ai');
+    const CO_MOD = await import('../src/lib/costs');
+    const AU_MOD = await import('../src/lib/aiUsage');
+    ok(
+      AI_MOD.PROVIDERS.openai.models.length >= 10 &&
+        AI_MOD.PROVIDERS.anthropic.defaultModel === 'claude-haiku-5-5' &&
+        AI_MOD.PROVIDERS.anthropic.models.includes('claude-haiku-5-5') &&
+        AI_MOD.PROVIDERS.gemini.models.includes('gemini-3.8-flash') &&
+        AI_MOD.PROVIDERS.openrouter.models.includes('mistralai/mistral-5-nano') &&
+        AI_MOD.PROVIDERS.openrouter.models.includes('deepseek/deepseek-v4.1-flash') &&
+        AI_MOD.PROVIDERS.openrouter.models.includes('openrouter/free') &&
+        AI_MOD.PROVIDERS.openrouter.models.length >= 20 &&
+        !(AI_MOD.PROVIDERS.anthropic.suggestions ?? []).some((s) => /opus|sonnet/i.test(s.id) && s.tag === 'empfohlen') &&
+        !(AI_MOD.PROVIDERS.openrouter.suggestions ?? []).some((s) => /opus|sonnet/i.test(s.id) && s.tag === 'empfohlen') &&
+        AI_MOD.isFreeCloudModel('openrouter', 'openrouter/free') &&
+        AI_MOD.isFreeCloudModel('openrouter', 'z-ai/glm-5.3:free') &&
+        !AI_MOD.isFreeCloudModel('openrouter', 'deepseek/deepseek-v4.1-flash') &&
+        !AI_MOD.isFreeCloudModel('local', 'qwen3.5-4b-q4') &&
+        AI_MOD.PROVIDERS.custom.models.length >= 6 &&
+        CO_MOD.priceFor('openrouter/free')?.in === 0 &&
+        CO_MOD.priceFor('mistralai/mistral-5-nano')?.in === 0.1 &&
+        CO_MOD.priceFor('deepseek/deepseek-v4.1-flash')?.in === 0.12 &&
+        AU_MOD.approxPricePer1M('openrouter', 'openrouter/free')[0] === 0,
+      'KI-Modell-Liste: sparsame Empfehlungen (Haiku 5.5, Mistral 5 Nano, Flash, DeepSeek 4.1 Flash) ohne teure Opus/Sonnet-Empfehlung & Datenschutz-Flag für Gratis-Modelle',
+    );
+
+    // 8. Live OpenRouter API-Preise & vollständige Preis-Abdeckung aller kuratierten Cloud-Modelle
+    const parsedLivePrices = AI_MOD.rememberOpenRouterPrices([
+      { id: 'deepseek/deepseek-v4.1-flash', pricing: { prompt: '0.00000012', completion: '0.0000004' } },
+      { id: 'z-ai/glm-5.3:free', pricing: { prompt: '0', completion: '0' } },
+      { id: 'openrouter/auto', pricing: { prompt: '-1', completion: '-1' } },
+    ]);
+    const allCuratedCloud = [
+      ...AI_MOD.PROVIDERS.openai.models,
+      ...AI_MOD.PROVIDERS.anthropic.models,
+      ...AI_MOD.PROVIDERS.gemini.models,
+      ...AI_MOD.PROVIDERS.openrouter.models,
+    ];
+    const missingPrices = allCuratedCloud.filter((id) => !CO_MOD.priceFor(id));
+    ok(
+      parsedLivePrices['deepseek/deepseek-v4.1-flash']?.in === 0.12 &&
+        parsedLivePrices['deepseek/deepseek-v4.1-flash']?.out === 0.4 &&
+        parsedLivePrices['z-ai/glm-5.3:free']?.in === 0 &&
+        !('openrouter/auto' in parsedLivePrices) &&
+        AI_MOD.knownOpenRouterPrices()['deepseek/deepseek-v4.1-flash']?.out === 0.4 &&
+        CO_MOD.formatModelRate({ in: 0.1, out: 0.5 }) === '0,10 / 0,50 $' &&
+        CO_MOD.formatModelRate({ in: 0, out: 0 }) === '0 $' &&
+        CO_MOD.formatModelRate({ in: 12, out: 40 }) === '12 / 40 $' &&
+        missingPrices.length === 0,
+      `API-Kosten pro Modell: Live-OpenRouter-Preise (USD/1M), Formatierung & 100 % Abdeckung aller kuratierten Modelle (fehlend: ${missingPrices.join(', ') || 'keine'})`,
+    );
   }
 }
 

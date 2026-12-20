@@ -4,7 +4,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { ManagePrivacy, PrivacyText } from '../components/Consent';
 import { IconCards, IconDownload, IconEye, IconEyeOff, IconHelp, IconMoon, IconRefresh, IconSparkle, IconUpload } from '../components/Icons';
 import { ConfirmModal } from '../components/Modal';
-import { PROVIDERS, detectOllama, listModels, testConnection } from '../lib/ai';
+import { ModelPicker } from '../components/ModelPicker';
+import { PROVIDERS, detectOllama, testConnection } from '../lib/ai';
 import { clearAiUsage, monthlyAiUsage } from '../lib/aiUsage';
 import { inTauri, setGlobalShortcut } from '../lib/desktop';
 import { FOCUS_PROFILES, focusProfileCopy, isToolVisible } from '../lib/focusProfiles';
@@ -177,21 +178,6 @@ export default function Settings() {
     }
   };
 
-  const loadModels = async () => {
-    setApiKey(key);
-    setBusy('models');
-    setStatus(null);
-    try {
-      const m = await listModels();
-      setModels(m);
-      setStatus({ ok: true, text: `${m.length} Modelle gefunden.` });
-    } catch (e) {
-      setStatus({ ok: false, text: (e as Error).message });
-    } finally {
-      setBusy('');
-    }
-  };
-
   const importFile = async (f?: File) => {
     if (!f) return;
     setImportStatus(null);
@@ -279,24 +265,19 @@ export default function Settings() {
             <label className="field-label" htmlFor="s-model">
               {l('Modell', 'Model', 'Modèle')}
             </label>
-            <div className="input-row">
-              <input
-                id="s-model"
-                className="input"
-                list="model-list"
-                placeholder={info.defaultModel}
-                value={settings.model}
-                onChange={(e) => setSettings({ model: e.target.value })}
-              />
-              <button type="button" className="btn outline sm" onClick={loadModels} disabled={!!busy}>
-                {busy === 'models' ? '…' : l('Laden', 'Load', 'Charger')}
-              </button>
-            </div>
-            <datalist id="model-list">
-              {(models.length ? models : info.models).map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
+            <ModelPicker
+              id="s-model"
+              provider={settings.provider}
+              baseUrl={settings.baseUrl}
+              value={settings.model}
+              onChange={(m) => setSettings({ model: m })}
+              hasKey={Boolean(key.trim())}
+              purpose="gen"
+              liveModels={models}
+              onLiveModels={setModels}
+              onBeforeLoad={() => setApiKey(key)}
+              onStatus={setStatus}
+            />
           </div>
         </div>
         {settings.provider === 'local' ? (
@@ -1136,20 +1117,6 @@ function ChatModelPanel() {
       setBusy('');
     }
   };
-  const loadModels = async () => {
-    setChatKey(key);
-    setBusy('models');
-    setStatus(null);
-    try {
-      const m = await listModels('chat');
-      setModels(m);
-      setStatus({ ok: true, text: `${m.length} Modelle gefunden.` });
-    } catch (e) {
-      setStatus({ ok: false, text: (e as Error).message });
-    } finally {
-      setBusy('');
-    }
-  };
 
   return (
     <section className="panel">
@@ -1190,24 +1157,19 @@ function ChatModelPanel() {
               <label className="field-label" htmlFor="c-model">
                 Modell
               </label>
-              <div className="input-row">
-                <input
-                  id="c-model"
-                  className="input"
-                  list="chat-model-list"
-                  placeholder={info.defaultModel}
-                  value={settings.chatModel}
-                  onChange={(e) => setSettings({ chatModel: e.target.value })}
-                />
-                <button type="button" className="btn outline sm" onClick={loadModels} disabled={!!busy}>
-                  {busy === 'models' ? '…' : 'Laden'}
-                </button>
-              </div>
-              <datalist id="chat-model-list">
-                {(models.length ? models : info.models).map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
+              <ModelPicker
+                id="c-model"
+                provider={p}
+                baseUrl={settings.chatBaseUrl}
+                value={settings.chatModel}
+                onChange={(m) => setSettings({ chatModel: m })}
+                hasKey={Boolean(key.trim() || (sameProvider && mainKey.trim()))}
+                purpose="chat"
+                liveModels={models}
+                onLiveModels={setModels}
+                onBeforeLoad={() => setChatKey(key)}
+                onStatus={setStatus}
+              />
             </div>
           </div>
           <label className="field-label" htmlFor="c-key">

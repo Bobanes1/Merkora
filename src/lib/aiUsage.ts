@@ -21,15 +21,17 @@ const RETENTION_MS = 90 * 86_400_000;
 
 /** Approximate USD price per 1M tokens [input, output] as sensible defaults when exact pricing isn't configured. */
 export function approxPricePer1M(provider: string, model: string): [number, number] {
-  if (provider === 'custom' || provider === 'local' || /:free$/i.test(model)) return [0, 0];
+  if (provider === 'custom' || provider === 'local' || /:free$/i.test(model) || model.trim().toLowerCase() === 'openrouter/free') return [0, 0];
   const m = model.toLowerCase();
-  if (/haiku/.test(m)) return [0.8, 4];
-  if (/opus/.test(m)) return [15, 75];
-  if (/sonnet|claude/.test(m)) return [3, 15];
-  if (/gpt-4o-mini|gpt-4\.1-mini|nano/.test(m)) return [0.15, 0.6];
-  if (/gpt-4o|gpt-4\.1/.test(m)) return [2.5, 10];
-  if (/flash/.test(m)) return [0.15, 0.6];
-  if (/pro/.test(m)) return [1.25, 5];
+  if (/fable/.test(m)) return [8, 40];
+  if (/haiku/.test(m)) return [0.1, 0.5];
+  if (/opus/.test(m)) return [4, 20];
+  if (/sonnet|claude/.test(m)) return [2, 10];
+  if (/gpt-6-luna|gpt-4o-mini|gpt-4\.1-mini|nano|flash-lite/.test(m)) return [0.15, 0.6];
+  if (/gpt-6\.3|astra/.test(m)) return [5, 20];
+  if (/gpt-6|gpt-5|gpt-4o|gpt-4\.1/.test(m)) return [2, 8];
+  if (/flash/.test(m)) return [0.2, 1.2];
+  if (/pro/.test(m)) return [1.25, 10];
   return [0.5, 1.5];
 }
 

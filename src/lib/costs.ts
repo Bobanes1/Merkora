@@ -72,22 +72,59 @@ export const estimate = {
 
 export const sumEstimates = (...e: Estimate[]): Estimate => e.reduce((a, b) => ({ input: a.input + b.input, output: a.output + b.output }), { input: 0, output: 0 });
 
-/** Price list (US-$ per 1M tokens). Claude: Anthropic list prices 11/2026; OpenAI/Gemini: list prices as known, may be outdated. */
+/** Price list (US-$ per 1M tokens). Stand 12/2026; OpenRouter live prices override when loaded. */
 export const PRICES: Record<string, { in: number; out: number }> = {
   'claude-fable-5-2': { in: 8, out: 40 },
   'claude-opus-5-5': { in: 4, out: 20 },
+  'claude-opus-5.5': { in: 4, out: 20 },
   'claude-sonnet-5-5': { in: 2, out: 10 },
+  'claude-sonnet-5.5': { in: 2, out: 10 },
   'claude-haiku-5-5': { in: 0.1, out: 0.5 },
+  'claude-haiku-5.5': { in: 0.1, out: 0.5 },
+  'claude-opus-4-6': { in: 5, out: 25 },
+  'claude-sonnet-4-6': { in: 3, out: 15 },
+  'claude-sonnet-4-5': { in: 3, out: 15 },
+  'claude-sonnet-4.5': { in: 3, out: 15 },
+  'claude-haiku-4-5': { in: 0.8, out: 4 },
+  'gpt-6-luna': { in: 0.1, out: 0.4 },
+  'gpt-6.1-sol': { in: 1.5, out: 6 },
+  'gpt-6.1-terra': { in: 1.0, out: 4 },
+  'gpt-6.2-sol': { in: 2.0, out: 8 },
+  'gpt-6.3-astra': { in: 5, out: 20 },
+  'gpt-5.4': { in: 2.5, out: 10 },
+  'gpt-5.3-codex': { in: 1.5, out: 6 },
+  'gpt-5': { in: 1.25, out: 10 },
+  'gpt-5-mini': { in: 0.25, out: 2 },
+  'gpt-5-nano': { in: 0.05, out: 0.4 },
+  'o4-mini': { in: 1.1, out: 4.4 },
+  'o3-mini': { in: 1.1, out: 4.4 },
+  'o3': { in: 2, out: 8 },
   'gpt-4o-mini': { in: 0.15, out: 0.6 },
   'gpt-4o': { in: 2.5, out: 10 },
   'gpt-4.1': { in: 2, out: 8 },
   'gpt-4.1-mini': { in: 0.4, out: 1.6 },
   'gpt-4.1-nano': { in: 0.1, out: 0.4 },
+  'gemini-3.8-flash': { in: 0.25, out: 1.5 },
+  'gemini-3.6-flash': { in: 0.2, out: 1.2 },
+  'gemini-3.5-flash': { in: 0.2, out: 1.2 },
+  'gemini-3.5-flash-lite': { in: 0.08, out: 0.3 },
+  'gemini-3.1-pro-preview': { in: 1.25, out: 10 },
+  'gemini-3.1-flash-lite': { in: 0.08, out: 0.3 },
+  'gemini-3-flash': { in: 0.2, out: 1.2 },
   'gemini-2.5-pro': { in: 1.25, out: 10 },
   'gemini-2.5-flash': { in: 0.3, out: 2.5 },
+  'gemini-2.5-flash-lite': { in: 0.1, out: 0.4 },
   'gemini-2.0-flash': { in: 0.1, out: 0.4 },
+  'deepseek-v4.1-flash': { in: 0.12, out: 0.4 },
+  'deepseek-v4-flash': { in: 0.12, out: 0.4 },
+  'mistral-5-nano': { in: 0.1, out: 0.3 },
+  'mistral-large': { in: 2, out: 6 },
+  'llama-4-scout': { in: 0.08, out: 0.3 },
+  'llama-3.3-70b-instruct': { in: 0.12, out: 0.3 },
+  'qwen-3.7-max': { in: 1.2, out: 4.8 },
+  'grok-4': { in: 3, out: 15 },
 };
-export const PRICES_DATE = '11/2026';
+export const PRICES_DATE = '12/2026';
 
 /**
  * Price for a model: own price from the settings first, then live OpenRouter prices, then the table
@@ -101,7 +138,7 @@ export function priceFor(
   const m = model.trim();
   if (o.live?.[m]) return { ...o.live[m], source: 'live' };
   const bare = m.toLowerCase().replace(/^[\w-]+\//, '').replace(/:.*$/, '');
-  if (/:free$/i.test(m)) return { in: 0, out: 0, source: 'table' };
+  if (/:free$/i.test(m) || m.toLowerCase() === 'openrouter/free') return { in: 0, out: 0, source: 'table' };
   const hit = PRICES[bare] ?? Object.entries(PRICES).find(([k]) => bare.startsWith(k + '-'))?.[1];
   return hit ? { ...hit, source: 'table' } : null;
 }
@@ -128,4 +165,18 @@ export function formatCostRange(low: number, high?: number): string {
   const b = formatCost(high);
   if (a === b || low <= 0) return a === b ? a : `bis ${b}`;
   return `${a.replace(' $', '')}–${b}`;
+}
+
+function fmtPerMillion(n: number): string {
+  if (n <= 0) return '0';
+  if (n >= 10) return (Number.isInteger(n) ? n.toFixed(0) : n.toFixed(1)).replace('.', ',');
+  if (n >= 0.01) return n.toFixed(2).replace('.', ',');
+  if (n >= 0.001) return n.toFixed(3).replace('.', ',');
+  return n.toFixed(4).replace('.', ',');
+}
+
+/** Compact per-1M-token API rate string, e.g. "0,10 / 0,50 $" (Input / Output) or "0 $". */
+export function formatModelRate(p: Pick<Price, 'in' | 'out'>): string {
+  if (p.in <= 0 && p.out <= 0) return '0 $';
+  return `${fmtPerMillion(p.in)} / ${fmtPerMillion(p.out)} $`;
 }
