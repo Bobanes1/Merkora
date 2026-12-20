@@ -130,8 +130,25 @@ export function parseActive(raw: unknown): ActiveTask | null {
   const prompt = s(r.prompt ?? r.problem ?? r.task, 3000);
   switch (String(r.type ?? '').toLowerCase()) {
     case 'order': {
-      const items = arr(r.items ?? r.steps, 10, 300);
-      return items.length >= 3 && new Set(items).size === items.length ? { type: 'order', prompt: prompt || 'Bringe in die richtige Reihenfolge.', items, hints, explain } : null;
+      let items = arr(r.items ?? r.steps, 10, 300);
+      if (items.length < 3 || new Set(items).size !== items.length) return null;
+      // Some AI models pre-shuffle `items` and emit a separate `correctOrder`/`order`/`solution`/`answer` array:
+      // detect index permutations (0-based or 1-based) or string permutations and restore the true correct order.
+      const ordRaw = r.correctOrder ?? r.order ?? r.solution ?? r.answer;
+      if (Array.isArray(ordRaw) && ordRaw.length === items.length) {
+        if (ordRaw.every((v) => typeof v === 'number' && Number.isInteger(v))) {
+          const nums = ordRaw as number[];
+          const zeroBased = nums.every((n) => n >= 0 && n < items.length) && new Set(nums).size === items.length;
+          const oneBased = !zeroBased && nums.every((n) => n >= 1 && n <= items.length) && new Set(nums).size === items.length;
+          if (zeroBased) items = nums.map((idx) => items[idx]);
+          else if (oneBased) items = nums.map((idx) => items[idx - 1]);
+        } else if (ordRaw.every((v) => typeof v === 'string')) {
+          const strs = (ordRaw as string[]).map((v) => v.trim());
+          const itemSet = new Set(items);
+          if (new Set(strs).size === items.length && strs.every((v) => itemSet.has(v))) items = strs;
+        }
+      }
+      return { type: 'order', prompt: prompt || 'Bringe in die richtige Reihenfolge.', items, hints, explain };
     }
     case 'classify': {
       const groups = arr(r.groups, 5, 80);

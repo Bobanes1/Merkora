@@ -669,16 +669,6 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
               <strong>Nochmal sichern ({retryIdx + 1} / {retryQueue.length})</strong>
               <small>Diese Aufgabe hat vorhin kurz gewackelt — jetzt sitzt sie!</small>
             </div>
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => {
-                setRetryQueue([]);
-                setShowComplete(true);
-              }}
-            >
-              Direkt abschließen
-            </button>
           </div>
           <div className="br-kicker-row">
             <span className="br-kicker retry">Wiederholung · {meta.badge}</span>
@@ -1110,8 +1100,23 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
               </div>
               <span className="br-dock-counter muted small">{totalLabel}</span>
               <div className="br-dock-right">
+                {inRetry && (!isTaskSettled || retryIdx < retryQueue.length - 1) && (
+                  <button
+                    type="button"
+                    className="btn outline br-finish-now"
+                    onClick={() => {
+                      playUi('level');
+                      setRetryQueue([]);
+                      setShowComplete(true);
+                    }}
+                  >
+                    {l('Direkt abschließen', 'Finish now', 'Terminer')}
+                  </button>
+                )}
                 {(inRetry || step.kind === 'task') && !isTaskSettled ? (
-                  <span className="br-dock-hint muted small">{l('Aufgabe direkt oben lösen', 'Solve task above', 'Résoudre ci-dessus')}</span>
+                  !inRetry && (
+                    <span className="br-dock-hint muted small">{l('Aufgabe direkt oben lösen', 'Solve task above', 'Résoudre ci-dessus')}</span>
+                  )
                 ) : (
                   <button
                     type="button"

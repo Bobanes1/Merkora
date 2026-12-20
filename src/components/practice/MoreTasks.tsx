@@ -4,7 +4,17 @@ import { CardContent, sanitizeDiagramSvg } from '../CardContent';
 import { completeJson, LANG_RULE } from '../../lib/ai';
 import { PALETTES, renderDiagram } from '../../lib/diagram';
 import { CODE_LANG_LABEL, detectCodeLang, highlightCode } from '../../lib/javaHighlight';
-import { cellName, isErr, showValue } from '../../lib/sheet';
+import {
+  canInsertCellRef,
+  cellName,
+  cellPos,
+  extractFormulaRefs,
+  formatCellRange,
+  isErr,
+  shiftFormula,
+  showValue,
+  toggleRefAbsoluteAt,
+} from '../../lib/sheet';
 import {
   caseGradePrompt,
   checkEstimate,
@@ -79,7 +89,7 @@ export function EstimateTaskView({ ctx, task }: { ctx: TaskCtx; task: EstimateTa
   const check = () => {
     const r = checkEstimate(task, value);
     setResult(r);
-    host.progress(i, { tries: prog.tries + 1, ...(r === 'right' ? { solved: true } : { last: `geschätzt: ${num(value)} ${task.unit}`.trim(), mistake: undefined }) });
+    host.progress(i, { tries: prog.tries + 1, ...(r === 'right' ? { solved: true } : { last: `geschätzt: ${num(value)} ${task.unit}`.trim() }) });
   };
   const at = (v: number) => `${((v - task.min) / (task.max - task.min)) * 100}%`;
   return (
@@ -240,7 +250,7 @@ export function LabelTaskView({ ctx, task }: { ctx: TaskCtx; task: LabelTask }) 
   const check = () => {
     const r = checkLabels(task, given);
     setMarks(r.places);
-    host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last: given.map((g, k) => `${k + 1}: ${g || '(leer)'}`).join('; '), mistake: undefined }) });
+    host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last: given.map((g, k) => `${k + 1}: ${g || '(leer)'}`).join('; ') }) });
   };
   return (
     <div className="practice-task">
@@ -307,22 +317,158 @@ export function LabelTaskView({ ctx, task }: { ctx: TaskCtx; task: LabelTask }) 
 // ---------- small spreadsheet ----------
 export function SheetTaskView({ ctx, task }: { ctx: TaskCtx; task: SheetTask }) {
   const { prog, host, i } = ctx;
-  const toFill = Object.keys(task.expect);
+  const toFill = useMemo(() => Object.keys(task.expect), [task.expect]);
+  const toFillSet = useMemo(() => new Set(toFill), [toFill]);
   const [given, setGiven] = useState<Record<string, string>>(() => (prog.solved ? { ...task.expect } : {}));
   const [marks, setMarks] = useState<Record<string, boolean> | null>(prog.solved ? Object.fromEntries(toFill.map((k) => [k, true])) : null);
   const [focus, setFocus] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [fillPreview, setFillPreview] = useState<{ source: string; targets: string[] } | null>(null);
+  const cellRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const givenRef = useRef(given);
+  givenRef.current = given;
+  const lastPickRef = useRef<{ cell: string; start: number; end: number; anchor: string; text: string } | null>(null);
+
   const r = useMemo(() => checkSheet(task, given), [task, given]);
   const right = !!marks && Object.values(marks).every(Boolean);
   const check = () => {
     setMarks(r.cells);
-    host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last: toFill.map((k) => `${k}: ${given[k] || '(leer)'}`).join('; '), mistake: undefined }) });
+    host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last: toFill.map((k) => `${k}: ${given[k] || '(leer)'}`).join('; ') }) });
   };
   const width = task.rows[0]?.length ?? 0;
+  const activeCell = focus ?? selected;
+  const activeVal = focus ? (given[focus] ?? '') : '';
+  const formulaPickMode = !right && !!focus && activeVal.trimStart().startsWith('=');
+  const refHighlights = useMemo(
+    () => new Set(formulaPickMode ? extractFormulaRefs(activeVal) : []),
+    [formulaPickMode, activeVal],
+  );
+
+  const startCellPick = (targetName: string, e: ReactPointerEvent<HTMLElement>) => {
+    if (!focus || right || targetName === focus) return;
+    const inp = cellRefs.current[focus];
+    const curVal = givenRef.current[focus] ?? '';
+    if (!curVal.trimStart().startsWith('=')) return;
+    const selStart = inp?.selectionStart ?? curVal.length;
+    const selEnd = inp?.selectionEnd ?? curVal.length;
+    const prevPick = lastPickRef.current;
+    const canReplacePrev =
+      prevPick &&
+      prevPick.cell === focus &&
+      selStart === prevPick.end &&
+      selEnd === prevPick.end &&
+      curVal.slice(prevPick.start, prevPick.end) === prevPick.text;
+    const canInsertNow = canInsertCellRef(curVal, selStart);
+    if (!canInsertNow && !canReplacePrev) return;
+
+    e.preventDefault();
+    const spanStart = canReplacePrev ? prevPick.start : selStart;
+    const spanEnd = canReplacePrev ? prevPick.end : selEnd;
+    const focusCell = focus;
+
+    const applyRefText = (refText: string, prevEnd: number) => {
+      const latest = givenRef.current[focusCell] ?? '';
+      const updated = latest.slice(0, spanStart) + refText + latest.slice(prevEnd);
+      const nextEnd = spanStart + refText.length;
+      lastPickRef.current = { cell: focusCell, start: spanStart, end: nextEnd, anchor: targetName, text: refText };
+      givenRef.current = { ...givenRef.current, [focusCell]: updated };
+      setGiven((g) => ({ ...g, [focusCell]: updated }));
+      setMarks(null);
+      window.requestAnimationFrame(() => {
+        const el = cellRefs.current[focusCell];
+        if (el) {
+          el.focus();
+          el.setSelectionRange(nextEnd, nextEnd);
+        }
+      });
+    };
+
+    applyRefText(targetName, spanEnd);
+
+    const onMove = (ev: PointerEvent) => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const hover = el?.closest?.('[data-cell]')?.getAttribute('data-cell');
+      if (!hover || hover === focusCell || !lastPickRef.current) return;
+      const nextTxt = formatCellRange(targetName, hover);
+      if (nextTxt !== lastPickRef.current.text) {
+        applyRefText(nextTxt, lastPickRef.current.end);
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const startFillDrag = (sourceName: string, e: ReactPointerEvent<HTMLSpanElement>) => {
+    if (right) return;
+    const srcPos = cellPos(sourceName);
+    const srcVal = givenRef.current[sourceName] ?? '';
+    if (!srcPos || !srcVal.trim()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const [sc, sr] = srcPos;
+    let latestTargets: string[] = [];
+    setFillPreview({ source: sourceName, targets: [] });
+
+    const onMove = (ev: PointerEvent) => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const hover = el?.closest?.('[data-cell]')?.getAttribute('data-cell');
+      const hp = hover ? cellPos(hover) : null;
+      if (!hp) return;
+      const [hc, hr] = hp;
+      const next: string[] = [];
+      if (Math.abs(hr - sr) >= Math.abs(hc - sc)) {
+        const step = hr >= sr ? 1 : -1;
+        for (let row = sr + step; step > 0 ? row <= hr : row >= hr; row += step) {
+          const cn = cellName(sc, row);
+          if (toFillSet.has(cn)) next.push(cn);
+        }
+      } else {
+        const step = hc >= sc ? 1 : -1;
+        for (let col = sc + step; step > 0 ? col <= hc : col >= hc; col += step) {
+          const cn = cellName(col, sr);
+          if (toFillSet.has(cn)) next.push(cn);
+        }
+      }
+      latestTargets = next;
+      setFillPreview({ source: sourceName, targets: next });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (latestTargets.length > 0) {
+        const patch: Record<string, string> = {};
+        for (const tName of latestTargets) {
+          const tp = cellPos(tName);
+          if (!tp) continue;
+          patch[tName] = shiftFormula(srcVal, tp[0] - sc, tp[1] - sr, { cols: width, rows: task.rows.length });
+        }
+        setGiven((g) => ({ ...g, ...patch }));
+        setMarks(null);
+        const lastCell = latestTargets[latestTargets.length - 1];
+        setSelected(lastCell);
+        window.requestAnimationFrame(() => cellRefs.current[lastCell]?.focus());
+      }
+      setFillPreview(null);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
   return (
     <div className="practice-task">
       <CardContent text={task.prompt} className="practice-problem" />
       <div className="sheet-wrap">
-        <table className="sheet-grid">
+        <table className={`sheet-grid${formulaPickMode ? ' is-formula-pick' : ''}${fillPreview ? ' is-fill-dragging' : ''}`}>
           <thead>
             <tr>
               <th />
@@ -337,25 +483,111 @@ export function SheetTaskView({ ctx, task }: { ctx: TaskCtx; task: SheetTask }) 
                 <th>{ri + 1}</th>
                 {row.map((cell, ci) => {
                   const name = cellName(ci, ri);
-                  if (!toFill.includes(name)) {
+                  const isRefHi = refHighlights.has(name);
+                  if (!toFillSet.has(name)) {
                     const v = r.values[ri][ci];
-                    return <td key={ci} className={typeof v === 'number' ? 'num' : ''}>{cell.startsWith('=') ? showValue(v) : cell}</td>;
+                    return (
+                      <td
+                        key={ci}
+                        data-cell={name}
+                        className={[
+                          typeof v === 'number' ? 'num' : '',
+                          formulaPickMode ? 'sheet-pickable' : '',
+                          isRefHi ? 'sheet-ref-hi' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        onPointerDown={(e) => startCellPick(name, e)}
+                      >
+                        {cell.startsWith('=') ? showValue(v) : cell}
+                      </td>
+                    );
                   }
                   const v = r.values[ri][ci];
                   const editing = focus === name;
+                  const isFillTarget = !!fillPreview?.targets.includes(name);
+                  const showHandle = !right && activeCell === name && Boolean((given[name] ?? '').trim());
                   return (
-                    <td key={ci} className={'fill' + (marks ? (marks[name] ? ' ok' : ' bad') : '')}>
+                    <td
+                      key={ci}
+                      data-cell={name}
+                      className={[
+                        'fill',
+                        marks ? (marks[name] ? 'ok' : 'bad') : '',
+                        formulaPickMode && !editing ? 'sheet-pickable' : '',
+                        isRefHi ? 'sheet-ref-hi' : '',
+                        isFillTarget ? 'sheet-fill-preview' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
                       <input
+                        ref={(el) => {
+                          cellRefs.current[name] = el;
+                        }}
                         value={editing || !given[name]?.startsWith('=') ? (given[name] ?? '') : isErr(v) ? v.error : showValue(v)}
-                        onFocus={() => setFocus(name)}
-                        onBlur={() => setFocus(null)}
-                        onChange={(e) => (setGiven((g) => ({ ...g, [name]: e.target.value })), setMarks(null))}
-                        onKeyDown={(e) => e.key === 'Enter' && (right ? ctx.isLast || ctx.onNext() : check())}
+                        onPointerDown={(e) => startCellPick(name, e)}
+                        onFocus={() => {
+                          setFocus(name);
+                          setSelected(name);
+                        }}
+                        onBlur={() => {
+                          setFocus((cur) => (cur === name ? null : cur));
+                          lastPickRef.current = null;
+                        }}
+                        onChange={(e) => {
+                          lastPickRef.current = null;
+                          setGiven((g) => ({ ...g, [name]: e.target.value }));
+                          setMarks(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'F4' && !right) {
+                            const inp = cellRefs.current[name];
+                            const pos = inp?.selectionStart ?? (given[name] ?? '').length;
+                            const toggled = toggleRefAbsoluteAt(given[name] ?? '', pos);
+                            if (toggled) {
+                              e.preventDefault();
+                              lastPickRef.current = null;
+                              setGiven((g) => ({ ...g, [name]: toggled.value }));
+                              setMarks(null);
+                              window.requestAnimationFrame(() => inp?.setSelectionRange(toggled.cursor, toggled.cursor));
+                            }
+                            return;
+                          }
+                          if (e.key !== 'Enter') return;
+                          e.preventDefault();
+                          if (right) {
+                            if (!ctx.isLast) ctx.onNext();
+                            return;
+                          }
+                          if (e.ctrlKey || e.metaKey) {
+                            check();
+                            return;
+                          }
+                          const curIdx = toFill.indexOf(name);
+                          const nextCell =
+                            toFill.slice(curIdx + 1).find((k) => !given[k]?.trim()) ??
+                            (curIdx >= 0 && curIdx < toFill.length - 1 ? toFill[curIdx + 1] : undefined);
+                          if (nextCell && !toFill.every((k) => given[k]?.trim())) {
+                            cellRefs.current[nextCell]?.focus();
+                            return;
+                          }
+                          check();
+                        }}
                         placeholder="?"
                         aria-label={`Zelle ${name}`}
                         disabled={right}
                         spellCheck={false}
                       />
+                      {showHandle && (
+                        <span
+                          className="sheet-fill-handle"
+                          role="button"
+                          aria-label={`Formel aus ${name} auf Nachbarzellen ziehen`}
+                          title="Ziehen, um Formel wie in Excel auf Nachbarzellen zu übernehmen (Tipp: F4 fixiert Zellen mit $)"
+                          onPointerDown={(e) => startFillDrag(name, e)}
+                        />
+                      )}
                     </td>
                   );
                 })}
@@ -364,7 +596,9 @@ export function SheetTaskView({ ctx, task }: { ctx: TaskCtx; task: SheetTask }) 
           </tbody>
         </table>
       </div>
-      <p className="muted small">Zahl oder Formel eingeben, z. B. =B2*C2 oder =SUMME(D2:D4).</p>
+      <p className="muted small">
+        Zahl oder Formel eingeben (z. B. <code>=B2/10</code> oder <code>=SUMME(C2:C5)</code>). Tipp: Nach <code>=</code> kannst du Zellen anklicken oder Bereiche ziehen – und am Quadrat rechts unten wie in Excel runterziehen.
+      </p>
       {!right && (
         <div className="row-gap">
           <CheckButton ctx={ctx} right={false} onCheck={check} disabled={toFill.every((k) => !given[k]?.trim())} />
@@ -405,7 +639,7 @@ export function ScenarioTaskView({ ctx, task }: { ctx: TaskCtx; task: ScenarioTa
     setPicks(next);
     setShown(k);
     const w = scenarioWalk(task, next);
-    if (w.done) host.progress(i, { tries: prog.tries + 1, ...(scenarioPassed(task, w.score) ? { solved: true } : { last: w.steps.map((s) => s.choice.text).join(' → '), mistake: undefined }) });
+    if (w.done) host.progress(i, { tries: prog.tries + 1, ...(scenarioPassed(task, w.score) ? { solved: true } : { last: w.steps.map((s) => s.choice.text).join(' → ') }) });
   };
   useEffect(() => {
     if (ended || shown !== null || !walk.here) return;
@@ -536,7 +770,7 @@ export function RoleplayTaskView({ ctx, task }: { ctx: TaskCtx; task: RoleplayTa
       const p = caseGradePrompt(c, '(siehe Gespräch im Sachverhalt)', LANG_RULE);
       const g = parseCaseGrade(c, await completeJson(p.system, p.user, 2500));
       setGrade(g);
-      host.progress(i, { tries: prog.tries + 1, ...(g.total / g.max >= 0.6 ? { solved: true } : { last: chat.filter((l) => l.me).map((l) => l.text).join(' / '), mistake: undefined }) });
+      host.progress(i, { tries: prog.tries + 1, ...(g.total / g.max >= 0.6 ? { solved: true } : { last: chat.filter((l) => l.me).map((l) => l.text).join(' / ') }) });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -648,7 +882,7 @@ export function ExplainTaskView({ ctx, task }: { ctx: TaskCtx; task: ExplainTask
       const g = parseCaseGrade(asCase, await completeJson(p.system, p.user, 2000));
       setGrade(g);
       const right = g.total / g.max >= 0.6;
-      host.progress(i, { tries: prog.tries + 1, ...(right ? { solved: true } : { last: answer.slice(0, 600), mistake: undefined }) });
+      host.progress(i, { tries: prog.tries + 1, ...(right ? { solved: true } : { last: answer.slice(0, 600) }) });
     } catch (e) {
       setError((e as Error).message);
     } finally {

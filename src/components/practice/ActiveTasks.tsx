@@ -159,7 +159,7 @@ export function OrderTaskView({ ctx, task }: { ctx: TaskCtx; task: OrderTask }) 
   const check = () => {
     const r = checkOrder(task, list);
     setMarks(r.places);
-    host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last: list.join(' → '), mistake: undefined }) });
+    host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last: list.join(' → ') }) });
   };
   const right = !!marks?.every(Boolean);
   return (
@@ -296,7 +296,7 @@ export function ClassifyTaskView({ ctx, task }: { ctx: TaskCtx; task: ClassifyTa
     const r = checkClassify(task, chosen);
     setMarks(r.items);
     const last = task.items.map((it, k) => `${it.text} → ${task.groups[chosen[k] as number] ?? '–'}`).join('; ');
-    host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last, mistake: undefined }) });
+    host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last }) });
   };
   const card = (k: number) => (
     <button
@@ -487,7 +487,7 @@ export function ClozeTaskView({ ctx, task }: { ctx: TaskCtx; task: ClozeTask }) 
   const check = () => {
     const r = checkCloze(task, given);
     setMarks(r.gaps);
-    host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last: given.map((g, k) => `Lücke ${k + 1}: ${g || '(leer)'}`).join('; '), mistake: undefined }) });
+    host.progress(i, { tries: prog.tries + 1, ...(r.right ? { solved: true } : { last: given.map((g, k) => `Lücke ${k + 1}: ${g || '(leer)'}`).join('; ') }) });
   };
   const parts = useMemo(() => clozeParts(task.text), [task.text]);
   const solvedText = useMemo(
@@ -653,7 +653,7 @@ export function MultiTaskView({ ctx, task }: { ctx: TaskCtx; task: MultiTask }) 
   const check = () => {
     const r = checkMulti(task, chosen).right;
     setResult(r);
-    host.progress(i, { tries: prog.tries + 1, ...(r ? { solved: true } : { last: 'gewählt: ' + (chosen.map((k) => task.options[k]).join('; ') || 'nichts'), mistake: undefined }) });
+    host.progress(i, { tries: prog.tries + 1, ...(r ? { solved: true } : { last: 'gewählt: ' + (chosen.map((k) => task.options[k]).join('; ') || 'nichts') }) });
   };
   useEffect(() => {
     if (result === true) return;

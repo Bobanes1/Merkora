@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react
 import { aiConfig, complete, hasKey, imagesRejected, LANG_RULE, supportsImages } from '../../lib/ai';
 import {
   addCompanionStep,
+  matchInstalledApp,
   removeCompanionStep,
   resetCompanionSteps,
   setCompanionApp,
@@ -63,17 +64,7 @@ export function CompanionTool() {
     };
   }, [shotUrl]);
 
-  const suggestedApp = useMemo(() => {
-    if (!apps.length || !session) return undefined;
-    const words = `${session.appName ?? ''} ${session.skillTitle} ${session.title}`
-      .toLowerCase()
-      .split(/[\s/&:,-]+/)
-      .filter((w) => w.length >= 3);
-    return apps.find((a) => {
-      const n = a.name.toLowerCase();
-      return words.some((w) => n.includes(w));
-    });
-  }, [apps, session]);
+  const suggestedApp = useMemo(() => matchInstalledApp(session, apps), [apps, session]);
 
   const filteredApps = useMemo(() => {
     const q = appQuery.trim().toLowerCase();
@@ -257,62 +248,64 @@ Aktueller Schritt: ${curStepText}`;
         </div>
       </div>
 
-      <div className="companion-app-bar">
-        {isDesktopWin ? (
-          <>
-            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-              {effectiveTarget && (
+      {session.showAppLauncher !== false && (
+        <div className="companion-app-bar">
+          {isDesktopWin ? (
+            <>
+              <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                {effectiveTarget && (
+                  <button
+                    type="button"
+                    className="btn primary sm"
+                    onClick={() => void launch(effectiveTarget, effectiveAppName)}
+                  >
+                    <IconPlay size={13} /> {effectiveAppName} starten
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn primary sm"
-                  onClick={() => void launch(effectiveTarget, effectiveAppName)}
+                  className="btn outline sm"
+                  onClick={() => setPickerOpen((v) => !v)}
                 >
-                  <IconPlay size={13} /> {effectiveAppName} starten
+                  <IconSearch size={13} /> {effectiveTarget ? 'Anderes Programm' : 'Programm wählen'}
                 </button>
-              )}
-              <button
-                type="button"
-                className="btn outline sm"
-                onClick={() => setPickerOpen((v) => !v)}
-              >
-                <IconSearch size={13} /> {effectiveTarget ? 'Anderes Programm' : 'Programm wählen'}
-              </button>
-            </div>
-            {pickerOpen && (
-              <div className="companion-app-picker">
-                <input
-                  type="search"
-                  className="input sm"
-                  value={appQuery}
-                  onChange={(e) => setAppQuery(e.target.value)}
-                  placeholder="Programm auf PC suchen …"
-                />
-                <div className="companion-app-list">
-                  {filteredApps.length === 0 ? (
-                    <small className="muted">Keine passenden Apps gefunden.</small>
-                  ) : (
-                    filteredApps.map((a) => (
-                      <button
-                        key={a.path}
-                        type="button"
-                        className="companion-app-opt"
-                        onClick={() => void launch(a.path, a.name)}
-                      >
-                        {a.name}
-                      </button>
-                    ))
-                  )}
-                </div>
               </div>
-            )}
-            {launchError && <small className="err-msg">{launchError}</small>}
-          </>
-        ) : (
-          <small className="muted">
-            Tipp: In der Merkora Desktop-App kannst du hier direkt dein Zielprogramm starten und das Fenster oben anheften.
-          </small>
-        )}
-      </div>
+              {pickerOpen && (
+                <div className="companion-app-picker">
+                  <input
+                    type="search"
+                    className="input sm"
+                    value={appQuery}
+                    onChange={(e) => setAppQuery(e.target.value)}
+                    placeholder="Programm auf PC suchen …"
+                  />
+                  <div className="companion-app-list">
+                    {filteredApps.length === 0 ? (
+                      <small className="muted">Keine passenden Apps gefunden.</small>
+                    ) : (
+                      filteredApps.map((a) => (
+                        <button
+                          key={a.path}
+                          type="button"
+                          className="companion-app-opt"
+                          onClick={() => void launch(a.path, a.name)}
+                        >
+                          {a.name}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+              {launchError && <small className="err-msg">{launchError}</small>}
+            </>
+          ) : (
+            <small className="muted">
+              Tipp: In der Merkora Desktop-App kannst du hier direkt dein Zielprogramm starten und das Fenster oben anheften.
+            </small>
+          )}
+        </div>
+      )}
 
       <div className="companion-steps">
         {session.steps.map((st, idx) => {

@@ -5,6 +5,7 @@ import { MiniPlayer } from './MiniPlayer';
 import { Tour } from './Tour';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { aiReady, PROVIDERS } from '../lib/ai';
+import { applyAiPreset, findMatchingPreset, maskApiKey, presetSubtitle, useAiPresets } from '../lib/aiPresets';
 import { isAndroid, isDesktop, setSettings, useStore } from '../lib/store';
 import { inTauri, onGlobalQuickCapture, setGlobalShortcut } from '../lib/desktop';
 import { useT } from '../lib/i18n';
@@ -319,6 +320,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [newDeck, setNewDeck] = useState(false);
   const [newMenu, setNewMenu] = useState(false);
   const [lookMenu, setLookMenu] = useState(false);
+  const [presetMenu, setPresetMenu] = useState(false);
   const [aiCourse, setAiCourse] = useState<string | null>(null);
   // Strg+K / ⌘K or "/" (outside text fields): search everything
   const [search, setSearch] = useState(false);
@@ -414,7 +416,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const apiKey = useStore((s) => s.apiKey);
   const provider = useStore((s) => s.data.settings.provider);
   const model = useStore((s) => s.data.settings.model);
+  const baseUrl = useStore((s) => s.data.settings.baseUrl);
+  const reasoningEffort = useStore((s) => s.data.settings.reasoningEffort);
+  const claudeBatch = useStore((s) => s.data.settings.claudeBatch);
   const theme = useStore((s) => s.data.settings.theme);
+  const presets = useAiPresets();
+  const activePreset = useMemo(
+    () => findMatchingPreset(presets, { provider, model, baseUrl, reasoningEffort, claudeBatch, apiKey }),
+    [presets, provider, model, baseUrl, reasoningEffort, claudeBatch, apiKey],
+  );
   const isDarkNow =
     theme === 'dark' ||
     (theme !== 'light' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
@@ -423,6 +433,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     setOpen(false);
     setNewMenu(false);
     setLookMenu(false);
+    setPresetMenu(false);
     setFocus(false);
   }, [pathname]);
   const close = () => setOpen(false);
@@ -730,39 +741,40 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 : dlStage === 'model' && (localAi.progress?.mbTotal ?? 0) > 0
                   ? `${dlModel} · ${Math.round(localAi.progress!.mbDone)} / ${Math.round(localAi.progress!.mbTotal)} MB`
                   : `${dlModel} · ${l('Startet …', 'Starting …', 'Démarrage …')}`;
-          return (
-            <Link
-              to="/settings#ki"
-              title={
-                dlActive
-                  ? `${l('Lokales KI-Modell lädt', 'Downloading local AI model', 'Téléchargement du modèle local')} (${dlPct} %): ${dlSub}`
-                  : provider === 'local'
-                    ? `${l('Lokale KI aktiv', 'Local AI active', 'IA locale active')} (${model || 'GGUF'})`
-                    : connected && ready
-                      ? t('nav.aiConnected')
-                      : l('Lokal nutzbar – KI optional in den Einstellungen aktivieren', 'Works offline – optionally enable AI in Settings', 'Hors ligne prêt – IA optionnelle')
-              }
-              className={`ai-status${dlActive ? ' downloading' : connected ? ' ok' : ''}`}
-            >
+          const statusTitle = dlActive
+            ? `${l('Lokales KI-Modell lädt', 'Downloading local AI model', 'Téléchargement du modèle local')} (${dlPct} %): ${dlSub}`
+            : activePreset
+              ? `${l('KI-Preset', 'AI Preset', 'Préréglage IA')}: ${activePreset.name} (${presetSubtitle(activePreset)})`
+              : provider === 'local'
+                ? `${l('Lokale KI aktiv', 'Local AI active', 'IA locale active')} (${model || 'GGUF'})`
+                : connected && ready
+                  ? t('nav.aiConnected')
+                  : l('Lokal nutzbar – KI optional in den Einstellungen aktivieren', 'Works offline – optionally enable AI in Settings', 'Hors ligne prêt – IA optionnelle');
+          const statusBody = (
+            <>
               {dlActive ? <IconDownload size={16} /> : <IconKey size={16} />}
               <span>
                 <b>
                   {dlActive
                     ? l(`KI lädt (${dlPct} %)`, `Downloading AI (${dlPct}%)`, `IA (${dlPct} %)`)
-                    : provider === 'local'
-                      ? l('Lokale KI aktiv', 'Local AI active', 'IA locale active')
-                      : connected && ready
-                        ? t('nav.aiConnected')
-                        : t('nav.offlineReady')}
+                    : activePreset
+                      ? activePreset.name
+                      : provider === 'local'
+                        ? l('Lokale KI aktiv', 'Local AI active', 'IA locale active')
+                        : connected && ready
+                          ? t('nav.aiConnected')
+                          : t('nav.offlineReady')}
                 </b>
                 <small>
                   {dlActive
                     ? dlSub
-                    : provider === 'local'
-                      ? `${l('Lokal', 'Local', 'Local')} · ${model || 'GGUF'}`
-                      : connected && ready
-                        ? PROVIDERS[provider].short + (SECOND_MODEL && chatSeparate ? ` · Chat: ${PROVIDERS[chatProvider].short}` : '')
-                        : l('KI optional (einrichten)', 'AI optional (set up)', 'IA optionnelle (configurer)')}
+                    : activePreset
+                      ? presetSubtitle(activePreset)
+                      : provider === 'local'
+                        ? `${l('Lokal', 'Local', 'Local')} · ${model || 'GGUF'}`
+                        : connected && ready
+                          ? PROVIDERS[provider].short + (SECOND_MODEL && chatSeparate ? ` · Chat: ${PROVIDERS[chatProvider].short}` : '')
+                          : l('KI optional (einrichten)', 'AI optional (set up)', 'IA optionnelle (configurer)')}
                 </small>
                 {dlActive && (
                   <i className="ai-dl-bar" aria-hidden="true">
@@ -770,6 +782,81 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   </i>
                 )}
               </span>
+            </>
+          );
+          if (!dlActive && presets.length > 0) {
+            return (
+              <div className="ai-status-wrap">
+                <button
+                  type="button"
+                  title={statusTitle}
+                  aria-expanded={presetMenu}
+                  aria-haspopup="menu"
+                  className={`ai-status switchable${connected ? ' ok' : ''}`}
+                  onClick={() => setPresetMenu((v) => !v)}
+                >
+                  {statusBody}
+                  <IconChevronDown size={14} className="ai-status-caret" />
+                </button>
+                {presetMenu && (
+                  <PortalMenu className="ai-preset-pop" align="left" preferAbove onClose={() => setPresetMenu(false)}>
+                    <div className="ai-preset-pop-head">{l('KI-Preset wechseln', 'Switch AI preset', 'Changer de préréglage IA')}</div>
+                    <div className="ai-preset-pop-list">
+                      {presets.map((p) => {
+                        const isOn = activePreset?.id === p.id;
+                        const masked = p.provider === 'local' ? '' : maskApiKey(p.apiKey);
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={isOn}
+                            className={`ai-preset-pop-item${isOn ? ' on' : ''}`}
+                            onClick={() => {
+                              applyAiPreset(p);
+                              setPresetMenu(false);
+                              notify(l(`KI-Preset: ${p.name}`, `AI preset: ${p.name}`, `Préréglage IA : ${p.name}`));
+                            }}
+                          >
+                            <span className="ai-preset-pop-check" aria-hidden="true">
+                              {isOn && <IconCheck size={13} />}
+                            </span>
+                            <span className="ai-preset-pop-text">
+                              <b>{p.name}</b>
+                              <small>
+                                {presetSubtitle(p)}
+                                {masked ? ` · ${masked}` : ''}
+                              </small>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="ai-preset-pop-foot">
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={() => {
+                          setPresetMenu(false);
+                          close();
+                          navigate('/settings#ki');
+                        }}
+                      >
+                        {l('Presets & KI verwalten ›', 'Manage presets & AI ›', 'Gérer les préréglages ›')}
+                      </button>
+                    </div>
+                  </PortalMenu>
+                )}
+              </div>
+            );
+          }
+          return (
+            <Link
+              to="/settings#ki"
+              title={statusTitle}
+              className={`ai-status${dlActive ? ' downloading' : connected ? ' ok' : ''}`}
+            >
+              {statusBody}
             </Link>
           );
         })()}

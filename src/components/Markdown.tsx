@@ -1,7 +1,8 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { repairMath, splitMath } from '../lib/emphasis';
 import { splitGlossaryRuns } from '../lib/glossary';
-import { matchCalloutLine, type CalloutKind } from '../lib/storyExplain';
+import { parseMarkdownTableAt } from '../lib/mdTable';
+import { consumeCalloutAt, matchCalloutHeader, type CalloutKind } from '../lib/storyExplain';
 import { MathSpan, RichCodeBlock } from './CardContent';
 
 function TermTip({ term, def }: { term: string; def: string }) {
@@ -120,7 +121,8 @@ export function Markdown({ text }: { text: string }) {
       st.list = null;
     }
   };
-  for (const raw of lines) {
+  for (let li = 0; li < lines.length; li++) {
+    const raw = lines[li];
     const line = raw.trimEnd();
     const trimmed = line.trim();
     if (codeBlock) {
@@ -163,15 +165,49 @@ export function Markdown({ text }: { text: string }) {
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     const ul = /^\s*[-*•]\s+(.*)$/.exec(line);
     const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
-    const callout = matchCalloutLine(line);
-    const bq = !callout ? /^>\s+(.*)$/.exec(trimmed) : null;
-    if (!trimmed) {
+    const consumedCallout = !h && !ul && !ol ? consumeCalloutAt(lines, li) : null;
+    const orphanCalloutHead = !consumedCallout && !h && !ul && !ol ? matchCalloutHeader(line) : null;
+    const bq = !consumedCallout && !orphanCalloutHead ? /^>\s+(.*)$/.exec(trimmed) : null;
+    const tbl = !h && !ul && !ol && !consumedCallout && !orphanCalloutHead && !bq ? parseMarkdownTableAt(lines, li) : null;
+    if (!trimmed || orphanCalloutHead) {
       flushPara();
       flushList();
-    } else if (callout) {
+    } else if (tbl) {
+      flushPara();
+      flushList();
+      const k = `tb${blocks.length}`;
+      blocks.push(
+        <div key={k} className="md-table-wrap">
+          <table className="md-table">
+            <thead>
+              <tr>
+                {tbl.table.headers.map((hd, ci) => (
+                  <th key={ci} style={tbl.table.aligns[ci] !== 'left' ? { textAlign: tbl.table.aligns[ci] } : undefined}>
+                    {inline(hd, `${k}-h${ci}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {tbl.table.rows.map((row, ri) => (
+                <tr key={ri}>
+                  {row.map((cell, ci) => (
+                    <td key={ci} style={tbl.table.aligns[ci] !== 'left' ? { textAlign: tbl.table.aligns[ci] } : undefined}>
+                      {inline(cell, `${k}-r${ri}c${ci}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      li = tbl.nextIndex - 1;
+    } else if (consumedCallout) {
       flushPara();
       flushList();
       const k = `c${blocks.length}`;
+      const callout = consumedCallout.callout;
       blocks.push(
         <div key={k} className={`story-callout c-${callout.kind}`}>
           <b className="story-callout-label">
@@ -180,6 +216,7 @@ export function Markdown({ text }: { text: string }) {
           <p>{inline(callout.text, k)}</p>
         </div>,
       );
+      li = consumedCallout.nextIndex - 1;
     } else if (bq) {
       flushPara();
       flushList();

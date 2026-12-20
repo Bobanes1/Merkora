@@ -24,100 +24,100 @@ export const STARTER_SKILLS: StarterSkillMeta[] = [
     id: 'starter-python',
     title: 'Python & Programmier-Grundlagen',
     domain: 'java',
-    minutes: 'ca. 40 Min.',
+    minutes: 'ca. 2–3 Std.',
     badge: 'Interaktiver Code',
-    desc: 'Variablen, Operatoren, if/else, for-Schleifen & Listen – mit Live-Traces und Python-Tests.',
-    highlights: ['2 Stufen · 4 Lektionen', 'Echte Code-Tests & Traces', '4-Aufgaben-Stufentests'],
+    desc: 'Variablen, f-Strings, if/else, Schleifen, Listen, Dictionaries, Funktionen, try/except & Comprehensions – mit Live-Traces und Python-Tests.',
+    highlights: ['3 Stufen · 9 Lektionen', 'Echte Code-Tests & Traces', 'Stufentests & Praxis-Challenge'],
     build: (now = Date.now()) => buildPythonSkill(now),
   },
   {
     id: 'starter-logic',
     title: 'Digitaltechnik & Logikgatter',
     domain: 'java',
-    minutes: 'ca. 40 Min.',
+    minutes: 'ca. 2–3 Std.',
     badge: 'Logik-Labor',
-    desc: 'Binärzahlen, AND/OR/XOR/NAND, Halb- & Volladdierer sowie CPU-Befehlszyklus mit Labor & Grafiken.',
-    highlights: ['2 Stufen · 4 Lektionen', 'Eingebautes Logik-Labor', 'CPU-Zyklus live testen'],
+    desc: 'Binär- & Hexadezimalsystem, Grundgatter, Addierer, De Morgan, Flip-Flops/RAM, Multiplexer & CPU-Pipelining mit Labor und Grafiken.',
+    highlights: ['3 Stufen · 9 Lektionen', 'Eingebautes Logik-Labor', 'CPU, Speicher & Pipelining'],
     build: (now = Date.now()) => buildLogicSkill(now),
   },
   {
     id: 'starter-stats',
     title: 'Statistik & Wahrscheinlichkeit',
     domain: 'math',
-    minutes: 'ca. 40 Min.',
+    minutes: 'ca. 2–3 Std.',
     badge: 'Mathe-Labore',
-    desc: 'Laplace, Baumdiagramm, Bayes-Falle, Vierfeldertafel, Binomial- & Normalverteilung mit Laboren.',
-    highlights: ['2 Stufen · 4 Lektionen', 'Würfel-, Bayes- & Gauß-Labor', 'Rechen- & Tabellen-Tasks'],
+    desc: 'Laplace, Bayes, Lage- & Streumaße, Binomial- & Normalverteilung, z-Werte, Konfidenzintervalle, Hypothesentests & Korrelation vs. Kausalität.',
+    highlights: ['3 Stufen · 9 Lektionen', 'Würfel-, Bayes- & Gauß-Labor', 'Tests, Intervalle & Statistik-Fallen'],
     build: (now = Date.now()) => buildStatsSkill(now),
   },
   {
     id: 'starter-finance',
     title: 'Börse & Finanzen verstehen',
     domain: 'general',
-    minutes: 'ca. 35 Min.',
+    minutes: 'ca. 2–3 Std.',
     badge: 'Praxis & Formel-Labor',
-    desc: 'Aktien, ETFs & TER, Orderbuch-Spread, Limit/Stop-Loss, Zinseszins-Kurve und Börsenpsychologie.',
-    highlights: ['2 Stufen · 4 Lektionen', 'Spread- & Zinseszins-Labor', 'Mehrstufige Szenarien'],
+    desc: 'Aktien, ETFs, Anleihen & Inflation, Orderbuch, Limit/Stop-Loss, KGV/TER, Zinseszins, Sparplan & Rebalancing, Asset-Allocation und Anleger-Fallen.',
+    highlights: ['3 Stufen · 9 Lektionen', 'Spread- & Zinseszins-Labor', 'Portfolio-Praxis & Szenarien'],
     build: (now = Date.now()) => buildFinanceSkill(now),
   },
   {
     id: 'starter-physics',
     title: 'Physik: Mechanik, Wellen & Optik',
     domain: 'math',
-    minutes: 'ca. 40 Min.',
+    minutes: 'ca. 2–3 Std.',
     badge: 'Physik-Labor',
-    desc: 'Schiefer Wurf, Fadenpendel, kinetische Energie, Welleninterferenz & dünne Linsen direkt testen.',
-    highlights: ['2 Stufen · 4 Lektionen', 'Wurf-, Pendel-, Wellen- & Optik-Labor', 'Sofortige Rechenprüfung'],
+    desc: 'Schiefer Wurf, Pendel, Newtons Gesetze & Impuls, Wellen, Interferenz & Doppler-Effekt, Linsen, Stromkreis/Ohm, Induktion & Wärmelehre.',
+    highlights: ['3 Stufen · 9 Lektionen', 'Wurf-, Pendel-, Wellen- & Optik-Labor', 'Mechanik, Optik & E-Lehre'],
     build: (now = Date.now()) => buildPhysicsSkill(now),
   },
   {
     id: 'starter-chemistry',
     title: 'Chemie: Moleküle, Gleichungen & pH',
     domain: 'general',
-    minutes: 'ca. 40 Min.',
+    minutes: 'ca. 2–3 Std.',
     badge: 'Chemie-Labor & 3D',
-    desc: 'VSEPR-Dipole in 3D, Molmasse, Reaktionsgleichungen ausgleichen & Säure-Base-Titration.',
-    highlights: ['2 Stufen · 4 Lektionen', '3D-Moleküle & Titrations-Labor', 'Gleichungs-Ausgleicher'],
+    desc: 'VSEPR-Dipole in 3D, Periodensystem & Bindungen, Molmasse, Gleichungen, Redox, pH-Titration, Gleichgewicht, Enthalpie & Organische Chemie.',
+    highlights: ['3 Stufen · 9 Lektionen', '3D-Moleküle & Titrations-Labor', 'Redox, Gleichgewicht & Organik'],
     build: (now = Date.now()) => buildChemistrySkill(now),
   },
   {
     id: 'starter-biology',
     title: 'Humanbiologie & Genetik in 3D',
     domain: 'general',
-    minutes: 'ca. 40 Min.',
+    minutes: 'ca. 2–3 Std.',
     badge: '3D-Modelle',
-    desc: 'Eukaryotische Zelle, DNA-Basenpaarung (Chargaff), Herz-Kreislauf & Gedächtnis-Areale in 3D.',
-    highlights: ['2 Stufen · 4 Lektionen', 'Interaktive 3D-Anatomie', 'Praxis-Szenario & Chargaff'],
+    desc: 'Zelle, DNA & Proteinbiosynthese, Herz-Kreislauf, Gehirn & Synapsen in 3D, Immunsystem, Stoffwechsel (ATP) und Mendel-Genetik.',
+    highlights: ['3 Stufen · 9 Lektionen', 'Interaktive 3D-Anatomie', 'Immunsystem, ATP & Genetik'],
     build: (now = Date.now()) => buildBiologySkill(now),
   },
   {
     id: 'starter-spanish',
-    title: 'Spanisch A1 — Alltag, Café & Reise',
+    title: 'Spanisch A1–A2 — Alltag, Café & Reise',
     domain: 'language',
-    minutes: 'ca. 35 Min.',
-    badge: 'A1 · Audio & Dialog',
-    desc: 'Vorstellen (ser vs. estar), Café bestellen, nach dem Weg fragen & Einkaufen — mit Wortbank, 0,7×-Audio & Mini-Dialogen.',
-    highlights: ['2 Stufen · 4 Lektionen', 'Satzbau, Hören & Sprechen', 'Vokabel-Sync als Karten'],
+    minutes: 'ca. 2–3 Std.',
+    badge: 'A1–A2 · Audio & Dialog',
+    desc: 'Vorstellen, Café, Uhrzeit, Wegfragen, Einkaufen, Hobbys (gustar), Reisen, Vergangenheit (Pretérito Perfecto) & Pläne — mit Audio & Dialogen.',
+    highlights: ['3 Stufen · 9 Lektionen', 'Satzbau, Hören & Sprechen', 'A1 bis A2 mit Vokabel-Sync'],
     build: (now = Date.now()) => buildSpanishSkill(now),
   },
   {
     id: 'starter-french',
-    title: 'Französisch A1 — Bistro, Alltag & Unterwegs',
+    title: 'Französisch A1–A2 — Bistro, Alltag & Reise',
     domain: 'language',
-    minutes: 'ca. 35 Min.',
-    badge: 'A1 · Audio & Dialog',
-    desc: 'Bonjour & être, im Bistro bestellen (Je voudrais…), aller, Artikel & Verneinung (ne … pas) — mit Audio & Dialogen.',
-    highlights: ['2 Stufen · 4 Lektionen', 'Satzbau, Hören & Sprechen', 'Vokabel-Sync als Karten'],
+    minutes: 'ca. 2–3 Std.',
+    badge: 'A1–A2 · Audio & Dialog',
+    desc: 'Bonjour & être, Bistro, Uhrzeit, Metro & aller, Verneinung, Alltag (avoir/faire), Reisen, Passé composé & Futur proche — mit Audio & Dialogen.',
+    highlights: ['3 Stufen · 9 Lektionen', 'Satzbau, Hören & Sprechen', 'A1 bis A2 mit Vokabel-Sync'],
     build: (now = Date.now()) => buildFrenchSkill(now),
   },
   {
     id: 'starter-english',
     title: 'Englisch — Sicher im Alltag & Beruf',
     domain: 'language',
-    minutes: 'ca. 35 Min.',
+    minutes: 'ca. 2–3 Std.',
     badge: 'B1–B2 · Audio & Dialog',
-    desc: 'Höflich bitten, False Friends meiden, Past vs. Present Perfect, Meetings & Business-E-Mails — aktiv statt Schulbuch.',
-    highlights: ['2 Stufen · 4 Lektionen', 'False-Friend-Checks & Audio', 'Meeting- & E-Mail-Dialoge'],
+    desc: 'Höflich bitten, False Friends, Past vs. Present Perfect, Smalltalk & Phrasal Verbs, Meetings, Business-E-Mails, Präsentieren, Feedback & Verhandeln.',
+    highlights: ['3 Stufen · 9 Lektionen', 'False-Friend-Checks & Audio', 'Meetings, E-Mails & Verhandeln'],
     build: (now = Date.now()) => buildEnglishSkill(now),
   },
   {
@@ -181,8 +181,8 @@ export const STARTER_SKILLS: StarterSkillMeta[] = [
     domain: 'software',
     minutes: 'ca. 2–3 Std.',
     badge: 'Software & IDE',
-    desc: 'VS-Code-Oberfläche sicher beherrschen, Shortcuts & Terminal nutzen, Breakpoints im Debugger setzen und Git-Branches ohne Konflikt-Chaos führen.',
-    highlights: ['2 Stufen · 4 Lektionen · Stufen-Tests', 'VS-Code-Hotspots, Debugger & Git-Graph'],
+    desc: 'VS-Code-Oberfläche, Multi-Cursor & Shortcuts, Breakpoints im Debugger, Git-Commits, Branches, Diff/Revert, Merge-Konflikte & Pull Requests sicher beherrschen.',
+    highlights: ['3 Stufen · 9 Lektionen · Stufen-Tests', 'VS-Code-Hotspots, Debugger & Git-Graph', 'Merge-Konflikte & Team-Workflow'],
     build: (now = Date.now()) => buildVsCodeGitSkill(now),
   },
   {
@@ -191,8 +191,8 @@ export const STARTER_SKILLS: StarterSkillMeta[] = [
     domain: 'software',
     minutes: 'ca. 2–3 Std.',
     badge: 'Data & R',
-    desc: 'Die 4 RStudio-Fenster verstehen, sauber mit Projekten und Scripts arbeiten, Data Frames inspizieren und Pipelines mit dplyr & ggplot2 bauen.',
-    highlights: ['2 Stufen · 4 Lektionen · Stufen-Tests', 'RStudio-Hotspots, Pipes & Workshop'],
+    desc: 'Die 4 RStudio-Quadranten, Shortcuts, Data Frames, .Rproj-Projekte, Fehlerdiagnose, dplyr-Pipes, ggplot2-Diagramme und Berichte mit Quarto/R Markdown.',
+    highlights: ['3 Stufen · 9 Lektionen · Stufen-Tests', 'RStudio-Hotspots, Pipes & ggplot2', 'Reproduzierbarer Analyse-Workflow'],
     build: (now = Date.now()) => buildRStudioSkill(now),
   },
 ];
@@ -256,6 +256,11 @@ export function hydrateStarterSkillContent(skill: Skill): Skill | null {
       challenge = tplStage.challenge;
       stageChanged = true;
     }
+    let project = st.project;
+    if (!project && tplStage.project) {
+      project = tplStage.project;
+      stageChanged = true;
+    }
 
     let test = st.test;
     if (tplStage.test && !st.passed) {
@@ -314,6 +319,10 @@ export function hydrateStarterSkillContent(skill: Skill): Skill | null {
         nextSet.labs = tplSet.labs;
         setChanged = true;
       }
+      if ((versionBump || !nextSet.vocab?.length) && tplSet.vocab?.length && nextSet.vocab !== tplSet.vocab) {
+        nextSet.vocab = tplSet.vocab;
+        setChanged = true;
+      }
 
       const lessonFinished = !!l.doneAt || mastered(l.set);
       if (!lessonFinished && versionBump && tplSet.tasks?.length) {
@@ -327,15 +336,45 @@ export function hydrateStarterSkillContent(skill: Skill): Skill | null {
       return { ...l, set: nextSet };
     });
 
+    // Append newly introduced lessons from the upgraded template (without touching existing progress)
+    const existingLessonIds = new Set(lessons.map((l) => l.id));
+    const addedLessons = tplStage.lessons.filter((tl) => !existingLessonIds.has(tl.id));
+    if (addedLessons.length) {
+      lessons.push(...addedLessons);
+      stageChanged = true;
+    }
+
+    const nextName = versionBump && tplStage.name ? tplStage.name : st.name;
+    const nextGoal = versionBump && tplStage.goal ? tplStage.goal : st.goal;
+    if (nextName !== st.name || nextGoal !== st.goal) stageChanged = true;
+
     if (!stageChanged) return st;
     changed = true;
-    return { ...st, ...(sheet ? { sheet } : {}), ...(challenge ? { challenge } : {}), ...(test ? { test } : {}), lessons };
+    return {
+      ...st,
+      name: nextName,
+      goal: nextGoal,
+      ...(sheet ? { sheet } : {}),
+      ...(challenge ? { challenge } : {}),
+      ...(project ? { project } : {}),
+      ...(test ? { test } : {}),
+      lessons,
+    };
   });
+
+  // Append newly introduced stages from the upgraded template (e.g. Stage 3)
+  const existingStageIds = new Set(stages.map((st) => st.id));
+  const addedStages = tpl.stages.filter((ts) => !existingStageIds.has(ts.id));
+  if (addedStages.length) {
+    stages.push(...addedStages);
+    changed = true;
+  }
 
   if (!changed) return null;
   return {
     ...skill,
     starterVersion: STARTER_VERSION,
+    ...(tpl.title && versionBump ? { title: tpl.title } : {}),
     ...(tpl.plan ? { plan: tpl.plan } : {}),
     ...(tpl.nextIdeas ? { nextIdeas: tpl.nextIdeas } : {}),
     stages,

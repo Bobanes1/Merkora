@@ -601,8 +601,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
     );
   };
 
-  const showCompanionBtn =
-    set.kind === 'software' || Boolean(set.commands?.length) || Boolean(set.example?.steps?.length);
+  const showCompanionBtn = set.kind === 'software' || Boolean(set.commands?.length);
   const openLessonCompanion = () => {
     setCompanionSession(buildLessonCompanionSession(set, host.skillTitle, lessonTitle));
     toolWindows.open('companion');
@@ -1438,7 +1437,7 @@ function CalcTask({ ctx, p }: { ctx: TaskCtx; p: MathProblem }) {
       if (r === 'wrong' && !wrongPicks.includes(value)) setWrongPicks((w) => [...w, value]);
     }
     setResult(r as 'right' | 'wrong');
-    host.progress(i, { tries: prog.tries + 1, ...(r === 'right' ? { solved: true } : { last: value, mistake: undefined }) });
+    host.progress(i, { tries: prog.tries + 1, ...(r === 'right' ? { solved: true } : { last: value }) });
   };
 
   useEffect(() => {
@@ -1620,7 +1619,7 @@ function CodeTask({ ctx, p }: { ctx: TaskCtx; p: JavaProblem }) {
         setResults(pr.results);
         setOut({ text: pr.output, error: r.stderr.trim() ? mapErrors(r.stderr, offset) : undefined, via: r.via });
         const failed = pr.results.filter((x) => !x.ok).map((x) => `Test ${x.n}: erwartet ${p.tests[x.n - 1]?.expected ?? '?'}, bekommen ${x.got ?? x.error ?? '–'}`);
-        host.progress(i, { tries: prog.tries + 1, ...(pr.results.every((x) => x.ok) ? { solved: true } : { last: `${code}\n\n${failed.join('\n')}`, mistake: undefined }) });
+        host.progress(i, { tries: prog.tries + 1, ...(pr.results.every((x) => x.ok) ? { solved: true } : { last: `${code}\n\n${failed.join('\n')}` }) });
       } else {
         setOut({ text: r.stdout, error: r.stderr.trim() ? mapErrors(r.stderr, offset) : undefined, via: r.via });
       }

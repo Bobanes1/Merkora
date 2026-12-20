@@ -4142,8 +4142,9 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     !EM.hasMath('Der Preis liegt zwischen 5 $ und 10 $.') &&
       !EM.hasMath('Der Preis steigt von $100 auf $200.') &&
       !EM.hasMath('Rabatt: \\$10 und \\$20') &&
-      EM.hasMath('Ab $10^3$ wächst es stark.'),
-    'Formeln: Währungsangaben mit $ bleiben Text, echte Mathe-Formeln mit Ziffern werden erkannt',
+      EM.hasMath('Ab $10^3$ wächst es stark.') &&
+      EM.splitMath('$5$ Minuten und $15$ Minuten sowie $0,5$').filter((p) => p.math).length === 3,
+    'Formeln: Währungsangaben mit $ bleiben Text, echte Mathe-Formeln & Zahlen ($5$, $15$, $0,5$) werden erkannt',
   );
   const dblFixed = EM.splitMath('Varianz: \\\\( s^2 = \\\\frac{1}{n-1}\\\\sum (x_i - \\\\bar{x})^2 \\\\)');
   const dblMath = dblFixed.find((p) => p.math);
@@ -4931,14 +4932,14 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const validateTaskSet = (label: string, set: PR2.PracticeSet, isTest: boolean, isMini: boolean) => {
     const tasks = PR2.taskList(set);
     if (set.progress.length !== tasks.length) starterIssues.push(`${label}: progress length mismatch`);
-    if (isTest && tasks.length < 4) starterIssues.push(`${label}: test has < 4 tasks (${tasks.length})`);
+    if (isTest && tasks.length < (isMini ? 4 : 5)) starterIssues.push(`${label}: test has < 5 tasks (${tasks.length})`);
     if (!isTest) {
       const bites = set.bites ?? [];
-      if (bites.length < 2 || bites.some((b) => !b.title || !b.text)) {
-        starterIssues.push(`${label}: needs >= 2 valid bites`);
+      if (bites.length < (isMini ? 2 : 3) || bites.some((b) => !b.title || !b.text)) {
+        starterIssues.push(`${label}: needs >= ${isMini ? 2 : 3} valid bites`);
       }
       if (!set.example) starterIssues.push(`${label}: missing example`);
-      if (tasks.length < (isMini ? 3 : 4)) starterIssues.push(`${label}: too few tasks (${tasks.length})`);
+      if (tasks.length < (isMini ? 3 : 5)) starterIssues.push(`${label}: too few tasks (${tasks.length})`);
       const hasVisualOrLab =
         (set.figures?.length ?? 0) > 0 || !!set.program || !!set.score || set.labs.length > 0;
       if (!hasVisualOrLab) starterIssues.push(`${label}: missing visual, program, score, or lab`);
@@ -5016,7 +5017,17 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     if (sk.status !== 'active' || sk.stages.length === 0 || sk.starterVersion !== SS.STARTER_VERSION) {
       starterIssues.push(`${meta.id}: invalid status/stages/version`);
     }
+    if (!meta.mini) {
+      if (sk.stages.length < 3) starterIssues.push(`${meta.id}: full starter needs >= 3 stages (${sk.stages.length})`);
+      const totalLessons = sk.stages.reduce((acc, st) => acc + st.lessons.length, 0);
+      if (totalLessons < 9) starterIssues.push(`${meta.id}: full starter needs >= 9 lessons (${totalLessons})`);
+      const lastSt = sk.stages[sk.stages.length - 1];
+      if (!lastSt?.challenge && !lastSt?.project) starterIssues.push(`${meta.id}: Stage 3 missing challenge/project`);
+    }
     for (const st of sk.stages) {
+      if (!meta.mini && st.lessons.length < 3) {
+        starterIssues.push(`${meta.id}/${st.id}: full starter stage needs >= 3 lessons (${st.lessons.length})`);
+      }
       if (!st.sheet) starterIssues.push(`${meta.id}/${st.id}: missing sheet`);
       if (!meta.mini) {
         if (!st.test) starterIssues.push(`${meta.id}/${st.id}: missing stage test`);
@@ -5041,9 +5052,14 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
     'StarterSkills: installStarterSkill erstellt aktiven Skill und dedupliziert zuverlässig',
   );
 
-  // Auto-Hydration älterer v1-Starter-Skills (upgradet offene Lektionen, schützt erledigte Lektionen, idempotent)
+  // Auto-Hydration älterer v1/v9-Starter-Skills (upgradet offene Lektionen, schützt erledigte Lektionen, ergänzt neue Lektionen & Stufe 3, idempotent)
   const legacyFinance = SS.STARTER_SKILLS.find((x) => x.id === 'starter-finance')!.build(999);
   legacyFinance.starterVersion = undefined;
+  // Simuliere alten 2-Stufen × 2-Lektionen-Stand (vor v10)
+  legacyFinance.stages = legacyFinance.stages.slice(0, 2).map((st) => ({
+    ...st,
+    lessons: st.lessons.slice(0, 2),
+  }));
   legacyFinance.stages[0].sheet = undefined;
   legacyFinance.stages[0].passed = false;
   legacyFinance.stages[0].test = {
@@ -5080,20 +5096,24 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   ok(
     !!hydrated &&
       hydrated.starterVersion === SS.STARTER_VERSION &&
+      hydrated.stages.length === 3 &&
+      hydrated.stages[0].lessons.length === 3 &&
+      hydrated.stages[1].lessons.length === 3 &&
+      hydrated.stages[2].lessons.length === 3 &&
       hydrated.stages[0].sheet !== undefined &&
-      (hydrated.stages[0].lessons[0].set?.bites?.length ?? 0) >= 2 &&
+      (hydrated.stages[0].lessons[0].set?.bites?.length ?? 0) >= 3 &&
       (hydrated.stages[0].lessons[0].set?.figures?.length ?? 0) >= 1 &&
       hydrated.stages[0].lessons[0].doneAt === 12345 &&
       hydrated.stages[0].lessons[0].set?.progress.length === 1 &&
-      (hydrated.stages[0].lessons[1].set?.tasks?.length ?? 0) === 4 &&
+      (hydrated.stages[0].lessons[1].set?.tasks?.length ?? 0) >= 5 &&
       hydrated.stages[0].lessons[1].set?.progress[0]?.solved === true &&
       (hydrated.stages[0].lessons[1].set?.labs?.length ?? 0) >= 1 &&
-      (hydrated.stages[0].test?.tasks?.length ?? 0) === 4 &&
+      (hydrated.stages[0].test?.tasks?.length ?? 0) >= 5 &&
       hydratedTwice === null &&
       !!resetFinance &&
       resetFinance.pinned === true &&
       !resetFinance.stages[0].lessons[0].doneAt,
-    'StarterSkills: v1->v2 Hydration schützt erledigte Lektionen, erweitert offene Lektionen/Tests, ist idempotent & resetbar',
+    'StarterSkills: v1/v9->v10 Hydration schützt erledigte Lektionen, erweitert offene Lektionen/Tests, ergänzt neue Lektionen & Stufe 3, ist idempotent & resetbar',
   );
 
   // Toast-Bestätigungen über notify() ohne Rückgängig-Zwang
@@ -10431,6 +10451,299 @@ console.log('Kalender (.ics Import & Serien), Quick-Capture 2.0 & Notizbuch 2.0'
         CO_MOD.formatModelRate({ in: 12, out: 40 }) === '12 / 40 $' &&
         missingPrices.length === 0,
       `API-Kosten pro Modell: Live-OpenRouter-Preise (USD/1M), Formatierung & 100 % Abdeckung aller kuratierten Modelle (fehlend: ${missingPrices.join(', ') || 'keine'})`,
+    );
+
+    // 9. Begleiter App-Erkennung: keine falschen Teilwort-Treffer ("und" -> "Thunderbird"), aber echte Software-Matches
+    const COMP_MOD = await import('../src/lib/companion');
+    const mockApps = [
+      { name: 'Thunderbird', path: 'C:\\Program Files\\Mozilla Thunderbird\\thunderbird.exe' },
+      { name: 'Discord', path: 'C:\\Apps\\Discord.exe' },
+      { name: 'Visual Studio Code', path: 'C:\\Apps\\Code.exe' },
+      { name: 'Blender 4.3', path: 'C:\\Apps\\blender.exe' },
+      { name: 'RStudio', path: 'C:\\Apps\\rstudio.exe' },
+    ];
+    const statSession = COMP_MOD.buildLessonCompanionSession(
+      {
+        id: 'stat-1',
+        topic: 'Variablen, Skalenniveaus und Population versus Stichprobe',
+        createdAt: 1,
+        items: [],
+        example: { title: 'Beispiel', steps: ['studiengang → nominal'] },
+      } as any,
+      'Statistik für die Uni-Prüfung sicher anwenden',
+      'Lektion 1.1 Variablen, Skalenniveaus und Population versus Stichprobe',
+    );
+    const blenderSession = COMP_MOD.buildLessonCompanionSession(
+      { id: 'bl-1', kind: 'software', topic: 'Blender 3D Grundlagen', createdAt: 1, items: [] } as any,
+      'Blender 3D',
+      'Lektion 1.1 Viewport',
+    );
+    ok(
+      statSession.showAppLauncher === false &&
+        COMP_MOD.matchInstalledApp(statSession, mockApps) === undefined &&
+        COMP_MOD.matchInstalledApp({ ...statSession, showAppLauncher: true }, mockApps) === undefined &&
+        blenderSession.showAppLauncher === true &&
+        COMP_MOD.matchInstalledApp(blenderSession, mockApps)?.name === 'Blender 4.3' &&
+        COMP_MOD.matchInstalledApp({ skillTitle: 'VS Code Shortcuts', title: 'Grundlagen' }, mockApps)?.name ===
+          'Visual Studio Code' &&
+        COMP_MOD.matchInstalledApp({ skillTitle: 'RStudio für Statistik', title: 'Daten einlesen' }, mockApps)?.name ===
+          'RStudio',
+      'Begleiter App-Erkennung: kein falscher Thunderbird-Treffer bei „und“, Theorie-Lektionen ohne App-Leiste, echte Software sauber erkannt',
+    );
+
+    // 10. Markdown-Tabellen-Parser (Beispiele, Karten & Markdown)
+    const MT_MOD = await import('../src/lib/mdTable');
+    const sampleTableText = [
+      'Der Datensatz «Sommerfest» enthält vier Variablen:',
+      '',
+      '| Person | studiengang | zufriedenheit (1–5) | alter | anzahl_feste |',
+      '|---|:---:|---:|---|---|',
+      '| 1 | BWL | 4 | 21 | 2 |',
+      '| 2 | VWL | 2 | 23 | 0 |',
+      '',
+      'Bestimme das Skalenniveau.',
+    ].join('\n');
+    const chunks = MT_MOD.splitMarkdownTables(sampleTableText);
+    const codeTable = '```\n| a | b |\n|---|---|\n| 1 | 2 |\n```';
+    ok(
+      MT_MOD.hasMarkdownTable(sampleTableText) &&
+        !MT_MOD.hasMarkdownTable(codeTable) &&
+        chunks.length === 3 &&
+        chunks[0].kind === 'text' &&
+        chunks[1].kind === 'table' &&
+        chunks[1].headers.length === 5 &&
+        chunks[1].headers[4] === 'anzahl_feste' &&
+        chunks[1].aligns[1] === 'center' &&
+        chunks[1].aligns[2] === 'right' &&
+        chunks[1].rows.length === 2 &&
+        chunks[1].rows[0][1] === 'BWL' &&
+        chunks[2].kind === 'text' &&
+        chunks[2].text.includes('Skalenniveau'),
+      'Markdown-Tabellen-Parser: Pipe-Tabellen in Beispielen/Karten/Markdown korrekt erkannt, Ausrichtung übernommen & Code-Blöcke ignoriert',
+    );
+
+    // 11. Merke-Callout-Parser: nie leere Box mit "**", mehrzeilige Merke-Boxen sauber zusammenführen
+    const SE_MOD = await import('../src/lib/storyExplain');
+    const cMultiSub = SE_MOD.consumeCalloutAt(
+      ['**Merke:**', '', '### Nominal = zählen · Ordinal = ordnen · Metrisch = rechnen', '## 2. Population oder Stichprobe?'],
+      0,
+    );
+    const cMultiPara = SE_MOD.consumeCalloutAt(['> **Merke:**', '> Nominal = zählen · Ordinal = ordnen'], 0);
+    const cNextSec = SE_MOD.consumeCalloutAt(['**Merke:**', '', '## 2. Population oder Stichprobe?'], 0);
+    const cInlineBold = SE_MOD.matchCalloutLine('**Merke:** **Nominal = zählen**');
+    ok(
+      SE_MOD.matchCalloutLine('**Merke:**') === null &&
+        SE_MOD.matchCalloutLine('**Merke!**') === null &&
+        cInlineBold?.text === '**Nominal = zählen**' &&
+        cMultiSub?.callout.kind === 'merke' &&
+        cMultiSub?.callout.text === 'Nominal = zählen · Ordinal = ordnen · Metrisch = rechnen' &&
+        cMultiSub?.nextIndex === 3 &&
+        cMultiPara?.callout.text === 'Nominal = zählen · Ordinal = ordnen' &&
+        cNextSec === null,
+      'Merke-Callout-Parser: keine leeren „**“-Boxen mehr, mehrzeilige Merke-Zeilen/Untertitel landen sauber im Zettelchen',
+    );
+
+    // 12. Unerklärte Mathe-/Statistik-Symbole (\bar{x}, \mu, \sigma, \sum, ...) in Anfänger-Lektionen erkennen
+    const TC_MATH = await import('../src/lib/taskCheck');
+    const statSpotTask: any = {
+      type: 'spotError',
+      prompt: 'Eine Kollegin hat die Auswertung zusammengefasst. Genau ein Schritt ist falsch.',
+      steps: [
+        'Lernstunden pro Woche sind metrisch.',
+        'Die 120 Befragten sind die Population.',
+        'Ihre mittlere Lernzeit von 11.2 Stunden fasst du als Statistik $\\bar{x}$ zusammen.',
+        'Mit $\\bar{x}$ schätzt du den unbekannten Parameter $\\mu$ der Population.',
+      ],
+      errorIndex: 1,
+      explain: 'Die 120 Befragten sind die Stichprobe.',
+    };
+    const statSetNoSymbols: any = {
+      id: 'stat-nosym',
+      topic: 'Variablen, Skalenniveaus und Population versus Stichprobe',
+      createdAt: 1,
+      bites: [
+        { title: 'Skalenniveaus', text: 'Nominal = zählen, Ordinal = ordnen, Metrisch = rechnen.' },
+        { title: 'Population vs. Stichprobe', text: 'Die Population sind alle Studierenden, die Stichprobe nur die Befragten.' },
+      ],
+      items: [statSpotTask],
+    };
+    const statSetWithSymbols: any = {
+      ...statSetNoSymbols,
+      bites: [
+        ...statSetNoSymbols.bites,
+        { title: 'Kennzahlen', text: 'Der Durchschnitt der Stichprobe heißt x-quer ($\\bar{x}$), der wahre Durchschnitt der Population heißt $\\mu$ (mü).' },
+      ],
+    };
+    const missingMathNote = TC_MATH.unexplainedTaskTerms(statSpotTask, statSetNoSymbols);
+    const explainedMathNote = TC_MATH.unexplainedTaskTerms(statSpotTask, statSetWithSymbols);
+    ok(
+      TC_MATH.extractMathNotation('Mittelwert $\\bar{x}$ und $\\mu$ mit σ und ∑').includes('\\bar{x}') &&
+        TC_MATH.extractMathNotation('Mittelwert $\\bar{x}$ und $\\mu$ mit σ und ∑').includes('\\mu') &&
+        TC_MATH.extractMathNotation('Mittelwert $\\bar{x}$ und $\\mu$ mit σ und ∑').includes('\\sigma') &&
+        TC_MATH.extractMathNotation('Mittelwert $\\bar{x}$ und $\\mu$ mit σ und ∑').includes('\\sum') &&
+        !!missingMathNote &&
+        missingMathNote.includes('\\bar{x}') &&
+        missingMathNote.includes('\\mu') &&
+        explainedMathNote === null &&
+        TC_MATH.symbolPresentInText('\\bar{x}', 'Der Mittelwert heißt x-quer.'),
+      'Mathe-/Statistik-Symbol-Prüfung: unerklärte Zeichen wie \\bar{x} und \\mu werden automatisch abgefangen & bei Erklärung freigegeben',
+    );
+
+    // 13. Tabellen-Labor Excel-Features: $-Fixierung, Formel-Verschiebung (Runterziehen), Zell-/Bereichs-Auswahl & F4
+    const SH_MOD = await import('../src/lib/sheet');
+    const shEval = SH_MOD.evalSheet([
+      ['Farbe', 'Anzahl', 'Anteil'],
+      ['Rot', '2', '=B2/$B$4'],
+      ['Blau', '8', '=B3/$B$4'],
+      ['Summe', '10', '=SUMME(C2:C3)'],
+    ]);
+    const t1 = SH_MOD.toggleRefAbsoluteAt('=B2/B6', 6);
+    const t2 = t1 ? SH_MOD.toggleRefAbsoluteAt(t1.value, t1.cursor) : null;
+    const t3 = t2 ? SH_MOD.toggleRefAbsoluteAt(t2.value, t2.cursor) : null;
+    const t4 = t3 ? SH_MOD.toggleRefAbsoluteAt(t3.value, t3.cursor) : null;
+    const refs = SH_MOD.extractFormulaRefs('=SUMME(C2:C4)+$B$6');
+    ok(
+      shEval[1][2] === 0.2 &&
+        shEval[2][2] === 0.8 &&
+        shEval[3][2] === 1 &&
+        SH_MOD.shiftFormula('=B2/10', 0, 2) === '=B4/10' &&
+        SH_MOD.shiftFormula('=B2/$B$6', 0, 3) === '=B5/$B$6' &&
+        SH_MOD.shiftFormula('=SUMME(B2:C2)', 0, 1) === '=SUMME(B3:C3)' &&
+        SH_MOD.shiftFormula('=B2*C2', 1, 0) === '=C2*D2' &&
+        SH_MOD.shiftFormula('42', 0, 2) === '42' &&
+        SH_MOD.formatCellRange('C5', 'C2') === 'C2:C5' &&
+        SH_MOD.formatCellRange('B2', 'B2') === 'B2' &&
+        refs.join(',') === 'C2,C3,C4,B6' &&
+        SH_MOD.canInsertCellRef('=B2/', 4) &&
+        SH_MOD.canInsertCellRef('=SUMME(', 7) &&
+        !SH_MOD.canInsertCellRef('=B2', 3) &&
+        t1?.value === '=B2/$B$6' &&
+        t2?.value === '=B2/B$6' &&
+        t3?.value === '=B2/$B6' &&
+        t4?.value === '=B2/B6',
+      'Tabellen-Labor Excel-Features: $-Fixierung, Formel-Runterziehen, Zell-/Bereichs-Auswahl & F4-Wechsel exakt',
+    );
+
+    // 14. Order-Aufgaben: correctOrder-Reordering & Plausibilitäts-Check gegen vertauschte items/explain
+    const TK_ORD = await import('../src/lib/practice');
+    const reordered = TK_ORD.parseTask({
+      type: 'order',
+      prompt: 'Bringe die Schritte in die richtige Reihenfolge.',
+      items: ['Population definieren', 'Fragestellung festlegen', 'Erheben', 'Stichprobe ziehen', 'Auswerten'],
+      correctOrder: [1, 0, 3, 2, 4],
+      explain: 'Zuerst Fragestellung und Population, dann Zufallsauswahl, dann erheben, dann auswerten.',
+    });
+    const badOrderTask: any = {
+      type: 'order',
+      prompt: 'Bringe die Schritte einer sauberen Stichprobenerhebung in die richtige Reihenfolge.',
+      items: [
+        'Population genau definieren – z. B. alle immatrikulierten Studierenden der Uni.',
+        'Fragestellung festlegen: Was will ich über die Population wissen?',
+        'Erheben und dokumentieren: pro Variable das Skalenniveau notieren.',
+        'Stichprobe zufällig ziehen, damit niemand systematisch fehlt.',
+        'Stichprobe beschreiben und mit Unsicherheit auf die Population schliessen.',
+      ],
+      explain:
+        'Zuerst Frage und Population, dann die Zufallsauswahl, dann erheben, dann auswerten und schliessen – so vermeidest du, dass eine Gruppe systematisch übervertreten ist.',
+    };
+    const goodOrderTask: any = {
+      ...badOrderTask,
+      items: [
+        badOrderTask.items[1],
+        badOrderTask.items[0],
+        badOrderTask.items[3],
+        badOrderTask.items[2],
+        badOrderTask.items[4],
+      ],
+    };
+    ok(
+      reordered?.type === 'order' &&
+        reordered.items[0] === 'Fragestellung festlegen' &&
+        reordered.items[2] === 'Stichprobe ziehen' &&
+        !!TC_MATH.plausibility(badOrderTask) &&
+        TC_MATH.plausibility(goodOrderTask) === null,
+      'Order-Aufgaben: correctOrder-Permutation wird automatisch korrigiert & Widerspruch zwischen items und explain erkannt',
+    );
+
+    // 15. KI-Presets: speichern, wechseln (inkl. API-Key & Modell), erkennen, aktualisieren, löschen & Export-Sicherheit
+    const AP_MOD = await import('../src/lib/aiPresets');
+    AP_MOD._resetAiPresetsForTest();
+    const pOr = AP_MOD.saveAiPreset({
+      name: 'OpenRouter Sparsam',
+      provider: 'openrouter',
+      model: 'mistralai/mistral-5-nano',
+      reasoningEffort: 'low',
+      apiKey: 'sk-or-secret-one-1111',
+    });
+    const pGem = AP_MOD.saveAiPreset({
+      name: 'Gemini Uni-Key',
+      provider: 'gemini',
+      model: 'gemini-3.8-flash',
+      reasoningEffort: 'auto',
+      apiKey: 'AIzaSecretTwo2222',
+    });
+    const pLoc = AP_MOD.saveAiPreset({
+      provider: 'local',
+      model: 'qwen3.5-4b',
+      apiKey: 'should-be-ignored-for-local',
+    });
+    const sug1 = AP_MOD.suggestPresetName({ provider: 'openrouter', model: 'mistralai/mistral-5-nano' }, []);
+    const sug2 = AP_MOD.suggestPresetName({ provider: 'openrouter', model: 'mistralai/mistral-5-nano' }, [sug1]);
+
+    AP_MOD.applyAiPreset(pOr);
+    const stOr = ST_REG.getState();
+    const matchOr = AP_MOD.findMatchingPreset(AP_MOD.getAiPresets(), {
+      provider: stOr.data.settings.provider,
+      model: stOr.data.settings.model,
+      baseUrl: stOr.data.settings.baseUrl,
+      reasoningEffort: stOr.data.settings.reasoningEffort,
+      claudeBatch: stOr.data.settings.claudeBatch,
+      apiKey: stOr.apiKey,
+    });
+    const noMatchWhenKeyEdited = AP_MOD.findMatchingPreset(AP_MOD.getAiPresets(), {
+      provider: stOr.data.settings.provider,
+      model: stOr.data.settings.model,
+      baseUrl: stOr.data.settings.baseUrl,
+      reasoningEffort: stOr.data.settings.reasoningEffort,
+      claudeBatch: stOr.data.settings.claudeBatch,
+      apiKey: 'sk-or-different-key',
+    });
+
+    AP_MOD.applyAiPreset(pGem);
+    const stGem = ST_REG.getState();
+    AP_MOD.applyAiPreset(pLoc);
+    const stLoc = ST_REG.getState();
+
+    const renamed = AP_MOD.updateAiPreset(pGem.id, { name: 'Gemini Privat', apiKey: 'AIzaUpdatedKey9999' });
+    const exportedJson = JSON.stringify(ST_REG.stripExportSecrets(ST_REG.getState().data));
+    const masked = AP_MOD.maskApiKey('sk-or-secret-one-1111');
+    const delOk = AP_MOD.deleteAiPreset(pOr.id);
+    const leftCount = AP_MOD.getAiPresets().length;
+    AP_MOD._resetAiPresetsForTest();
+
+    ok(
+      sug1 === 'OpenRouter · mistral-5-nano' &&
+        sug2 === 'OpenRouter · mistral-5-nano (2)' &&
+        pLoc.apiKey === undefined &&
+        stOr.data.settings.provider === 'openrouter' &&
+        stOr.data.settings.model === 'mistralai/mistral-5-nano' &&
+        stOr.data.settings.reasoningEffort === 'low' &&
+        stOr.apiKey === 'sk-or-secret-one-1111' &&
+        matchOr?.id === pOr.id &&
+        noMatchWhenKeyEdited === null &&
+        stGem.data.settings.provider === 'gemini' &&
+        stGem.data.settings.model === 'gemini-3.8-flash' &&
+        stGem.apiKey === 'AIzaSecretTwo2222' &&
+        stLoc.data.settings.provider === 'local' &&
+        stLoc.apiKey === '' &&
+        renamed?.name === 'Gemini Privat' &&
+        renamed?.apiKey === 'AIzaUpdatedKey9999' &&
+        masked === 'sk-o…1111' &&
+        !exportedJson.includes('sk-or-secret-one-1111') &&
+        !exportedJson.includes('AIzaUpdatedKey9999') &&
+        delOk &&
+        leftCount === 2,
+      'KI-Presets: Speichern, Direktwechsel inkl. API-Key/Modell, Erkennung, Umbenennen, Löschen & Export-Datenschutz exakt',
     );
   }
 }

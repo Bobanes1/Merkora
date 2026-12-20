@@ -135,15 +135,17 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
       if (!r) throw new Error('Pip konnte gerade keine Erklärung schreiben. Bitte nochmal versuchen.');
       // one update for both, so the explanation is not overwritten by the older progress
       const mark = dunno ? { dunno: true, shown: true, last: '(weiß nicht)' } : {};
+      const explainPatch = { ...mark, mistake: r.explain, mistakeFor: dunno ? '(weiß nicht)' : (ctx.prog.last ?? '') };
       // one follow-up per task, placed a little later – none for a follow-up itself (no chains)
-      if (r.similar && ctx.host.updateSet && !ctx.prog.extra) {
+      if (r.similar && ctx.host.updateSet && !ctx.prog.extra && !ctx.prog.mistake) {
         const similar = r.similar;
         ctx.host.updateSet((cur) => {
           const next = insertTaskLater(cur, ctx.i, similar);
-          next.progress[ctx.i] = { ...next.progress[ctx.i], ...mark, mistake: r.explain };
+          next.progress[ctx.i] = { ...next.progress[ctx.i], ...explainPatch };
           return next;
         });
-      } else ctx.host.progress(ctx.i, { ...mark, mistake: r.explain });
+      }
+      ctx.host.progress(ctx.i, explainPatch);
       setWhy('');
     } catch (e) {
       setWhy((e as Error).message);
@@ -215,9 +217,10 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
           </button>
         )}
         {ctx.prog.dunno && why === 'busy' && <small className="muted">Pip erklärt dir den Lösungsweg …</small>}
-        {canExplain && !ctx.prog.mistake && (
+        {canExplain && (!ctx.prog.mistake || (ctx.prog.mistakeFor !== undefined && ctx.prog.last !== ctx.prog.mistakeFor)) && (
           <button type="button" className="btn outline sm" onClick={() => void explain()} disabled={why === 'busy'}>
-            <IconSparkle size={14} /> {why === 'busy' ? 'Pip schaut es sich an …' : 'Warum falsch?'}
+            <IconSparkle size={14} />{' '}
+            {why === 'busy' ? 'Pip schaut es sich an …' : ctx.prog.mistake ? 'Neu erklären' : 'Warum falsch?'}
           </button>
         )}
         {why && why !== 'busy' && <small className="err-msg">{why}</small>}

@@ -7,12 +7,104 @@
 export type CellValue = number | string | { error: string };
 export const isErr = (v: CellValue): v is { error: string } => typeof v === 'object' && v !== null && 'error' in v;
 
-/** "A1" → [column 0, row 0]; null if it is no cell name. */
+/** "A1" or "$A$1" → [column 0, row 0]; null if it is no cell name. */
 export function cellPos(ref: string): [number, number] | null {
-  const m = /^([A-Z])(\d{1,2})$/.exec(ref.trim().toUpperCase());
+  const m = /^\$?([A-Z])\$?(\d{1,2})$/.exec(ref.trim().toUpperCase());
   return m ? [m[1].charCodeAt(0) - 65, Number(m[2]) - 1] : null;
 }
 export const cellName = (c: number, r: number) => String.fromCharCode(65 + c) + (r + 1);
+
+/**
+ * Shifts relative cell references inside a formula by `(dCol, dRow)` (like Excel's fill handle).
+ * Preserves `$` absolute locks (`$B$6`, `$B6`, `B$6`) and leaves non-formulas untouched. Pure.
+ */
+export function shiftFormula(
+  raw: string,
+  dCol: number,
+  dRow: number,
+  bounds?: { cols?: number; rows?: number },
+): string {
+  if (!raw.trimStart().startsWith('=')) return raw;
+  const maxCol = Math.min(25, Math.max(0, (bounds?.cols ?? 26) - 1));
+  const maxRow = Math.max(1, bounds?.rows ?? 99);
+  return raw.replace(
+    /(?<![A-Za-z0-9_])(\$?)([A-Za-z])(\$?)(\d{1,2})(?![A-Za-z0-9_(])/g,
+    (full, cLock: string, colCh: string, rLock: string, rowStr: string) => {
+      const cIdx = colCh.toUpperCase().charCodeAt(0) - 65;
+      const rNum = Number(rowStr);
+      if (cIdx < 0 || cIdx > 25 || !Number.isFinite(rNum) || rNum < 1) return full;
+      const nextC = cLock ? cIdx : Math.max(0, Math.min(maxCol, cIdx + dCol));
+      const nextR = rLock ? rNum : Math.max(1, Math.min(maxRow, rNum + dRow));
+      return `${cLock}${String.fromCharCode(65 + nextC)}${rLock}${nextR}`;
+    },
+  );
+}
+
+/** Formats a rectangular cell range between two cell names (`C2` & `C5` → `C2:C5`, same cell → `C2`). */
+export function formatCellRange(a: string, b: string): string {
+  const pa = cellPos(a);
+  const pb = cellPos(b);
+  if (!pa || !pb) return a;
+  if (pa[0] === pb[0] && pa[1] === pb[1]) return cellName(pa[0], pa[1]);
+  const c0 = Math.min(pa[0], pb[0]);
+  const c1 = Math.max(pa[0], pb[0]);
+  const r0 = Math.min(pa[1], pb[1]);
+  const r1 = Math.max(pa[1], pb[1]);
+  return `${cellName(c0, r0)}:${cellName(c1, r1)}`;
+}
+
+/** Returns all cell names referenced by a formula (expanding ranges like `C2:C5`) for visual highlighting. Pure. */
+export function extractFormulaRefs(raw: string): string[] {
+  if (!raw.trimStart().startsWith('=')) return [];
+  const out = new Set<string>();
+  const s = raw.toUpperCase();
+  const rangeRe = /(?<![A-Z0-9_])(\$?[A-Z]\$?\d{1,2}):(\$?[A-Z]\$?\d{1,2})(?![A-Z0-9_(])/g;
+  for (const m of s.matchAll(rangeRe)) {
+    const pa = cellPos(m[1]);
+    const pb = cellPos(m[2]);
+    if (!pa || !pb) continue;
+    for (let r = Math.min(pa[1], pb[1]); r <= Math.max(pa[1], pb[1]); r++) {
+      for (let c = Math.min(pa[0], pb[0]); c <= Math.max(pa[0], pb[0]); c++) out.add(cellName(c, r));
+    }
+  }
+  const refRe = /(?<![A-Z0-9_:])(\$?[A-Z]\$?\d{1,2})(?![A-Z0-9_(:])/g;
+  for (const m of s.matchAll(refRe)) {
+    const p = cellPos(m[1]);
+    if (p) out.add(cellName(p[0], p[1]));
+  }
+  return [...out];
+}
+
+/** True when typing a formula (`=…`) and the caret sits right after an operator or opening parenthesis where a cell click should insert a reference. */
+export function canInsertCellRef(value: string, cursorPos: number): boolean {
+  if (!value.trimStart().startsWith('=')) return false;
+  const before = value.slice(0, Math.max(0, Math.min(cursorPos, value.length))).trimEnd();
+  return /[=(+\-*/^,;]$/.test(before);
+}
+
+/** Cycles Excel `$` lock on the cell reference at/before `cursorPos` (`B6` → `$B$6` → `B$6` → `$B6` → `B6`). */
+export function toggleRefAbsoluteAt(value: string, cursorPos: number): { value: string; cursor: number } | null {
+  if (!value.trimStart().startsWith('=')) return null;
+  const re = /(?<![A-Za-z0-9_])(\$?)([A-Za-z])(\$?)(\d{1,2})(?![A-Za-z0-9_(])/g;
+  for (const m of value.matchAll(re)) {
+    const start = m.index ?? -1;
+    const end = start + m[0].length;
+    if (cursorPos >= start && cursorPos <= end) {
+      const [, cLock, colCh, rLock, rowStr] = m;
+      const col = colCh.toUpperCase();
+      const next =
+        !cLock && !rLock
+          ? `$${col}$${rowStr}`
+          : cLock && rLock
+            ? `${col}$${rowStr}`
+            : !cLock && rLock
+              ? `$${col}${rowStr}`
+              : `${col}${rowStr}`;
+      return { value: value.slice(0, start) + next + value.slice(end), cursor: start + next.length };
+    }
+  }
+  return null;
+}
 
 /** A number typed the German or English way ("1,5", "1.5", "-3", "12 %"); null if it is none. */
 export function sheetNumber(t: string): number | null {
@@ -39,7 +131,7 @@ function tokenize(src: string): Tok[] | null {
       i++;
       continue;
     }
-    const range = /^([A-Z]\d{1,2}):([A-Z]\d{1,2})/.exec(s.slice(i));
+    const range = /^(\$?[A-Z]\$?\d{1,2}):(\$?[A-Z]\$?\d{1,2})/.exec(s.slice(i));
     if (range) {
       out.push({ t: 'range', a: range[1], b: range[2] });
       i += range[0].length;
@@ -51,7 +143,7 @@ function tokenize(src: string): Tok[] | null {
       i += fn[1].length;
       continue;
     }
-    const ref = /^[A-Z]\d{1,2}/.exec(s.slice(i));
+    const ref = /^\$?[A-Z]\$?\d{1,2}/.exec(s.slice(i));
     if (ref) {
       out.push({ t: 'ref', v: ref[0] });
       i += ref[0].length;

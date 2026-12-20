@@ -7,6 +7,91 @@ import type { Bite } from './practice';
 const TECH_ACRONYM_RE =
   /\b(IPv[46]|HTTPS?|DNS|DHCP|TCP|UDP|TLS|SSL|SQL|NoSQL|HTML|CSS|JSON|XML|YAML|DOM|URL|URI|API|REST|GraphQL|CPU|GPU|RAM|ROM|ALU|SMTP|IMAP|SSH|FTP|UML|ORM|FIFO|LIFO|BGB|ZGB|StGB|ABGB|SchKG)\b/g;
 
+/** Non-trivial Greek letters and mathematical/statistical operators that beginners cannot be expected to know unexplained. */
+const MATH_GREEK_LATEX_TO_UNICODE: Record<string, string> = {
+  '\\mu': 'μ',
+  '\\sigma': 'σ',
+  '\\Sigma': 'Σ',
+  '\\alpha': 'α',
+  '\\beta': 'β',
+  '\\gamma': 'γ',
+  '\\delta': 'δ',
+  '\\Delta': 'Δ',
+  '\\lambda': 'λ',
+  '\\theta': 'θ',
+  '\\rho': 'ρ',
+  '\\chi': 'χ',
+  '\\omega': 'ω',
+  '\\Omega': 'Ω',
+  '\\phi': 'φ',
+  '\\varphi': 'φ',
+  '\\varepsilon': 'ε',
+  '\\epsilon': 'ε',
+  '\\tau': 'τ',
+  '\\eta': 'η',
+  '\\sum': '∑',
+  '\\prod': '∏',
+  '\\int': '∫',
+  '\\forall': '∀',
+  '\\exists': '∃',
+  '\\in': '∈',
+  '\\notin': '∉',
+  '\\subset': '⊂',
+  '\\subseteq': '⊆',
+  '\\nabla': '∇',
+  '\\partial': '∂',
+};
+
+const MATH_UNICODE_TO_LATEX: Record<string, string> = Object.fromEntries(
+  Object.entries(MATH_GREEK_LATEX_TO_UNICODE)
+    .filter(([k]) => k !== '\\varphi' && k !== '\\epsilon')
+    .map(([k, v]) => [v, k]),
+);
+
+const MATH_DECORATED_RE = /\\(bar|overline|hat|tilde)\s*(?:\{\s*([A-Za-z]|\\[A-Za-z]+)\s*\}|\s+([A-Za-z]))/g;
+const MATH_UNICODE_COMBINING_RE = /([A-Za-z])(\u0304|\u0302|\u0303)/g;
+const MATH_LATEX_SYM_RE = new RegExp(
+  `(${Object.keys(MATH_GREEK_LATEX_TO_UNICODE)
+    .map((k) => k.replace(/\\/g, '\\\\'))
+    .join('|')})(?![A-Za-z])`,
+  'g',
+);
+const MATH_UNICODE_SYM_RE = new RegExp(
+  `([${Object.keys(MATH_UNICODE_TO_LATEX).join('')}])`,
+  'g',
+);
+
+/** Extracts non-trivial mathematical/statistical notation (`\bar{x}`, `\hat{p}`, `\mu`, `\sigma`, `\sum`, `μ`, `x̄`, …). Pure. */
+export function extractMathNotation(raw: string): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (canon: string) => {
+    if (!canon || seen.has(canon)) return;
+    seen.add(canon);
+    out.push(canon);
+  };
+
+  for (const m of raw.matchAll(MATH_DECORATED_RE)) {
+    const kind = m[1] === 'overline' ? 'bar' : m[1];
+    const arg = (m[2] || m[3] || '').trim();
+    if (arg) push(`\\${kind}{${arg}}`);
+  }
+  for (const m of raw.matchAll(MATH_UNICODE_COMBINING_RE)) {
+    const kind = m[2] === '\u0304' ? 'bar' : m[2] === '\u0302' ? 'hat' : 'tilde';
+    push(`\\${kind}{${m[1]}}`);
+  }
+  for (const m of raw.matchAll(MATH_LATEX_SYM_RE)) {
+    const cmd = m[1] === '\\varphi' ? '\\phi' : m[1] === '\\epsilon' ? '\\varepsilon' : m[1];
+    push(cmd);
+  }
+  for (const m of raw.matchAll(MATH_UNICODE_SYM_RE)) {
+    const canon = MATH_UNICODE_TO_LATEX[m[1]];
+    if (canon) push(canon);
+  }
+  return out;
+}
+
 const SKIP_QUALIFIED_TLDS = new Set([
   'de', 'ch', 'at', 'com', 'org', 'net', 'io', 'edu', 'pdf', 'png', 'jpg', 'svg', 'docx', 'pptx', 'txt', 'csv', 'json',
 ]);
@@ -122,6 +207,10 @@ export function extractSymbolsFromText(raw: string, opts?: { includeShortcuts?: 
     add(m[1]);
   }
 
+  for (const mathSym of extractMathNotation(raw)) {
+    add(mathSym);
+  }
+
   return found;
 }
 
@@ -138,6 +227,21 @@ export function symbolPresentInText(symbol: string, haystack: string): boolean {
   const s = symbol.trim().toLowerCase();
   const h = haystack.toLowerCase();
   if (!s || !h) return false;
+  // Math/statistics notation: match equivalent LaTeX, Unicode, or spoken German forms (e.g. \bar{x} <-> x̄ <-> "x-quer")
+  if (symbol.startsWith('\\')) {
+    const hayMath = extractMathNotation(haystack);
+    if (hayMath.includes(symbol)) return true;
+    const dec = /^\\(bar|hat|tilde)\{([A-Za-z])\}$/.exec(symbol);
+    if (dec) {
+      const [, kind, ch] = dec;
+      const c = ch.toLowerCase();
+      if (kind === 'bar' && new RegExp(`\\b${c}[-\\s]?quer\\b`, 'i').test(haystack)) return true;
+      if (kind === 'hat' && new RegExp(`\\b${c}[-\\s]?dach\\b`, 'i').test(haystack)) return true;
+    }
+    const uni = MATH_GREEK_LATEX_TO_UNICODE[symbol];
+    if (uni && haystack.includes(uni)) return true;
+    return false;
+  }
   if (s.includes('+') || /^f(?:1[0-2]|[1-9])$/.test(s)) {
     const targetNorm = normShortcutCombo(symbol);
     if (targetNorm.includes('+')) {

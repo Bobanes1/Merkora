@@ -376,7 +376,7 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
         } else {
           setOk(false);
           setFeedback(`Verstanden: „${text}“. Probier es nochmal ruhig oder nutze 0,7× zum Vorhören.`);
-          host.progress(i, { tries: prog.tries + 1, last: text, mistake: undefined });
+          host.progress(i, { tries: prog.tries + 1, last: text });
         }
       } else if (task.mode === 'dialog') {
         setTyped(text);
@@ -438,7 +438,7 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
             ? 'Die Wortfolge passt noch nicht ganz — hör nochmal genau hin.'
             : 'Das stimmt noch nicht ganz — hör mit 0,7× rein und prüfe die Endungen.',
         );
-        host.progress(i, { tries: prog.tries + 1, last: attempt, mistake: undefined });
+        host.progress(i, { tries: prog.tries + 1, last: attempt });
       }
     };
 
@@ -598,7 +598,7 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
       } else {
         setOk(false);
         setFeedback('Prüfe die Wörter und Endungen nochmal.');
-        host.progress(i, { tries: prog.tries + 1, last: typed, mistake: undefined });
+        host.progress(i, { tries: prog.tries + 1, last: typed });
       }
     };
 
@@ -730,7 +730,7 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
         if (task.options?.length && !wrongOpt.includes(val)) setWrongOpt((w) => [...w, val]);
         setOk(false);
         setFeedback(task.grammarNote ? `Tipp zur Form: ${task.grammarNote}` : 'Prüfe Person, Geschlecht oder Zeitform.');
-        host.progress(i, { tries: prog.tries + 1, last: val, mistake: undefined });
+        host.progress(i, { tries: prog.tries + 1, last: val });
       }
     };
 
@@ -864,7 +864,7 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
       if (!wrongOpt.includes(optText)) setWrongOpt((w) => [...w, optText]);
       setDialogTurnOk(false);
       setDialogNote(curTurn.replyHint ? `Tipp: ${curTurn.replyHint}` : 'Das passt in der Situation nicht ganz.');
-      host.progress(i, { tries: prog.tries + 1, last: optText, mistake: undefined });
+      host.progress(i, { tries: prog.tries + 1, last: optText });
     }
   };
 
@@ -888,7 +888,7 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
     } else {
       setDialogTurnOk(false);
       setDialogNote(curTurn.replyHint ? `Tipp: ${curTurn.replyHint}` : `Erwartet z. B.: „${expectedList[0]}“`);
-      host.progress(i, { tries: prog.tries + 1, last: typed, mistake: undefined });
+      host.progress(i, { tries: prog.tries + 1, last: typed });
     }
   };
 

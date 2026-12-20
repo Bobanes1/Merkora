@@ -77,7 +77,7 @@ export function WebCodeTask({ ctx, p }: { ctx: TaskCtx; p: JavaProblem }) {
         if ('error' in mine) {
           setSql(null);
           setOut({ text: '', error: mine.error });
-          if (mode === 'test') host.progress(i, { tries: prog.tries + 1, last: `${code}\n\nFehler: ${mine.error}`, mistake: undefined });
+          if (mode === 'test') host.progress(i, { tries: prog.tries + 1, last: `${code}\n\nFehler: ${mine.error}` });
           return;
         }
         if (mode === 'run') {
@@ -87,7 +87,7 @@ export function WebCodeTask({ ctx, p }: { ctx: TaskCtx; p: JavaProblem }) {
         const want = await runSql(p.schema ?? '', p.solution);
         const ok = !('error' in want) && sameRows(mine, want, sqlOrdered(p.solution));
         setSql({ mine, ok });
-        host.progress(i, { tries: prog.tries + 1, ...(ok ? { solved: true } : { last: `${code}\n\n(${mine.rows.length} Zeilen, ${mine.columns.length} Spalten)`, mistake: undefined }) });
+        host.progress(i, { tries: prog.tries + 1, ...(ok ? { solved: true } : { last: `${code}\n\n(${mine.rows.length} Zeilen, ${mine.columns.length} Spalten)` }) });
         return;
       }
       const r = await run(mode === 'test' ? p.tests.map((t) => t.call) : []);
@@ -98,7 +98,7 @@ export function WebCodeTask({ ctx, p }: { ctx: TaskCtx; p: JavaProblem }) {
       if (r.compileError) {
         setResults(null);
         setOut({ text: r.logs, error: r.compileError });
-        if (mode === 'test') host.progress(i, { tries: prog.tries + 1, last: `${code}\n\nFehler: ${r.compileError}`, mistake: undefined });
+        if (mode === 'test') host.progress(i, { tries: prog.tries + 1, last: `${code}\n\nFehler: ${r.compileError}` });
         return;
       }
       setOut({ text: r.logs });
@@ -106,7 +106,7 @@ export function WebCodeTask({ ctx, p }: { ctx: TaskCtx; p: JavaProblem }) {
         const res = testResults(p.tests, r);
         setResults(res);
         const failed = res.filter((x) => !x.ok).map((x) => `Test ${x.n}: erwartet ${p.tests[x.n - 1]?.expected ?? '?'}, bekommen ${x.got ?? x.error ?? '–'}`);
-        host.progress(i, { tries: prog.tries + 1, ...(res.every((x) => x.ok) ? { solved: true } : { last: `${code}\n\n${failed.join('\n')}`, mistake: undefined }) });
+        host.progress(i, { tries: prog.tries + 1, ...(res.every((x) => x.ok) ? { solved: true } : { last: `${code}\n\n${failed.join('\n')}` }) });
       }
     } catch (e) {
       setOut({ text: '', error: (e as Error).message });

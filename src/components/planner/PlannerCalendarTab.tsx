@@ -270,6 +270,13 @@ export function PlannerCalendarTab() {
     setECourseId(b.courseId ?? '');
     setEDeckId(b.deckId ?? '');
     setESkillId(b.skillId ?? '');
+    setEExamTime(fullDay ? '' : fmtMin(b.startMin));
+    setEExamScope({
+      deckIds: b.deckId ? [b.deckId] : [],
+      ...(b.courseId ? { courseIds: [b.courseId] } : {}),
+    });
+    setEExamSkillIds(b.skillId ? [b.skillId] : []);
+    setEMinutes(fullDay ? '25' : String(Math.max(15, Math.min(180, b.endMin - b.startMin))));
     setENote(b.note ?? '');
     setEntryModal({ open: true, editingBlockId: b.id, editingSeriesId: b.seriesId });
   };
@@ -278,9 +285,20 @@ export function PlannerCalendarTab() {
     setEntryKind('exam');
     setETitle(ex.title);
     setEDate(ex.date);
+    setEAllDay(!ex.time);
+    const exStart = ex.time || '09:00';
+    setEStart(exStart);
+    setEEnd(fmtMin(Math.min(23 * 60 + 55, parseHmToMin(exStart, 9 * 60) + 60)));
+    setEBlockKind('custom');
+    setERepeat('none');
+    setESeriesScope('single');
+    setECourseId(ex.courseIds?.[0] ?? '');
+    setEDeckId(ex.deckIds?.[0] ?? '');
+    setESkillId(ex.skillIds?.[0] ?? '');
     setEExamTime(ex.time ?? '');
     setEExamScope({ deckIds: ex.deckIds ?? [], courseIds: ex.courseIds, folderIds: ex.folderIds });
     setEExamSkillIds(ex.skillIds ?? []);
+    setEMinutes('45');
     setENote(ex.note ?? '');
     setEntryModal({ open: true, editingExamId: ex.id });
   };
@@ -289,6 +307,19 @@ export function PlannerCalendarTab() {
     setEntryKind('todo');
     setETitle(td.text);
     setEDate(td.due ?? selectedDay);
+    const dur = Math.max(15, Math.min(180, td.minutes ?? 30));
+    setEAllDay(false);
+    setEStart('14:00');
+    setEEnd(fmtMin(Math.min(23 * 60 + 55, 14 * 60 + dur)));
+    setEBlockKind('custom');
+    setERepeat('none');
+    setESeriesScope('single');
+    setECourseId('');
+    setEDeckId('');
+    setESkillId('');
+    setEExamTime('');
+    setEExamScope({ deckIds: [] });
+    setEExamSkillIds([]);
     setEMinutes(td.minutes ? String(td.minutes) : '25');
     setENote(td.note ?? '');
     setEntryModal({ open: true, editingTodoId: td.id });
@@ -298,9 +329,33 @@ export function PlannerCalendarTab() {
     setEntryKind('hw');
     setETitle(hw.title);
     setEDate(hw.dueDate ?? selectedDay);
+    setEAllDay(false);
+    setEStart('14:00');
+    setEEnd('14:45');
+    setEBlockKind('custom');
+    setERepeat('none');
+    setESeriesScope('single');
     setECourseId(hw.courseId ?? '');
+    setEDeckId('');
+    setESkillId('');
+    setEExamTime('');
+    setEExamScope({ deckIds: [], ...(hw.courseId ? { courseIds: [hw.courseId] } : {}) });
+    setEExamSkillIds([]);
+    setEMinutes('45');
     setENote(hw.notes ?? '');
     setEntryModal({ open: true, editingHwId: hw.id });
+  };
+
+  const switchEntryKind = (nextKind: EntryKind) => {
+    if (nextKind === entryKind) return;
+    if (entryKind === 'event' && nextKind === 'exam' && !eAllDay && eStart) {
+      setEExamTime(eStart);
+    } else if (entryKind === 'exam' && nextKind === 'event' && eExamTime) {
+      setEAllDay(false);
+      setEStart(eExamTime);
+      setEEnd(fmtMin(Math.min(23 * 60 + 55, parseHmToMin(eExamTime, 9 * 60) + 60)));
+    }
+    setEntryKind(nextKind);
   };
 
   const deleteHw = (hw: HomeworkDoc) => {
@@ -332,6 +387,23 @@ export function PlannerCalendarTab() {
     const title = eTitle.trim();
     if (!title || !eDate) return;
 
+    const originalKind: EntryKind | null = entryModal.editingBlockId
+      ? 'event'
+      : entryModal.editingExamId
+        ? 'exam'
+        : entryModal.editingTodoId
+          ? 'todo'
+          : entryModal.editingHwId
+            ? 'hw'
+            : null;
+    const isConverting = originalKind !== null && originalKind !== entryKind;
+    const removeOriginal = () => {
+      if (entryModal.editingBlockId) deleteStudyBlock(entryModal.editingBlockId);
+      else if (entryModal.editingExamId) deleteExam(entryModal.editingExamId);
+      else if (entryModal.editingTodoId) deleteTodo(entryModal.editingTodoId);
+      else if (entryModal.editingHwId) deleteHomeworkDoc(entryModal.editingHwId);
+    };
+
     if (entryKind === 'event') {
       const startMin = eAllDay ? 0 : parseHmToMin(eStart, 14 * 60);
       const rawEnd = eAllDay ? 23 * 60 + 59 : parseHmToMin(eEnd, startMin + 45);
@@ -348,7 +420,7 @@ export function PlannerCalendarTab() {
         ...(eSkillId ? { skillId: eSkillId } : {}),
         ...(eNote.trim() ? { note: eNote.trim() } : {}),
       };
-      if (entryModal.editingBlockId) {
+      if (!isConverting && entryModal.editingBlockId) {
         if (entryModal.editingSeriesId && eSeriesScope === 'series') {
           const { date: _ignoreDate, ...seriesPatch } = payload;
           updateStudyBlockSeries(entryModal.editingSeriesId, seriesPatch);
@@ -357,7 +429,7 @@ export function PlannerCalendarTab() {
           updateStudyBlock(entryModal.editingBlockId, payload);
           notify(`Termin „${title}“ aktualisiert`);
         }
-      } else if (eRepeat !== 'none') {
+      } else if (!isConverting && eRepeat !== 'none') {
         const expanded = expandRecurringBlockPayloads(payload, eRepeat, eRepeatCount, undefined, {
           every: eRepeat === 'custom' ? eRepeatEvery : undefined,
           unit: eRepeat === 'custom' ? eRepeatUnit : undefined,
@@ -372,7 +444,12 @@ export function PlannerCalendarTab() {
         }
       } else {
         addStudyBlock(payload);
-        notify(`Termin „${title}“ im Kalender eingetragen`);
+        if (isConverting) {
+          removeOriginal();
+          notify(`„${title}“ in Termin umgewandelt`);
+        } else {
+          notify(`Termin „${title}“ im Kalender eingetragen`);
+        }
       }
       setSelectedDay(eDate);
       setEntryModal({ open: false });
@@ -390,12 +467,17 @@ export function PlannerCalendarTab() {
         folderIds: eExamScope.folderIds?.length ? eExamScope.folderIds : undefined,
         skillIds: eExamSkillIds.length ? eExamSkillIds : undefined,
       };
-      if (entryModal.editingExamId) {
+      if (!isConverting && entryModal.editingExamId) {
         updateExam(entryModal.editingExamId, patch);
         notify(`Prüfung „${title}“ aktualisiert`);
       } else {
         addExam(patch);
-        notify(`Prüfung „${title}“ im Kalender eingetragen`);
+        if (isConverting) {
+          removeOriginal();
+          notify(`„${title}“ in Prüfung umgewandelt`);
+        } else {
+          notify(`Prüfung „${title}“ im Kalender eingetragen`);
+        }
       }
       setSelectedDay(eDate);
       setEntryModal({ open: false });
@@ -410,12 +492,17 @@ export function PlannerCalendarTab() {
         minutes: Number.isFinite(mins) && mins > 0 ? Math.round(mins) : undefined,
         note: eNote.trim() || undefined,
       };
-      if (entryModal.editingTodoId) {
+      if (!isConverting && entryModal.editingTodoId) {
         updateTodo(entryModal.editingTodoId, patch);
         notify(`To-do „${title}“ aktualisiert`);
       } else {
         addTodo(patch);
-        notify(`To-do „${title}“ für ${eDate} gespeichert`);
+        if (isConverting) {
+          removeOriginal();
+          notify(`„${title}“ in To-do umgewandelt`);
+        } else {
+          notify(`To-do „${title}“ für ${eDate} gespeichert`);
+        }
       }
       setSelectedDay(eDate);
       setEntryModal({ open: false });
@@ -424,7 +511,7 @@ export function PlannerCalendarTab() {
 
     if (entryKind === 'hw') {
       const now = Date.now();
-      if (entryModal.editingHwId) {
+      if (!isConverting && entryModal.editingHwId) {
         const id = entryModal.editingHwId;
         persistHw((prev) =>
           prev.map((h) =>
@@ -462,7 +549,12 @@ export function PlannerCalendarTab() {
         updatedAt: now,
       };
       persistHw((prev) => [doc, ...prev]);
-      notify(`Hausaufgabe „${title}“ eingetragen`);
+      if (isConverting) {
+        removeOriginal();
+        notify(`„${title}“ in Aufgabe umgewandelt`);
+      } else {
+        notify(`Hausaufgabe „${title}“ eingetragen`);
+      }
       setSelectedDay(eDate);
       setEntryModal({ open: false });
     }
@@ -1187,15 +1279,33 @@ export function PlannerCalendarTab() {
           const nextEnd = Math.min(23 * 60 + 55, startMinVal + mins);
           setEEnd(fmtMin(nextEnd));
         };
-        const modalTitle = entryModal.editingBlockId
-          ? 'Termin bearbeiten'
+        const originalKind: EntryKind | null = entryModal.editingBlockId
+          ? 'event'
           : entryModal.editingExamId
-            ? 'Prüfung bearbeiten'
+            ? 'exam'
             : entryModal.editingTodoId
-              ? 'To-do bearbeiten'
+              ? 'todo'
               : entryModal.editingHwId
-                ? 'Aufgabe bearbeiten'
-                : 'Neuer Kalendereintrag';
+                ? 'hw'
+                : null;
+        const isConverting = originalKind !== null && originalKind !== entryKind;
+        const modalTitle = isConverting
+          ? entryKind === 'exam'
+            ? 'In Prüfung umwandeln'
+            : entryKind === 'todo'
+              ? 'In To-do umwandeln'
+              : entryKind === 'hw'
+                ? 'In Aufgabe umwandeln'
+                : 'In Termin umwandeln'
+          : entryModal.editingBlockId
+            ? 'Termin bearbeiten'
+            : entryModal.editingExamId
+              ? 'Prüfung bearbeiten'
+              : entryModal.editingTodoId
+                ? 'To-do bearbeiten'
+                : entryModal.editingHwId
+                  ? 'Aufgabe bearbeiten'
+                  : 'Neuer Kalendereintrag';
 
         return (
           <Modal
@@ -1236,30 +1346,28 @@ export function PlannerCalendarTab() {
             }
           >
             <div className="pl-entry-form">
-              {!isEditing && (
-                <div className="pl-entry-seg" role="tablist" aria-label="Eintragstyp wählen">
-                  {(
-                    [
-                      ['event', 'Termin', 'ev-event'],
-                      ['exam', 'Prüfung', 'ev-exam'],
-                      ['todo', 'To-do', 'ev-todo'],
-                      ['hw', 'Aufgabe', 'ev-hw'],
-                    ] as const
-                  ).map(([k, label, dotCls]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      role="tab"
-                      aria-selected={entryKind === k}
-                      className={`pl-entry-seg-btn ${dotCls}${entryKind === k ? ' on' : ''}`}
-                      onClick={() => setEntryKind(k)}
-                    >
-                      <span className={`pl-cal-item-dot ${dotCls}`} aria-hidden="true" />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="pl-entry-seg" role="tablist" aria-label="Eintragstyp wählen">
+                {(
+                  [
+                    ['event', 'Termin', 'ev-event'],
+                    ['exam', 'Prüfung', 'ev-exam'],
+                    ['todo', 'To-do', 'ev-todo'],
+                    ['hw', 'Aufgabe', 'ev-hw'],
+                  ] as const
+                ).map(([k, label, dotCls]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={entryKind === k}
+                    className={`pl-entry-seg-btn ${dotCls}${entryKind === k ? ' on' : ''}`}
+                    onClick={() => switchEntryKind(k)}
+                  >
+                    <span className={`pl-cal-item-dot ${dotCls}`} aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
 
               <label className="pl-entry-field">
                 <span className="pl-entry-label">Titel</span>
@@ -1504,7 +1612,7 @@ export function PlannerCalendarTab() {
               </div>
 
               <details
-                key={`${entryModal.editingBlockId ?? entryModal.editingExamId ?? 'new'}-${entryKind}`}
+                key={`${entryModal.editingBlockId ?? entryModal.editingExamId ?? entryModal.editingTodoId ?? entryModal.editingHwId ?? 'new'}-${entryKind}`}
                 className="pl-entry-more"
                 open={optionalCount > 0}
               >

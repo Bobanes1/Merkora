@@ -63,7 +63,7 @@ export function HotspotTaskView({ ctx, task }: { ctx: TaskCtx; task: HotspotTask
     const label = parts.find((p) => p.id.toLowerCase() === picked.toLowerCase())?.label ?? picked;
     host.progress(i, {
       tries: prog.tries + 1,
-      ...(right ? { solved: true } : { last: label, mistake: undefined }),
+      ...(right ? { solved: true } : { last: label }),
     });
   };
 
@@ -175,7 +175,7 @@ export function ShortcutTaskView({ ctx, task }: { ctx: TaskCtx; task: ShortcutTa
     setListening(false);
     host.progress(i, {
       tries: prog.tries + 1,
-      ...(right ? { solved: true } : { last: nextCombo.map((k) => formatShortcutKey(k, mac)).join(' + '), mistake: undefined }),
+      ...(right ? { solved: true } : { last: nextCombo.map((k) => formatShortcutKey(k, mac)).join(' + ') }),
     });
   };
 
@@ -186,7 +186,7 @@ export function ShortcutTaskView({ ctx, task }: { ctx: TaskCtx; task: ShortcutTa
     setChecked(true);
     host.progress(i, {
       tries: prog.tries + 1,
-      ...(right ? { solved: true } : { last: `> ${cmd}`, mistake: undefined }),
+      ...(right ? { solved: true } : { last: `> ${cmd}` }),
     });
   };
 
@@ -460,7 +460,7 @@ export function TerminalTaskView({ ctx, task }: { ctx: TaskCtx; task: TerminalTa
     const ran = nextState.history[nextState.history.length - 1] || '(kein Befehl)';
     host.progress(i, {
       tries: prog.tries + 1,
-      ...(res.ok ? { solved: true } : { last: ran, mistake: undefined }),
+      ...(res.ok ? { solved: true } : { last: ran }),
     });
   };
 

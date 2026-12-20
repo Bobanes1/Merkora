@@ -30,23 +30,148 @@ export type StorySlide = {
   speech: string;
 };
 
-const CALLOUT_PATTERNS: { kind: CalloutKind; label: string; re: RegExp }[] = [
-  { kind: 'merke', label: 'Merke!', re: /^(?:>\s*)?(?:\*\*|__)?(?:merke!?|merksatz|kernidee|kurz gesagt)(?:\*\*|__)?\s*[:–-]\s*(.+)$/i },
-  { kind: 'example', label: 'Beispiel', re: /^(?:>\s*)?(?:\*\*|__)?(?:alltagsbeispiel|beispiel|praxisbeispiel|z\.?\s*b\.)(?:\*\*|__)?\s*[:–-]\s*(.+)$/i },
-  { kind: 'pitfall', label: 'Achtung, Falle!', re: /^(?:>\s*)?(?:\*\*|__)?(?:achtung(?:,?\s*(?:prüfungs)?falle!?)?|typische falle|prüfungsfalle|falle|häufiger fehler|nicht verwechseln)(?:\*\*|__)?\s*[:–-]\s*(.+)$/i },
-  { kind: 'tip', label: 'Eselsbrücke', re: /^(?:>\s*)?(?:\*\*|__)?(?:eselsbrücke|merkhilfe|tipp)(?:\*\*|__)?\s*[:–-]\s*(.+)$/i },
+const CALLOUT_DEFS: { kind: CalloutKind; label: string; words: string }[] = [
+  { kind: 'merke', label: 'Merke!', words: 'merke!?|merksatz|kernidee|kurz gesagt' },
+  { kind: 'example', label: 'Beispiel', words: 'alltagsbeispiel|beispiel|praxisbeispiel|z\\.?\\s*b\\.?' },
+  {
+    kind: 'pitfall',
+    label: 'Achtung, Falle!',
+    words: 'achtung(?:,?\\s*(?:prüfungs)?falle!?)?|typische falle|prüfungsfalle|falle|häufiger fehler|nicht verwechseln',
+  },
+  { kind: 'tip', label: 'Eselsbrücke', words: 'eselsbrücke|merkhilfe|tipp' },
 ];
+
+const CALLOUT_PATTERNS: { kind: CalloutKind; label: string; lineRe: RegExp; headerRe: RegExp }[] = CALLOUT_DEFS.map(
+  ({ kind, label, words }) => ({
+    kind,
+    label,
+    // Matches balanced bold/plain callout prefix followed by real content:
+    // "**Merke:** text", "**Merke**: text", "Merke: text", "> **Merke:** text"
+    lineRe: new RegExp(
+      `^(?:>\\s*)?(?:(?:\\*\\*|__)(?:${words})\\s*[:–-]?\\s*(?:\\*\\*|__)(?:\\s*[:–-])?|(?:${words})\\s*[:–-])\\s*(.+)$`,
+      'i',
+    ),
+    // Matches a standalone header-only callout line ("**Merke:**", "Merke!", "> **Merke:**")
+    headerRe: new RegExp(
+      `^(?:>\\s*)?(?:\\*\\*|__)?(?:${words})\\s*[:–-]?\\s*(?:\\*\\*|__)?\\s*[:–-]?$`,
+      'i',
+    ),
+  }),
+);
+
+/** Strips stray leading/trailing unmatched markdown emphasis markers and checks whether real text remains. */
+function cleanCalloutText(raw: string): string {
+  let s = raw.trim();
+  // Remove orphaned leading/trailing bold/italic delimiters when not paired
+  if (/^\*\*(?!.*\*\*)/.test(s)) s = s.replace(/^\*\*+\s*/, '');
+  if (/^(?!.*\*\*).*\*\*$/.test(s)) s = s.replace(/\s*\*\*+$/, '');
+  const visible = s.replace(/[*_`~:\-–—•>\s]+/g, '');
+  return visible ? s.trim() : '';
+}
+
+export function matchCalloutHeader(line: string): { kind: CalloutKind; label: string } | null {
+  const trimmed = line.trim().replace(/^(?:📌|💡|⚠️|🧠|✨)\s*/, '');
+  if (!trimmed) return null;
+  for (const p of CALLOUT_PATTERNS) {
+    if (p.headerRe.test(trimmed)) return { kind: p.kind, label: p.label };
+  }
+  return null;
+}
 
 export function matchCalloutLine(line: string): StoryCallout | null {
   const trimmed = line.trim().replace(/^(?:📌|💡|⚠️|🧠|✨)\s*/, '');
   if (!trimmed) return null;
   for (const p of CALLOUT_PATTERNS) {
-    const m = p.re.exec(trimmed);
-    if (m && m[1]?.trim()) {
-      return { kind: p.kind, label: p.label, text: m[1].trim() };
+    const m = p.lineRe.exec(trimmed);
+    if (m && m[1]) {
+      const text = cleanCalloutText(m[1]);
+      if (text) return { kind: p.kind, label: p.label, text };
     }
   }
   return null;
+}
+
+/**
+ * Consumes a single-line or multi-line callout starting at `lines[start]`.
+ * Handles standalone headers like `**Merke:**` followed by text, `> quote`, or `### sub-statement`
+ * on the next line, and never emits an empty callout box.
+ */
+export function consumeCalloutAt(
+  lines: string[],
+  start: number,
+): { callout: StoryCallout; nextIndex: number } | null {
+  const cur = lines[start] ?? '';
+  const single = matchCalloutLine(cur);
+  if (single) {
+    let idx = start + 1;
+    if (/^\s*>/.test(cur)) {
+      const extra: string[] = [];
+      while (idx < lines.length) {
+        const q = /^\s*>\s?(.*)$/.exec(lines[idx]);
+        if (!q || !q[1].trim() || matchCalloutLine(q[1]) || matchCalloutHeader(q[1])) break;
+        extra.push(q[1].trim());
+        idx++;
+      }
+      if (extra.length) return { callout: { ...single, text: `${single.text} ${extra.join(' ')}` }, nextIndex: idx };
+    }
+    return { callout: single, nextIndex: idx };
+  }
+
+  const head = matchCalloutHeader(cur);
+  if (!head) return null;
+
+  let j = start + 1;
+  // Skip at most one blank or empty-quote separator line
+  if (j < lines.length && (!lines[j].trim() || /^\s*>\s*$/.test(lines[j]))) j++;
+  if (j >= lines.length) return null;
+
+  const first = lines[j].trim();
+  if (
+    !first ||
+    first.startsWith('```') ||
+    /^---+$/.test(first) ||
+    /^#{1,2}\s+/.test(first) ||
+    /^#{3,4}\s+\d+[.)]\s/.test(first) ||
+    matchCalloutLine(first) ||
+    matchCalloutHeader(first)
+  ) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  const subHead = /^#{3,4}\s+(.+)$/.exec(first);
+  if (subHead) {
+    const cleaned = cleanCalloutText(subHead[1]);
+    if (!cleaned) return null;
+    return { callout: { ...head, text: cleaned }, nextIndex: j + 1 };
+  }
+
+  const isQuote = /^\s*>/.test(lines[j]);
+  while (j < lines.length) {
+    const raw = lines[j].trim();
+    if (!raw) break;
+    if (isQuote) {
+      const q = /^>\s?(.*)$/.exec(raw);
+      if (!q || !q[1].trim() || matchCalloutLine(q[1]) || matchCalloutHeader(q[1])) break;
+      parts.push(q[1].trim());
+    } else {
+      if (
+        raw.startsWith('```') ||
+        /^#{1,4}\s+/.test(raw) ||
+        /^---+$/.test(raw) ||
+        matchCalloutLine(raw) ||
+        matchCalloutHeader(raw)
+      ) {
+        break;
+      }
+      parts.push(raw);
+    }
+    j++;
+  }
+
+  const text = cleanCalloutText(parts.join(' '));
+  if (!text) return null;
+  return { callout: { ...head, text }, nextIndex: j };
 }
 
 function classifySlide(title: string, idx: number, total: number, callouts: StoryCallout[]): { kind: StoryKind; badge: string } {
@@ -135,7 +260,8 @@ export function markdownToStoryDeck(markdown: string, fallbackTitle = 'Erklärun
       const callouts: StoryCallout[] = [];
       let inMathEnd: string | null = null;
 
-      for (const line of sec.lines) {
+      for (let liIdx = 0; liIdx < sec.lines.length; liIdx++) {
+        const line = sec.lines[liIdx];
         const trimmed = line.trim();
         if (inMathEnd) {
           bodyLines.push(line);
@@ -151,11 +277,13 @@ export function markdownToStoryDeck(markdown: string, fallbackTitle = 'Erklärun
           if (!rest.includes(end) && !(end === '\\]' && rest.includes('\\\\]'))) inMathEnd = end;
           continue;
         }
-        const c = matchCalloutLine(line);
-        if (c) {
-          callouts.push(c);
+        const consumed = consumeCalloutAt(sec.lines, liIdx);
+        if (consumed) {
+          callouts.push(consumed.callout);
+          liIdx = consumed.nextIndex - 1;
           continue;
         }
+        if (matchCalloutHeader(line)) continue;
         const quote = /^>\s?(.*)$/.exec(trimmed);
         if (quote && quote[1].trim()) {
           const inner = matchCalloutLine(quote[1]);
@@ -163,7 +291,8 @@ export function markdownToStoryDeck(markdown: string, fallbackTitle = 'Erklärun
             callouts.push(inner);
             continue;
           }
-          callouts.push({ kind: 'merke', label: 'Merke!', text: quote[1].trim() });
+          const cleaned = cleanCalloutText(quote[1]);
+          if (cleaned) callouts.push({ kind: 'merke', label: 'Merke!', text: cleaned });
           continue;
         }
         const li = /^\s*(?:[-*•]|\d+[.)])\s+(.+)$/.exec(line);

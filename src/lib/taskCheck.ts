@@ -7,6 +7,7 @@
 import { LANG_RULE, type Prompt } from './aiRules';
 import {
   biteTextOf,
+  extractMathNotation,
   extractShortcutCombos,
   extractSymbolsFromText,
   normShortcutCombo,
@@ -19,6 +20,7 @@ import { parseTask, taskList, type PracticeSet, type ProblemProgress, type Task 
 
 export {
   biteTextOf,
+  extractMathNotation,
   extractShortcutCombos,
   extractSymbolsFromText,
   sanitizeBiteChecks,
@@ -104,6 +106,60 @@ export function explanationUpToBite(set: PracticeSet, maxBiteIndex: number): str
 /** Obvious mistakes a task can have, found without AI (null = nothing noticed). Pure – tested. */
 export function plausibility(t: Task): string | null {
   switch (t.type) {
+    case 'order': {
+      if (t.items.length < 3) return 'Es braucht mindestens 3 Schritte zum Ordnen.';
+      // 1) Detect explicit leading step numbers out of order (e.g. "2. ..." before "1. ...")
+      const nums = t.items.map((it) => {
+        const m = /^\s*(?:Schritt\s+)?(\d+)[.):]\s+/i.exec(it);
+        return m ? Number(m[1]) : null;
+      });
+      if (nums.every((n): n is number => n !== null)) {
+        for (let k = 1; k < nums.length; k++) {
+          if (nums[k] < nums[k - 1]) {
+            return 'Die Elemente in "items" sind laut eigener Nummerierung nicht in richtiger Reihenfolge – sortiere "items" in die exakt richtige Reihenfolge.';
+          }
+        }
+      }
+      // 2) Cross-check sequential `explain` text ("zuerst X, dann Y, dann Z") against `items` order
+      if (t.explain && /\b(zuerst|erst|danach|dann|anschließend|anschliessend|schließlich|schliesslich|zuletzt|am ende)\b/i.test(t.explain)) {
+        const fold = (s: string) =>
+          s.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss');
+        const expLow = fold(t.explain);
+        const stop = new Set([
+          'eine', 'einen', 'einem', 'einer', 'eines', 'dass', 'damit', 'nicht', 'wird', 'werden', 'sind', 'sein',
+          'oder', 'aber', 'auch', 'noch', 'nach', 'uber', 'unter', 'durch', 'gegen', 'ohne', 'zwischen', 'genau',
+          'sauber', 'richtig', 'schritt', 'schritte', 'variable', 'daten', 'werte', 'alle', 'jeder', 'jede', 'jedes',
+        ]);
+        // Build unique umlaut-folded 5-char keyword stems that belong to ONLY ONE item
+        const itemStems = t.items.map((it) =>
+          [...fold(it).matchAll(/[a-z]{5,}/g)]
+            .map((m) => m[0])
+            .filter((w) => !stop.has(w))
+            .map((w) => w.slice(0, 5)),
+        );
+        const stemFreq = new Map<string, number>();
+        itemStems.forEach((stems) => new Set(stems).forEach((st) => stemFreq.set(st, (stemFreq.get(st) ?? 0) + 1)));
+        const expPos = itemStems.map((stems) => {
+          let best = Infinity;
+          for (const st of new Set(stems)) {
+            if ((stemFreq.get(st) ?? 0) !== 1) continue;
+            const idx = expLow.indexOf(st);
+            if (idx >= 0 && idx < best) best = idx;
+          }
+          return Number.isFinite(best) ? best : -1;
+        });
+        // Check if at least 3 items appear unambiguously in `explain` and any adjacent pair is reversed
+        const matched = expPos.map((pos, idx) => ({ idx, pos })).filter((x) => x.pos >= 0);
+        if (matched.length >= 3) {
+          for (let a = 0; a < matched.length - 1; a++) {
+            if (matched[a].pos > matched[a + 1].pos) {
+              return `Widerspruch zwischen "items" und "explain": Die Reihenfolge in "items" stimmt nicht mit der in "explain" beschriebenen Abfolge überein – sortiere "items" in die exakt richtige logische Reihenfolge (1. → 2. → …).`;
+            }
+          }
+        }
+      }
+      return null;
+    }
     case 'estimate':
       if (!(t.answer >= t.min && t.answer <= t.max)) return `Die Lösung ${t.answer} liegt außerhalb des Schiebereglers (${t.min}–${t.max}).`;
       return null;
@@ -206,7 +262,7 @@ export function unexplainedTaskTerms(task: Task, set: PracticeSet): string | nul
 
   const missingInLesson = symbols.filter((sym) => !symbolPresentInText(sym, fullText));
   if (missingInLesson.length > 0) {
-    return `Unerklärte Befehle/Begriffe in der Aufgabe: ${missingInLesson.slice(0, 6).map((x) => `„${x}“`).join(', ')} kommen in keiner Erklärung (bites/example/program) vor – ersetze oder passe die Aufgabe streng an die tatsächlich erklärten Inhalte an.`;
+    return `Unerklärte Befehle/Zeichen/Begriffe in der Aufgabe: ${missingInLesson.slice(0, 6).map((x) => `„${x}“`).join(', ')} kommen in keiner Erklärung (bites/example/program) vor – ersetze sie durch Klartext oder erkläre jedes Symbol direkt verständlich (Bedeutung in Worten) bzw. passe die Aufgabe streng an die tatsächlich erklärten Inhalte an.`;
   }
 
   // Catch bare name-dropping of qualified library APIs/constants (e.g. „Math.abs(n) % 10 tut es immer“ without explaining Math.abs)
@@ -236,13 +292,13 @@ export function verifyPrompt(set: PracticeSet, notes: Record<number, string> = {
   return {
     system: `Du prüfst Übungsaufgaben, bevor Lernende sie lösen – wie ein sorgfältiger Tutor. ${LANG_RULE}
 ${extraRule ? extraRule + '\n' : ''}Prüfe JEDE Aufgabe:
-1. Ist die angegebene Lösung/Antwort wirklich richtig? Rechne bzw. löse sie selbst.
+1. Ist die angegebene Lösung/Antwort wirklich richtig? Rechne bzw. löse sie selbst. Bei "order"-Aufgaben besonders genau prüfen: Steht "items[0]" → "items[1]" → … wirklich in der sachlich/zeitlich RICHTIGEN Reihenfolge (stimmig mit "explain", nicht versehentlich schon gemischt)? Falls nicht, sortiere "items" exakt richtig.
 2. Enthält die Aufgabe alle Angaben, die man zum Lösen braucht?
 3. Ist sie eindeutig – gibt es genau eine richtige Antwort (oder sind die Alternativen als richtig hinterlegt)?
 4. Fallaufgaben: Erfüllt die Musterlösung jedes Kriterium des Schemas, und verlangt das Schema nichts, was nicht in der Musterlösung steht?
 5. Code: Passen Tests, Startcode und Musterlösung zusammen? Ein BEFUND aus dem Ausführen ist verlässlich.
 6. Passt der Aufgabentyp zum Thema? Eine unpassende Aufgabe (z. B. eine Rechentabelle mit erfundenen Zahlen zu einem Theorie-Thema) ersetzt du durch einen passenden Typ zum selben Inhalt.
-${explained ? '7. Wurde alles, was die Aufgabe (inkl. Musterlösung und Hinweise „hints“!) verlangt, ausdrücklich UND verständlich in der ERKLÄRUNG DER LEKTION erklärt (insbesondere bei Reihenfolge-Aufgaben „order“, Lücken „cloze“, Fehlersuche „spotError“ und „code“)? Prüfe JEDEN Befehl, jeden Import, jede Bibliotheksfunktion/Konstante (z. B. „Math.abs“, „Integer.MIN_VALUE“, „Arrays.sort“) und jede Abkürzung bzw. jeden Fachbegriff (z. B. „IPv4“, „Orderbuch“)! ACHTUNG – bloßes Name-Dropping in einem Halbsatz (z. B. „Math.abs(n) % 10 tut es immer“, ohne zu erklären, WAS Math.abs macht) zählt NICHT als Erklärung! Wenn ein Befehl gar nicht oder nur beiläufig erwähnt wurde (oder per „afterBite“ zu früh kommt): (a) formuliere Aufgabe/Musterlösung/Hinweise so um, dass sie AUSSCHLIESSLICH mit den wirklich erklärten Mitteln lösbar sind, ODER (b) ergänze direkt im Aufgabentext eine klare 1-Satz-Erklärung mit Mini-Beispiel (z. B. „Tipp: Math.abs(x) bildet den Betrag, macht also aus -37 die 37.“), niemals erst in den Hinweisen verstecken!\n' : ''}
+${explained ? '7. Wurde alles, was die Aufgabe (inkl. Musterlösung und Hinweise „hints“!) verlangt, ausdrücklich UND verständlich in der ERKLÄRUNG DER LEKTION erklärt (insbesondere bei Reihenfolge-Aufgaben „order“, Lücken „cloze“, Fehlersuche „spotError“ und „code“)? Prüfe JEDEN Befehl, jeden Import, jede Bibliotheksfunktion/Konstante (z. B. „Math.abs“, „Integer.MIN_VALUE“, „Arrays.sort“), JEDES mathematische/statistische Symbol bzw. jeden griechischen Buchstaben (z. B. $\\bar{x}$, $\\mu$, $\\sigma$, $\\sum$, $\\hat{p}$, $\\alpha$) und jede Abkürzung bzw. jeden Fachbegriff (z. B. „IPv4“, „Orderbuch“)! ACHTUNG – bloßes Name-Dropping in einem Halbsatz (z. B. „Math.abs(n) % 10 tut es immer“ oder unerklärtes $\\bar{x}$ / $\\mu$) zählt NICHT als Erklärung! Wenn ein Befehl oder Symbol gar nicht oder nur beiläufig erwähnt wurde (oder per „afterBite“ zu früh kommt): (a) formuliere Aufgabe/Musterlösung/Hinweise so um, dass sie AUSSCHLIESSLICH mit den wirklich erklärten Mitteln bzw. verständlichem Klartext („Stichproben-Durchschnitt“ statt unerklärtem $\\bar{x}$) lösbar sind, ODER (b) ergänze direkt im Aufgabentext eine klare 1-Satz-Erklärung (z. B. „Hinweis: $\\bar{x}$ (sprich x-quer) steht für den Durchschnitt der Stichprobe.“), niemals erst in den Hinweisen verstecken!\n' : ''}
 Liste NUR Aufgaben mit einem echten Fehler. Korrigiere sie so wenig wie nötig (gleicher Typ, gleiches Thema, gleiche Schwierigkeit) und gib die vollständige korrigierte Aufgabe im selben JSON-Format zurück. Eine Aufgabe, die sich nicht sinnvoll reparieren lässt, kommt in "drop".
 Format: {"fixes":[{"task":3,"why":"kurzer Grund","fixed":{…vollständige Aufgabe…}}],"drop":[5]} – ist alles in Ordnung: {"fixes":[],"drop":[]}.
 Antworte ausschließlich mit gültigem JSON.`,

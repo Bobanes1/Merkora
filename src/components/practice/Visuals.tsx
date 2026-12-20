@@ -740,6 +740,7 @@ export function BuildFigure({
   const [stateIdx, setStateIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [playKey, setPlayKey] = useState(0);
+  const [skipIntro, setSkipIntro] = useState(false);
   const initialFocus =
     diagram.type === 'preset' ||
     diagram.type === 'illustration' ||
@@ -768,6 +769,7 @@ export function BuildFigure({
     setStateIdx(0);
     setPlaying(false);
     setTouring(false);
+    setSkipIntro(false);
     setStoryStep(null);
     setStoryPlaying(false);
     setSavedMsg('');
@@ -789,15 +791,17 @@ export function BuildFigure({
   // Auto-cycle states (forces / balance / preset)
   useEffect(() => {
     if (!playing || !states || states.length < 2) return;
+    if (diagram.type !== 'forces') setSkipIntro(true);
     const t = window.setInterval(() => {
       setStateIdx((s) => (s + 1) % states.length);
     }, 2400);
     return () => window.clearInterval(t);
-  }, [playing, states]);
+  }, [playing, states, diagram.type]);
 
   // Guided spotlight tour through interactive parts (preset / illustration)
   useEffect(() => {
     if (!touring || parts.length < 2) return;
+    setSkipIntro(true);
     const t = window.setInterval(() => {
       setFocus((cur) => {
         const idx = parts.findIndex((pt) => pt.id === cur);
@@ -831,9 +835,9 @@ export function BuildFigure({
         ...(active !== undefined ? { state: active } : {}),
         ...(focus ? { focus } : {}),
         ...(upto !== undefined ? { upto } : {}),
-        animate: seen && upto === undefined,
+        animate: seen && upto === undefined && !skipIntro,
       }),
-    [diagram, theme, active, focus, upto, seen],
+    [diagram, theme, active, focus, upto, seen, skipIntro],
   );
   const stateNote = states && active !== undefined ? states[active]?.note : undefined;
   const activePart = useMemo(() => {
@@ -850,6 +854,7 @@ export function BuildFigure({
   const stepPart = (delta: number) => {
     if (!parts.length) return;
     setTouring(false);
+    setSkipIntro(true);
     const cur = activeIdx >= 0 ? activeIdx : 0;
     const nextIdx = (cur + delta + parts.length) % parts.length;
     setFocus(parts[nextIdx].id);
@@ -869,6 +874,7 @@ export function BuildFigure({
     const hit = (e.target as Element | null)?.closest?.('[data-part]')?.getAttribute('data-part');
     if (!hit) return;
     setTouring(false);
+    setSkipIntro(true);
     setFocus((cur) => (cur === hit ? undefined : hit));
   };
   const toggleTour = () => {
@@ -876,6 +882,7 @@ export function BuildFigure({
       setTouring(false);
       return;
     }
+    setSkipIntro(true);
     if (!focus && parts.length) setFocus(parts[0].id);
     setTouring(true);
   };
@@ -893,6 +900,7 @@ export function BuildFigure({
     setTouring(false);
     setStoryPlaying(false);
     setStoryStep(null);
+    setSkipIntro(false);
     setPlayKey((x) => x + 1);
   };
   const mountKey = `${seen ? 1 : 0}-${diagram.type === 'forces' ? (active ?? 0) : 0}-${playKey}`;
@@ -908,7 +916,7 @@ export function BuildFigure({
                 role="tab"
                 aria-selected={idx === active}
                 className={'btn sm ' + (idx === active ? 'primary' : 'outline')}
-                onClick={() => (setPlaying(false), setStateIdx(idx))}
+                onClick={() => (setPlaying(false), setSkipIntro(diagram.type !== 'forces'), setStateIdx(idx))}
               >
                 {st.name}
               </button>
@@ -991,7 +999,7 @@ export function BuildFigure({
                 type="button"
                 className={'figure-part-chip' + (on ? ' active' : '')}
                 aria-pressed={on}
-                onClick={() => (setTouring(false), setFocus((cur) => (cur === pt.id ? undefined : pt.id)))}
+                onClick={() => (setTouring(false), setSkipIntro(true), setFocus((cur) => (cur === pt.id ? undefined : pt.id)))}
               >
                 {pt.label}
               </button>
@@ -1087,7 +1095,7 @@ export function BuildFigure({
                 className="btn ghost sm"
                 aria-label="Auswahl schließen"
                 title="Schließen"
-                onClick={() => (setTouring(false), setFocus(undefined))}
+                onClick={() => (setTouring(false), setSkipIntro(true), setFocus(undefined))}
               >
                 <IconClose size={13} />
               </button>

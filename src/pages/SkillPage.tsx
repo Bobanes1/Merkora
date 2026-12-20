@@ -1882,18 +1882,19 @@ function Path({ skill }: { skill: Skill }) {
                   style={{ left: `${morePos.left}px`, top: `${morePos.top}px` }}
                 >
                 <div className="sk-more-group">
-                  <span className="sk-more-label">Lerntempo</span>
-                  <div className="sk-more-seg" role="group" aria-label="Lerntempo">
+                  <span className="sk-more-label">Erklärungstiefe</span>
+                  <div className="sk-more-seg" role="group" aria-label="Erklärungstiefe">
                     {([
-                      ['auto', 'Auto'],
-                      ['gentle', 'Ausführlich'],
-                      ['normal', 'Normal'],
-                      ['fast', 'Kompakt'],
-                    ] as const).map(([val, label]) => (
+                      ['auto', 'Auto', 'Passt die Ausführlichkeit automatisch an dein Vorwissen und deine Ergebnisse an'],
+                      ['gentle', 'Ausführlich', 'Mehr Erklär-Häppchen, kleinere Schritte und extra Hinweise'],
+                      ['normal', 'Normal', 'Ausgewogene Mischung aus Erklärung und Übung'],
+                      ['fast', 'Kompakt', 'Kürzere Erklärungen, weniger Zwischenschritte – direkt zur Anwendung'],
+                    ] as const).map(([val, label, tip]) => (
                       <button
                         key={val}
                         type="button"
                         className={currentPace === val ? 'on' : ''}
+                        title={tip}
                         onClick={() => updateSkill(skill.id, { paceOverride: val })}
                       >
                         {label}

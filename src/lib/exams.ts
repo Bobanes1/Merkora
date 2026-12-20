@@ -59,7 +59,7 @@ export function countdownText(e: Exam, now = Date.now()) {
   if (n < 0) return n === -1 ? 'gestern' : `vor ${-n} Tagen`;
   if (n === 0) return 'heute';
   if (n === 1) return 'morgen';
-  if (n < 14) return `in ${n} Tagen`;
+  if (n < 30) return `in ${n} Tagen`;
   const w = Math.round(n / 7);
   return n < 60 ? `in ${w} Wochen` : `in ${Math.round(n / 30)} Monaten`;
 }

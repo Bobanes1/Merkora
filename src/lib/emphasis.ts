@@ -50,10 +50,12 @@ function isValidInlineDollar(inner: string): boolean {
   let bs = 0;
   for (let i = inner.length - 1; i >= 0 && inner[i] === '\\'; i--) bs++;
   if (bs % 2 === 1) return false;
-  // Currency guard: strings starting with a digit must look genuinely mathematical, not prose prices like "10 bis 20 Euro"
+  // Currency guard: strings starting with a digit must be either a standalone number (`$5$`, `$15$`, `$0,5$`)
+  // or contain a math cue — never prose prices like `$100 auf $200` ("100 auf ") or `$10 bis 20 Euro$`
   if (/^\d/.test(inner)) {
+    const isStandaloneNum = /^\d+(?:[.,]\d+)?%?$/.test(inner);
     const hasMathCue = /[\\^_=+*<>/{}]|\d[A-Za-z]|[A-Za-z]\d|-\s*[A-Za-z0-9\\(]/.test(inner);
-    if (!hasMathCue) return false;
+    if (!isStandaloneNum && !hasMathCue) return false;
   }
   return true;
 }

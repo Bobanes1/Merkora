@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { CostHint } from './CostHint';
 import { estimate } from '../lib/costs';
 import { hasKey, materialFrom, streamTutorReply } from '../lib/ai';
@@ -8,6 +8,7 @@ import { Mascot, PipFace } from './Mascot';
 import { Markdown } from './Markdown';
 import { NoKeyNotice } from './NoKey';
 import { SpeakButton } from './SpeakButton';
+import { useChatWidth } from './useChatWidth';
 import { markdownSpeech } from '../lib/speechText';
 import { detectSpeechLang } from '../lib/speechLang';
 import { useVoiceInput } from '../lib/voiceInput';
@@ -38,6 +39,7 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const [showJumpDown, setShowJumpDown] = useState(false);
+  const { width: chatWidth, resizing, onResizeStart, onResizeKeyDown, resetWidth } = useChatWidth(380);
   const msgs = deck.chat;
   const voice = useVoiceInput({
     lang: detectSpeechLang(deck.name, 'de'),
@@ -133,7 +135,25 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
   const ready = hasKey('chat');
 
   return (
-    <aside className="chat-panel" aria-label="KI-Tutor">
+    <aside
+      className={`chat-panel${resizing ? ' is-resizing' : ''}`}
+      style={{ '--chat-w': `${chatWidth}px` } as CSSProperties}
+      aria-label="KI-Tutor"
+    >
+      <div
+        className="chat-resize-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Chat-Breite anpassen"
+        aria-valuenow={chatWidth}
+        aria-valuemin={300}
+        aria-valuemax={860}
+        tabIndex={0}
+        title="Ziehen, um die Chat-Breite anzupassen (Doppelklick: Standardbreite)"
+        onPointerDown={onResizeStart}
+        onDoubleClick={resetWidth}
+        onKeyDown={onResizeKeyDown}
+      />
       <div className="chat-head">
         <b>Tutor {pipName}</b>
         <span className="grow" />

@@ -60,8 +60,10 @@ export type ProblemProgress = {
   shown?: boolean;
   /** The last wrong answer as text (for „Warum falsch?“). */
   last?: string;
-  /** Pip's explanation of that mistake (made once, kept). */
+  /** Pip's explanation of that mistake (made once, kept while working on the task). */
   mistake?: string;
+  /** The wrong attempt (`last`) that `mistake` explained, so a newer wrong attempt can request a fresh explanation. */
+  mistakeFor?: string;
   /** On-demand graphical explanation attached to a mistake explanation. */
   mistakeFigure?: PracticeFigure;
   /** „Weiß nicht“ was pressed: the solution was shown and Pip explained the way. */
@@ -838,7 +840,7 @@ export type PracticeKind = 'auto' | Domain;
 const TASK_TYPES = {
   calc: `{"type":"calc","problem":"…","answer":{"type":"number|fraction|expr|choice|text","value":"…","tolerance":0.001,"options":["…"]},"hints":["…"],"steps":["Lösungsweg"]} – rechnen/antworten; "number" (z. B. "0,2668" oder "26,68 %"), "fraction" ("3/8"), "expr" (Formel in x: + - * / ^ sqrt exp ln sin cos), "choice" (mit "options", value = richtige Option), "text" (frei, nur wenn nötig)`,
   multi: `{"type":"multi","prompt":"…","options":["…","…","…","…"],"correct":[0,2],"explain":"…"} – mehrere richtige Antworten`,
-  order: `{"type":"order","prompt":"Bringe … in die richtige Reihenfolge","items":["Schritt 1","Schritt 2","Schritt 3"],"explain":"…"} – items in RICHTIGER Reihenfolge (Merkora mischt sie)`,
+  order: `{"type":"order","prompt":"Bringe … in die richtige Reihenfolge","items":["Schritt 1","Schritt 2","Schritt 3"],"explain":"…"} – items MÜSSEN in EXAKT RICHTIGER Reihenfolge stehen (nicht selbst mischen, Merkora mischt automatisch)`,
   classify: `{"type":"classify","prompt":"Ordne zu","groups":["Kategorie A","Kategorie B","Kategorie C"],"items":[{"text":"…","group":0},{"text":"…","group":1},{"text":"…","group":2}],"explain":"…"} – 2–4 Kategorien (gerne 3–4 statt immer nur 2), 4–10 Elemente`,
   cloze: `{"type":"cloze","prompt":"…","text":"Ein {{1}} ist … und {{2}} …","gaps":[["Antwort","Synonym"],["…"]],"distractors":["falsches Wort","noch eins"],"explain":"…"} – die Person zieht die Wörter aus einer Wortleiste in die Lücken: "distractors" = 1–3 plausible falsche Wörter, die in KEINE Lücke passen; – Lücken {{1}}, {{2}} … mit erlaubten Antworten. Jede Lücke muss EINDEUTIG sein (der Satz lässt nur diesen Begriff offen); "gaps" enthält je Lücke ALLE richtigen Varianten (Synonyme, Ein-/Mehrzahl, genauere Fachbegriffe, ß/ss) – lieber eine klarere Lücke wählen als eine mehrdeutige. Bei Code-Lücken: jede eingeführte Variable muss im Snippet sichtbar weiterverwendet werden (keine ungenutzten Variablen ohne Kontext).`,
   case: `{"type":"case","law":"Schweizer Recht","facts":"Sachverhalt (realistisch, 6–14 Sätze)","question":"Aufgabe (z. B. Hat A gegen B einen Anspruch auf …? Prüfe im Gutachtenstil.)","norms":["Art. 641 ZGB – Eigentum: was der Artikel regelt, in einem Satz"],"rubric":[{"criterion":"Anspruchsgrundlage richtig benannt (Art. …)","points":2},{"criterion":"…","points":3}],"solution":"vollständige Musterlösung"} – Fallaufgabe, die man selbst ausformuliert. Der Sachverhalt enthält ALLE Angaben, die die Lösung braucht (wer, wann, Beträge, was vereinbart oder gesagt wurde, Beziehungen, Reihenfolge) – nichts, was man für die Lösung wissen muss, darf fehlen. Die Frage sagt genau, was zu prüfen ist (welcher Anspruch, wer gegen wen, Umfang). "law" = Rechtsordnung. "norms" = die einschlägigen Normen zum Nachschlagen (2–6, wie ein offenes Gesetzbuch in der Prüfung). Die Musterlösung erfüllt JEDES Kriterium des Schemas ausdrücklich und in dessen Reihenfolge; das Schema verlangt nichts, was nicht in der Musterlösung steht.`,
@@ -909,7 +911,7 @@ export type SkillDepth = 'beginner' | 'intermediate' | 'advanced';
 /** How explanations are written: simple, everyday example first, every technical term explained at once. */
 export const PLAIN_RULE = `Erklärungen schreibst du EINFACH – so, dass jemand ohne Vorwissen sofort folgen kann:
 - Kurze, klare Sätze in Du-Form; zuerst ein Alltagsbeispiel, dann der Fachbegriff mit sofortiger Kurzerklärung in Klammern.
-- Keine Formel ohne Bedeutung in Worten; Variablen benennen ("n = Anzahl Versuche").
+- Keine Formel und kein Symbol ohne Erklärung in Worten: Variablen & Zeichen (z. B. $\\bar{x}$, $\\mu$, $\\sigma$, $\\sum$, $n$) beim ersten Auftreten benennen – nie stillschweigend erst in Aufgaben einführen.
 - "example.steps": jeder Schritt ein kurzer Satz mit Begründung ("weil …").
 - Lieber zu einfach als zu schwer – die Tiefe kommt durch die Aufgaben.`;
 

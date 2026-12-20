@@ -1,18 +1,20 @@
 ﻿import type { Skill, Stage } from '../skills';
-import { LEVELS_STD, STARTER_VERSION, makeSet } from './common';
+import { LEVELS_STD, STARTER_VERSION, makeLabelTask, makeSet } from './common';
 
 export function buildPythonSkill(now: number): Skill {
   const s1: Stage = {
     id: 'sp-st1',
-    name: 'Stufe 1: Variablen & Bedingungen',
-    goal: 'Daten in Variablen speichern und mit if/elif/else Entscheidungen treffen.',
+    name: 'Stufe 1: Variablen, Strings & Bedingungen',
+    goal: 'Daten in Variablen speichern, Texte mit f-Strings verarbeiten und mit if/elif/else Entscheidungen treffen.',
     sheet: `# Python Stufe 1 – Spickzettel
 
-- **Variablen:** \`name = "Ada"\`, \`alter = 21\`, \`faktor = 1.5\`, \`aktiv = True\`
+- **Variablen & Typen:** \`name = "Ada"\` (\`str\`), \`alter = 21\` (\`int\`), \`faktor = 1.5\` (\`float\`), \`aktiv = True\` (\`bool\`)
 - **Operatoren:** \`+\`, \`-\`, \`*\`, \`/\`, \`//\` (Ganzzahl-Division), \`%\` (Rest/Modulo), \`**\` (Potenz)
-- **Vergleiche:** \`==\` (gleich), \`!=\` (ungleich), \`<\`, \`<=\`, \`>\`, \`>=\`
-- **Bedingungen:** Einrückung mit **4 Leerzeichen** nach \`if\`, \`elif\` und \`else:\`!
-- **Logik:** \`and\` (beide wahr), \`or\` (mindestens eins wahr), \`not\` (umkehren)`,
+- **Funktionen:** \`def name(param):\` definiert eine Funktion, \`return wert\` gibt das Ergebnis zurück
+- **Vergleiche:** \`==\` (gleich), \`!=\` (ungleich), \`<\`, \`<=\`, \`>\`, \`>=\`, Kettenvergleich \`10 <= x <= 20\`
+- **Bedingungen & Logik:** Einrückung mit **4 Leerzeichen** nach \`if\`, \`elif\` und \`else:\` · \`and\`, \`or\`, \`not\`, \`in\`
+- **Strings & Eingaben:** \`f"Hallo {name}"\`, \`len(s)\`, \`s.strip()\`, \`s.lower()\`, \`s.upper()\`, \`s.replace(alt, neu)\`
+- **Typumwandlung:** \`input()\` liefert immer \`str\` → vor dem Rechnen mit \`int(...)\` oder \`float(...)\` umwandeln!`,
     lessons: [
       {
         id: 'sp-l1',
@@ -52,7 +54,7 @@ export function buildPythonSkill(now: number): Skill {
             },
             {
               title: 'Rechnen mit // und %',
-              text: 'Normale Division `/` liefert in Python immer eine Kommazahl (`7 / 2 == 3.5`). Mit `//` bekommst du den **ganzzahligen Anteil** (`7 // 2 == 3`), mit `%` (Modulo) den **Rest** (`7 % 2 == 1`).',
+              text: 'Normale Division `/` liefert in Python immer eine Kommazahl (`7 / 2 == 3.5`). Mit `//` bekommst du den **ganzzahligen Anteil** (`7 // 2 == 3`), mit `%` (Modulo) den **Rest** (`7 % 2 == 1`). Mit `**` potenzierst du (`2 ** 3 == 8`).',
               analogy: '7 Bonbons fair auf 2 Kinder aufteilen: jedes bekommt `7 // 2 = 3` Stück, und `7 % 2 = 1` bleibt übrig.',
               takeaway: '`zahl % 2 == 0` prüft sofort, ob eine Zahl gerade ist.',
               check: {
@@ -73,6 +75,19 @@ export function buildPythonSkill(now: number): Skill {
                 statement: 'Ohne `return` gibt eine Python-Funktion automatisch `None` zurück.',
                 answer: true,
                 why: 'Stimmt! Nur mit `return` erhält der Aufrufer einen berechneten Rückgabewert.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die vier wichtigsten Basis-Datentypen in Python im Überblick.',
+              diagram: {
+                type: 'compare',
+                title: 'Python Basis-Datentypen',
+                columns: [
+                  { title: 'Zahlen (int & float)', items: ['int: Ganzzahlen wie 42, -7, 0', 'float: Kommazahlen wie 3.5, 0.25'] },
+                  { title: 'Text & Logik (str & bool)', items: ['str: Text in Anführungszeichen "Ada"', 'bool: Wahrheitswerte True oder False'] },
+                ],
               },
             },
           ],
@@ -136,6 +151,13 @@ export function buildPythonSkill(now: number): Skill {
               hints: ['Texte stehen immer in Anführungszeichen.'],
             },
             {
+              type: 'calc',
+              problem: 'Welchen Rest ergibt `23 % 5` in Python?',
+              answer: { type: 'number', value: '3', tolerance: 0 },
+              hints: ['5 passt viermal in 23 (`4 * 5 = 20`). Wie viel bleibt übrig?'],
+              steps: ['`23 = 4 * 5 + 3`, also `23 % 5 == 3`.'],
+            },
+            {
               type: 'spotError',
               prompt: 'Warum liefert diese Funktion bei automatischen Tests immer `None` statt der Summe?',
               steps: [
@@ -160,7 +182,7 @@ export function buildPythonSkill(now: number): Skill {
       {
         id: 'sp-l2',
         title: 'Bedingungen mit if, elif & else',
-        goal: 'Programme abhängig von Schwellenwerten und Logik verzweigen lassen.',
+        goal: 'Programme abhängig von Schwellenwerten, Logik und Wahrheitswerten verzweigen lassen.',
         set: makeSet('sp-l2-set', now, {
           kind: 'java',
           topic: 'Verzweigungen in Python',
@@ -182,7 +204,7 @@ export function buildPythonSkill(now: number): Skill {
             },
             {
               title: 'Bedingungen mit and, or und not verknüpfen',
-              text: '`a and b` ist nur wahr, wenn **beide** Seiten wahr sind. `a or b` reicht schon eine wahre Seite. `not a` dreht `True` in `False` um.',
+              text: '`a and b` ist nur wahr, wenn **beide** Seiten wahr sind. Bei `a or b` reicht schon eine wahre Seite. `not a` dreht `True` in `False` um.',
               pitfall: 'Schreibe nicht `x == 1 or 2` (das ist immer wahr!), sondern `x == 1 or x == 2`.',
               takeaway: 'Auf beiden Seiten von `and` / `or` muss eine vollständige Bedingung stehen.',
               check: {
@@ -190,6 +212,20 @@ export function buildPythonSkill(now: number): Skill {
                 statement: 'Der Ausdruck `(10 > 5) and (3 > 8)` ergibt `False`.',
                 answer: true,
                 why: 'Bei `and` müssen beide Teile wahr sein – da `3 > 8` falsch ist, wird der Gesamtausdruck `False`.',
+              },
+            },
+            {
+              title: 'Kettenvergleiche, in-Prüfung & Truthy/Falsy',
+              text: 'Python erlaubt elegante Kettenvergleiche wie `10 <= alter <= 18` sowie Zugehörigkeitsprüfungen mit `in` (z. B. `"@" in email`). Außerdem wertet `if wert:` leere Werte wie `0`, `""` (leerer Text), `[]` (leere Liste) und `None` automatisch als **Falsy** (wie `False`) – alles Nicht-Leere gilt als **Truthy** (wie `True`).',
+              analogy: 'Wie ein Briefkasten: Ist er leer (`""` oder `[]`), gibt es nichts zu tun (`False`); liegt etwas darin, lohnt sich das Öffnen (`True`).',
+              pitfall: 'Der Text `"0"` enthält ein Zeichen und ist deshalb **Truthy** – nur die Zahl `0` oder der leere Text `""` ist Falsy!',
+              takeaway: '`0`, `""`, `[]` und `None` wirken in `if`-Abfragen wie `False` (Falsy).',
+              check: {
+                type: 'choice',
+                q: 'Welcher Wert gilt in Python bei `if wert:` als Falsy (wie `False`)?',
+                options: ['"" (leerer Text)', '"0" (Text mit Ziffer 0)', '1'],
+                correct: 0,
+                why: 'Nur wirklich leere Werte wie `""`, `[]`, `0` oder `None` sind Falsy; `"0"` ist ein Text der Länge 1 und damit Truthy.',
               },
             },
           ],
@@ -246,6 +282,20 @@ export function buildPythonSkill(now: number): Skill {
               explain: 'Nur `x == 10 or x == 15` ist falsch, da `x` den Wert `12` hat.',
             },
             {
+              type: 'classify',
+              prompt: 'Ordne ein, ob Python diese Werte in `if wert:` als Truthy (wahr) oder Falsy (falsch) behandelt.',
+              groups: ['Falsy (wie False)', 'Truthy (wie True)'],
+              items: [
+                { text: '""', group: 0 },
+                { text: '0', group: 0 },
+                { text: '[]', group: 0 },
+                { text: '"Python"', group: 1 },
+                { text: '42', group: 1 },
+                { text: '"0"', group: 1 },
+              ],
+              hints: ['Leere Container und 0 sind Falsy; nicht-leere Texte wie `"0"` sind Truthy.'],
+            },
+            {
               type: 'spotError',
               prompt: 'Finde den Logikfehler in dieser Noten-Funktion (Reihenfolge von if/elif).',
               context: 'Bei `bewertung(95)` soll `"Sehr gut"` zurückgegeben werden.',
@@ -276,11 +326,175 @@ export function buildPythonSkill(now: number): Skill {
           ],
         }),
       },
+      {
+        id: 'sp-l1c',
+        title: 'Strings, f-Strings & Eingaben',
+        goal: 'Texte sauber zerlegen, mit f-Strings formatieren und Eingaben sicher in Zahlen umwandeln.',
+        set: makeSet('sp-l1c-set', now, {
+          kind: 'java',
+          topic: 'Strings, f-Strings & input() in Python',
+          intro: 'Fast jedes Programm verarbeitet Texte und Nutzereingaben – mit f-Strings und String-Methoden geht das glasklar.',
+          style: 'classic',
+          hook: {
+            title: 'Erst tippen: Was ergibt "5" + "3"?',
+            text: 'In Python addierst du zwei Texte statt zwei Zahlen:\n```python\nergebnis = "5" + "3"\n```\nWas steht danach in `ergebnis`?',
+            analogy: 'Zwei Zettel mit den Ziffern 5 und 3 nebeneinandergeklebt ergeben keine Rechnung, sondern das Schild „53“.',
+            check: {
+              type: 'choice',
+              q: 'Welchen Wert hat `"5" + "3"` in Python?',
+              options: ['8', '"53"', 'Fehler'],
+              correct: 1,
+              why: 'Bei Strings klebt `+` die Texte hintereinander (Konkatenation) → `"53"` statt `8`!',
+            },
+          },
+          bites: [
+            {
+              title: 'Strings sind Zeichenketten mit Index & Länge',
+              text: 'Ein Text (`str`) besteht aus einzelnen Zeichen mit fester Position ab `0`. Mit `len(wort)` zählst du alle Zeichen (inklusive Leerzeichen). Über `wort[0]` liest du das erste Zeichen, über `wort[-1]` das letzte, und per Slicing `wort[0:3]` schneidest du die ersten 3 Zeichen heraus (Ende `3` ist exklusiv).',
+              analogy: 'Wie Buchstaben-Perlen auf einer Schnur: Perle 0 ist ganz vorne, `wort[0:3]` greift die Perlen 0, 1 und 2 heraus.',
+              takeaway: '`len(text)` zählt auch Leerzeichen; bei Slicing `text[a:b]` gehört `b` nicht mehr dazu.',
+              check: {
+                type: 'choice',
+                q: 'Was liefert `"Python"[0:3]` in Python?',
+                options: ['"Pyt"', '"Pyth"', '"yth"'],
+                correct: 0,
+                why: 'Es werden die Indizes `0` (P), `1` (y) und `2` (t) genommen – Index `3` stoppt den Schnitt.',
+              },
+            },
+            {
+              title: 'f-Strings & nützliche String-Methoden',
+              text: 'Mit einem **f-String** setzt du Variablen direkt in geschweifte Klammern: `f"Hallo {name}, Punkte: {punkte}"`. Zum Bereinigen nutzt du Methoden: `text.strip()` entfernt Leerzeichen am Rand, `text.lower()` macht alles klein, `text.upper()` macht alles groß und `text.replace("a", "e")` tauscht Zeichen aus. Weil Strings unveränderlich sind, liefern Methoden immer einen **neuen** Text zurück.',
+              pitfall: 'Schreibst du nur `text.strip()` ohne Zuweisung (`text = text.strip()`), bleibt das alte `text` unverändert!',
+              takeaway: 'f-Strings (`f"..."`) machen Ausgaben lesbar; String-Methoden liefern neue Texte zurück.',
+              check: {
+                type: 'tf',
+                statement: 'Ein Aufruf von `text.upper()` erzeugt einen neuen Großbuchstaben-Text, ohne die Variable `text` automatisch zu überschreiben.',
+                answer: true,
+                why: 'Genau! Erst `text = text.upper()` speichert den neuen Text wieder in `text`.',
+              },
+            },
+            {
+              title: 'Eingaben mit input() & Typumwandlung',
+              text: 'Mit `eingabe = input("Alter: ")` fragst du Text vom Nutzer ab. Wichtig: `input()` liefert **immer** einen String (`str`), selbst wenn jemand `20` eintippt! Vor dem Rechnen wandelst du ihn mit `int(eingabe)` (Ganzzahl) oder `float(eingabe)` (Kommazahl) um; umgekehrt macht `str(42)` aus einer Zahl Text.',
+              pitfall: 'Ohne `int(...)` macht `"10" * 2` nicht `20`, sondern wiederholt den Text zu `"1010"`!',
+              takeaway: '`input()` gibt immer `str` zurück – vor dem Rechnen mit `int()` oder `float()` konvertieren.',
+              check: {
+                type: 'choice',
+                q: 'Welchen Datentyp liefert `input("Zahl: ")` immer zurück, auch wenn der Nutzer `42` eintippt?',
+                options: ['int (Ganzzahl)', 'str (Text)', 'float (Kommazahl)'],
+                correct: 1,
+                why: '`input()` liest jede Tastatureingabe zunächst als Text (`str`) ein.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die wichtigsten String-Methoden und was sie auf "  Ada  " liefern.',
+              diagram: {
+                type: 'table',
+                title: 'String-Methoden im Praxis-Check',
+                headers: ['Aufruf', 'Ergebnis', 'Wirkung'],
+                rows: [
+                  ['"  Ada  ".strip()', '"Ada"', 'Rand-Leerzeichen weg'],
+                  ['"Ada".lower()', '"ada"', 'Alles klein'],
+                  ['"Ada".upper()', '"ADA"', 'Alles groß'],
+                  ['"a-b".replace("-", "_")', '"a_b"', 'Teiltext ersetzen'],
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Bereinige einen eingetippten Namen `"  ada  "` und gib `"Hallo, ADA!"` per f-String zurück.',
+            steps: [
+              'Rand-Leerzeichen mit `.strip()` entfernen: `"ada"`',
+              'Mit `.upper()` in Großbuchstaben umwandeln: `"ADA"`',
+              'Mit f-String formatieren: `return f"Hallo, {clean}!"`',
+            ],
+            code: 'def begruessung(rohname):\n    clean = rohname.strip().upper()\n    return f"Hallo, {clean}!"',
+          },
+          program: {
+            lang: 'python',
+            code: 'roh = "  ada  "\nclean = roh.strip()\ngross = clean.upper()\nmsg = f"Hallo, {gross}!"\nlaenge = len(clean)',
+            output: 'msg -> "Hallo, ADA!"',
+            trace: [
+              { line: 1, vars: { roh: '"  ada  "' }, note: 'Eingabetext enthält noch Leerzeichen am Rand.' },
+              { line: 2, vars: { clean: '"ada"' }, note: 'strip() entfernt Leerzeichen vorne und hinten.' },
+              { line: 3, vars: { clean: '"ada"', gross: '"ADA"' }, note: 'upper() erzeugt einen neuen Text in Großbuchstaben.' },
+              { line: 4, vars: { msg: '"Hallo, ADA!"' }, note: 'Der f-String setzt gross direkt in den Text ein.' },
+              { line: 5, vars: { laenge: '3' }, note: 'len("ada") zählt genau 3 Zeichen.' },
+            ],
+          },
+          labs: [],
+          tasks: [
+            {
+              type: 'code',
+              lang: 'python',
+              title: 'Begrüßung mit f-String',
+              task: 'Schreibe `begruessung(name)`, die führende/nachfolgende Leerzeichen mit `.strip()` entfernt und `f"Hallo, {clean}!"` zurückgibt.',
+              starter: 'def begruessung(name):\n    # Leerzeichen entfernen und f-String zurückgeben\n    return ""\n',
+              tests: [
+                { call: 'begruessung("  Ada ")', expected: "'Hallo, Ada!'" },
+                { call: 'begruessung("Linus")', expected: "'Hallo, Linus!'" },
+              ],
+              hints: ['Nutze `clean = name.strip()` und `return f"Hallo, {clean}!"`.'],
+              solution: 'def begruessung(name):\n    clean = name.strip()\n    return f"Hallo, {clean}!"',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Wandle die Nutzereingabe in eine Ganzzahl um und formatiere die Ausgabe als f-String.',
+              text: 'alter = {{1}}(input("Alter: "))\nmsg = {{2}}"Nächstes Jahr: {alter + 1}"',
+              gaps: [['int'], ['f']],
+              distractors: ['str', 'def'],
+              hints: ['Ganzzahlen erzeugt `int(...)`, formatierte Strings beginnen mit dem Buchstaben `f`.'],
+              explain: '`int(...)` macht aus dem Eingabetext eine rechenbare Zahl, und das `f` vor den Anführungszeichen wertet `{alter + 1}` aus.',
+            },
+            {
+              type: 'spotError',
+              prompt: 'Warum ergibt `gesamt` bei der Eingabe `"10"` den Text `"1010"` statt der Zahl `20`?',
+              steps: [
+                'eingabe = input("Preis: ")',
+                'gesamt = eingabe * 2',
+                'print(f"Doppelt: {gesamt}")',
+              ],
+              errorIndex: 1,
+              fixes: [
+                '`input()` liefert einen Text (`str`) – vor dem Multiplizieren fehlt `int(eingabe)` (oder `float(eingabe)`).',
+                'In Python darf man keine Zahl `2` mit einer Variable multiplizieren.',
+                'Der f-String in Zeile 3 verdoppelt jede Ziffer automatisch.',
+              ],
+              correctFix: 0,
+              hints: ['Was passiert in Python, wenn du einen String wie `"10"` mit `2` multiplizierst?'],
+              explain: '`"10" * 2` wiederholt den String zweimal zu `"1010"`. Erst `int(eingabe) * 2` rechnet numerisch `20`.',
+            },
+            {
+              type: 'classify',
+              prompt: 'Ordne zu, ob der Python-Ausdruck einen Text (`str`) oder eine Ganzzahl (`int`) liefert.',
+              groups: ['Text (str)', 'Ganzzahl (int)'],
+              items: [
+                { text: '"5" + "3"', group: 0 },
+                { text: 'len("Hallo")', group: 1 },
+                { text: 'int("42")', group: 1 },
+                { text: 'f"Nr. {7}"', group: 0 },
+                { text: '"abc".upper()', group: 0 },
+                { text: '10 // 3', group: 1 },
+              ],
+              hints: ['`len()`, `int()` und `//` liefern immer Ganzzahlen; f-Strings und String-Methoden liefern Text.'],
+            },
+            {
+              type: 'calc',
+              problem: 'Welchen Zahlenwert liefert `len("Hallo Welt")` in Python (Achtung auf das Leerzeichen)?',
+              answer: { type: 'number', value: '10', tolerance: 0 },
+              hints: ['Zähle alle Buchstaben von "Hallo" (5), das Leerzeichen (1) und "Welt" (4).'],
+              steps: ['`5 + 1 + 4 = 10` Zeichen.'],
+            },
+          ],
+        }),
+      },
     ],
     test: makeSet('sp-st1-test', now, {
       kind: 'java',
-      topic: 'Stufentest: Variablen & Bedingungen',
-      intro: 'Zeige, dass du Variablen, Modulo und `if/elif/else` sicher beherrschst.',
+      topic: 'Stufentest: Variablen, Strings & Bedingungen',
+      intro: 'Zeige, dass du Variablen, Modulo, Strings/f-Strings und `if/elif/else` sicher beherrschst.',
       labs: [],
       tasks: [
         {
@@ -308,6 +522,19 @@ export function buildPythonSkill(now: number): Skill {
           ],
           hints: ['Nutze den Rest-Operator `%`: `return n % 2 == 0`.'],
           solution: 'def ist_gerade(n):\n    return n % 2 == 0',
+        },
+        {
+          type: 'code',
+          lang: 'python',
+          title: 'Benutzername normalisieren',
+          task: 'Schreibe `benutzername(text)`, die Rand-Leerzeichen mit `.strip()` entfernt und alles in Kleinbuchstaben (`.lower()`) zurückgibt.',
+          starter: 'def benutzername(text):\n    return text\n',
+          tests: [
+            { call: 'benutzername("  Ada_99 ")', expected: "'ada_99'" },
+            { call: 'benutzername("MAX")', expected: "'max'" },
+          ],
+          hints: ['Verkette `text.strip().lower()`.'],
+          solution: 'def benutzername(text):\n    return text.strip().lower()',
         },
         {
           type: 'cloze',
@@ -344,31 +571,38 @@ export function buildPythonSkill(now: number): Skill {
     steps: ['total = 0 setzen', 'Nächstes Element x', 'total += x rechnen', 'Nächstes Element / return'],
   };
 
+  const filterFlowDiagram = {
+    type: 'flow' as const,
+    title: 'Filter- & Auswertungs-Schleife',
+    steps: ['Randfall [] prüfen', 'Ergebnisliste anlegen', 'Mit if Elemente prüfen', 'Passende mit append sammeln'],
+  };
+
   const s2: Stage = {
     id: 'sp-st2',
-    name: 'Stufe 2: Schleifen & Listen',
-    goal: 'Datenreihen durchlaufen, summieren, zählen und filtern.',
+    name: 'Stufe 2: Schleifen, Listen & Dictionaries',
+    goal: 'Datenreihen durchlaufen, filtern, aggregieren und Werte über Schlüssel in Dictionaries und Tupeln strukturieren.',
     sheet: `# Python Stufe 2 – Spickzettel
 
 - **Liste:** \`werte = [10, 20, 35]\` · Länge: \`len(werte)\` · Anhängen: \`werte.append(40)\`
-- **Index:** \`werte[0]\` ist das erste Element, \`werte[-1]\` das letzte
-- **Schleife:** \`for x in werte:\` geht Element für Element durch
-- **Zählbereich:** \`range(5)\` erzeugt \`0, 1, 2, 3, 4\`
-- **Akkumulator-Muster:** Vor der Schleife \`total = 0\` setzen, in der Schleife \`total += x\``,
+- **Index & Slicing:** \`werte[0]\` erstes Element, \`werte[-1]\` letztes, \`werte[1:3]\` Teilbereich (Ende exklusiv)
+- **Schleifen:** \`for x in werte:\` für feste Folgen · \`range(5)\` erzeugt \`0, 1, 2, 3, 4\` · \`while bedingung:\` für offene Wiederholungen
+- **Akkumulator & Filter:** Vor der Schleife \`total = 0\` oder \`neu = []\` setzen; Randfall \`if not werte:\` vor \`/ len(werte)\` oder \`werte[0]\` abfangen
+- **Dictionary:** \`preise = {"Apfel": 2}\` · sicher lesen: \`preise.get("Milch", 0)\` · durchlaufen: \`for k, v in preise.items():\`
+- **Tupel:** \`punkt = (3, 7)\` ist unveränderlich (\`immutable\`); per **Unpacking** zerlegen: \`x, y = punkt\``,
     lessons: [
       {
         id: 'sp-l3',
         title: 'Listen & for-Schleifen',
-        goal: 'Mit einer Schleife durch Listen laufen und Werte sauber aufaddieren.',
+        goal: 'Mit for- und while-Schleifen durch Listen laufen, Slicing nutzen und Werte sauber aufaddieren.',
         set: makeSet('sp-l3-set', now, {
           kind: 'java',
-          topic: 'for-Schleifen & Listen in Python',
+          topic: 'for-Schleifen, while & Listen in Python',
           intro: 'Statt 100 Zeilen Code zu kopieren, erledigen Schleifen wiederkehrende Arbeit in 3 Zeilen.',
           style: 'classic',
           bites: [
             {
               title: 'Listen speichern geordnete Reihen',
-              text: 'In eckigen Klammern `preise = [12, 8, 25]` bündelst du beliebig viele Werte. Mit `len(preise)` liest du die Anzahl Elemente (`3`), mit `preise[0]` greifst du auf das erste Element (`12`) zu.',
+              text: 'In eckigen Klammern `preise = [12, 8, 25]` bündelst du beliebig viele Werte. Mit `len(preise)` liest du die Anzahl Elemente (`3`), mit `preise[0]` greifst du auf das erste Element (`12`) zu und mit `preise[-1]` auf das letzte.',
               pitfall: 'Listen starten in Python immer bei Index `0`, nicht bei `1`!',
               takeaway: 'Listen indexieren bei `0`; `len(liste)` liefert die Anzahl.',
               check: {
@@ -390,6 +624,23 @@ export function buildPythonSkill(now: number): Skill {
                 options: ['1, 2, 3', '0, 1, 2', '0, 1, 2, 3'],
                 correct: 1,
                 why: '`range(3)` startet bei `0` und hört *vor* `3` auf → `0, 1, 2`.',
+              },
+            },
+            {
+              title: 'Slicing & while-Schleifen für offene Wiederholungen',
+              text: 'Mit Slicing `nums[1:3]` schneidest du eine Teilliste aus (Start `1` inklusive, Ende `3` exklusive). Kennst du die Anzahl Durchläufe vorher nicht (z. B. „wiederhole, bis das Passwort stimmt“), nutzt du `while bedingung:`. Achte darauf, die Variable in der Schleife zu verändern – sonst läuft sie endlos!',
+              pitfall: 'Eine `while`-Schleife, deren Bedingung nie `False` wird, erzeugt eine Endlosschleife.',
+              takeaway: '`for` für bekannte Listen/Bereiche, `while` für offene Bedingungen.',
+              check: {
+                type: 'choice',
+                q: 'Wann ist eine `while`-Schleife passender als eine `for`-Schleife?',
+                options: [
+                  'Wenn vorher nicht feststeht, wie viele Durchläufe nötig sind',
+                  'Wenn man jede Zahl einer fertigen Liste aufaddieren will',
+                  'Wenn man gar keine Bedingung prüfen möchte',
+                ],
+                correct: 0,
+                why: '`while` wiederholt so lange, wie eine Bedingung gilt – ideal bei ungewisser Schrittzahl.',
               },
             },
           ],
@@ -433,6 +684,14 @@ export function buildPythonSkill(now: number): Skill {
               solution: 'def gesamtumsatz(betraege):\n    total = 0\n    for b in betraege:\n        total += b\n    return total',
             },
             {
+              type: 'multi',
+              prompt: 'Welche Aussagen treffen auf `nums = [10, 20, 30, 40, 50]` in Python zu?',
+              options: ['nums[0] == 10', 'nums[1:3] == [20, 30]', 'len(nums) == 5', 'nums[5] == 50'],
+              correct: [0, 1, 2],
+              hints: ['Index 5 liegt außerhalb der Liste (gültige Indizes sind 0 bis 4).'],
+              explain: '`nums[0]` ist `10`, Slicing `nums[1:3]` liefert Index 1 und 2 (`[20, 30]`), und `len(nums)` ist `5`. `nums[5]` löst einen `IndexError` aus.',
+            },
+            {
               type: 'spotError',
               prompt: 'Warum gibt diese Funktion bei `[5, 10, 3]` am Ende nur `3` statt `18` zurück?',
               steps: [
@@ -465,7 +724,7 @@ export function buildPythonSkill(now: number): Skill {
       {
         id: 'sp-l4',
         title: 'Listen filtern & Durchschnitt',
-        goal: 'Schleife und Bedingung kombinieren, um saubere Auswertungen zu programmieren.',
+        goal: 'Schleife und Bedingung kombinieren, um Listen sicher zu filtern, Maxima zu finden und Randfälle abzufangen.',
         set: makeSet('sp-l4-set', now, {
           kind: 'java',
           topic: 'Kombinierte Algorithmen in Python',
@@ -495,7 +754,25 @@ export function buildPythonSkill(now: number): Skill {
                 why: '`len([])` ist `0` — Division durch null wirft einen Fehler.',
               },
             },
+            {
+              title: 'Maximum sicher finden & Built-ins sum(), min(), max()',
+              text: 'Willst du das Maximum selbst per Schleife bestimmen, starte nach dem Leer-Check mit `best = werte[0]` und aktualisiere bei `if x > best: best = x`. Starte niemals blind mit `best = 0`: Bei rein negativen Listen wie `[-8, -3, -10]` bliebe `0` fälschlich das größte Ergebnis! Im Alltag bietet Python auch die Kurzformen `sum(werte)`, `min(werte)` und `max(werte)`.',
+              pitfall: 'Bei negativen Messwerten liefert der falsche Startwert `best = 0` eine Zahl, die gar nicht in der Liste vorkommt!',
+              takeaway: 'Für Maximum/Minimum immer mit dem ersten echten Element `werte[0]` starten (nach Leer-Check).',
+              check: {
+                type: 'choice',
+                q: 'Warum ist `best = 0` als Startwert für eine Maximum-Schleife gefährlich?',
+                options: [
+                  'Bei rein negativen Listen wie `[-8, -3]` bleibt `0` fälschlich als Maximum stehen',
+                  'Python erlaubt die Zahl `0` nicht vor einer Schleife',
+                  'Schleifen starten immer erst ab `1`',
+                ],
+                correct: 0,
+                why: 'Weil `-8` und `-3` kleiner als `0` sind, würde `best = 0` nie ersetzt werden.',
+              },
+            },
           ],
+          figures: [{ diagram: filterFlowDiagram, caption: 'Sauberer Ablauf einer Filter- und Auswertungsfunktion.' }],
           example: {
             problem: 'Alle positiven Werte aus einer Messreihe in einer neuen Liste sammeln.',
             steps: ['Leere Liste `pos = []` vorbereiten', 'Jedes Element mit `if w > 0:` prüfen', 'Passende Werte per `pos.append(w)` ergänzen'],
@@ -527,6 +804,19 @@ export function buildPythonSkill(now: number): Skill {
               ],
               hints: ['Prüfe `if x % 2 == 0: cnt += 1`.'],
               solution: 'def anzahl_gerade(liste):\n    cnt = 0\n    for x in liste:\n        if x % 2 == 0:\n            cnt += 1\n    return cnt',
+            },
+            {
+              type: 'code',
+              lang: 'python',
+              title: 'Maximum auch bei negativen Zahlen',
+              task: 'Schreibe `maximum(werte)`, die den größten Wert der nicht-leeren Liste `werte` zurückgibt (funktioniert auch bei rein negativen Zahlen!).',
+              starter: 'def maximum(werte):\n    # Starte mit werte[0]\n    return 0\n',
+              tests: [
+                { call: 'maximum([4, 19, 7])', expected: '19' },
+                { call: 'maximum([-8, -3, -10])', expected: '-3' },
+              ],
+              hints: ['Setze `best = werte[0]` und prüfe in einer `for`-Schleife `if x > best: best = x`.'],
+              solution: 'def maximum(werte):\n    best = werte[0]\n    for x in werte:\n        if x > best:\n            best = x\n    return best',
             },
             {
               type: 'calc',
@@ -564,11 +854,181 @@ export function buildPythonSkill(now: number): Skill {
           ],
         }),
       },
+      {
+        id: 'sp-l2c',
+        title: 'Dictionaries & Tupel: Daten mit Schlüssel speichern',
+        goal: 'Werte über Schlüssel in Dictionaries nachschlagen, mit .get() und .items() arbeiten und Tupel entpacken.',
+        set: makeSet('sp-l2c-set', now, {
+          kind: 'java',
+          topic: 'Dictionaries & Tupel in Python',
+          intro: 'Wenn Daten Namen statt bloße Positionsnummern haben, sind Dictionaries und Tupel die perfekten Container.',
+          style: 'classic',
+          hook: {
+            title: 'Telefonbuch: Nummer 412 oder Name "Ada"?',
+            text: 'In einer Liste greifst du über Positionen wie `kontakte[412]` zu. In einem **Dictionary** schlägst du direkt per Namen nach: `kontakte["Ada"]`.\nWelchen Vorteil hat das Dictionary hier?',
+            analogy: 'Wie ein Wörterbuch: Du blätterst direkt zum Stichwort, statt die 412. Zeile abzuzählen.',
+            check: {
+              type: 'choice',
+              q: 'Was ist der Hauptvorteil eines Dictionaries gegenüber einer Liste bei benannten Daten?',
+              options: [
+                'Direkter Zugriff über einen sprechenden Schlüssel (Key)',
+                'Dictionaries dürfen nur Zahlen enthalten',
+                'Dictionaries brauchen keine Anführungszeichen',
+              ],
+              correct: 0,
+              why: 'Mit Schlüsseln wie `"Ada"` oder `"preis"` bleibt dein Code lesbar und der Zugriff blitzschnell.',
+            },
+          },
+          bites: [
+            {
+              title: 'Dictionaries speichern Schlüssel-Wert-Paare',
+              text: 'Ein **Dictionary** (`dict`) steht in geschweiften Klammern und ordnet jedem eindeutigen **Schlüssel (Key)** einen **Wert (Value)** zu: `punkte = {"Ada": 95, "Linus": 88}`. Mit `punkte["Ada"]` liest du `95`, mit `punkte["Grace"] = 99` fügst du einen neuen Eintrag hinzu oder überschreibst ihn.',
+              analogy: 'Wie beschriftete Schließfächer: Jeder Name (`"Ada"`) öffnet genau sein eigenes Fach mit dem dazugehörigen Inhalt.',
+              takeaway: 'Dictionaries verbinden `schluessel: wert` in `{...}` – Schlüssel müssen eindeutig sein.',
+              check: {
+                type: 'choice',
+                q: 'Welchen Wert liefert `punkte["Ada"]` bei `punkte = {"Ada": 95, "Linus": 88}`?',
+                options: ['"Ada"', '95', '88'],
+                correct: 1,
+                why: 'Der Schlüssel `"Ada"` verweist direkt auf den gespeicherten Wert `95`.',
+              },
+            },
+            {
+              title: 'Sicher nachschlagen mit .get() & durchlaufen mit .items()',
+              text: 'Greifst du mit `preise["Milch"]` auf einen fehlenden Schlüssel zu, stürzt Python mit einem `KeyError` ab. Sicherer ist `preise.get("Milch", 0)`: Fehlt der Schlüssel, bekommst du den Ersatzwert `0`. Willst du alle Paare durchgehen, liefert `for name, wert in preise.items():` Schlüssel und Wert gleichzeitig.',
+              pitfall: 'Eine normale Schleife `for x in preise:` läuft nur über die **Schlüssel**, nicht über die Werte!',
+              takeaway: '`preise.get(key, default)` verhindert `KeyError`; `preise.items()` liefert `(Schlüssel, Wert)`-Paare.',
+              check: {
+                type: 'tf',
+                statement: '`preise.get("Milch", 0)` stürzt nicht mit einem `KeyError` ab, selbst wenn `"Milch"` fehlt.',
+                answer: true,
+                why: 'Genau! Statt abzustürzen gibt `.get()` einfach den Standardwert `0` zurück.',
+              },
+            },
+            {
+              title: 'Tupel: Unveränderliche Pakete & Unpacking',
+              text: 'Ein **Tupel** (`tuple`) nutzt runde Klammern: `punkt = (3, 7)`. Anders als eine Liste ist ein Tupel **unveränderlich (immutable)** – niemand kann aus Versehen ein Element austauschen. Per **Unpacking** verteilst du die Werte elegant auf Variablen: `x, y = punkt` setzt `x = 3` und `y = 7`.',
+              analogy: 'Eine Liste ist eine abwischbare Einkaufsliste; ein Tupel ist eine gravierte Koordinate auf einer Plakette.',
+              takeaway: 'Tupel `(a, b)` schützen feste Wertpaare vor Änderungen und lassen sich direkt entpacken.',
+              check: {
+                type: 'choice',
+                q: 'Worin unterscheidet sich das Tupel `(10, 20)` grundlegend von der Liste `[10, 20]`?',
+                options: [
+                  'Ein Tupel kann nachträglich nicht verändert werden',
+                  'Ein Tupel darf nur zwei Zahlen enthalten',
+                  'Auf Tupel kann man nicht per Index `[0]` zugreifen',
+                ],
+                correct: 0,
+                why: 'Tupel sind unveränderlich (`immutable`), Index-Zugriffe wie `punkt[0]` funktionieren aber genauso wie bei Listen.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die drei zentralen Python-Sammlungen im direkten Vergleich.',
+              diagram: {
+                type: 'compare',
+                title: 'Liste vs. Dictionary vs. Tupel',
+                columns: [
+                  { title: 'Liste [1, 2, 3]', items: ['Geordnet per Index 0, 1, 2', 'Veränderbar (append, ändern)'] },
+                  { title: 'Dictionary {"a": 1}', items: ['Zugriff per Schlüssel (Key)', 'Sicher mit .get() & .items()'] },
+                  { title: 'Tupel (x, y)', items: ['Geordnet & unveränderlich', 'Ideal für Unpacking & Paare'] },
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Gib den Lagerbestand eines Artikels zurück – oder `0`, falls er noch nicht im Dictionary steht.',
+            steps: [
+              'Dictionary `lager` und gesuchten `artikel` als Parameter entgegennehmen',
+              'Mit `lager.get(artikel, 0)` sicher abfragen, ohne `KeyError` zu riskieren',
+              'Ergebnis per `return` zurückgeben',
+            ],
+            code: 'def bestand(lager, artikel):\n    return lager.get(artikel, 0)',
+          },
+          program: {
+            lang: 'python',
+            code: 'lager = {"Apfel": 3, "Birne": 5}\nlager["Apfel"] = lager["Apfel"] + 2\nmango = lager.get("Mango", 0)\ngesamt = 0\nfor name, stueck in lager.items():\n    gesamt += stueck',
+            output: 'gesamt -> 10, mango -> 0',
+            trace: [
+              { line: 1, vars: { lager: '{"Apfel": 3, "Birne": 5}' }, note: 'Dictionary mit 2 Artikeln angelegt.' },
+              { line: 2, vars: { lager: '{"Apfel": 5, "Birne": 5}' }, note: 'Apfel-Bestand wird von 3 auf 5 erhöht.' },
+              { line: 3, vars: { mango: '0' }, note: '"Mango" fehlt → .get() liefert sicher 0 statt KeyError.' },
+              { line: 6, vars: { name: '"Apfel"', stueck: '5', gesamt: '5' }, note: '1. Paar aus .items(): gesamt = 5.' },
+              { line: 6, vars: { name: '"Birne"', stueck: '5', gesamt: '10' }, note: '2. Paar aus .items(): gesamt = 10.' },
+            ],
+          },
+          labs: [],
+          tasks: [
+            {
+              type: 'code',
+              lang: 'python',
+              title: 'Lagerbestand sicher nachschlagen',
+              task: 'Schreibe `bestand(lager, artikel)`, die die Stückzahl aus dem Dictionary `lager` zurückgibt oder `0`, wenn `artikel` nicht vorkommt.',
+              starter: 'def bestand(lager, artikel):\n    # Nutze .get()\n    return 0\n',
+              tests: [
+                { call: 'bestand({"Apfel": 4, "Brot": 2}, "Apfel")', expected: '4' },
+                { call: 'bestand({"Apfel": 4}, "Milch")', expected: '0' },
+              ],
+              hints: ['Mit `return lager.get(artikel, 0)` klappt es in einer Zeile.'],
+              solution: 'def bestand(lager, artikel):\n    return lager.get(artikel, 0)',
+            },
+            {
+              type: 'classify',
+              prompt: 'Ordne jedes Python-Beispiel dem passenden Datentyp (Liste, Dictionary oder Tupel) zu.',
+              groups: ['Liste (list)', 'Dictionary (dict)', 'Tupel (tuple)'],
+              items: [
+                { text: '[10, 20, 30]', group: 0 },
+                { text: '{"name": "Ada", "alter": 21}', group: 1 },
+                { text: '(47.37, 8.54)', group: 2 },
+                { text: '["rot", "blau"]', group: 0 },
+                { text: '{"Apfel": 2, "Brot": 4}', group: 1 },
+                { text: '(1920, 1080)', group: 2 },
+              ],
+              hints: ['Eckige Klammern `[]` = Liste, geschweifte `{k: v}` = Dictionary, runde `()` = Tupel.'],
+            },
+            {
+              type: 'spotError',
+              prompt: 'Warum stürzt dieser Punktestand-Abruf für einen neuen Spieler mit einem `KeyError` ab?',
+              steps: [
+                'punkte = {"Mia": 12, "Noah": 18}',
+                'spieler = "Tom"',
+                'wert = punkte[spieler]',
+                'print(wert)',
+              ],
+              errorIndex: 2,
+              fixes: [
+                '`"Tom"` existiert nicht im Dictionary – `punkte.get(spieler, 0)` liefert sicher `0` statt abzustürzen.',
+                'Dictionaries dürfen nur Großbuchstaben als Schlüssel enthalten.',
+                'Zeile 1 braucht eckige Klammern statt geschweifter Klammern.',
+              ],
+              correctFix: 0,
+              hints: ['Prüfe, ob `"Tom"` überhaupt als Schlüssel in `punkte` enthalten ist.'],
+              explain: 'Der direkte Klammerzugriff `punkte["Tom"]` wirft bei fehlendem Schlüssel einen `KeyError`. `.get(spieler, 0)` fängt das elegant ab.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die beiden Dictionary-Methoden zum sicheren Lesen und Durchlaufen.',
+              text: 'kunst = zeugnis.{{1}}("Kunst", 0)\nfor fach, note in zeugnis.{{2}}():\n    print(fach, note)',
+              gaps: [['get'], ['items']],
+              distractors: ['append', 'keys'],
+              hints: ['Sicher lesen mit `.get()`, Paare aus Schlüssel und Wert durchlaufen mit `.items()`.'],
+            },
+            {
+              type: 'calc',
+              problem: 'Nach `a, b = (7, 4)` und `d = {"produkt": a * b}` – welchen Zahlenwert hat `d["produkt"]`?',
+              answer: { type: 'number', value: '28', tolerance: 0 },
+              hints: ['Tupel-Unpacking setzt `a = 7` und `b = 4`.'],
+              steps: ['`a = 7`, `b = 4` → `7 * 4 = 28`.'],
+            },
+          ],
+        }),
+      },
     ],
     test: makeSet('sp-st2-test', now, {
       kind: 'java',
-      topic: 'Stufentest: Schleifen & Listen',
-      intro: 'Kombiniere Schleifen, Bedingungen und Listen sicher.',
+      topic: 'Stufentest: Schleifen, Listen & Dictionaries',
+      intro: 'Kombiniere Schleifen, Bedingungen, Listen und Dictionaries sicher.',
       labs: [],
       tasks: [
         {
@@ -596,6 +1056,19 @@ export function buildPythonSkill(now: number): Skill {
           ],
           hints: ['Prüfe `if n >= 10: out.append(n * 2)`.'],
           solution: 'def grosse_verdoppeln(nums):\n    out = []\n    for n in nums:\n        if n >= 10:\n            out.append(n * 2)\n    return out',
+        },
+        {
+          type: 'code',
+          lang: 'python',
+          title: 'Dictionary-Werte summieren',
+          task: 'Schreibe `punkte_summe(scores)`, die die Summe aller Punktzahlen im Dictionary `scores` zurückgibt.',
+          starter: 'def punkte_summe(scores):\n    total = 0\n    return total\n',
+          tests: [
+            { call: 'punkte_summe({"Ada": 10, "Ben": 15})', expected: '25' },
+            { call: 'punkte_summe({})', expected: '0' },
+          ],
+          hints: ['Iteriere mit `for name, wert in scores.items(): total += wert`.'],
+          solution: 'def punkte_summe(scores):\n    total = 0\n    for name, wert in scores.items():\n        total += wert\n    return total',
         },
         {
           type: 'cloze',
@@ -629,6 +1102,596 @@ export function buildPythonSkill(now: number): Skill {
     }),
   };
 
+  const dataPipelineDiagram = {
+    type: 'flow' as const,
+    title: 'Daten-Pipeline in Python',
+    steps: ['Rohdaten laden', 'Mit if filtern', 'Werte transformieren', 'Mit sum/len auswerten'],
+  };
+
+  const s3: Stage = {
+    id: 'sp-s3',
+    name: 'Stufe 3: Funktionen, Fehler & Praxis',
+    goal: 'Funktionen mit Standardparametern und sauberem Scope entwerfen, Fehler mit try/except abfangen und Daten mit List Comprehensions auswerten.',
+    sheet: `# Python Stufe 3 – Spickzettel
+
+- **Standardparameter & benannte Argumente:** \`def versand(wert, grenze=50):\` · Aufruf \`versand(30)\` oder \`versand(wert=30, grenze=25)\`
+- **Mehrere Rückgabewerte:** \`return lo, hi\` liefert ein Tupel → direkt entpacken mit \`lo, hi = funktion(daten)\`
+- **Scope (Gültigkeitsbereich):** Variablen in einer Funktion sind **lokal** (außen nicht sichtbar); Daten per Parameter rein und per \`return\` raus!
+- **Fehler abfangen:** \`try: ... except ValueError: ... finally: ...\` — immer konkrete Fehlertypen (\`ValueError\`, \`ZeroDivisionError\`, \`KeyError\`, \`IndexError\`) angeben!
+- **List Comprehension:** \`[ausdruck for x in liste if bedingung]\` — kompakt für Transformation & Filter
+- **Daten-Auswertung:** \`sum(...)\`, \`len(...)\`, \`min(...)\`, \`max(...)\`, \`sorted(liste, reverse=True)\``,
+    lessons: [
+      {
+        id: 'sp-l5',
+        title: 'Parameter, Rückgabewerte & Gültigkeitsbereich (Scope)',
+        goal: 'Funktionen mit Standardwerten flexibel gestalten und lokalen von globalem Scope sicher trennen.',
+        set: makeSet('sp-l5-set', now, {
+          kind: 'java',
+          topic: 'Parameter, Rückgaben & Scope in Python',
+          intro: 'Saubere Funktionen sind das Geheimnis wartbarer Programme – Standardparameter und klarer Scope verhindern heimtückische Bugs.',
+          style: 'classic',
+          hook: {
+            title: 'Erst tippen: Ändert die Funktion das äußere x?',
+            text: 'Schau dir diesen kurzen Python-Code an:\n```python\nx = 10\ndef aendern():\n    x = 99\naendern()\n```\nWelchen Wert hat `x` ganz am Schluss außerhalb der Funktion?',
+            analogy: 'Wie ein eigener Notizzettel im Nebenraum: Wenn du drinnen `x = 99` aufschreibst, bleibt der Zettel draußen im Wohnzimmer unberührt bei `10`.',
+            check: {
+              type: 'choice',
+              q: 'Welchen Wert hat das äußere `x` nach `aendern()`?',
+              options: ['10', '99', 'None'],
+              correct: 0,
+              why: 'Die Zuweisung `x = 99` in der Funktion legt eine **lokale** Variable an – das äußere `x` bleibt unverändert bei `10`!',
+            },
+          },
+          bites: [
+            {
+              title: 'Standardparameter & benannte Argumente',
+              text: 'Mit `def rabatt(preis, prozent=10):` gibst du einem Parameter einen **Standardwert**. Rufst du `rabatt(80)` mit nur einem Wert auf, nutzt Python automatisch `prozent = 10`; mit `rabatt(80, 25)` überschreibst du ihn. Bei vielen Parametern sorgen benannte Argumente wie `rabatt(preis=80, prozent=20)` für sofortige Klarheit.',
+              pitfall: 'Parameter mit Standardwert müssen im Funktionskopf immer **hinter** den Pflichtparametern stehen!',
+              takeaway: 'Standardparameter machen Funktionen gleichzeitig einfach im Normalfall und flexibel für Sonderfälle.',
+              check: {
+                type: 'choice',
+                q: 'Welchen Wert hat `prozent`, wenn du `rabatt(80)` bei `def rabatt(preis, prozent=10):` aufrufst?',
+                options: ['0', '10', '80'],
+                correct: 1,
+                why: 'Da kein zweites Argument übergeben wurde, greift automatisch der Standardwert `10`.',
+              },
+            },
+            {
+              title: 'Mehrere Rückgabewerte & kleine Hilfsfunktionen',
+              text: 'Eine Funktion kann mehrere Ergebnisse auf einmal als Tupel zurückgeben: `return kleinste, groesste`. Beim Aufruf entpackst du es direkt: `lo, hi = grenzen(daten)`. Teile große Aufgaben in kleine Hilfsfunktionen auf, die jeweils genau eine klare Aufgabe erledigen.',
+              analogy: 'Wie Spezialwerkzeuge in der Werkstatt: Statt einem gigantischen Kombi-Gerät greifst du gezielt zu Hammer oder Schraubendreher.',
+              takeaway: '`return a, b` gibt ein Tupel zurück, das beim Aufruf per `x, y = ...` entpackt wird.',
+              check: {
+                type: 'tf',
+                statement: 'Mit `return a, b` gibt eine Python-Funktion ein Tupel aus zwei Werten zurück, das sich per `x, y = ...` direkt entpacken lässt.',
+                answer: true,
+                why: 'Genau! Python packt `a, b` automatisch in ein 2er-Tupel.',
+              },
+            },
+            {
+              title: 'Lokaler vs. globaler Gültigkeitsbereich (Scope)',
+              text: 'Jede Variable, die du innerhalb einer Funktion anlegst (z. B. `temp = 5`), lebt im **lokalen Scope**: Sobald die Funktion endet, verschwindet sie wieder – außerhalb führt ein Zugriff wie `print(temp)` zu einem `NameError`. Gute Funktionen ändern keine globalen Variablen, sondern nehmen Eingaben als Parameter und geben Ergebnisse per `return` zurück.',
+              pitfall: 'Wer heimlich globale Variablen ändert, baut kaum auffindbare Nebeneffekte (Side Effects)!',
+              takeaway: 'Lokale Variablen sind privat in ihrer Funktion; Kommunikation läuft über Parameter und `return`.',
+              check: {
+                type: 'choice',
+                q: 'Warum wirft `print(temp)` nach dem Funktionsaufruf einen `NameError`, wenn `temp = 5` nur in der Funktion angelegt wurde?',
+                options: [
+                  'Weil `temp` nur im lokalen Scope der Funktion existiert',
+                  'Weil `print()` keine Zahlen ausgeben darf',
+                  'Weil `temp` ein verbotenes Schlüsselwort in Python ist',
+                ],
+                correct: 0,
+                why: 'Lokale Variablen gelten nur während des Funktionsaufrufs und sind außerhalb unsichtbar.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Python sucht Variablennamen von innen (lokal) nach außen (global und Built-in).',
+              diagram: {
+                type: 'layers',
+                title: 'Gültigkeitsbereiche (Scope) in Python',
+                layers: [
+                  { label: 'Lokaler Scope (in der Funktion)', note: 'Parameter & lokale Variablen – nur hier gültig' },
+                  { label: 'Globaler Scope (im Modul)', note: 'Auf oberster Dateiebene definiert' },
+                  { label: 'Built-in-Scope (Python-Standard)', note: 'Eingebaute Namen wie len, sum, int, print' },
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Berechne Versandkosten: ab `grenze` (Standard `50 CHF`) versandkostenfrei (`0`), darunter `5 CHF`.',
+            steps: [
+              'Standardparameter `grenze=50` im Funktionskopf festlegen',
+              'Mit `if warenwert >= grenze: return 0` prüfen',
+              'Sonst `return 5` zurückgeben',
+            ],
+            code: 'def versandkosten(warenwert, grenze=50):\n    if warenwert >= grenze:\n        return 0\n    return 5',
+          },
+          program: {
+            lang: 'python',
+            code: 'steuer = 100\ndef berechne(betrag, satz=10):\n    steuer = betrag * satz // 100\n    return steuer\n\nergebnis = berechne(200)',
+            output: 'ergebnis -> 20, globales steuer bleibt 100',
+            trace: [
+              { line: 1, vars: { steuer: '100 (global)' }, note: 'Globale Variable steuer startet bei 100.' },
+              { line: 2, vars: { betrag: '200', satz: '10' }, note: 'Aufruf berechne(200) nutzt Standardwert satz = 10.' },
+              { line: 3, vars: { 'steuer (lokal)': '20' }, note: 'Lokales steuer = 20 überdeckt das globale steuer nur innen.' },
+              { line: 4, vars: { ergebnis: '20', 'steuer (global)': '100' }, note: 'return liefert 20; das globale steuer draußen bleibt 100!' },
+            ],
+          },
+          labs: [],
+          tasks: [
+            {
+              type: 'code',
+              lang: 'python',
+              title: 'Versandkosten mit Standardparameter',
+              task: 'Schreibe `versandkosten(warenwert, grenze=50)`: Ab `warenwert >= grenze` gibt die Funktion `0` zurück, sonst `5`.',
+              starter: 'def versandkosten(warenwert, grenze=50):\n    # Prüfe warenwert >= grenze\n    return 5\n',
+              tests: [
+                { call: 'versandkosten(60)', expected: '0' },
+                { call: 'versandkosten(30)', expected: '5' },
+                { call: 'versandkosten(30, 25)', expected: '0' },
+              ],
+              hints: ['Nutze `if warenwert >= grenze: return 0` und sonst `return 5`.'],
+              solution: 'def versandkosten(warenwert, grenze=50):\n    if warenwert >= grenze:\n        return 0\n    return 5',
+            },
+            {
+              type: 'spotError',
+              prompt: 'Warum stürzt dieser Code in der letzten Zeile mit einem `NameError` ab?',
+              steps: [
+                'def berechne_bonus(punkte):',
+                '    bonus = punkte * 2',
+                'berechne_bonus(10)',
+                'print(bonus)',
+              ],
+              errorIndex: 3,
+              fixes: [
+                '`bonus` ist lokal in der Funktion und draußen unbekannt – die Funktion braucht `return bonus` und außen `b = berechne_bonus(10)`.',
+                'Funktionen dürfen nicht mit `berechne_` beginnen.',
+                '`punkte * 2` erzeugt einen `TypeError`.',
+              ],
+              correctFix: 0,
+              hints: ['Wo wurde die Variable `bonus` angelegt, und wo wird sie gelesen?'],
+              explain: 'Lokale Variablen verlassen ihre Funktion nicht von selbst – sie müssen per `return` zurückgegeben und außen gespeichert werden.',
+            },
+            {
+              type: 'classify',
+              prompt: 'Ordne jedes Code-Element seinem Gültigkeitsbereich bzw. seiner Rolle zu.',
+              groups: ['Parameter / Lokal', 'Global', 'Built-in (Python)'],
+              items: [
+                { text: 'temp = x * 2 (in einer Funktion)', group: 0 },
+                { text: 'MWST = 0.08 (ganz oben in der Datei)', group: 1 },
+                { text: 'len(...)', group: 2 },
+                { text: 'prozent=10 im Funktionskopf', group: 0 },
+                { text: 'MAX_VERSUCHE = 3 (außerhalb jeder Funktion)', group: 1 },
+                { text: 'sum(...)', group: 2 },
+              ],
+              hints: ['Built-ins bringt Python immer mit; lokale Namen entstehen in Funktionsköpfen und -rümpfen.'],
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze den Standardparameter und die Rückgabe in dieser Funktion.',
+              text: 'def gruss(name, anrede{{1}}"Hallo"):\n    {{2}} f"{anrede}, {name}!"',
+              gaps: [['='], ['return']],
+              distractors: ['==', 'print'],
+              hints: ['Standardwerte werden im Funktionskopf mit `=` gesetzt; Ergebnisse verlassen die Funktion mit `return`.'],
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Aussagen zu Python-Funktionen und Scope sind richtig?',
+              options: [
+                'Parameter mit Standardwert stehen hinter Pflichtparametern',
+                'Lokale Variablen existieren nur während des Funktionsaufrufs',
+                'return beendet die Funktion sofort und übergibt das Ergebnis',
+                'Eine Funktion darf keine anderen Funktionen aufrufen',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Funktionen dürfen sich selbstverständlich gegenseitig aufrufen – nur Aussage 4 ist falsch.'],
+            },
+          ],
+        }),
+      },
+      {
+        id: 'sp-l6',
+        title: 'Fehler abfangen (try/except) & Debugging',
+        goal: 'Python-Fehlermeldungen sicher lesen, Exceptions gezielt mit try/except abfangen und Bugs systematisch finden.',
+        set: makeSet('sp-l6-set', now, {
+          kind: 'java',
+          topic: 'Exceptions, try/except & Debugging in Python',
+          intro: 'Echte Programme stoßen auf kaputte Eingaben, fehlende Schlüssel oder Division durch null – mit `try/except` bleibt dein Code stabil.',
+          style: 'classic',
+          bites: [
+            {
+              title: 'Tracebacks von unten nach oben lesen',
+              text: 'Wenn Python abbricht, druckt es einen **Traceback**. Lies ihn immer von **unten nach oben**: Ganz unten stehen Fehlertyp und Ursache – etwa `ValueError` bei `int("hallo")`, `ZeroDivisionError` bei `5 / 0`, `KeyError` bei fehlendem Dictionary-Schlüssel oder `IndexError` bei `liste[99]`. Direkt darüber steht die betroffene Zeilennummer.',
+              analogy: 'Wie ein Unfallbericht: Ganz unten steht *was* passiert ist, direkt darüber *wo* genau.',
+              takeaway: 'Immer zuerst die unterste Zeile des Tracebacks (Fehlertyp + Meldung) lesen!',
+              check: {
+                type: 'choice',
+                q: 'Welchen Fehlertyp wirft `int("hallo")` in Python?',
+                options: ['ValueError', 'ZeroDivisionError', 'IndexError'],
+                correct: 0,
+                why: '`"hallo"` ist zwar ein gültiger String, enthält aber keinen passenden Zahl-Wert → `ValueError`.',
+              },
+            },
+            {
+              title: 'Fehler kontrolliert mit try, except und finally abfangen',
+              text: 'Riskante Zeilen setzt du in einen `try:`-Block. Tritt der erwartete Fehler auf, springt Python sauber in `except ValueError:` statt das ganze Programm abzustürzen. Ein optionales `finally:` läuft danach **immer** (egal ob Fehler oder nicht). Nenne hinter `except` immer den konkreten Fehlertyp – ein nacktes `except:` verschluckt auch eigene Tippfehler!',
+              pitfall: 'Ein leeres `except: pass` versteckt echte Bugs und macht die Fehlersuche zum Albtraum.',
+              takeaway: 'Immer konkrete Exceptions wie `except ValueError:` abfangen statt pauschal alles.',
+              check: {
+                type: 'tf',
+                statement: 'Ein gezieltes `except ValueError:` ist besser als ein leeres `except:`, weil so andere Programmierfehler sichtbar bleiben.',
+                answer: true,
+                why: 'Richtig! Ein pauschales `except:` würde sogar Tippfehler (`NameError`) heimlich verbergen.',
+              },
+            },
+            {
+              title: 'Systematisches Debugging statt blindem Raten',
+              text: 'Statt wahllos Code umzubauen, gehst du beim **Debugging** in 4 Schritten vor: 1. Fehler mit einer möglichst kleinen Testeingabe sicher **reproduzieren**, 2. Zwischenwerte mit `print()` oder einem Debugger prüfen, 3. Ursache isolieren und gezielt beheben, 4. Fix auch für Randfälle (`0`, `""`, `[]`) testen.',
+              analogy: 'Wie ein Arzt: Erst Symptome messen und Diagnose stellen, nicht blind alle Medikamente aus dem Schrank probieren.',
+              takeaway: 'Reproduzieren → Zwischenwerte prüfen → Ursache beheben → Randfälle testen.',
+              check: {
+                type: 'choice',
+                q: 'Was ist der sinnvollste erste Schritt, wenn eine Funktion ein falsches Ergebnis liefert?',
+                options: [
+                  'Den Fehler mit einer kleinen Testeingabe reproduzieren und Zwischenwerte prüfen',
+                  'Den ganzen Code löschen und neu schreiben',
+                  'Alles in `try: ... except: pass` einwickeln',
+                ],
+                correct: 0,
+                why: 'Mit einem kleinen Testfall und sichtbaren Zwischenwerten erkennst du sofort die exakte fehlerhafte Zeile.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die 5 häufigsten Python-Fehlertypen und wann sie auftreten.',
+              diagram: {
+                type: 'table',
+                title: 'Häufige Python-Exceptions',
+                headers: ['Fehlertyp', 'Typisches Beispiel', 'Ursache'],
+                rows: [
+                  ['ValueError', 'int("abc")', 'Typ ok, aber ungültiger Wert'],
+                  ['ZeroDivisionError', '10 / 0', 'Division oder Modulo durch 0'],
+                  ['KeyError', 'd["fehlt"]', 'Schlüssel nicht im Dictionary'],
+                  ['IndexError', '[1, 2][5]', 'Index außerhalb der Liste'],
+                  ['TypeError', '"5" + 3', 'Unpassende Typen verknüpft'],
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Wandle einen Text sicher in eine Ganzzahl um und liefere bei ungültigem Text den `fallback`-Wert.',
+            steps: [
+              'Umwandlung `return int(text)` in einen `try:`-Block setzen',
+              'Mit `except ValueError:` ungültige Texte gezielt abfangen',
+              'Im `except`-Zweig `return fallback` zurückgeben',
+            ],
+            code: 'def sichere_zahl(text, fallback=0):\n    try:\n        return int(text)\n    except ValueError:\n        return fallback',
+          },
+          program: {
+            lang: 'python',
+            code: 'eingabe = "abc"\ntry:\n    zahl = int(eingabe)\nexcept ValueError:\n    zahl = 0\nergebnis = zahl + 10',
+            output: 'ergebnis -> 10',
+            trace: [
+              { line: 1, vars: { eingabe: '"abc"' }, note: 'Ungültiger Text für eine Ganzzahl.' },
+              { line: 3, vars: { eingabe: '"abc"' }, note: 'int("abc") wirft einen ValueError und springt direkt zu except.' },
+              { line: 5, vars: { zahl: '0' }, note: 'except ValueError greift und setzt zahl sicher auf 0.' },
+              { line: 6, vars: { ergebnis: '10' }, note: 'Das Programm läuft stabil weiter: 0 + 10 = 10.' },
+            ],
+          },
+          labs: [],
+          tasks: [
+            {
+              type: 'code',
+              lang: 'python',
+              title: 'Text sicher in Zahl umwandeln',
+              task: 'Schreibe `sichere_zahl(text, fallback=0)`, die `int(text)` zurückgibt und bei `ValueError` den `fallback`-Wert liefert.',
+              starter: 'def sichere_zahl(text, fallback=0):\n    try:\n        return int(text)\n    except ValueError:\n        return 0\n',
+              tests: [
+                { call: 'sichere_zahl("42")', expected: '42' },
+                { call: 'sichere_zahl("abc")', expected: '0' },
+                { call: 'sichere_zahl("x", -1)', expected: '-1' },
+              ],
+              hints: ['Gib im `except ValueError:`-Block `fallback` statt fest `0` zurück!'],
+              solution: 'def sichere_zahl(text, fallback=0):\n    try:\n        return int(text)\n    except ValueError:\n        return fallback',
+            },
+            {
+              type: 'classify',
+              prompt: 'Ordne jeden fehlerhaften Python-Ausdruck der passenden Exception zu.',
+              groups: ['ValueError', 'ZeroDivisionError', 'IndexError'],
+              items: [
+                { text: 'int("zehn")', group: 0 },
+                { text: 'float("n/a")', group: 0 },
+                { text: '10 / 0', group: 1 },
+                { text: '5 % 0', group: 1 },
+                { text: '[1, 2][5]', group: 2 },
+                { text: '"hi"[9]', group: 2 },
+              ],
+              hints: ['Ungültige Zahlentexte → ValueError, Teilen/Rest durch 0 → ZeroDivisionError, ungültige Position → IndexError.'],
+            },
+            {
+              type: 'spotError',
+              prompt: 'Warum findet der Entwickler seinen Tippfehler (`wertt` statt `wert`) in diesem Code nicht?',
+              steps: [
+                'def verdopple(text):',
+                '    try:',
+                '        wert = int(text)',
+                '        return wertt * 2',
+                '    except:',
+                '        return 0',
+              ],
+              errorIndex: 4,
+              fixes: [
+                'Das nackte `except:` fängt auch den `NameError` durch den Tippfehler `wertt` ab – mit `except ValueError:` wäre der Bug sofort aufgefallen!',
+                '`int(text)` darf nicht in einem `try`-Block stehen.',
+                '`return 0` ist in `except`-Blöcken verboten.',
+              ],
+              correctFix: 0,
+              hints: ['Welche Fehlerarten fängt ein `except:` ohne konkreten Fehlertyp ab?'],
+              explain: 'Nackte `except:`-Blöcke schlucken selbst Tippfehler (`NameError`). Mit `except ValueError:` bleibt der Bug sofort sichtbar.',
+            },
+            {
+              type: 'scenario',
+              prompt: 'Debugging-Einsatz: Ein Daten-Import stürzt in Zeile 14 mit `ValueError: invalid literal for int() with base 10: ""` ab. Wie löst du den Fall sauber?',
+              start: 's1',
+              nodes: [
+                {
+                  id: 's1',
+                  text: 'Dein CSV-Skript bricht ab. Ganz unten im Traceback steht: `ValueError: invalid literal for int() with base 10: ""`. Was machst du zuerst?',
+                  choices: [
+                    {
+                      text: 'Die betroffene Eingabezeile ausgeben und prüfen, warum ein leerer Text an `int()` gelangt',
+                      next: 's2',
+                      score: 2,
+                      feedback: 'Perfekt! Du reproduzierst die exakte Problemzeile und erkennst leere Zellen als Ursache.',
+                    },
+                    {
+                      text: 'Das gesamte Skript in `try: ... except: pass` einwickeln, damit keine Meldung mehr erscheint',
+                      next: 's2',
+                      score: 0,
+                      feedback: 'Riskant: So gehen Zeilen still verloren und künftige Bugs bleiben unbemerkt.',
+                    },
+                  ],
+                },
+                {
+                  id: 's2',
+                  text: 'Du hast bestätigt: Einzelne Preis-Zellen in der Datei sind leer (`""`) oder enthalten `"N/A"`. Wie baust du den Fix?',
+                  choices: [
+                    {
+                      text: 'Eine kleine Funktion mit `try: int(zelle.strip())` + `except ValueError:` schreiben und mit `""`, `"N/A"` und `"42"` testen',
+                      score: 2,
+                      feedback: 'Stark! Gezielt abgefangen, klar lesbar und direkt mit Randfällen verifiziert.',
+                    },
+                    {
+                      text: 'Einfach `zelle * 1` rechnen, weil Python Texte automatisch in Zahlen verwandelt',
+                      score: 0,
+                      feedback: 'Falsch: `"42" * 1` bleibt der String `"42"`, keine Zahl!',
+                    },
+                  ],
+                },
+              ],
+              hints: ['Erst Ursache genau eingrenzen, dann gezielt mit konkretem `except ValueError:` und Tests absichern.'],
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die Schlüsselwörter für eine sichere Fehlerbehandlung.',
+              text: '{{1}}:\n    zahl = int(eingabe)\n{{2}} ValueError:\n    zahl = 0',
+              gaps: [['try'], ['except']],
+              distractors: ['catch', 'if'],
+              hints: ['Python nutzt `try` und `except` (nicht `catch` wie Java/JS).'],
+            },
+          ],
+        }),
+      },
+      {
+        id: 'sp-l7',
+        title: 'Daten auswerten & List Comprehensions in der Praxis',
+        goal: 'Listen mit List Comprehensions kompakt transformieren, filtern und Datensätze aus Dictionaries auswerten.',
+        set: makeSet('sp-l7-set', now, {
+          kind: 'java',
+          topic: 'List Comprehensions & Datenauswertung',
+          intro: 'Mit List Comprehensions und eingebauten Aggregatoren schreibst du Daten-Pipelines so knapp und klar wie Profis.',
+          style: 'classic',
+          bites: [
+            {
+              title: 'List Comprehensions: Schleife & Filter in einer Zeile',
+              text: 'Statt eine leere Liste anzulegen und per `.append()` zu füllen, schreibst du in Python kompakt eine **List Comprehension**: `[x * 2 for x in zahlen]`. Mit angehängtem `if` filterst du direkt im selben Schritt: `[x * x for x in zahlen if x > 0]`.',
+              analogy: 'Wie ein Fließband in einem Satz beschrieben: „Nimm jedes `x` aus `zahlen`, prüfe `x > 0` und lege `x * x` in die neue Kiste.“',
+              takeaway: 'Schema: `[ausdruck for element in quelle if bedingung]`.',
+              check: {
+                type: 'choice',
+                q: 'Welche Liste erzeugt `[n * 2 for n in [1, 2, 3]]`?',
+                options: ['[2, 4, 6]', '[1, 2, 3, 1, 2, 3]', '[2, 3, 4]'],
+                correct: 0,
+                why: 'Jedes Element `n` aus `[1, 2, 3]` wird mit `2` multipliziert → `[2, 4, 6]`.',
+              },
+            },
+            {
+              title: 'Lesbarkeit zuerst: Comprehension vs. for-Schleife',
+              text: 'List Comprehensions sind ideal für **eine** klare Umwandlung und **einen** Filter. Sobald mehrere verschachtelte `if/elif`-Zweige, Fehlerbehandlung oder komplexe Zwischenschritte nötig sind, ist eine normale `for`-Schleife deutlich leichter zu lesen und zu warten.',
+              pitfall: 'Quetsche niemals 3 verschachtelte Schleifen in eine unlesbare 180-Zeichen-Comprehension!',
+              takeaway: 'Kompakt ist nur gut, solange ein Mensch die Zeile in 3 Sekunden versteht.',
+              check: {
+                type: 'tf',
+                statement: 'Eine einfache Filter-und-Umwandlungs-Regel wie `[x for x in daten if x >= 10]` ist ein ideales Einsatzgebiet für eine List Comprehension.',
+                answer: true,
+                why: 'Genau! Kurz, ausdrucksstark und auf einen Blick verständlich.',
+              },
+            },
+            {
+              title: 'Praxis-Auswertung: Listen von Dictionaries aggregieren',
+              text: 'Reale Datensätze (z. B. Shop-Bestellungen oder Messpunkte) liegen oft als Liste von Dictionaries vor: `artikel = [{"name": "Tee", "preis": 4}, {"name": "Kaffee", "preis": 6}]`. Mit `sum([a["preis"] for a in artikel])` bildest du sofort die Gesamtsumme, und mit `sorted(werte, reverse=True)` sortierst du absteigend, ohne die Originalliste zu verändern.',
+              analogy: 'Wie eine kleine Excel-Tabelle direkt im Python-Code: Jedes Dictionary ist eine Zeile, jeder Schlüssel eine Spalte.',
+              takeaway: 'Comprehension + `sum()` / `len()` / `sorted()` lösen 80 % aller Alltags-Auswertungen.',
+              check: {
+                type: 'choice',
+                q: 'Welchen Wert liefert `sum([d["preis"] for d in [{"preis": 3}, {"preis": 7}]])`?',
+                options: ['2', '10', '21'],
+                correct: 1,
+                why: 'Die Comprehension sammelt `[3, 7]` und `sum([3, 7])` ergibt `10`.',
+              },
+            },
+          ],
+          figures: [{ diagram: dataPipelineDiagram, caption: 'Typische Daten-Pipeline von Rohdaten bis zur Kennzahl.' }],
+          example: {
+            problem: 'Nimm alle Temperaturen unter `0` Grad aus einer Liste und gib deren positive Beträge (Abstand zum Gefrierpunkt) zurück.',
+            steps: [
+              'Quelle durchlaufen: `for t in temps`',
+              'Nur Frosttage behalten: `if t < 0`',
+              'Vorzeichen per `-t` (oder `abs(t)`) umkehren: `[-t for t in temps if t < 0]`',
+            ],
+            code: 'def frost_betraege(temps):\n    return [-t for t in temps if t < 0]',
+          },
+          program: {
+            lang: 'python',
+            code: 'preise = [5, 12, 8, 20]\nteuer = [p * 2 for p in preise if p >= 10]\nanzahl = len(teuer)\ngesamt = sum(teuer)',
+            output: 'teuer -> [24, 40], gesamt -> 64',
+            trace: [
+              { line: 1, vars: { preise: '[5, 12, 8, 20]' }, note: 'Ausgangsliste mit 4 Preisen.' },
+              { line: 2, vars: { teuer: '[24, 40]' }, note: 'Nur 12 und 20 sind >= 10 → verdoppelt ergibt das [24, 40].' },
+              { line: 3, vars: { anzahl: '2' }, note: 'len(teuer) zählt 2 gefilterte Elemente.' },
+              { line: 4, vars: { gesamt: '64' }, note: 'sum([24, 40]) berechnet die Gesamtsumme 64.' },
+            ],
+          },
+          labs: [],
+          tasks: [
+            {
+              type: 'code',
+              lang: 'python',
+              title: 'Gerade Zahlen quadrieren',
+              task: 'Schreibe `quadrate_gerade(nums)`, die alle geraden Zahlen (`x % 2 == 0`) aus `nums` quadriert als Liste zurückgibt.',
+              starter: 'def quadrate_gerade(nums):\n    # Ideal als List Comprehension!\n    return []\n',
+              tests: [
+                { call: 'quadrate_gerade([1, 2, 3, 4])', expected: '[4, 16]' },
+                { call: 'quadrate_gerade([3, 5])', expected: '[]' },
+              ],
+              hints: ['Schreibe `return [x * x for x in nums if x % 2 == 0]`.'],
+              solution: 'def quadrate_gerade(nums):\n    return [x * x for x in nums if x % 2 == 0]',
+            },
+            {
+              type: 'code',
+              lang: 'python',
+              title: 'Großbestellungen summieren',
+              task: 'Schreibe `umsatz_ab(bestellungen, min_wert)`, die die Summe aller Beträge `>= min_wert` zurückgibt.',
+              starter: 'def umsatz_ab(bestellungen, min_wert):\n    return 0\n',
+              tests: [
+                { call: 'umsatz_ab([10, 50, 30, 80], 40)', expected: '130' },
+                { call: 'umsatz_ab([5, 10], 20)', expected: '0' },
+              ],
+              hints: ['Kombiniere `sum(...)` mit `[b for b in bestellungen if b >= min_wert]`.'],
+              solution: 'def umsatz_ab(bestellungen, min_wert):\n    return sum([b for b in bestellungen if b >= min_wert])',
+            },
+            makeLabelTask(
+              'Ordne die Stationen der typischen Python-Daten-Pipeline in der Grafik richtig zu.',
+              dataPipelineDiagram,
+              [0, 1, 2, 3],
+              ['Von Rohdaten über Filtern und Transformieren bis zur abschließenden Kennzahl.'],
+              'Erst Rohdaten laden, dann mit `if` filtern, Werte transformieren und schließlich mit `sum`/`len` auswerten.',
+            ),
+            {
+              type: 'cloze',
+              prompt: 'Vervollständige die Syntax dieser List Comprehension.',
+              text: 'ergebnis = [x * 3 {{1}} x in werte {{2}} x > 0]',
+              gaps: [['for'], ['if']],
+              distractors: ['while', 'elif'],
+              hints: ['Auf den Ausdruck folgt zuerst `for ... in ...`, am Ende steht der Filter mit `if`.'],
+            },
+            {
+              type: 'calc',
+              problem: 'Welchen Zahlenwert liefert `sum([x + 1 for x in [2, 4, 6]])` in Python?',
+              answer: { type: 'number', value: '15', tolerance: 0 },
+              hints: ['Bilde zuerst die neue Liste `[3, 5, 7]` und addiere dann alle drei Zahlen.'],
+              steps: ['`[2+1, 4+1, 6+1] = [3, 5, 7]` → `3 + 5 + 7 = 15`.'],
+            },
+          ],
+        }),
+      },
+    ],
+    test: makeSet('sp-s3-test', now, {
+      kind: 'java',
+      topic: 'Stufentest: Funktionen, Fehler & Praxis',
+      intro: 'Beweise dein Können bei Standardparametern, Scope, `try/except` und List Comprehensions.',
+      labs: [],
+      tasks: [
+        {
+          type: 'code',
+          lang: 'python',
+          title: 'Punkte mit Standard-Bonus',
+          task: 'Schreibe `mit_bonus(punkte, bonus=5)`, die `punkte + bonus` zurückgibt (Standardwert `bonus=5`).',
+          starter: 'def mit_bonus(punkte, bonus=5):\n    return punkte\n',
+          tests: [
+            { call: 'mit_bonus(20)', expected: '25' },
+            { call: 'mit_bonus(20, 10)', expected: '30' },
+          ],
+          hints: ['Gib einfach `punkte + bonus` zurück.'],
+          solution: 'def mit_bonus(punkte, bonus=5):\n    return punkte + bonus',
+        },
+        {
+          type: 'code',
+          lang: 'python',
+          title: 'Sichere Ganzzahl-Division',
+          task: 'Schreibe `teile_sicher(a, b)`, die `a // b` zurückgibt und bei `ZeroDivisionError` sicher `0` liefert.',
+          starter: 'def teile_sicher(a, b):\n    # Nutze try / except ZeroDivisionError\n    return 0\n',
+          tests: [
+            { call: 'teile_sicher(10, 2)', expected: '5' },
+            { call: 'teile_sicher(10, 0)', expected: '0' },
+          ],
+          hints: ['Setze `return a // b` in `try:` und `return 0` in `except ZeroDivisionError:`.'],
+          solution: 'def teile_sicher(a, b):\n    try:\n        return a // b\n    except ZeroDivisionError:\n        return 0',
+        },
+        {
+          type: 'code',
+          lang: 'python',
+          title: 'Lange Wörter groß schreiben',
+          task: 'Schreibe `lange_woerter(woerter)`, die alle Wörter mit `len(w) >= 4` in Großbuchstaben (`.upper()`) als neue Liste zurückgibt.',
+          starter: 'def lange_woerter(woerter):\n    return []\n',
+          tests: [
+            { call: 'lange_woerter(["hi", "code", "py", "data"])', expected: "['CODE', 'DATA']" },
+            { call: 'lange_woerter(["a", "bc"])', expected: '[]' },
+          ],
+          hints: ['Ideal als List Comprehension: `[w.upper() for w in woerter if len(w) >= 4]`.'],
+          solution: 'def lange_woerter(woerter):\n    return [w.upper() for w in woerter if len(w) >= 4]',
+        },
+        {
+          type: 'cloze',
+          prompt: 'Ergänze Fehlerbehandlung und List Comprehension.',
+          text: 'try:\n    wert = int(roh)\n{{1}} ValueError:\n    wert = 0\npositiv = [x for x in liste {{2}} x > 0]',
+          gaps: [['except'], ['if']],
+          distractors: ['catch', 'elif'],
+          hints: ['Fehler fängt man in Python mit `except`, Filter in Comprehensions stehen mit `if`.'],
+        },
+        {
+          type: 'spotError',
+          prompt: 'Finde den Syntaxfehler in dieser List Comprehension.',
+          steps: [
+            'nums = [-3, 2, 5, -1]',
+            'pos = [if x > 0 x for x in nums]',
+            'print(sum(pos))',
+          ],
+          errorIndex: 1,
+          fixes: [
+            'Der Filter `if x > 0` gehört ans **Ende** hinter `for x in nums`: `[x for x in nums if x > 0]`.',
+            'Listen dürfen keine negativen Zahlen enthalten.',
+            '`sum(pos)` funktioniert nicht bei Listen.',
+          ],
+          correctFix: 0,
+          hints: ['Erinnere dich an die feste Reihenfolge: `[ausdruck for x in quelle if bedingung]`.'],
+        },
+      ],
+    }),
+    challenge: {
+      id: 'ch-coding-primes',
+      tool: 'code',
+      title: 'Praxis-Mission: Python Filter & List Comprehension',
+      goal: 'Schreibe direkt hier eine Python-Funktion filter_quadrat(nums), die alle geraden Zahlen über 10 quadriert zurückgibt.',
+      instructions: 'Wird automatisch mit 3 Testfällen geprüft (z. B. `[4, 12, 15, 20]` → `[144, 400]`).',
+      linkTab: 'code',
+    },
+  };
+
   return {
     id: 'starter-python',
     starterVersion: STARTER_VERSION,
@@ -644,23 +1707,11 @@ export function buildPythonSkill(now: number): Skill {
       { title: 'Digitaltechnik & Logikgatter', why: 'Verstehen, wie Code ganz unten auf Hardware läuft' },
     ],
     plan: {
-      approach: 'In 4 interaktiven Lektionen mit Live-Code-Traces lernst du direkt im Browser Python schreiben, verzweigen und Listen auswerten – mit Sofort-Tests ohne API-Key.',
-      duration: 'ca. 40 Minuten',
+      approach:
+        'In 3 Stufen mit 9 interaktiven Lektionen, Live-Code-Traces und echten Browser-Tests lernst du Python von Variablen, f-Strings und Bedingungen über Listen und Dictionaries bis zu Scope, try/except und List Comprehensions – komplett offline ohne API-Key.',
+      duration: 'ca. 2–3 Stunden',
     },
-    stages: [
-      s1,
-      {
-        ...s2,
-        challenge: {
-          id: 'ch-coding-primes',
-          tool: 'code',
-          title: 'Praxis-Mission: Python Filter & Auswertung',
-          goal: 'Schreibe direkt hier eine Python-Funktion filter_quadrat(nums), die alle geraden Zahlen über 10 quadriert zurückgibt.',
-          instructions: 'Wird automatisch mit 3 Testfällen geprüft (z. B. `[4, 12, 15, 20]` → `[144, 400]`).',
-          linkTab: 'code',
-        },
-      },
-    ],
+    stages: [s1, s2, s3],
     createdAt: now,
     updatedAt: now,
   };

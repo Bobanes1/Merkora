@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { hasKey, streamSystemChat } from '../../lib/ai';
 import { estimate } from '../../lib/costs';
@@ -15,6 +15,7 @@ import { Markdown } from '../Markdown';
 import { Mascot, PipFace } from '../Mascot';
 import { NoKeyNotice } from '../NoKey';
 import { SpeakButton } from '../SpeakButton';
+import { useChatWidth } from '../useChatWidth';
 import { useFocusTrap } from '../useFocusTrap';
 import type { SetHost } from './TaskPrimitives';
 
@@ -71,6 +72,7 @@ export function LessonTutorDrawer({
   const [showJumpDown, setShowJumpDown] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
+  const { width: chatWidth, resizing, onResizeStart, onResizeKeyDown, resetWidth } = useChatWidth(420);
 
   useFocusTrap(drawerRef, open, onClose, {
     capture: true,
@@ -239,7 +241,29 @@ export function LessonTutorDrawer({
   return createPortal(
     <>
       <div className="lt-backdrop" onClick={onClose} aria-hidden="true" />
-      <aside ref={drawerRef} tabIndex={-1} className="chat-panel lt-drawer" role="dialog" aria-modal="true" aria-label={`KI-Tutor ${pipName} zur Lektion`}>
+      <aside
+        ref={drawerRef}
+        tabIndex={-1}
+        className={`chat-panel lt-drawer${resizing ? ' is-resizing' : ''}`}
+        style={{ '--chat-w': `${chatWidth}px` } as CSSProperties}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`KI-Tutor ${pipName} zur Lektion`}
+      >
+        <div
+          className="chat-resize-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Chat-Breite anpassen"
+          aria-valuenow={chatWidth}
+          aria-valuemin={300}
+          aria-valuemax={860}
+          tabIndex={0}
+          title="Ziehen, um die Chat-Breite anzupassen (Doppelklick: Standardbreite)"
+          onPointerDown={onResizeStart}
+          onDoubleClick={resetWidth}
+          onKeyDown={onResizeKeyDown}
+        />
         <div className="chat-head">
           <PipFace size={26} />
           <b>{l(`Tutor ${pipName}`, `Tutor ${pipName}`, `Tuteur ${pipName}`)}</b>

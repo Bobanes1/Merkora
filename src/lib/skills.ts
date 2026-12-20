@@ -733,7 +733,7 @@ PROGRAMMIER-ANFÄNGER: Die Person hat vielleicht noch nie programmiert. Werkzeug
 Etwa 2–3 der Aufgaben sind "code"-Aufgaben (ganz klein anfangen, immer mit Startcode und klarer Anleitung), abgewechselt mit anderen erlaubten Typen ("spotError", "cloze", "order", "calc") – nie zwei "code"-Aufgaben direkt hintereinander.`
       : '';
   return `ANFÄNGER-LEKTION – setze KEIN Vorwissen voraus.
-Starte mit einer einfachen Alltagsidee, nutze lebendige Überschriften und gib zu Beginn ein schnelles Erfolgserlebnis vor dem freien Anwenden.${code}`;
+Erkläre jedes neue Fachwort und jedes Symbol (z. B. $\\bar{x}$, $\\mu$, $\\sigma$) zuerst im Häppchen oder nutze Klartext. Starte mit einer einfachen Alltagsidee, lebendigen Überschriften und einem schnellen Erfolgserlebnis.${code}`;
 }
 
 const DOMAIN_DEPTH_HINT: Record<Domain, string> = {

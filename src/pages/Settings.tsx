@@ -5,6 +5,7 @@ import { ManagePrivacy, PrivacyText } from '../components/Consent';
 import { IconCards, IconDownload, IconEye, IconEyeOff, IconHelp, IconMoon, IconRefresh, IconSparkle, IconUpload } from '../components/Icons';
 import { ConfirmModal } from '../components/Modal';
 import { ModelPicker } from '../components/ModelPicker';
+import { AiPresetsBar } from '../components/AiPresetsBar';
 import { PROVIDERS, detectOllama, testConnection } from '../lib/ai';
 import { clearAiUsage, monthlyAiUsage } from '../lib/aiUsage';
 import { inTauri, setGlobalShortcut } from '../lib/desktop';
@@ -239,6 +240,24 @@ export default function Settings() {
             {l('Wo bekomme ich eine KI-Verbindung?', 'Where do I get an AI key?', 'Où obtenir une clé IA ?')}
           </Link>
         </p>
+        <AiPresetsBar
+          current={{
+            provider: settings.provider,
+            model: settings.model,
+            baseUrl: settings.baseUrl,
+            reasoningEffort: settings.reasoningEffort,
+            claudeBatch: settings.claudeBatch,
+            apiKey: key,
+          }}
+          onSyncKey={() => {
+            if (settings.provider !== 'local' && key.trim() !== apiKey.trim()) setApiKey(key);
+          }}
+          onApplied={(preset) => {
+            setKey(preset.provider === 'local' ? '' : (preset.apiKey ?? ''));
+            setModels([]);
+            setStatus({ ok: true, text: l(`KI-Preset „${preset.name}“ aktiviert.`, `Activated AI preset "${preset.name}".`, `Préréglage IA « ${preset.name} » activé.`) });
+          }}
+        />
         <div className="form-grid">
           <div>
             <label className="field-label" htmlFor="s-provider">

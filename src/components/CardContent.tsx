@@ -4,6 +4,7 @@ import { CODE_LANG_LABEL, detectCodeLang, highlightCode as highlightSyntax } fro
 import { sanitize } from '../lib/content';
 import { mediaUrl } from '../lib/db';
 import { hasMath, repairMath, splitInlineRich, splitMath, unwrapMath, type InlineRichNode } from '../lib/emphasis';
+import { hasMarkdownTable, splitMarkdownTables } from '../lib/mdTable';
 import type { Card, Deck } from '../lib/store';
 import { useResolvedTheme } from '../lib/theme';
 import { parseDiagram, PALETTES, renderDiagram, type DiagramView } from '../lib/diagram';
@@ -309,6 +310,7 @@ export function CardContent({ text, html, className = '', look }: { text: string
   if (!html) {
     const repaired = repairMath(text);
     const inlineMode = /\binline\b/.test(className);
+    if (!inlineMode && hasMarkdownTable(repaired)) return <PlainRichBlocks text={repaired} className={className} />;
     if (/[`*_\\$]/.test(repaired)) return <PlainRichText text={repaired} className={className} />;
     return inlineMode ? <span className={`card-content plain ${className}`}>{repaired}</span> : <div className={`card-content plain ${className}`}>{repaired}</div>;
   }
@@ -404,5 +406,45 @@ function PlainRichText({ text, className }: { text: string; className: string })
     <span className={`card-content plain ${className}`}>{renderRichNodes(nodes, 'r', true)}</span>
   ) : (
     <div className={`card-content plain ${className}`}>{renderRichNodes(nodes, 'r', false)}</div>
+  );
+}
+
+function PlainRichBlocks({ text, className }: { text: string; className: string }) {
+  const chunks = useMemo(() => splitMarkdownTables(text), [text]);
+  return (
+    <div className={`card-content plain has-table ${className}`}>
+      {chunks.map((ch, idx) =>
+        ch.kind === 'text' ? (
+          <div key={`t-${idx}`} className="card-text-seg">
+            {renderRichNodes(splitInlineRich(ch.text), `b${idx}`, false)}
+          </div>
+        ) : (
+          <div key={`tb-${idx}`} className="md-table-wrap">
+            <table className="md-table">
+              <thead>
+                <tr>
+                  {ch.headers.map((h, ci) => (
+                    <th key={ci} style={ch.aligns[ci] !== 'left' ? { textAlign: ch.aligns[ci] } : undefined}>
+                      {renderRichNodes(splitInlineRich(h), `th-${idx}-${ci}`, true)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {ch.rows.map((row, ri) => (
+                  <tr key={ri}>
+                    {row.map((cell, ci) => (
+                      <td key={ci} style={ch.aligns[ci] !== 'left' ? { textAlign: ch.aligns[ci] } : undefined}>
+                        {renderRichNodes(splitInlineRich(cell), `td-${idx}-${ri}-${ci}`, true)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ),
+      )}
+    </div>
   );
 }
