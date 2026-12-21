@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { transcribeAudio } from '../lib/ai';
+import { audioTranscribeInfo, transcribeAudio } from '../lib/ai';
 import { fileSize } from '../lib/courseDocs';
-import { audioExtFor, saveCourseAudioRecording } from '../lib/deckFiles';
-import { useData } from '../lib/store';
+import { audioExtFor, materialAsDeckFile, saveCourseAudioRecording } from '../lib/deckFiles';
+import { addCourseMaterials, addCourseNote, useData, type CourseMaterial } from '../lib/store';
 import { notify } from '../lib/undo';
 import { download } from '../lib/util';
 import { useVoiceInput } from '../lib/voiceInput';
 import { CreateWithAI } from './CreateWithAI';
-import { IconClose, IconDownload, IconMic, IconPause, IconPlay, IconSparkle, IconStop, IconUpload } from './Icons';
+import { IconCards, IconCheck, IconClose, IconDownload, IconMic, IconNote, IconPause, IconPlay, IconSparkle, IconStop, IconUpload } from './Icons';
 import { Modal } from './Modal';
+import { StartSkillModal } from './StartSkillModal';
 
 function formatTimer(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -55,7 +56,11 @@ export function LectureRecorderModal({
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [savedMat, setSavedMat] = useState<CourseMaterial | null>(null);
+  const [noteSaved, setNoteSaved] = useState(false);
   const [openAiCards, setOpenAiCards] = useState(false);
+  const [openSkill, setOpenSkill] = useState(false);
+  const transcribeInfo = audioTranscribeInfo();
 
   const mrRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -175,22 +180,92 @@ export function LectureRecorderModal({
     setPaused(false);
   };
 
+  const ensureAudioSaved = async (): Promise<CourseMaterial | null> => {
+    if (!audioBlob || !targetCourseId) return savedMat;
+    if (savedMat) {
+      const nextText = transcript.trim();
+      if (nextText !== savedMat.text) {
+        const updated: CourseMaterial = { ...savedMat, text: nextText };
+        addCourseMaterials(targetCourseId, [updated]);
+        setSavedMat(updated);
+        return updated;
+      }
+      return savedMat;
+    }
+    const saved = await saveCourseAudioRecording(targetCourseId, audioBlob.blob, {
+      title: title.trim() || defaultLectureTitle(),
+      originalName: audioBlob.name,
+      transcript: transcript.trim(),
+    });
+    setSavedMat(saved);
+    onSaved?.(saved.id, targetCourseId);
+    return saved;
+  };
+
   const saveAudioToCourse = async () => {
     if (!audioBlob || !targetCourseId) return;
     setSaving(true);
     setErr('');
     try {
-      const saved = await saveCourseAudioRecording(targetCourseId, audioBlob.blob, {
-        title: title.trim() || defaultLectureTitle(),
-        originalName: audioBlob.name,
-        transcript: transcript.trim(),
-      });
-      const crsName = data.courses.find((c) => c.id === targetCourseId)?.name;
-      notify(crsName ? `Audio „${saved.name}“ in „${crsName}“ gespeichert` : `Audio „${saved.name}“ gespeichert`);
-      onSaved?.(saved.id, targetCourseId);
+      const saved = await ensureAudioSaved();
+      if (saved) {
+        const crsName = data.courses.find((c) => c.id === targetCourseId)?.name;
+        notify(crsName ? `Audio „${saved.name}“ in „${crsName}“ gespeichert` : `Audio „${saved.name}“ gespeichert`);
+      }
       onClose();
     } catch (e) {
       setErr(`Audio konnte nicht gespeichert werden: ${(e as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const launchDeckFromLecture = async () => {
+    if (!transcript.trim()) return;
+    setSaving(true);
+    setErr('');
+    try {
+      await ensureAudioSaved();
+      setOpenAiCards(true);
+    } catch (e) {
+      setErr(`Audio konnte nicht gespeichert werden: ${(e as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const launchSkillFromLecture = async () => {
+    if (!transcript.trim()) return;
+    setSaving(true);
+    setErr('');
+    try {
+      await ensureAudioSaved();
+      setOpenSkill(true);
+    } catch (e) {
+      setErr(`Audio konnte nicht gespeichert werden: ${(e as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveToCourseNote = async () => {
+    const cid = targetCourseId || courseId;
+    if (!cid || !transcript.trim()) return;
+    setSaving(true);
+    setErr('');
+    try {
+      const saved = await ensureAudioSaved();
+      const noteTitle = title.trim() || defaultLectureTitle();
+      const header = saved ? `🎙️ Audio: [[${saved.name}]]\n\n` : '';
+      addCourseNote(cid, {
+        title: noteTitle,
+        mode: 'markdown',
+        body: `${header}${transcript.trim()}`,
+      });
+      setNoteSaved(true);
+      notify(`Transkript als Kurs-Notiz „${noteTitle}“ gespeichert`);
+    } catch (e) {
+      setErr(`Kurs-Notiz konnte nicht gespeichert werden: ${(e as Error).message}`);
     } finally {
       setSaving(false);
     }
@@ -204,14 +279,16 @@ export function LectureRecorderModal({
     download(fileName, audioBlob.blob, audioBlob.blob.type || 'audio/webm');
   };
 
-  const runWhisper = async () => {
+  const runTranscribe = async () => {
     if (!audioBlob) return;
     setBusy(true);
     setErr('');
     try {
       const txt = await transcribeAudio(audioBlob.blob, audioBlob.name);
-      if (txt) setTranscript((prev) => (prev ? `${prev}\n\n${txt}` : txt));
-      else setErr('Es wurde kein Text in der Audiodatei erkannt.');
+      if (txt) {
+        setTranscript((prev) => (prev ? `${prev}\n\n${txt}` : txt));
+        setNoteSaved(false);
+      } else setErr('Es wurde kein Text in der Audiodatei erkannt.');
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -220,11 +297,30 @@ export function LectureRecorderModal({
   };
 
   if (openAiCards) {
+    const linked = savedMat ? materialAsDeckFile(savedMat) : null;
     return (
       <CreateWithAI
         courseId={targetCourseId || courseId}
-        initialNotes={transcript}
         initialTitle={title.trim() || 'Vorlesungs-Mitschrift'}
+        initialMaterials={
+          linked
+            ? [{ name: savedMat!.name, text: transcript.trim(), file: linked }]
+            : undefined
+        }
+        initialNotes={linked ? undefined : transcript}
+        onClose={onClose}
+      />
+    );
+  }
+
+  if (openSkill) {
+    const linked = savedMat ? materialAsDeckFile(savedMat) : null;
+    return (
+      <StartSkillModal
+        initialTopic={title.trim() || 'Vorlesungs-Mitschrift'}
+        material={transcript.trim()}
+        files={linked ? [linked] : []}
+        courseId={targetCourseId || courseId}
         onClose={onClose}
       />
     );
@@ -250,18 +346,13 @@ export function LectureRecorderModal({
           >
             <IconClose size={14} /> Schließen
           </button>
-          {transcript.trim() && (
-            <button type="button" className="btn outline" onClick={() => setOpenAiCards(true)}>
-              <IconSparkle size={14} /> Karten aus Text
-            </button>
-          )}
           <button
             type="button"
             className="btn primary"
             disabled={!audioBlob || recording || saving || !targetCourseId}
             onClick={() => void saveAudioToCourse()}
           >
-            {saving ? 'Speichert …' : 'Audio im Kurs speichern'}
+            {saving ? 'Speichert …' : savedMat ? 'Fertig & aktualisieren' : 'Audio im Kurs speichern'}
           </button>
         </>
       }
@@ -373,8 +464,14 @@ export function LectureRecorderModal({
               <button type="button" className="btn ghost sm" onClick={downloadAudio}>
                 <IconDownload size={13} /> Herunterladen
               </button>
-              <button type="button" className="btn outline sm" disabled={busy} onClick={() => void runWhisper()}>
-                <IconSparkle size={13} /> {busy ? 'Transkribiert …' : 'Optional per Whisper transkribieren'}
+              <button
+                type="button"
+                className="btn outline sm"
+                disabled={busy}
+                title={transcribeInfo.model ? `Modell: ${transcribeInfo.model} · Automatische Spracherkennung` : transcribeInfo.label}
+                onClick={() => void runTranscribe()}
+              >
+                <IconSparkle size={13} /> {busy ? 'Transkribiert …' : transcribeInfo.label}
               </button>
             </div>
           </div>
@@ -403,8 +500,38 @@ export function LectureRecorderModal({
         rows={5}
         placeholder="Optional: Schreibe während der Vorlesung Stichpunkte oder lass später transkribieren – zum reinen Audio-Speichern einfach leer lassen."
         value={transcript}
-        onChange={(e) => setTranscript(e.target.value)}
+        onChange={(e) => {
+          setTranscript(e.target.value);
+          setNoteSaved(false);
+        }}
       />
+
+      {transcript.trim() && !recording && (
+        <div className="lecture-pack-bar" role="region" aria-label="1-Klick-Lernpaket aus Abschrift">
+          <small className="muted">
+            <b>Direkt weiterlernen:</b>
+            {audioBlob && targetCourseId ? ' (Audio wird automatisch im Kurs mitgespeichert)' : ''}
+          </small>
+          <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+            <button type="button" className="btn primary sm" disabled={saving} onClick={() => void launchDeckFromLecture()}>
+              <IconCards size={13} /> Kartendeck erstellen
+            </button>
+            <button type="button" className="btn outline sm" disabled={saving} onClick={() => void launchSkillFromLecture()}>
+              <IconSparkle size={13} /> Skill starten
+            </button>
+            {(targetCourseId || courseId) && (
+              <button
+                type="button"
+                className="btn outline sm"
+                disabled={saving || noteSaved}
+                onClick={() => void saveToCourseNote()}
+              >
+                {noteSaved ? <IconCheck size={13} /> : <IconNote size={13} />} {noteSaved ? 'In Kurs-Notiz gespeichert' : 'In Kurs-Notiz'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </Modal>
   );
 }

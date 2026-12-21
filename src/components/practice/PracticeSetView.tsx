@@ -1,6 +1,7 @@
-import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { diagramHtml } from '../../lib/diagram';
+import { buildLessonGlossary, type GlossaryItem } from '../../lib/glossary';
 import { playUi } from '../../lib/uiSound';
 import { computeSessionStats, extractCalcUnit } from '../../lib/practiceFlow';
 import { buildLessonTimeline } from '../../lib/lessonTimeline';
@@ -15,6 +16,7 @@ import { toolWindows } from '../../lib/toolWindows';
 import type { LessonTutorFocus } from '../../lib/lessonTutor';
 import { LessonTutorDrawer } from './LessonTutorDrawer';
 import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
+import { markdownSpeech } from '../../lib/speechText';
 import { detectSpeechLang } from '../../lib/speechLang';
 import { useLearnFocus } from '../../lib/learnFocus';
 import { useTrackStudyTime } from '../../lib/studyTime';
@@ -39,6 +41,7 @@ import { WebCodeTask } from './WebCodeTask';
 import { ProgramView, ScoreView, SketchView, SyntaxView, TablesView } from './Visuals';
 import { EstimateTaskView, LabelTaskView, RoleplayTaskView, ExplainTaskView, ScenarioTaskView, SheetTaskView, SpotErrorTaskView } from './MoreTasks';
 import { HotspotTaskView, ShortcutTaskView, TerminalTaskView } from './SoftwareTasks';
+import { BreakCodeTaskView, ConnectTaskView, TraceTaskView, TuneTaskView } from './CreativeTasks';
 import { BrilliantLessonView } from './BrilliantLessonView';
 
 const LazyLabMissionRunner = lazy(() => import('../LabMissionRunner').then((m) => ({ default: m.LabMissionRunner })));
@@ -64,6 +67,10 @@ const TASK_ARCHETYPE: Record<string, TaskArchetypeMeta> = {
   hotspot: { badge: 'UI-Explorer', hint: 'Klicke direkt auf den passenden Bereich der Oberfläche', colorVar: 'var(--c5)' },
   shortcut: { badge: 'Shortcut-Trainer', hint: 'Drücke das Tastenkürzel oder wähle den Befehl', colorVar: 'var(--c4)' },
   terminal: { badge: 'Terminal-Labor', hint: 'Führe die passenden Befehle direkt in der Sandbox aus', colorVar: 'var(--c6)' },
+  tune: { badge: 'Regler-Mission', hint: 'Drehe an den Stellschrauben, bis du die Zielzone triffst', colorVar: 'var(--c2)' },
+  trace: { badge: 'Variablen-Orakel', hint: 'Verfolge den Ablauf und sage den nächsten Schritt voraus', colorVar: 'var(--c5)' },
+  breakCode: { badge: 'Bug-Jäger', hint: 'Finde eine Eingabe, die den versteckten Fehler entlarvt', colorVar: 'var(--c4)' },
+  connect: { badge: 'Steckbrett', hint: 'Verbinde Ursachen, Wirkungen und Beziehungen direkt im Netz', colorVar: 'var(--c6)' },
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -74,7 +81,7 @@ export type PracticeSetViewProps = {
   set: PracticeSet;
   host: SetHost;
   head?: ReactNode;
-  onDone?: ReactNode;
+  onDone?: ReactNode | ((stats?: { bestStreak?: number }) => ReactNode);
   guided?: boolean;
   focus?: boolean;
   onBack?: () => void;
@@ -201,59 +208,69 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
     : null;
   const bossIdx = typeof set.bossIndex === 'number' && set.bossIndex < n ? set.bossIndex : guided && n >= 4 ? n - 1 : -1;
   const isBoss = i === bossIdx;
+  const lessonGlossary = useMemo(() => buildLessonGlossary(set), [set]);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
-  useEffect(() => {
-    setStreak(0);
-    setBestStreak(0);
-    setVocabSavedNote('');
-  }, [set.id]);
+  const streakRef = useRef(0);
+  const bestStreakRef = useRef(0);
   // Track newly solved tasks to trigger floating +XP combo popups & station spark bursts
   const [xpPop, setXpPop] = useState<{ id: number; xp: number; combo: number; boss: boolean } | null>(null);
   const [burstIdx, setBurstIdx] = useState<number | null>(null);
-  const prevDoneRef = useRef(done);
   useEffect(() => {
-    if (done > prevDoneRef.current) {
-      const bossSolved = bossIdx >= 0 && !!set.progress[bossIdx]?.solved && prevDoneRef.current < n && done === n;
-      const xp = bossSolved ? 15 : streak >= 3 ? 10 : 5;
-      setXpPop({ id: Date.now(), xp, combo: streak, boss: bossSolved });
-      setBurstIdx(i);
-      const tmr = window.setTimeout(() => setBurstIdx((cur) => (cur === i ? null : cur)), 900);
-      prevDoneRef.current = done;
-      return () => window.clearTimeout(tmr);
-    }
-    prevDoneRef.current = done;
-    return undefined;
-  }, [done, bossIdx, i, n, set.progress, streak]);
+    streakRef.current = 0;
+    bestStreakRef.current = 0;
+    setStreak(0);
+    setBestStreak(0);
+    setXpPop(null);
+    setBurstIdx(null);
+    setVocabSavedNote('');
+  }, [set.id]);
+  useEffect(() => {
+    if (!xpPop) return;
+    const tmr = window.setTimeout(() => setXpPop(null), 1300);
+    return () => window.clearTimeout(tmr);
+  }, [xpPop]);
+  useEffect(() => {
+    if (burstIdx === null) return;
+    const tmr = window.setTimeout(() => setBurstIdx(null), 900);
+    return () => window.clearTimeout(tmr);
+  }, [burstIdx]);
   const trackedHost: SetHost = {
     ...host,
     progress: (idx, patch) => {
       const prev = set.progress[idx];
       if (patch.solved && !prev?.solved) {
         const cleanNow = (prev?.tries ?? 0) === 0 && !(prev?.hints ?? 0) && !patch.shown && !patch.dunno && !patch.guessed;
-        if (cleanNow) {
-          setStreak((s) => {
-            const nextS = s + 1;
-            setBestStreak((b) => Math.max(b, nextS));
-            return nextS;
-          });
-        } else {
-          setStreak(0);
+        const nextStreak = cleanNow ? streakRef.current + 1 : 0;
+        streakRef.current = nextStreak;
+        setStreak(nextStreak);
+        if (nextStreak > bestStreakRef.current) {
+          bestStreakRef.current = nextStreak;
+          setBestStreak(nextStreak);
         }
+        const bossSolved = bossIdx >= 0 && idx === bossIdx;
+        const xp = bossSolved ? 15 : nextStreak >= 3 ? 10 : 5;
+        setXpPop({ id: Date.now(), xp, combo: nextStreak, boss: bossSolved });
+        setBurstIdx(idx);
       } else if (!patch.solved && typeof patch.tries === 'number' && patch.tries > (prev?.tries ?? 0)) {
+        streakRef.current = 0;
         setStreak(0);
       }
       host.progress(idx, patch);
     },
   };
   const sessionStats = computeSessionStats(set, bestStreak);
+  const resolvedOnDone = typeof onDone === 'function' ? onDone({ bestStreak: sessionStats.bestStreak }) : onDone;
   // „Weiter“: to the next task still open (passing solved and skipped ones); when none is left the lesson is through
   const settled = settledCount(set);
   const goNext = () => {
     // the difficulty adapts: after clean solves a harder task, after a mistake not a harder one
     const j = pickNext(set, i);
     if (j !== null) setI(j);
-    else document.querySelector('.lesson-end-card, .test-done, .practice-tasks > .form-ok')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    else {
+      const reduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+      document.querySelector('.lesson-end-card, .test-done, .practice-tasks > .form-ok')?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+    }
   };
   const ctx: TaskCtx = { set, i, prog: set.progress[i] ?? { tries: 0, hints: 0 }, host: trackedHost, onNext: goNext, isLast: nextOpen(set, i) === null, streak, isBoss };
 
@@ -304,6 +321,14 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         return <ShortcutTaskView key={key} ctx={taskCtx} task={task} />;
       case 'terminal':
         return <TerminalTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'tune':
+        return <TuneTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'trace':
+        return <TraceTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'breakCode':
+        return <BreakCodeTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'connect':
+        return <ConnectTaskView key={key} ctx={taskCtx} task={task} />;
     }
   };
 
@@ -427,7 +452,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
       <div key={`${set.id}-${i}`} className="task-stage-body">
         {renderTaskNode(i, ctx)}
       </div>
-      {settled === n && (onDone ?? <p className="form-ok">{done === n ? 'Alle Aufgaben gelöst – stark!' : 'Alle Aufgaben durch.'}</p>)}
+      {settled === n && (resolvedOnDone ?? <p className="form-ok">{done === n ? 'Alle Aufgaben gelöst – stark!' : 'Alle Aufgaben durch.'}</p>)}
       {settled === n && startDone < n && <Confetti count={50} />}
     </section>
   );
@@ -518,7 +543,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
             {!guided && tutorBtn}
           </div>
           <h2>{set.topic}</h2>
-          <Explanation set={set} host={host} />
+          <Explanation set={set} host={host} extraGlossary={lessonGlossary} />
         </section>
         {labs}
         {taskBox}
@@ -615,7 +640,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
     <>
       <BrilliantLessonView
         set={set}
-        host={host}
+        host={trackedHost}
         steps={steps}
         startDone={startDone}
         streak={streak}
@@ -625,7 +650,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         setFocus={setFocus}
         onSwitchReadAll={() => switchReadAll(true)}
         onOpenSheet={() => setSheet(true)}
-        onDone={onDone}
+        onDone={resolvedOnDone}
         onBack={onBack}
         backLabel={backLabel}
         onOpenCompanion={showCompanionBtn ? openLessonCompanion : undefined}
@@ -647,11 +672,12 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
             onAccept={opts.onAccept}
           />
         )}
-        renderFigures={(figs, onSave) => <Figures figures={figs} onSaveCard={onSave} />}
-        renderExplanation={() => <Explanation set={set} host={host} hideText skipFigures={biteFigIdx} />}
+        renderFigures={(figs, onSave, sync) => <Figures figures={figs} onSaveCard={onSave} sync={sync} />}
+        renderExplanation={() => <Explanation set={set} host={host} hideText skipFigures={biteFigIdx} extraGlossary={lessonGlossary} />}
         renderTask={(idx, taskCtx) => renderTaskNode(idx, taskCtx)}
         taskMeta={(idx, boss) => {
           const tk = tasks[idx];
+          const LANG_NAMES: Record<string, string> = { es: 'Spanisch', fr: 'Französisch', en: 'Englisch', it: 'Italienisch', de: 'Deutsch' };
           const a = tk
             ? tk.type === 'lang'
               ? {
@@ -666,6 +692,8 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
                           : tk.mode === 'dialog'
                             ? 'Mini-Dialog'
                             : 'Satzbau',
+                  subBadge: LANG_NAMES[tk.lang] ?? tk.lang,
+                  extraBadge: tk.grammarNote,
                 }
               : TASK_ARCHETYPE[tk.type] ?? { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' }
             : { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' };
@@ -770,12 +798,12 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
               <div key={k} className="cheat-bite">
                 {b.title && <h4>{b.title}</h4>}
                 <div className="md">
-                  <Markdown text={b.text} />
+                  <Markdown text={b.text} extraGlossary={lessonGlossary} />
                 </div>
                 <BiteCallouts bite={b} />
               </div>
             ))}
-            <Explanation set={set} host={host} hideText />
+            <Explanation set={set} host={host} hideText extraGlossary={lessonGlossary} />
             {labs}
           </aside>
         </div>,
@@ -796,17 +824,19 @@ function formatEst(v: number, unit: string) {
 }
 
 /** Interactive check inside a bite or discovery hook: choice, true/false, mini-gap, reveal, or slider estimate. */
-function BiteCheckView({ check, onDone, hookMode, actions, onAccept }: { check: BiteCheck; done?: boolean; onDone: () => void; hookMode?: boolean; actions: { current: CheckActions }; onAccept?: (answer: string) => void }) {
-  const [pick, setPick] = useState<number | null>(null);
-  const [tfPick, setTfPick] = useState<boolean | null>(null);
-  const [gapVal, setGapVal] = useState('');
-  const [gapState, setGapState] = useState<'idle' | 'checking' | 'right' | 'wrong' | 'shown'>('idle');
+function BiteCheckView({ check, done, onDone, hookMode, actions, onAccept }: { check: BiteCheck; done?: boolean; onDone: () => void; hookMode?: boolean; actions: { current: CheckActions }; onAccept?: (answer: string) => void }) {
+  const [pick, setPick] = useState<number | null>(() => (done && (!check.type || check.type === 'choice') ? check.correct : null));
+  const [tfPick, setTfPick] = useState<boolean | null>(() => (done && check.type === 'tf' ? check.answer : null));
+  const [gapVal, setGapVal] = useState(() => (done && check.type === 'gap' ? (check.answer[0] ?? '') : ''));
+  const [gapState, setGapState] = useState<'idle' | 'checking' | 'right' | 'wrong' | 'shown'>(() =>
+    done && check.type === 'gap' ? 'right' : 'idle',
+  );
   // an answer not in the list that Pip also counts (e.g. „Eiweiß“ for „Molekül“): why it is right
   const [gapNote, setGapNote] = useState('');
-  const [revealed, setRevealed] = useState(false);
+  const [revealed, setRevealed] = useState(() => Boolean(done && check.type === 'reveal'));
   const mid = check.type === 'estimate' ? Math.round(((check.min + check.max) / 2 - check.min) / check.step) * check.step + check.min : 0;
-  const [estVal, setEstVal] = useState(mid);
-  const [estDone, setEstDone] = useState(false);
+  const [estVal, setEstVal] = useState(() => (done && check.type === 'estimate' ? check.answer : mid));
+  const [estDone, setEstDone] = useState(() => Boolean(done && check.type === 'estimate'));
 
   if (check.type === 'tf') {
     const choose = (val: boolean) => {
@@ -903,8 +933,9 @@ function BiteCheckView({ check, onDone, hookMode, actions, onAccept }: { check: 
     actions.current = {};
     return (
       <div className="bite-check">
-        <p>
-          <b>{hookMode ? 'Dein Tipp:' : 'Kurz ergänzen:'}</b> <CardContent text={check.prompt} className="inline" />
+        {!hookMode && <div className="bite-check-kicker">Kurz ergänzen</div>}
+        <p className="bite-check-q">
+          <CardContent text={check.prompt} className="inline" />
         </p>
         {check.options ? (
           <div className="bite-gap-options">
@@ -1003,8 +1034,9 @@ function BiteCheckView({ check, onDone, hookMode, actions, onAccept }: { check: 
     actions.current = { primary: open };
     return (
       <div className="bite-check">
-        <p>
-          <b>{hookMode ? 'Kurz überlegen:' : 'Kurz im Kopf beantworten:'}</b> <CardContent text={check.q} className="inline" />
+        <div className="bite-check-kicker">{hookMode ? 'Kurz überlegen' : 'Kurz im Kopf beantworten'}</div>
+        <p className="bite-check-q">
+          <CardContent text={check.q} className="inline" />
         </p>
         {!revealed ? (
           <div>
@@ -1041,8 +1073,9 @@ function BiteCheckView({ check, onDone, hookMode, actions, onAccept }: { check: 
     const verdict = diff <= check.tolerance ? 'Volltreffer!' : diff <= check.tolerance * 3 ? 'Nah dran!' : 'Gute Schätzung – hier die Auflösung:';
     return (
       <div className="bite-check">
-        <p>
-          <b>{hookMode ? 'Was schätzt du?' : 'Kurz schätzen:'}</b> <CardContent text={check.q} className="inline" />
+        <div className="bite-check-kicker">{hookMode ? 'Deine Schätzung' : 'Kurz schätzen'}</div>
+        <p className="bite-check-q">
+          <CardContent text={check.q} className="inline" />
         </p>
         <div className="bite-est">
           <div className="bite-est-val">{formatEst(estVal, check.unit)}</div>
@@ -1094,8 +1127,9 @@ function BiteCheckView({ check, onDone, hookMode, actions, onAccept }: { check: 
   actions.current = { pick: choose };
   return (
     <div className="bite-check">
-      <p>
-        <b>{hookMode ? 'Was meinst du?' : 'Kurz gecheckt:'}</b> <CardContent text={check.q} className="inline" />
+      {!hookMode && <div className="bite-check-kicker">Kurz gecheckt</div>}
+      <p className="bite-check-q">
+        <CardContent text={check.q} className="inline" />
       </p>
       <div className="bite-options">
         {check.options.map((o, j) => {
@@ -1189,11 +1223,13 @@ function WorkedExample({
   code,
   set,
   host,
+  extraGlossary,
 }: {
   example: NonNullable<PracticeSet['example']>;
   code?: string;
   set?: PracticeSet;
   host?: SetHost;
+  extraGlossary?: GlossaryItem[];
 }) {
   const [stepMode, setStepMode] = useState(() => {
     try {
@@ -1204,6 +1240,15 @@ function WorkedExample({
     }
   });
   const [shownSteps, setShownSteps] = useState(0);
+  const [cpPick, setCpPick] = useState<number | null>(null);
+  const [whatIfOpen, setWhatIfOpen] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const canSpeak = useCanSpeak();
+  useEffect(() => () => stopSpeaking(), []);
+  useEffect(() => {
+    stopSpeaking();
+    setSpeaking(false);
+  }, [example]);
   const switchMode = (stepwise: boolean) => {
     setStepMode(stepwise);
     setShownSteps(0);
@@ -1217,6 +1262,25 @@ function WorkedExample({
   const visibleCount = stepMode ? Math.min(shownSteps, totalSteps) : totalSteps;
   const resultShown = !stepMode || shownSteps >= totalSteps;
   const hasWay = totalSteps > 0 || !!example.answer;
+  const cp = example.checkpoint;
+  const cpStepIdx = cp && totalSteps > 0 ? Math.max(0, Math.min(totalSteps - 1, cp.afterStep)) : -1;
+  const toggleSpeak = () => {
+    if (speaking) {
+      stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    const rawParts = [
+      example.problem,
+      ...example.steps.slice(0, visibleCount).map((s, k) => `Schritt ${k + 1}: ${s}`),
+      resultShown && example.answer ? `Ergebnis: ${example.answer}` : '',
+      whatIfOpen && example.whatIf ? `Was wäre, wenn: ${example.whatIf.question} ${example.whatIf.answer}` : '',
+    ].filter((x): x is string => Boolean(x && x.trim()));
+    const parts = rawParts.flatMap((p) => markdownSpeech(p)).filter(Boolean);
+    if (!parts.length) return;
+    setSpeaking(true);
+    speak(parts, () => setSpeaking(false), { scope: `we-${set?.id ?? 'ex'}` });
+  };
   const revealNext = () => {
     playUi('step');
     setShownSteps((s) => Math.min(totalSteps + (example.answer ? 1 : 0), s + 1));
@@ -1225,11 +1289,24 @@ function WorkedExample({
     <div className="practice-example">
       <div className="example-head">
         <b>So geht's – Schritt für Schritt</b>
-        {hasWay && (
-          <button type="button" className="link-btn small" onClick={() => switchMode(!stepMode)}>
-            {stepMode ? 'Alle Schritte zeigen' : 'Schrittweise aufdecken'}
-          </button>
-        )}
+        <div className="example-head-tools">
+          {canSpeak && (
+            <button
+              type="button"
+              className={'btn sm ' + (speaking ? 'primary' : 'ghost')}
+              onClick={toggleSpeak}
+              title={speaking ? 'Vorlesen stoppen' : 'Aufgabenstellung, aufgedeckte Schritte & Ergebnis vorlesen'}
+            >
+              {speaking ? <IconSpeakerOff size={14} /> : <IconSpeaker size={14} />}{' '}
+              {speaking ? 'Stopp' : 'Anhören'}
+            </button>
+          )}
+          {hasWay && (
+            <button type="button" className="link-btn small" onClick={() => switchMode(!stepMode)}>
+              {stepMode ? 'Alle Schritte zeigen' : 'Schrittweise aufdecken'}
+            </button>
+          )}
+        </div>
       </div>
       <small className="muted">
         {stepMode && !resultShown ? 'Denk einen Schritt voraus und decke nach und nach auf.' : 'Verfolge den Rechenweg mit, danach übst du es selbst.'}
@@ -1243,9 +1320,49 @@ function WorkedExample({
           {visibleCount > 0 && (
             <div className="example-timeline">
               {example.steps.slice(0, visibleCount).map((s, k) => (
-                <div key={k} className="practice-step example-step-card">
-                  <span>{k + 1}</span>
-                  <CardContent text={s} />
+                <div key={k}>
+                  <div className="practice-step example-step-card">
+                    <span>{k + 1}</span>
+                    <CardContent text={s} />
+                  </div>
+                  {cp && k === cpStepIdx && (
+                    <div className="we-checkpoint">
+                      <span className="we-checkpoint-head">Kurz mitdenken</span>
+                      <p className="we-checkpoint-q">
+                        <CardContent text={cp.question} className="inline" />
+                      </p>
+                      <div className="we-checkpoint-opts">
+                        {cp.options.map((opt, j) => {
+                          const isRight = cpPick !== null && j === cp.correct;
+                          const isWrong = cpPick === j && j !== cp.correct;
+                          return (
+                            <button
+                              key={j}
+                              type="button"
+                              className={'choice-card we-checkpoint-opt' + (isRight ? ' right' : isWrong ? ' wrong' : '')}
+                              disabled={cpPick !== null}
+                              onClick={() => {
+                                setCpPick(j);
+                                playUi(j === cp.correct ? 'right' : 'wrong');
+                              }}
+                            >
+                              <span className="grow">
+                                <CardContent text={opt} className="inline" />
+                              </span>
+                              {isRight && <IconCheck size={14} className="choice-state-ico" />}
+                              {isWrong && <IconClose size={14} className="choice-state-ico" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {cpPick !== null && (
+                        <p className="we-checkpoint-explain">
+                          <b>{cpPick === cp.correct ? 'Richtig!' : 'Auflösung:'}</b>{' '}
+                          {cp.explain ? <CardContent text={cp.explain} className="inline" /> : <CardContent text={cp.options[cp.correct]} className="inline" />}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1257,13 +1374,37 @@ function WorkedExample({
           )}
           {stepMode && !resultShown && (
             <div className="row-gap">
-              <button type="button" className="btn outline sm" onClick={revealNext}>
+              <button type="button" className="btn outline sm" data-example-next="1" onClick={revealNext}>
                 {shownSteps < totalSteps ? `Schritt ${shownSteps + 1} / ${totalSteps} aufdecken` : 'Ergebnis aufdecken'}
               </button>
               {totalSteps > 1 && (
                 <button type="button" className="btn ghost sm" onClick={() => setShownSteps(totalSteps)}>
                   Alles aufdecken
                 </button>
+              )}
+            </div>
+          )}
+          {resultShown && example.whatIf && (
+            <div className={`we-whatif${whatIfOpen ? ' is-open' : ''}`}>
+              <button
+                type="button"
+                className="we-whatif-toggle"
+                aria-expanded={whatIfOpen}
+                onClick={() => {
+                  playUi('tick');
+                  setWhatIfOpen((v) => !v);
+                }}
+              >
+                <span className="we-whatif-kicker">Was wäre, wenn …?</span>
+                <span className="we-whatif-q">
+                  <CardContent text={example.whatIf.question} className="inline" />
+                </span>
+                <span className="we-whatif-cta">{whatIfOpen ? 'Ausblenden' : 'Auflösen →'}</span>
+              </button>
+              {whatIfOpen && (
+                <div className="we-whatif-answer">
+                  <Markdown text={example.whatIf.answer} extraGlossary={extraGlossary} />
+                </div>
               )}
             </div>
           )}
@@ -1280,7 +1421,19 @@ function WorkedExample({
 }
 
 /** The explanation and worked example – or the simpler version („Einfacher erklären“). */
-function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; host: SetHost; hideText?: boolean; skipFigures?: Set<number> }) {
+function Explanation({
+  set,
+  host,
+  hideText,
+  skipFigures,
+  extraGlossary,
+}: {
+  set: PracticeSet;
+  host: SetHost;
+  hideText?: boolean;
+  skipFigures?: Set<number>;
+  extraGlossary?: GlossaryItem[];
+}) {
   const [original, setOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -1297,18 +1450,26 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
     stopSpeaking();
     setSpeaking(false);
   }, [set.id, simple]);
+  const speechParts = [
+    intro,
+    !hideText && !intro ? set.theory : '',
+    example?.problem,
+    ...(example?.steps ?? []),
+    example?.answer ? `Ergebnis: ${example.answer}` : '',
+  ]
+    .map((x) => (x ?? '').trim())
+    .filter(Boolean)
+    .flatMap((p) => markdownSpeech(p))
+    .filter(Boolean);
   const toggleSpeak = () => {
     if (speaking) {
       stopSpeaking();
       setSpeaking(false);
       return;
     }
-    if (!intro) return;
+    if (!speechParts.length) return;
     setSpeaking(true);
-    const parts = [intro, example?.problem, ...(example?.steps ?? []), example?.answer ? `Ergebnis: ${example.answer}` : '']
-      .map((x) => (x ?? '').trim())
-      .filter(Boolean);
-    speak(parts, () => setSpeaking(false), { scope: `exp-${set.id}` });
+    speak(speechParts, () => setSpeaking(false), { scope: `exp-${set.id}` });
   };
   const simplify = async () => {
     setBusy(true);
@@ -1333,7 +1494,7 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
             <b>Grundlagen</b> <span className="muted small">zuerst verstehen – dann geht’s los</span>
           </summary>
           <div className="md">
-            <Markdown text={set.theory} />
+            <Markdown text={set.theory} extraGlossary={extraGlossary} />
           </div>
         </details>
       )}
@@ -1360,8 +1521,16 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
             </div>
           )}
           <div className="md">
-            <Markdown text={intro} />
+            <Markdown text={intro} extraGlossary={extraGlossary} />
           </div>
+        </div>
+      )}
+      {!intro && canSpeak && !example && speechParts.length > 0 && (
+        <div className="practice-intro-tools" style={{ justifyContent: 'flex-end', marginBottom: 8 }}>
+          <button type="button" className={'btn sm ' + (speaking ? 'primary' : 'ghost')} onClick={toggleSpeak}>
+            {speaking ? <IconSpeakerOff size={14} /> : <IconSpeaker size={14} />}{' '}
+            {speaking ? 'Stopp' : 'Anhören'}
+          </button>
         </div>
       )}
       {shownFigures.length ? (
@@ -1375,7 +1544,7 @@ function Explanation({ set, host, hideText, skipFigures }: { set: PracticeSet; h
       {set.syntax?.length ? <SyntaxView sentences={set.syntax} lang={set.targetLang} /> : null}
       {set.tables?.length ? <TablesView tables={set.tables} lang={set.targetLang} /> : null}
       {set.program && <ProgramView program={set.program} />}
-      {example && <WorkedExample example={example} code={code} set={simple ? undefined : set} host={host} />}
+      {example && <WorkedExample example={example} code={code} set={simple ? undefined : set} host={host} extraGlossary={extraGlossary} />}
       {host.updateSet && (!set.simple || !intro || error) && (
         <div className="row-gap">
           {!set.simple ? (
@@ -1637,6 +1806,7 @@ function CodeTask({ ctx, p }: { ctx: TaskCtx; p: JavaProblem }) {
     void exec(mode, java === null);
   };
   const passed = results?.filter((r) => r.ok).length ?? 0;
+  const codeVerdictOk = results ? passed === results.length : prog.solved ? true : null;
 
   return (
     <div className="practice-task">
@@ -1692,7 +1862,17 @@ function CodeTask({ ctx, p }: { ctx: TaskCtx; p: JavaProblem }) {
           ))}
         </ul>
       )}
-      {results && (passed === results.length ? <p className="form-ok">Alle Tests bestanden!</p> : <p className="muted small">{passed} von {results.length} Tests bestanden.</p>)}
+      <Verdict
+        ok={codeVerdictOk}
+        ctx={ctx}
+        text={
+          results
+            ? passed === results.length
+              ? 'Alle Tests bestanden!'
+              : `${passed} von ${results.length} Tests bestanden.`
+            : undefined
+        }
+      />
       {out && (out.text || out.error) && (
         <div className="code-output">
           {out.text && <pre>{out.text}</pre>}

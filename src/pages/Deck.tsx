@@ -7,7 +7,7 @@ import { ExamDialog } from '../components/ExamDialog';
 import { countdownText, daysUntil, nextExamForDeck } from '../lib/exams';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
 import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconChevronDown, IconDoc, IconFlame, IconHeadphones, IconMatch, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget } from '../components/Icons';
-import { hasKey } from '../lib/ai';
+import { hasKey, type TutorFocus } from '../lib/ai';
 import { deckUrl, dueCards, findPath, setSettings, useData } from '../lib/store';
 import { shortName } from '../lib/deckNames';
 import { masteryPercent } from '../lib/stats';
@@ -101,7 +101,9 @@ export default function DeckPage() {
   const [deckSettings, setDeckSettings] = useState(false);
   const [bossOpen, setBossOpen] = useState(false);
   const [customRound, setCustomRound] = useState<{ ids: string[]; label: string } | null>(null);
+  const [chatFocus, setChatFocus] = useState<TutorFocus | undefined>(undefined);
   const tabsRef = useRef<HTMLDivElement>(null);
+  const tabBodyRef = useRef<HTMLDivElement>(null);
   const checkTabs = useCallback(() => undefined, []);
 
   useEffect(() => {
@@ -139,6 +141,111 @@ export default function DeckPage() {
     const row = map[id];
     return row ? l(row[0], row[1], row[2]) : fallback;
   };
+
+  // Keep Tutor Pip aware of the currently visible flashcard, quiz question, or active tab context
+  useEffect(() => {
+    if (!chat || !deck) {
+      setChatFocus(undefined);
+      return;
+    }
+    const cleanText = (el: Element | null | undefined, max = 380) =>
+      (el?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+    const computeFocus = (): TutorFocus | undefined => {
+      const root = tabBodyRef.current;
+      if (tab === 'learn' && root) {
+        const fc = root.querySelector('.flashcard');
+        if (fc) {
+          const front = cleanText(fc.querySelector('.fc-front'), 320);
+          const flipped = fc.classList.contains('flipped');
+          const back = flipped ? cleanText(fc.querySelector('.fc-back'), 420) : '';
+          if (front) {
+            return {
+              label: `Karte: ${front.slice(0, 56)}${front.length > 56 ? '…' : ''}`,
+              context: flipped
+                ? `Aktuelle Lernkarte (aufgedeckt):\nFrage: ${front}${back ? `\nAntwort: ${back}` : ''}`
+                : `Aktuelle Lernkarte (noch verdeckt):\nFrage: ${front}`,
+              noSpoiler: !flipped,
+            };
+          }
+        }
+        return {
+          label: customRound ? `Lernen · ${customRound.label}` : `Lernen (${due} fällig)`,
+          context: customRound
+            ? `Der Lernende übt gerade eine gezielte Auswahl („${customRound.label}“, ${customRound.ids.length} Karten).`
+            : `Der Lernende befindet sich im Lern-Tab (${due} fällige Karten von ${deck.cards.length} insgesamt).`,
+        };
+      }
+      if (tab === 'quiz' && root) {
+        const qc = root.querySelector('.quiz-card');
+        if (qc) {
+          const qText = cleanText(qc.querySelector('h3'), 320);
+          const opts = Array.from(qc.querySelectorAll('.options .option'))
+            .map((o) => cleanText(o, 140))
+            .filter(Boolean);
+          const grade = cleanText(qc.querySelector('.grade'), 260);
+          if (qText) {
+            return {
+              label: `Quiz: ${qText.slice(0, 56)}${qText.length > 56 ? '…' : ''}`,
+              context: `Aktuelle Quizfrage:\n${qText}${opts.length ? `\nAntwortoptionen:\n- ${opts.join('\n- ')}` : ''}${grade ? `\nBereits beantwortet: ${grade}` : ''}`,
+              noSpoiler: !grade,
+            };
+          }
+        }
+      }
+      if (tab === 'cards') {
+        const q = params.get('q')?.trim();
+        const filter = params.get('filter')?.trim();
+        const detail = [q ? `Suche „${q}“` : '', filter ? `Filter: ${filter}` : ''].filter(Boolean).join(' · ');
+        return {
+          label: detail ? `Karten · ${detail}` : `Karten (${deck.cards.length})`,
+          context: `Der Lernende betrachtet die Kartenliste des Decks (${deck.cards.length} Karten${detail ? `, ${detail}` : ''}).`,
+        };
+      }
+      if (tab === 'summary' && deck.summary) {
+        return {
+          label: 'Zusammenfassung',
+          context: `Der Lernende liest gerade die Deck-Zusammenfassung:\n${deck.summary.slice(0, 700)}`,
+        };
+      }
+      if (tab === 'source') {
+        const names = (deck.files ?? []).map((f) => f.name).slice(0, 5).join(', ');
+        return {
+          label: names ? `Material · ${names}` : 'Material',
+          context: `Der Lernende arbeitet im Material-/Skript-Tab${names ? ` (Dateien: ${names})` : ''}.`,
+        };
+      }
+      const niceTab = tabLabel(tab, tab);
+      return {
+        label: niceTab,
+        context: `Der Lernende befindet sich aktuell im Bereich „${niceTab}“ des Decks „${deck.name}“.`,
+      };
+    };
+
+    const sync = () => {
+      const next = computeFocus();
+      setChatFocus((prev) =>
+        prev?.label === next?.label && prev?.context === next?.context && prev?.noSpoiler === next?.noSpoiler ? prev : next,
+      );
+    };
+
+    sync();
+    const root = tabBodyRef.current;
+    if (!root || typeof MutationObserver === 'undefined') return;
+    let raf: number | null = null;
+    const obs = new MutationObserver(() => {
+      if (raf !== null) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = null;
+        sync();
+      });
+    });
+    obs.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+    return () => {
+      obs.disconnect();
+      if (raf !== null) window.cancelAnimationFrame(raf);
+    };
+  }, [chat, deck, tab, due, customRound, params]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!deck || !workspace || !crs)
     return (
@@ -198,7 +305,7 @@ export default function DeckPage() {
           </nav>
           <div className="deck-actions">
             {exam && (
-              <Link to="/planner?tab=semester" className="exam-chip" title={`${exam.title} · zu den Prüfungen`}>
+              <Link to="/planner?tab=calendar" className="exam-chip" title={`${exam.title} · zu den Prüfungen`}>
                 <IconCalendar size={14} /> {countdownText(exam)}
               </Link>
             )}
@@ -433,7 +540,7 @@ export default function DeckPage() {
             </button>
           </div>
         )}
-        <div className="tab-body">
+        <div className="tab-body" ref={tabBodyRef}>
           <Suspense fallback={<div className="tool-skeleton" aria-busy="true" />}>
             {tab === 'overview' && <OverviewTab deck={deck} onOpen={(t) => setTab(t as TabId)} onBoss={canBossDeck ? () => setBossOpen(true) : undefined} />}
             {tab === 'cards' && <CardsTab deck={deck} onLearn={() => (setCustomRound(null), setTab('learn'))} onPracticeIds={launchCustom} />}
@@ -494,7 +601,7 @@ export default function DeckPage() {
               <DeckCoverTile cover={coverOf(deck)} size={22} /> Cover ändern
             </button>
             {exam ? (
-              <Link to="/planner?tab=semester" onClick={() => setMenu(false)}>
+              <Link to="/planner?tab=calendar" onClick={() => setMenu(false)}>
                 <IconCalendar size={20} /> {exam.title} · {countdownText(exam)}
               </Link>
             ) : (
@@ -507,7 +614,7 @@ export default function DeckPage() {
       )}
       {chat && (
         <Suspense fallback={null}>
-          <ChatPanel deck={deck} onClose={() => setChat(false)} />
+          <ChatPanel deck={deck} focus={chatFocus} onClose={() => setChat(false)} />
         </Suspense>
       )}
       {examDialog && <ExamDialog presetDeckId={deck.id} onClose={() => setExamDialog(false)} />}

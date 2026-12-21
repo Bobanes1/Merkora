@@ -239,6 +239,7 @@ export function hydrateStarterSkillContent(skill: Skill): Skill | null {
   if (!meta) return null;
   const tpl = meta.build(skill.createdAt);
   const versionBump = (skill.starterVersion ?? 0) < STARTER_VERSION;
+  const doneChallenges = new Set(skill.completedChallenges ?? []);
   let changed = versionBump;
 
   const stages = skill.stages.map((st, si) => {
@@ -251,8 +252,14 @@ export function hydrateStarterSkillContent(skill: Skill): Skill | null {
       sheet = tplStage.sheet;
       stageChanged = true;
     }
+    const challengeDone =
+      (!!st.challenge && doneChallenges.has(st.challenge.id)) ||
+      (!!tplStage.challenge && doneChallenges.has(tplStage.challenge.id));
     let challenge = st.challenge;
-    if (!challenge && tplStage.challenge) {
+    if (
+      tplStage.challenge &&
+      (!challenge || (versionBump && !challengeDone && JSON.stringify(challenge) !== JSON.stringify(tplStage.challenge)))
+    ) {
       challenge = tplStage.challenge;
       stageChanged = true;
     }

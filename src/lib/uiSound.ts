@@ -7,7 +7,18 @@ import { getState, subscribe } from './store';
 
 const levelNow = () => playerLevel(totalXp(getState().data)).level;
 
-export type UiSound = 'tick' | 'step' | 'right' | 'combo' | 'wrong' | 'level' | 'unlock';
+export type UiSound = 'tick' | 'step' | 'right' | 'combo' | 'wrong' | 'level' | 'unlock' | 'hint' | 'boss';
+
+/** Returns true when Calm Mode is active (via settings or optional localStorage flag). */
+export function isCalmMode(): boolean {
+  if (getState().data.settings.experienceMode === 'calm') return true;
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('merkora.calmMode') : null;
+    return raw === '1' || raw === 'true';
+  } catch {
+    return false;
+  }
+}
 
 /** Notes of each sound: [start in s, frequency, length in s, wave]. */
 const NOTES: Record<UiSound, [number, number, number, OscillatorType][]> = {
@@ -26,6 +37,18 @@ const NOTES: Record<UiSound, [number, number, number, OscillatorType][]> = {
     [0, 233.1, 0.16, 'triangle'],
     [0.1, 196, 0.22, 'triangle'],
   ],
+  hint: [
+    [0, 523.3, 0.1, 'sine'],
+    [0.065, 659.3, 0.17, 'sine'],
+  ],
+  boss: [
+    [0, 523.3, 0.2, 'triangle'],
+    [0.06, 659.3, 0.2, 'triangle'],
+    [0.12, 784, 0.22, 'triangle'],
+    [0.18, 1046.5, 0.42, 'sine'],
+    [0.18, 1318.5, 0.38, 'sine'],
+    [0.18, 1568, 0.36, 'sine'],
+  ],
   level: [
     [0, 523.3, 0.14, 'triangle'],
     [0.11, 659.3, 0.14, 'triangle'],
@@ -40,17 +63,20 @@ const NOTES: Record<UiSound, [number, number, number, OscillatorType][]> = {
   ],
 };
 
-export function playUi(name: UiSound) {
+export function playUi(name: UiSound, opts?: { streak?: number }) {
   const s = getState().data.settings;
   if (s.uiSounds === false) return;
   const c = audioContext();
   if (!c) return;
-  const vol = 0.12 * (s.soundVolume ?? 0.5);
+  const calmFactor = isCalmMode() ? 0.4 : 1;
+  const vol = 0.12 * (s.soundVolume ?? 0.5) * calmFactor;
+  const pitchMul =
+    name === 'combo' ? Math.pow(1.06, Math.min(Math.max(0, (opts?.streak ?? 2) - 2), 5)) : 1;
   const t0 = c.currentTime + 0.01;
   for (const [at, f, len, wave] of NOTES[name]) {
     const o = c.createOscillator();
     o.type = wave;
-    o.frequency.value = f;
+    o.frequency.value = f * pitchMul;
     const g = c.createGain();
     g.gain.setValueAtTime(0, t0 + at);
     g.gain.linearRampToValueAtTime(vol, t0 + at + 0.008);

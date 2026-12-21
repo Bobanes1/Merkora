@@ -446,6 +446,8 @@ export type SpeakOverride = {
   rate?: number;
   /** Optional scope ID so only the matching view highlights the currently spoken text. */
   scope?: string;
+  /** Skip broadcasting speech state updates (prevents parent re-renders on quick single-word taps). */
+  silentState?: boolean;
 };
 
 /**
@@ -495,6 +497,10 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
     return { desktopId, webId, lang };
   };
 
+  const emitIfNeeded = (next: SpeechState) => {
+    if (!override?.silentState) emitSpeech(next);
+  };
+
   void (async () => {
     try {
       let prefetchedDesktop: { idx: number; promise: Promise<string> } | null = null;
@@ -509,7 +515,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
         // 1. Studio AI TTS (OpenAI / Gemini) unless caller explicitly asked to preview a Piper voice
         if (!override?.neuralVoiceId && shouldUseAiTts(lang, Boolean(override?.lang))) {
           try {
-            emitSpeech({
+            emitIfNeeded({
               active: true,
               scope: override?.scope,
               partIndex: item.partIndex,
@@ -539,7 +545,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
             const playRate = appliedNativeSpeed ? 1 : rate < 0.85 ? 0.92 : rate > 1.15 ? 1.1 : 1;
             await playUrl(url, playRate, token, (progress) => {
               if (token !== playToken) return;
-              emitSpeech({
+              emitIfNeeded({
                 active: true,
                 scope: override?.scope,
                 partIndex: item.partIndex,
@@ -565,7 +571,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
                 : fetchDesktopWavUrl(desktopId, item.text, lengthScale);
             prefetchedDesktop = null;
 
-            emitSpeech({
+            emitIfNeeded({
               active: true,
               scope: override?.scope,
               partIndex: item.partIndex,
@@ -589,7 +595,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
 
             await playUrl(url, 1, token, (progress) => {
               if (token !== playToken) return;
-              emitSpeech({
+              emitIfNeeded({
                 active: true,
                 scope: override?.scope,
                 partIndex: item.partIndex,
@@ -614,7 +620,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
                 : synthesizeWebNeuralWavUrl(webId, item.text);
             prefetchedWeb = null;
 
-            emitSpeech({
+            emitIfNeeded({
               active: true,
               scope: override?.scope,
               partIndex: item.partIndex,
@@ -638,7 +644,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
 
             await playUrl(url, rate, token, (progress) => {
               if (token !== playToken) return;
-              emitSpeech({
+              emitIfNeeded({
                 active: true,
                 scope: override?.scope,
                 partIndex: item.partIndex,
@@ -656,7 +662,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
 
         // 4. Web SpeechSynthesis fallback (never Desktop, and never binds wrong-language voices)
         if (!DESKTOP_NEURAL_ONLY && synth) {
-          emitSpeech({
+          emitIfNeeded({
             active: true,
             scope: override?.scope,
             partIndex: item.partIndex,
@@ -670,7 +676,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
     } finally {
       if (token === playToken) {
         if (activeAbort === abort) activeAbort = null;
-        emitSpeech(IDLE_SPEECH);
+        if (!override?.silentState || currentSpeech.active) emitSpeech(IDLE_SPEECH);
         const done = activeOnEnd;
         activeOnEnd = null;
         done?.();
@@ -702,7 +708,7 @@ export function stopSpeaking() {
     activeAudio = null;
   }
   if (DESKTOP_NEURAL_ONLY) void ttsCancel();
-  synth?.cancel();
+  if (synth && (synth.speaking || synth.pending)) synth.cancel();
   if (currentSpeech.active) emitSpeech(IDLE_SPEECH);
   const prev = activeOnEnd;
   activeOnEnd = null;

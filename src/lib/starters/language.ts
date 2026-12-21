@@ -33,7 +33,7 @@ export function buildSpanishSkill(now: number): Skill {
           },
           hook: {
             title: 'Kurz tippen vorab',
-            text: 'Spanische Fragen beginnen schon vorne mit einem umgedrehten Fragezeichen (`¿`), damit man beim Vorlesen sofort die Frage-Melodie erkennt. Was bedeutet wohl *„¿Cómo te llamas?“*?',
+            text: 'Spanische Fragen beginnen schon vorne mit einem umgedrehten Fragezeichen (`¿`), damit man beim Vorlesen sofort die Frage-Melodie erkennt.',
             check: {
               type: 'choice',
               q: 'Was fragst du mit „¿Cómo te llamas?“?',

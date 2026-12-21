@@ -7,12 +7,12 @@ import { ConfirmModal } from '../components/Modal';
 import { ModelPicker } from '../components/ModelPicker';
 import { AiPresetsBar } from '../components/AiPresetsBar';
 import { PROVIDERS, detectOllama, testConnection } from '../lib/ai';
-import { clearAiUsage, monthlyAiUsage } from '../lib/aiUsage';
+import { clearAiUsage, getMonthlyBudgetEur, monthlyAiUsage, setMonthlyBudgetEur } from '../lib/aiUsage';
 import { inTauri, setGlobalShortcut } from '../lib/desktop';
 import { FOCUS_PROFILES, focusProfileCopy, isToolVisible } from '../lib/focusProfiles';
 import { UI_LANGS, useT, type I18nKey, type UiLang } from '../lib/i18n';
 import { AI_STYLES, EXPERIENCE_MODES, experienceSettingsPatch, normalizeExperienceMode } from '../lib/learnerProfile';
-import { normalizePalette, PALETTES, useResolvedTheme } from '../lib/theme';
+import { normalizePalette, PALETTES, transitionThemeChange, useResolvedTheme } from '../lib/theme';
 import { aquaStats, PIP_ACCESSORIES, unlockedAccessories } from '../lib/aquarium';
 import { HomeCustomizeModal } from '../components/HomeCustomizeModal';
 import { Mascot } from '../components/Mascot';
@@ -54,14 +54,33 @@ function SettingsNav({ tab, setTab, query, setQuery }: { tab: string; setTab: (t
   }, [location.hash]);
   return (
     <nav className="settings-nav" aria-label={l('Bereiche der Einstellungen', 'Settings sections', 'Sections des paramètres')}>
-      <input
-        type="search"
-        className="input settings-search"
-        placeholder={l('Einstellung suchen …', 'Search settings …', 'Rechercher …')}
-        aria-label={l('Einstellungen durchsuchen', 'Search settings', 'Rechercher dans les paramètres')}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      <div className="settings-search-wrap">
+        <input
+          type="search"
+          className="input settings-search"
+          placeholder={l('Einstellung suchen …', 'Search settings …', 'Rechercher …')}
+          aria-label={l('Einstellungen durchsuchen', 'Search settings', 'Rechercher dans les paramètres')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && query) {
+              e.preventDefault();
+              setQuery('');
+            }
+          }}
+        />
+        {query && (
+          <button
+            type="button"
+            className="settings-search-clear"
+            aria-label={l('Suche leeren', 'Clear search', 'Effacer la recherche')}
+            title={l('Suche leeren', 'Clear search', 'Effacer')}
+            onClick={() => setQuery('')}
+          >
+            ×
+          </button>
+        )}
+      </div>
       <div className="settings-tabs" role="tablist">
         {AREAS.map((a) => (
           <a
@@ -86,18 +105,96 @@ function SettingsNav({ tab, setTab, query, setQuery }: { tab: string; setTab: (t
   );
 }
 
+const SETTINGS_SYNONYMS: Record<string, string[]> = {
+  dark: ['dunkel', 'farbschema', 'aussehen'],
+  darkmode: ['dunkel', 'farbschema', 'aussehen'],
+  nacht: ['dunkel', 'farbschema'],
+  night: ['dunkel', 'farbschema'],
+  light: ['hell', 'farbschema', 'aussehen'],
+  mode: ['dunkel', 'hell', 'farbschema', 'stil', 'modus'],
+  theme: ['farbschema', 'farbwelt', 'aussehen', 'dunkel'],
+  color: ['farbwelt', 'farbschema', 'aussehen'],
+  farbe: ['farbwelt', 'farbschema', 'aussehen'],
+  palette: ['farbwelt', 'aussehen'],
+  api: ['schlüssel', 'anbieter', 'ki'],
+  apikey: ['schlüssel', 'anbieter', 'ki'],
+  key: ['schlüssel', 'zugangsdaten', 'ki'],
+  token: ['schlüssel', 'tokens', 'ki'],
+  openai: ['anbieter', 'ki', 'modell'],
+  claude: ['anbieter', 'ki', 'modell'],
+  anthropic: ['anbieter', 'ki', 'modell'],
+  gemini: ['anbieter', 'ki', 'modell'],
+  openrouter: ['anbieter', 'ki', 'modell'],
+  ollama: ['lokal', 'anbieter', 'ki'],
+  budget: ['monatsbudget', 'ki-nutzung', 'kosten'],
+  euro: ['monatsbudget', 'ki-nutzung', 'kosten'],
+  limit: ['monatsbudget', 'ki-nutzung', 'kosten'],
+  preis: ['kosten', 'monatsbudget', 'ki-nutzung'],
+  cost: ['kosten', 'monatsbudget', 'ki-nutzung'],
+  font: ['schriftgröße', 'lesen'],
+  schrift: ['schriftgröße'],
+  size: ['schriftgröße'],
+  sound: ['töne', 'audio-player', 'lautstärke'],
+  audio: ['audio-player', 'töne', 'radio'],
+  ton: ['töne', 'lautstärke'],
+  musik: ['audio-player', 'radio'],
+  volume: ['lautstärke'],
+  language: ['sprache'],
+  english: ['sprache'],
+  deutsch: ['sprache'],
+  backup: ['sicherung', 'daten'],
+  export: ['sicherung', 'herunterladen'],
+  import: ['sicherung', 'laden'],
+  json: ['sicherung', 'daten'],
+  cloud: ['sync', 'daten'],
+  reset: ['zurücksetzen', 'löschen'],
+  shortcut: ['tastenkürzel'],
+  shortcuts: ['tastenkürzel'],
+  hotkey: ['tastenkürzel'],
+  hotkeys: ['tastenkürzel'],
+  keyboard: ['tastenkürzel'],
+  mascot: ['pip', 'accessoires'],
+  maskottchen: ['pip', 'accessoires'],
+  animation: ['verspielt', 'effekte'],
+  home: ['startseite'],
+  dashboard: ['startseite'],
+  widget: ['startseite'],
+  widgets: ['startseite'],
+  streak: ['serie', 'streak'],
+  vacation: ['urlaub'],
+  holiday: ['urlaub'],
+  privacy: ['datenschutz'],
+  local: ['lokal'],
+  offline: ['lokal'],
+};
+
+function expandSearchWord(w: string): string[] {
+  const out = [w];
+  const direct = SETTINGS_SYNONYMS[w];
+  if (direct) out.push(...direct);
+  if (w.length >= 3) {
+    for (const [k, vals] of Object.entries(SETTINGS_SYNONYMS)) {
+      if (k !== w && k.startsWith(w)) out.push(...vals);
+    }
+  }
+  return out;
+}
+
 /** Hides the panels that don't contain the search words (data attribute only – React's own markup stays untouched). */
 function useSettingsSearch(query: string, deps: unknown[]) {
   useEffect(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const expanded = words.map(expandSearchWord);
     const body = document.querySelector('.settings-body');
     if (!body) return;
     let hits = 0;
     body.querySelectorAll<HTMLElement>('.settings-area').forEach((area) => {
       let areaHits = 0;
       area.querySelectorAll<HTMLElement>(':scope > section, :scope > .panel, :scope > div:not(.settings-area-title)').forEach((p) => {
-        const hit = !words.length || words.every((w) => (p.textContent ?? '').toLowerCase().includes(w));
+        const hay = (p.textContent ?? '').toLowerCase();
+        const hit = !expanded.length || expanded.every((alts) => alts.some((term) => hay.includes(term)));
         p.toggleAttribute('data-miss', !hit);
+        p.toggleAttribute('data-hit', words.length > 0 && hit);
         if (hit) areaHits++;
       });
       area.toggleAttribute('data-miss', words.length > 0 && areaHits === 0);
@@ -150,8 +247,28 @@ export default function Settings() {
   const fileRef = useRef<HTMLInputElement>(null);
   const info = PROVIDERS[settings.provider];
   const [usageTick, setUsageTick] = useState(0);
+  const [budgetDraft, setBudgetDraft] = useState<string>(() => {
+    const cur = getMonthlyBudgetEur();
+    return cur !== null ? String(cur).replace('.', ',') : '';
+  });
   const usage = monthlyAiUsage(Date.now());
+  const monthlyBudgetEur = getMonthlyBudgetEur();
   void usageTick;
+
+  const commitMonthlyBudget = (raw: string) => {
+    setBudgetDraft(raw);
+    const cleaned = raw.trim().replace(',', '.');
+    if (!cleaned) {
+      setMonthlyBudgetEur(null);
+      setUsageTick((n) => n + 1);
+      return;
+    }
+    const parsed = Number(cleaned);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      setMonthlyBudgetEur(parsed);
+      setUsageTick((n) => n + 1);
+    }
+  };
 
   useEffect(() => {
     document.title = `${t('set.title')} – Merkora`;
@@ -463,8 +580,49 @@ export default function Settings() {
           <small className="muted">
             {usage.requests} {usage.requests === 1 ? 'Anfrage' : 'Anfragen'} ·{' '}
             {(usage.inTokens + usage.outTokens).toLocaleString('de-DE')} Tokens · ca.{' '}
-            {(usage.estCostUsd * 0.92).toFixed(2).replace('.', ',')} € (~${usage.estCostUsd.toFixed(2)})
+            {usage.estCostEur.toFixed(2).replace('.', ',')} € (~${usage.estCostUsd.toFixed(2)})
           </small>
+          <div className="ai-budget-row">
+            <label htmlFor="s-monthly-budget" className="muted small">
+              {l('Optionales Monatsbudget (€):', 'Optional monthly budget (€):', 'Budget mensuel optionnel (€) :')}
+            </label>
+            <div className="ai-budget-input-wrap">
+              <input
+                id="s-monthly-budget"
+                type="text"
+                inputMode="decimal"
+                className="input sm ai-budget-input"
+                placeholder={l('z. B. 5,00', 'e.g. 5.00', 'ex. 5,00')}
+                aria-label={l('Optionales KI-Monatsbudget in Euro', 'Optional monthly AI budget in Euro', 'Budget IA mensuel en euros')}
+                value={budgetDraft}
+                onChange={(e) => commitMonthlyBudget(e.target.value)}
+              />
+              {monthlyBudgetEur !== null && (
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => commitMonthlyBudget('')}
+                  title={l('Budget-Limit entfernen', 'Remove budget limit', 'Supprimer la limite')}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+          {monthlyBudgetEur !== null && (() => {
+            const pct = Math.min(100, Math.round((usage.estCostEur / monthlyBudgetEur) * 100));
+            const stateClass = usage.estCostEur >= monthlyBudgetEur ? 'over' : pct >= 80 ? 'warn' : '';
+            return (
+              <div className={`ai-budget-meter ${stateClass}`.trim()}>
+                <span className="bar mini" aria-hidden="true">
+                  <i style={{ width: `${pct}%` }} />
+                </span>
+                <small className="muted">
+                  {usage.estCostEur.toFixed(2).replace('.', ',')} € / {monthlyBudgetEur.toFixed(2).replace('.', ',')} € ({pct} %)
+                </small>
+              </div>
+            );
+          })()}
         </div>
         <CostSettings />
         {SLIDE_FIGURES && <SlideFigureSettings />}
@@ -522,7 +680,7 @@ export default function Settings() {
               role="radio"
               aria-checked={(settings.theme ?? 'system') === v}
               className={`seg-btn ${(settings.theme ?? 'system') === v ? 'on' : ''}`}
-              onClick={() => setSettings({ theme: v })}
+              onClick={(e) => transitionThemeChange(() => setSettings({ theme: v }), e)}
             >
               {label}
             </button>
@@ -543,7 +701,7 @@ export default function Settings() {
                 role="radio"
                 aria-checked={on}
                 className={`palette-card${on ? ' on' : ''}`}
-                onClick={() => setSettings({ palette: p.id })}
+                onClick={(e) => transitionThemeChange(() => setSettings({ palette: p.id }), e)}
               >
                 <div className="palette-card-top">
                   <b>{p.label[lang]}</b>

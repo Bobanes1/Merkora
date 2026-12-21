@@ -232,8 +232,9 @@ export function checkFinanceCrashChallenge(
 
 export const CODING_CHALLENGE_SPEC = {
   starterCode: `def filter_quadrat(nums):
-    # Gib alle geraden Zahlen > 10 quadriert als Liste zurück
-    return [x * x for x in nums if x > 10 and x % 2 == 0]
+    # TODO: Filter alle geraden Zahlen > 10 aus nums und gib ihre Quadrate als Liste zurück
+    ergebnis = []
+    return ergebnis
 `,
   calls: ['filter_quadrat([4, 12, 15, 20])', 'filter_quadrat([2, 8, 10])', 'filter_quadrat([11, 14, 16, 3])'],
   expected: ['[144, 400]', '[]', '[196, 256]'],
@@ -247,10 +248,9 @@ INSERT INTO abgaben (fach, punkte) VALUES
   ('Info', 25),
   ('Info', 20),
   ('Physik', 15);`,
-  starterQuery: `SELECT fach, SUM(punkte) AS gesamt
-FROM abgaben
-GROUP BY fach
-ORDER BY gesamt DESC;`,
+  starterQuery: `-- TODO: Summiere punkte pro fach als gesamt und sortiere absteigend nach gesamt
+SELECT fach, punkte
+FROM abgaben;`,
   expectedTable: {
     columns: ['fach', 'gesamt'],
     rows: [

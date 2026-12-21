@@ -124,18 +124,32 @@ function LangVoiceHint({ lang }: { lang: SpeechLang }) {
   );
 }
 
+const WORD_AUDIO_KEY = 'merkora.langWordAudio';
+
+function readWordAudioPref(): boolean {
+  try {
+    return localStorage.getItem(WORD_AUDIO_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function AudioRow({
   text,
   lang,
   compact,
   label,
   showVoiceHint,
+  wordAudio,
+  onToggleWordAudio,
 }: {
   text: string;
   lang: SpeechLang;
   compact?: boolean;
   label?: string;
   showVoiceHint?: boolean;
+  wordAudio?: boolean;
+  onToggleWordAudio?: () => void;
 }) {
   const [playing, setPlaying] = useState<'normal' | 'slow' | null>(null);
 
@@ -188,6 +202,18 @@ function AudioRow({
           </span>
         )}
       </button>
+      {onToggleWordAudio && (
+        <button
+          type="button"
+          className={`btn ${wordAudio ? 'outline' : 'ghost'} sm`}
+          onClick={onToggleWordAudio}
+          aria-pressed={Boolean(wordAudio)}
+          title="Wörter beim Antippen automatisch vorlesen"
+        >
+          {wordAudio ? <IconSpeaker size={13} /> : <IconSpeakerOff size={13} />}
+          <span>{wordAudio ? 'Wörter vorlesen: An' : 'Wörter vorlesen: Aus'}</span>
+        </button>
+      )}
       {showVoiceHint && <LangVoiceHint lang={lang} />}
     </div>
   );
@@ -314,6 +340,34 @@ function checkAgainstAccepted(actual: string, expectedList: string[]) {
 export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }) {
   const { prog, host, i } = ctx;
   const targetSentence = task.sentence || task.words?.join(' ') || '';
+  const [wordAudio, setWordAudio] = useState<boolean>(() => readWordAudioPref());
+  const wordSpeakTimerRef = useRef<number | null>(null);
+
+  const toggleWordAudio = () => {
+    setWordAudio((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(WORD_AUDIO_KEY, next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      if (!next && wordSpeakTimerRef.current !== null) {
+        window.clearTimeout(wordSpeakTimerRef.current);
+        wordSpeakTimerRef.current = null;
+      }
+      return next;
+    });
+  };
+
+  useEffect(
+    () => () => {
+      if (wordSpeakTimerRef.current !== null) {
+        window.clearTimeout(wordSpeakTimerRef.current);
+        wordSpeakTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   // Word-bank state (`sentence` or `listen` with words)
   const bankChips = useMemo(() => {
@@ -347,7 +401,6 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
   const [ok, setOk] = useState<boolean | null>(prog.solved ? true : null);
   const [feedback, setFeedback] = useState('');
   const [showTr, setShowTr] = useState(false);
-  const [cantSpeak, setCantSpeak] = useState(false);
   const [speakTranscript, setSpeakTranscript] = useState('');
   const [speakMatch, setSpeakMatch] = useState<ReturnType<typeof checkSpeakMatch> | null>(null);
 
@@ -361,6 +414,38 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
   const [dialogNote, setDialogNote] = useState('');
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const shortcutPickRef = useRef<((idx: number) => void) | null>(null);
+  shortcutPickRef.current = null;
+
+  const activeChoiceCount =
+    task.mode === 'conjugate'
+      ? (task.options?.length ?? 0)
+      : task.mode === 'dialog'
+        ? (turns[Math.min(turnIdx, Math.max(0, turns.length - 1))]?.options?.length ?? 0)
+        : 0;
+
+  useEffect(() => {
+    if (ok === true || activeChoiceCount === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (
+        el?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""], .cheat-sheet, .modal-backdrop') ||
+        el?.isContentEditable
+      ) {
+        return;
+      }
+      if (/^[1-9]$/.test(e.key)) {
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < activeChoiceCount) {
+          e.preventDefault();
+          shortcutPickRef.current?.(idx);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [ok, activeChoiceCount]);
 
   const voice = useVoiceInput({
     lang: task.lang,
@@ -391,7 +476,6 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
     setOk(prog.solved ? true : null);
     setFeedback('');
     setShowTr(false);
-    setCantSpeak(false);
     setSpeakTranscript('');
     setSpeakMatch(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -447,7 +531,15 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
       setPickedIds((cur) => [...cur, chip.id]);
       setOk(null);
       setFeedback('');
-      speak(chip.word, undefined, { lang: task.lang });
+      if (!wordAudio) return;
+      if (wordSpeakTimerRef.current !== null) window.clearTimeout(wordSpeakTimerRef.current);
+      const word = chip.word;
+      const langCode = task.lang;
+      // Defer past the paint frame + short debounce so rapid word taps stay 60fps smooth without blocking SAPI/TTS
+      wordSpeakTimerRef.current = window.setTimeout(() => {
+        wordSpeakTimerRef.current = null;
+        speak(word, undefined, { lang: langCode, silentState: true });
+      }, 60);
     };
 
     const unpickChip = (id: number) => {
@@ -459,15 +551,24 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
 
     return (
       <div className="practice-task lang-task">
-        <div className="lang-head-row">
-          <span className="lang-pill">{LANG_LABEL[task.lang]}</span>
-          {task.grammarNote && <span className="lang-grammar-pill">{task.grammarNote}</span>}
-        </div>
+        {!ctx.hasExternalNext && (
+          <div className="lang-head-row">
+            <span className="lang-pill">{LANG_LABEL[task.lang]}</span>
+            {task.grammarNote && <span className="lang-grammar-pill">{task.grammarNote}</span>}
+          </div>
+        )}
         <CardContent text={task.prompt} className="practice-problem" />
 
         {task.mode === 'listen' ? (
           <div className="lang-listen-hero">
-            <AudioRow text={targetSentence} lang={task.lang} label="Satz anhören" showVoiceHint />
+            <AudioRow
+              text={targetSentence}
+              lang={task.lang}
+              label="Satz anhören"
+              showVoiceHint
+              wordAudio={isWordBankMode ? wordAudio : undefined}
+              onToggleWordAudio={isWordBankMode ? toggleWordAudio : undefined}
+            />
             {task.translation && (
               <button type="button" className="btn ghost sm" onClick={() => setShowTr((s) => !s)}>
                 <IconEye size={14} /> {showTr ? 'Bedeutung ausblenden' : 'Deutsche Bedeutung'}
@@ -478,7 +579,14 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
         ) : (
           <div className="lang-prompt-card">
             {task.translation && <p className="lang-tr-main">„{task.translation}“</p>}
-            <AudioRow text={targetSentence} lang={task.lang} compact label="Als Hilfe vorhören" />
+            <AudioRow
+              text={targetSentence}
+              lang={task.lang}
+              compact
+              label="Als Hilfe vorhören"
+              wordAudio={isWordBankMode ? wordAudio : undefined}
+              onToggleWordAudio={isWordBankMode ? toggleWordAudio : undefined}
+            />
           </div>
         )}
 
@@ -580,35 +688,24 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
     );
   }
 
-  // ---------- 2. SPEAK (Nachsprechen + STT + Graceful Fallback) ----------
+  // ---------- 2. SPEAK (Nachsprechen + STT + 1-Klick-Überspringen) ----------
   if (task.mode === 'speak') {
-    const accepted = [...(task.accept ?? []), targetSentence].filter(Boolean);
-    const checkTypedSpeak = () => {
-      if (!typed.trim()) return;
-      const res = checkAgainstAccepted(typed, accepted);
-      if (res.ok) {
-        setOk(true);
-        setFeedback(
-          res.almost
-            ? `Fast perfekt – Schreibweise: „${res.expected}“.`
-            : 'Sitzt! Sprich den Satz für dich selbst noch einmal laut aus.',
-        );
-        speak(res.expected, undefined, { lang: task.lang });
-        host.progress(i, { tries: prog.tries + 1, solved: true });
-      } else {
-        setOk(false);
-        setFeedback('Prüfe die Wörter und Endungen nochmal.');
-        host.progress(i, { tries: prog.tries + 1, last: typed });
-      }
+    const skipSpeak = () => {
+      if (voice.listening) voice.stop();
+      stopSpeaking();
+      setOk(true);
+      setFeedback('Aussprache-Aufgabe übersprungen.');
+      host.progress(i, { tries: prog.tries, solved: true });
+      ctx.onNext?.();
     };
-
-    const showFallback = cantSpeak || !voice.supported;
 
     return (
       <div className="practice-task lang-task">
-        <div className="lang-head-row">
-          <span className="lang-pill">{LANG_LABEL[task.lang]} · Aussprache</span>
-        </div>
+        {!ctx.hasExternalNext && (
+          <div className="lang-head-row">
+            <span className="lang-pill">{LANG_LABEL[task.lang]} · Aussprache</span>
+          </div>
+        )}
         <CardContent text={task.prompt} className="practice-problem" />
 
         <div className="lang-speak-card">
@@ -619,7 +716,7 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
           <AudioRow text={targetSentence} lang={task.lang} label="Vorbild anhören" showVoiceHint />
         </div>
 
-        {voice.supported && !cantSpeak && (
+        {voice.supported ? (
           <div className="lang-mic-zone">
             <button
               type="button"
@@ -645,46 +742,20 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
                 ))}
               </div>
             )}
-          </div>
-        )}
-
-        {showFallback ? (
-          <div className="lang-type-wrap">
-            <small className="muted">
-              {voice.supported
-                ? 'Lautlos-Modus: einmal laut im Kopf sprechen und den Satz kurz eintippen.'
-                : 'Kein Mikrofon im Browser verfügbar — sprich den Satz leise für dich mit und tippe ihn zur Kontrolle ein:'}
-            </small>
-            <div className="input-row">
-              <input
-                ref={inputRef}
-                className="input grow"
-                value={typed}
-                disabled={ok === true}
-                placeholder={`Satz auf ${LANG_LABEL[task.lang]} eintippen …`}
-                onChange={(e) => {
-                  setTyped(e.target.value);
-                  setOk(null);
-                  setFeedback('');
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && typed.trim()) {
-                    e.preventDefault();
-                    checkTypedSpeak();
-                  }
-                }}
-              />
-              {ok !== true && (
-                <CheckButton ctx={ctx} right={false} disabled={!typed.trim()} onCheck={checkTypedSpeak} />
-              )}
-            </div>
-            <AccentBar lang={task.lang} onInsert={(c) => insertAtCursor(inputRef.current, typed, c, setTyped)} />
+            {ok !== true && (
+              <button type="button" className="btn ghost sm" onClick={skipSpeak}>
+                Kann gerade nicht sprechen · überspringen
+              </button>
+            )}
           </div>
         ) : (
           ok !== true && (
-            <button type="button" className="btn ghost sm" onClick={() => setCantSpeak(true)}>
-              Kann gerade nicht sprechen
-            </button>
+            <div className="lang-mic-zone">
+              <small className="muted">Kein Mikrofon im Browser verfügbar.</small>
+              <button type="button" className="btn outline sm" onClick={skipSpeak}>
+                Aussprache-Aufgabe überspringen
+              </button>
+            </div>
           )
         )}
 
@@ -734,12 +805,22 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
       }
     };
 
+    if (task.options?.length && ok !== true) {
+      shortcutPickRef.current = (idx: number) => {
+        const opt = task.options?.[idx];
+        if (!opt || wrongOpt.includes(opt)) return;
+        submitConjugate(opt);
+      };
+    }
+
     return (
       <div className="practice-task lang-task">
-        <div className="lang-head-row">
-          <span className="lang-pill">{LANG_LABEL[task.lang]} · Grammatik im Satz</span>
-          {task.grammarNote && <span className="lang-grammar-pill">{task.grammarNote}</span>}
-        </div>
+        {!ctx.hasExternalNext && (
+          <div className="lang-head-row">
+            <span className="lang-pill">{LANG_LABEL[task.lang]} · Grammatik im Satz</span>
+            {task.grammarNote && <span className="lang-grammar-pill">{task.grammarNote}</span>}
+          </div>
+        )}
         <CardContent text={task.prompt} className="practice-problem" />
 
         <div className="lang-cloze-card">
@@ -868,6 +949,14 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
     }
   };
 
+  if (curTurn?.options?.length && ok !== true) {
+    shortcutPickRef.current = (idx: number) => {
+      const opt = curTurn.options?.[idx];
+      if (!opt || wrongOpt.includes(opt)) return;
+      handleDialogPick(idx, opt);
+    };
+  }
+
   const handleDialogType = () => {
     if (!curTurn || !typed.trim() || ok === true) return;
     const expectedList = [
@@ -895,7 +984,7 @@ export function LanguageTaskView({ ctx, task }: { ctx: TaskCtx; task: LangTask }
   return (
     <div className="practice-task lang-task">
       <div className="lang-head-row">
-        <span className="lang-pill">{LANG_LABEL[task.lang]} · Mini-Dialog</span>
+        {!ctx.hasExternalNext && <span className="lang-pill">{LANG_LABEL[task.lang]} · Mini-Dialog</span>}
         <span className="muted small">
           Runde {Math.min(turnIdx + 1, turns.length)} / {turns.length}
         </span>

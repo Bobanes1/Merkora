@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { IconArrowDown, IconArrowUp, IconClose, IconDownload, IconFolder, IconPlus, IconRefresh } from '../Icons';
+import { IconArrowDown, IconArrowUp, IconCards, IconClose, IconDownload, IconFolder, IconPlus, IconRefresh, IconSparkle } from '../Icons';
 import { mediaPutMany } from '../../lib/db';
 import { deckFileBlob } from '../../lib/deckFiles';
-import { openPdf } from '../../lib/files';
+import { openPdf, readFileText } from '../../lib/files';
 import { buildPdfFromSpecs, parsePageRange, type PdfPageSpec, type PdfRotation } from '../../lib/pdfTools';
-import { addCourseMaterials, useData } from '../../lib/store';
+import { addCourseMaterials, useData, type DeckFile } from '../../lib/store';
 import { notify } from '../../lib/undo';
 import { download } from '../../lib/util';
+import { CreateWithAI } from '../CreateWithAI';
+import { StartSkillModal } from '../StartSkillModal';
 
 type SourceDoc = {
   docId: string;
@@ -35,6 +37,8 @@ export function PdfToolsTool() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [pickSavedId, setPickSavedId] = useState('');
+  const [aiDeckFile, setAiDeckFile] = useState<{ file: File; title: string } | null>(null);
+  const [skillPayload, setSkillPayload] = useState<{ topic: string; material: string; file?: DeckFile } | null>(null);
 
   // Collect saved PDFs from courses and decks so users can work directly with Merkora documents
   const savedPdfs = (() => {
@@ -186,23 +190,63 @@ export function PdfToolsTool() {
     }
   };
 
+  const buildNamedPdfFile = async (): Promise<{ name: string; blob: Blob; file: File; text: string }> => {
+    const bytes = await buildSelectedBytes();
+    const name = outName.trim().endsWith('.pdf') ? outName.trim() : `${outName.trim() || 'merkora'}.pdf`;
+    const blob = new Blob([bytes.slice()], { type: 'application/pdf' });
+    const file = new File([blob], name, { type: 'application/pdf' });
+    const text = await readFileText(file).catch(() => '');
+    return { name, blob, file, text };
+  };
+
   const saveToCourse = async () => {
     if (!targetCourseId) return;
     setErr('');
     setBusy(true);
     try {
-      const bytes = await buildSelectedBytes();
-      const name = outName.trim().endsWith('.pdf') ? outName.trim() : `${outName.trim() || 'merkora'}.pdf`;
-      const blob = new Blob([bytes.slice()], { type: 'application/pdf' });
+      const { name, blob, text } = await buildNamedPdfFile();
       const id = `mat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       await mediaPutMany([{ id, rec: { blob, name, type: 'application/pdf' } }]);
       addCourseMaterials(targetCourseId, [
-        { id, name, size: blob.size, addedAt: Date.now(), type: 'application/pdf', text: '', isFile: true },
+        { id, name, size: blob.size, addedAt: Date.now(), type: 'application/pdf', text, isFile: true },
       ]);
       const courseName = courses.find((c) => c.id === targetCourseId)?.name ?? 'Fach';
-      notify(`„${name}“ direkt in ${courseName} gespeichert.`);
+      notify(`„${name}“ inkl. Text direkt in ${courseName} gespeichert.`);
     } catch (e) {
       setErr((e as Error)?.message || 'Speichern ins Fach fehlgeschlagen.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createDeckFromSelection = async () => {
+    setErr('');
+    setBusy(true);
+    try {
+      const { name, file } = await buildNamedPdfFile();
+      setAiDeckFile({ file, title: name.replace(/\.pdf$/i, '') });
+    } catch (e) {
+      setErr((e as Error)?.message || 'PDF konnte nicht für das Kartendeck vorbereitet werden.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startSkillFromSelection = async () => {
+    setErr('');
+    setBusy(true);
+    try {
+      const { name, blob, text } = await buildNamedPdfFile();
+      if (!text.trim()) {
+        setErr('Aus den gewählten Seiten konnte kein Text extrahiert werden.');
+        return;
+      }
+      const id = `mat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      await mediaPutMany([{ id, rec: { blob, name, type: 'application/pdf' } }]);
+      const deckFile: DeckFile = { id, name, size: blob.size, addedAt: Date.now(), type: 'application/pdf', text };
+      setSkillPayload({ topic: name.replace(/\.pdf$/i, ''), material: text, file: deckFile });
+    } catch (e) {
+      setErr((e as Error)?.message || 'PDF konnte nicht für den Skill vorbereitet werden.');
     } finally {
       setBusy(false);
     }
@@ -367,8 +411,32 @@ export function PdfToolsTool() {
                 </button>
               </div>
             )}
+            <button type="button" className="btn primary sm" disabled={busy} onClick={() => void createDeckFromSelection()}>
+              <IconCards size={14} /> Kartendeck erstellen
+            </button>
+            <button type="button" className="btn outline sm" disabled={busy} onClick={() => void startSkillFromSelection()}>
+              <IconSparkle size={14} /> Skill starten
+            </button>
           </div>
         </>
+      )}
+
+      {aiDeckFile && (
+        <CreateWithAI
+          courseId={targetCourseId || undefined}
+          initialFile={aiDeckFile.file}
+          initialTitle={aiDeckFile.title}
+          onClose={() => setAiDeckFile(null)}
+        />
+      )}
+      {skillPayload && (
+        <StartSkillModal
+          initialTopic={skillPayload.topic}
+          material={skillPayload.material}
+          files={skillPayload.file ? [skillPayload.file] : []}
+          courseId={targetCourseId || undefined}
+          onClose={() => setSkillPayload(null)}
+        />
       )}
     </section>
   );

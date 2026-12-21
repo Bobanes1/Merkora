@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { CostHint } from './CostHint';
 import { estimate } from '../lib/costs';
-import { hasKey, materialFrom, streamTutorReply } from '../lib/ai';
+import { aiConfig, hasKey, materialFrom, streamTutorReply, type TutorFocus } from '../lib/ai';
+import { applyAiPreset, findMatchingPreset, presetSubtitle, useAiPresets } from '../lib/aiPresets';
 import { addCards, getState, updateDeck, useStore, type Deck } from '../lib/store';
-import { IconCheck, IconClose, IconCopy, IconMic, IconPlus, IconRefresh, IconSend, IconStop } from './Icons';
+import { notify } from '../lib/undo';
+import { IconCheck, IconChevronDown, IconClose, IconCopy, IconMic, IconPlus, IconRefresh, IconSend, IconStop } from './Icons';
 import { Mascot, PipFace } from './Mascot';
 import { Markdown } from './Markdown';
 import { NoKeyNotice } from './NoKey';
+import { PortalMenu } from './PortalMenu';
 import { SpeakButton } from './SpeakButton';
 import { useChatWidth } from './useChatWidth';
 import { markdownSpeech } from '../lib/speechText';
@@ -27,12 +30,37 @@ const QUICK_FOLLOWUPS = [
 /** Pip's head – still, small. */
 export const TutorFace = ({ size = 64 }: { size?: number }) => <PipFace size={size} />;
 
-export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }) {
+export function ChatPanel({
+  deck,
+  onClose,
+  focus,
+}: {
+  deck: Deck;
+  onClose: () => void;
+  focus?: TutorFocus;
+}) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [streamText, setStreamText] = useState('');
+  const streamTextRef = useRef('');
   const abortRef = useRef<AbortController | null>(null);
   const pipName = useStore((s) => s.data.game.pipName?.trim() || 'Pip');
+  const apiKey = useStore((s) => s.apiKey);
+  const settings = useStore((s) => s.data.settings);
+  const presets = useAiPresets();
+  const [presetMenu, setPresetMenu] = useState(false);
+  const activePreset = useMemo(
+    () =>
+      findMatchingPreset(presets, {
+        provider: settings.provider,
+        model: settings.model,
+        baseUrl: settings.baseUrl,
+        reasoningEffort: settings.reasoningEffort,
+        claudeBatch: settings.claudeBatch,
+        apiKey,
+      }),
+    [presets, settings.provider, settings.model, settings.baseUrl, settings.reasoningEffort, settings.claudeBatch, apiKey],
+  );
   const [error, setError] = useState('');
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [savedIdx, setSavedIdx] = useState<Record<number, boolean>>({});
@@ -46,6 +74,12 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
     continuous: false,
     onFinal: (t) => setInput((prev) => (prev ? `${prev} ${t}` : t)),
   });
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const handleChatScroll = () => {
     const el = scrollRef.current;
@@ -73,6 +107,7 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
     if (!t || busy) return;
     setInput('');
     setError('');
+    streamTextRef.current = '';
     setStreamText('');
     pinnedRef.current = true;
     setShowJumpDown(false);
@@ -90,17 +125,23 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
         fresh.name,
         materialFrom(fresh.source, fresh.cards, 16000),
         history,
-        (partial) => setStreamText(partial),
+        (partial) => {
+          streamTextRef.current = partial;
+          setStreamText(partial);
+        },
         ac?.signal,
+        focus,
       );
+      streamTextRef.current = '';
       setStreamText('');
       updateDeck(deck.id, (d) => ({ chat: [...d.chat, { role: 'assistant', content: reply.trim() || '…' }] }));
     } catch (e) {
       if ((e as Error).name === 'AbortError') {
-        if (streamText.trim()) {
-          const partial = streamText.trim();
+        const partial = streamTextRef.current.trim();
+        if (partial) {
           updateDeck(deck.id, (d) => ({ chat: [...d.chat, { role: 'assistant', content: partial }] }));
         }
+        streamTextRef.current = '';
         setStreamText('');
       } else {
         setError((e as Error).message);
@@ -157,6 +198,53 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
       <div className="chat-head">
         <b>Tutor {pipName}</b>
         <span className="grow" />
+        {presets.length > 0 && (
+          <div className="chat-preset-wrap">
+            <button
+              type="button"
+              className="btn ghost sm chat-preset-btn"
+              aria-expanded={presetMenu}
+              aria-haspopup="menu"
+              title="KI-Preset direkt wechseln"
+              onClick={() => setPresetMenu((v) => !v)}
+            >
+              <span>{activePreset ? activePreset.name : aiConfig('chat').model.split('/').pop()}</span>
+              <IconChevronDown size={12} />
+            </button>
+            {presetMenu && (
+              <PortalMenu className="ai-preset-pop" align="right" onClose={() => setPresetMenu(false)}>
+                <div className="ai-preset-pop-head">KI-Preset wechseln</div>
+                <div className="ai-preset-pop-list">
+                  {presets.map((p) => {
+                    const isOn = activePreset?.id === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isOn}
+                        className={`ai-preset-pop-item${isOn ? ' on' : ''}`}
+                        onClick={() => {
+                          applyAiPreset(p);
+                          setPresetMenu(false);
+                          notify(`KI-Preset: ${p.name}`);
+                        }}
+                      >
+                        <span className="ai-preset-pop-check" aria-hidden="true">
+                          {isOn && <IconCheck size={13} />}
+                        </span>
+                        <span className="ai-preset-pop-text">
+                          <b>{p.name}</b>
+                          <small>{presetSubtitle(p)}</small>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </PortalMenu>
+            )}
+          </div>
+        )}
         {msgs.length > 0 && (
           <button type="button" className="btn ghost sm" onClick={() => updateDeck(deck.id, { chat: [] })}>
             <IconRefresh size={14} /> Neuer Chat
@@ -166,6 +254,18 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
           <IconClose />
         </button>
       </div>
+      {focus && (
+        <div className="lt-context-bar">
+          <span className="lt-context-label" title={focus.label}>
+            Aktuell: {focus.label}
+          </span>
+          {focus.noSpoiler && (
+            <span className="lt-nospoil" title="Pip gibt Denkanstöße statt direkt die Antwort zu verraten">
+              Ohne Spoiler
+            </span>
+          )}
+        </div>
+      )}
       <div
         ref={scrollRef}
         className="chat-scroll"
@@ -314,7 +414,11 @@ export function ChatPanel({ deck, onClose }: { deck: Deck; onClose: () => void }
       <CostHint
         className="chat-cost"
         label="Pro Frage"
-        est={estimate.chat(materialFrom(deck.source, deck.cards, 16000).length, msgs.slice(-12).reduce((n, m) => n + m.content.length, 0) + input.length)}
+        purpose="chat"
+        est={estimate.chat(
+          materialFrom(deck.source, deck.cards, 16000).length + (focus?.context.length ?? 0),
+          msgs.slice(-12).reduce((n, m) => n + m.content.length, 0) + input.length,
+        )}
       />
     </aside>
   );

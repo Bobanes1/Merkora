@@ -1,9 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { hasKey, transcribeAudio } from '../lib/ai';
+import { audioTranscribeInfo, hasKey, transcribeAudio } from '../lib/ai';
 import { cardFrontText } from '../lib/content';
-import { fileSize } from '../lib/courseDocs';
+import { fileSize, stemOfName } from '../lib/courseDocs';
 import { deckFileBlob } from '../lib/deckFiles';
 import { inTauri, isAndroid, openLocalPath } from '../lib/desktop';
 import { FILE_KIND_LABEL, fileKind } from '../lib/fileKind';
@@ -19,14 +19,15 @@ import {
   type PdfAnnotationDoc,
   type PdfMarginNote,
 } from '../lib/pdfAnnotations';
-import { addCards, addCourseMaterials, addDeck, setPdfAnnotations, useData, type Deck, type DeckFile } from '../lib/store';
+import { addCards, addCourseMaterials, addCourseNote, addDeck, setPdfAnnotations, useData, type Deck, type DeckFile } from '../lib/store';
 import { notify } from '../lib/undo';
 import { download } from '../lib/util';
 import { CreateWithAI } from './CreateWithAI';
-import { IconCards, IconClose, IconDownload, IconPlay, IconPlus, IconSparkle } from './Icons';
+import { IconCards, IconCheck, IconClose, IconDownload, IconNote, IconPlay, IconPlus, IconSparkle } from './Icons';
 import { Markdown } from './Markdown';
 import { RsvpOverlay } from './RsvpOverlay';
 import { SlideViewer } from './SlideViewer';
+import { StartSkillModal } from './StartSkillModal';
 import { useFocusTrap } from './useFocusTrap';
 
 type Content =
@@ -874,6 +875,11 @@ function AudioDocument({ blob, file, courseId }: { blob: Blob; file: DeckFile; c
   const [transcript, setTranscript] = useState(file.text ?? '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [openDeck, setOpenDeck] = useState(false);
+  const [openSkill, setOpenSkill] = useState(false);
+  const [noteSaved, setNoteSaved] = useState(false);
+  const transcribeInfo = audioTranscribeInfo();
+  const baseTitle = stemOfName(file.name);
 
   useEffect(() => {
     const u = URL.createObjectURL(blob);
@@ -885,7 +891,7 @@ function AudioDocument({ blob, file, courseId }: { blob: Blob; file: DeckFile; c
     if (audioRef.current) audioRef.current.playbackRate = rate;
   }, [rate, url]);
 
-  const runWhisper = async () => {
+  const runTranscribe = async () => {
     setBusy(true);
     setErr('');
     try {
@@ -895,6 +901,7 @@ function AudioDocument({ blob, file, courseId }: { blob: Blob; file: DeckFile; c
         return;
       }
       setTranscript(txt);
+      setNoteSaved(false);
       if (courseId) {
         addCourseMaterials(courseId, [
           {
@@ -914,6 +921,17 @@ function AudioDocument({ blob, file, courseId }: { blob: Blob; file: DeckFile; c
     } finally {
       setBusy(false);
     }
+  };
+
+  const saveToNote = () => {
+    if (!courseId || !transcript.trim()) return;
+    addCourseNote(courseId, {
+      title: baseTitle,
+      mode: 'markdown',
+      body: `🎙️ Audio: [[${file.name}]]\n\n${transcript.trim()}`,
+    });
+    setNoteSaved(true);
+    notify(`Transkript als Kurs-Notiz „${baseTitle}“ gespeichert`);
   };
 
   return (
@@ -937,8 +955,14 @@ function AudioDocument({ blob, file, courseId }: { blob: Blob; file: DeckFile; c
             <button type="button" className="btn outline sm" onClick={() => download(file.name, blob, file.type || blob.type || 'audio/webm')}>
               <IconDownload size={14} /> Herunterladen
             </button>
-            <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void runWhisper()}>
-              <IconSparkle size={14} /> {busy ? 'Transkribiert …' : 'Optional transkribieren'}
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={busy}
+              title={transcribeInfo.model ? `Modell: ${transcribeInfo.model} · Automatische Spracherkennung` : transcribeInfo.label}
+              onClick={() => void runTranscribe()}
+            >
+              <IconSparkle size={14} /> {busy ? 'Transkribiert …' : transcribeInfo.label}
             </button>
           </div>
         </div>
@@ -968,17 +992,50 @@ function AudioDocument({ blob, file, courseId }: { blob: Blob; file: DeckFile; c
             borderRadius: 'var(--r-md)',
             border: '1px solid var(--line)',
             background: 'var(--surface)',
+            display: 'grid',
+            gap: 10,
           }}
         >
-          <small className="muted" style={{ display: 'block', marginBottom: 6 }}>
-            Gespeicherte Notizen / Transkript
-          </small>
+          <div className="row-gap between" style={{ flexWrap: 'wrap' }}>
+            <small className="muted">Gespeicherte Notizen / Transkript</small>
+            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+              <button type="button" className="btn primary sm" onClick={() => setOpenDeck(true)}>
+                <IconCards size={13} /> Kartendeck erstellen
+              </button>
+              <button type="button" className="btn outline sm" onClick={() => setOpenSkill(true)}>
+                <IconSparkle size={13} /> Skill starten
+              </button>
+              {courseId && (
+                <button type="button" className="btn outline sm" disabled={noteSaved} onClick={saveToNote}>
+                  {noteSaved ? <IconCheck size={13} /> : <IconNote size={13} />} {noteSaved ? 'In Kurs-Notiz' : 'In Kurs-Notiz'}
+                </button>
+              )}
+            </div>
+          </div>
           <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'inherit', lineHeight: 1.55 }}>{transcript}</pre>
         </div>
       ) : (
         <p className="muted small" style={{ margin: 0, textAlign: 'center' }}>
-          Reine Audio-Aufnahme ohne Transkript – du kannst sie jederzeit hier anhören, herunterladen oder später optional transkribieren.
+          Reine Audio-Aufnahme ohne Transkript – du kannst sie jederzeit hier anhören, herunterladen oder per KI transkribieren.
         </p>
+      )}
+
+      {openDeck && (
+        <CreateWithAI
+          courseId={courseId}
+          initialTitle={baseTitle}
+          initialMaterials={[{ name: file.name, text: transcript.trim(), file }]}
+          onClose={() => setOpenDeck(false)}
+        />
+      )}
+      {openSkill && (
+        <StartSkillModal
+          initialTopic={baseTitle}
+          material={transcript.trim()}
+          files={[file]}
+          courseId={courseId}
+          onClose={() => setOpenSkill(false)}
+        />
       )}
     </div>
   );

@@ -38,26 +38,49 @@ export function WeekReview({ always = false }: { always?: boolean }) {
   if (!always && !week) return null;
   const hasActivity = w.totalUnits > 0 || w.minutes > 0 || w.skillLessonsDone > 0;
   if (!always && !hasActivity) return null;
+  const isMondayRecap = !always && new Date().getDay() === 1;
+  const heading = isMondayRecap
+    ? l('Rückblick letzte Woche', 'Last Week’s Recap', 'Bilan de la semaine passée')
+    : l('Deine Woche', 'Your Week', 'Votre semaine');
   const diff = w.totalUnits - w.prevTotalUnits;
+  const lightStart = w.minutes < 15 && w.totalUnits < 10 && w.skillLessonsDone === 0;
+  const consistent = w.activeDays >= 3 && (w.minutes >= 30 || w.totalUnits >= 20 || w.skillLessonsDone >= 2);
   const say =
     !hasActivity
-      ? l('Diese Woche war ruhig – nächste Woche packen wir’s!', 'Quiet week – next week we’ve got this!', 'Semaine calme – on se rattrape bientôt !')
-      : diff > 0 && w.prevTotalUnits > 0
-        ? l(`${diff} Lerneinheiten mehr als letzte Woche!`, `${diff} more study units than last week!`, `${diff} unités de plus que la semaine passée !`)
-        : w.activeDays >= 6
-          ? l('Fast jeden Tag gelernt – vorbildlich!', 'Studied almost every day – awesome!', 'Presque tous les jours – bravo !')
-          : l('Schön, dass du drangeblieben bist.', 'Great job staying consistent.', 'Bien joué pour la régularité.');
+      ? isMondayRecap
+        ? l('Letzte Woche war ruhig – diese Woche packen wir’s!', 'Last week was quiet – let’s get going this week!', 'La semaine passée a été calme – on s’y met cette semaine !')
+        : l('Diese Woche war ruhig – nächste Woche packen wir’s!', 'Quiet week – next week we’ve got this!', 'Semaine calme – on se rattrape bientôt !')
+      : lightStart
+        ? isMondayRecap
+          ? l('Letzte Woche erst kurz reingeschaut – diese Woche ist noch viel drin.', 'Just a quick peek last week – plenty of room this week.', 'Juste un bref passage la semaine passée – on accélère cette semaine.')
+          : l('Erst kurz reingeschaut – da ist diese Woche noch Luft nach oben.', 'Just a quick peek so far – plenty of room to grow this week.', 'Juste un bref passage – encore de la marge cette semaine.')
+        : diff > 0 && w.prevTotalUnits > 0 && w.totalUnits >= 10
+          ? isMondayRecap
+            ? l(`${diff} Lerneinheiten mehr als in der Woche davor!`, `${diff} more study units than the week before!`, `${diff} unités de plus que la semaine d’avant !`)
+            : l(`${diff} Lerneinheiten mehr als letzte Woche!`, `${diff} more study units than last week!`, `${diff} unités de plus que la semaine passée !`)
+          : w.activeDays >= 6 && (w.minutes >= 45 || w.totalUnits >= 30)
+            ? l('Fast jeden Tag gelernt – vorbildlich!', 'Studied almost every day – awesome!', 'Presque tous les jours – bravo !')
+            : consistent
+              ? l('Schön, dass du drangeblieben bist.', 'Great job staying consistent.', 'Bien joué pour la régularité.')
+              : w.activeDays === 1
+                ? isMondayRecap
+                  ? l('Ein guter Lerntag letzte Woche – diese Woche noch ein, zwei Tage dazu!', 'One solid study day last week – add a couple more this week!', 'Une bonne journée la semaine passée – ajoutez-en une ou deux cette semaine !')
+                  : l('Guter erster Lerntag – noch ein, zwei Tage dazu machen den Unterschied.', 'Good first study day – adding a couple more days makes the difference.', 'Bonne première journée – ajoutez encore un ou deux jours.')
+                : isMondayRecap
+                  ? l('Guter Fortschritt letzte Woche – mach diese Woche weiter so!', 'Good progress last week – keep it up this week!', 'Bons progrès la semaine passée – continuez cette semaine !')
+                  : l('Guter Fortschritt diese Woche – bleib am Ball!', 'Good progress this week – keep the momentum going!', 'Bons progrès cette semaine – continuez ainsi !');
+  const pipMood = !hasActivity || lightStart ? 'wave' : consistent || (diff > 0 && w.totalUnits >= 10) ? 'cheer' : 'happy';
 
   return (
     <section className={'panel week-review' + (always ? '' : ' compact')} aria-label={l('Wochenrückblick', 'Weekly review', 'Bilan de la semaine')}>
       <div className="panel-head">
-        <h2>{l('Deine Woche', 'Your Week', 'Votre semaine')}</h2>
+        <h2>{heading}</h2>
         {/* on the start page Pip is already in the banner: only his line, no second Pip */}
         {!always && <span className="week-say">{say}</span>}
       </div>
       {always && (
         <div className="week-top">
-          <Mascot who="pip" mood={hasActivity ? 'cheer' : 'wave'} size={72} say={say} />
+          <Mascot who="pip" mood={pipMood} size={72} say={say} />
         </div>
       )}
       <div className="week-tiles">

@@ -8,7 +8,12 @@ import { htmlSpeech } from '../lib/speechText';
 import { useT } from '../lib/i18n';
 import { SpeakButton } from './SpeakButton';
 import { usePhone } from '../lib/phone';
-import { PhoneFullscreen } from '../pages/tabs/LearnTab';
+import {
+  loadPreferredAnswerMode,
+  PhoneFullscreen,
+  savePreferredAnswerMode,
+  type AnswerMode,
+} from '../pages/tabs/LearnTab';
 import { CardEditor } from '../pages/tabs/CardsTab';
 import { ActionCardEmbed } from './ActionCardEmbed';
 import { ImproveCardDialog } from './ImproveCardDialog';
@@ -88,6 +93,68 @@ function nextAquaHint(data: Data): string {
 }
 
 export type SessionItem = { deckId: string; cardId: string };
+
+const PAUSED_SESSION_KEY = 'merkora.pausedSession.v1';
+const PAUSED_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+type PausedStudySession = {
+  key: string;
+  title: string;
+  queue: SessionItem[];
+  index: number;
+  missedIds: SessionItem[];
+  savedAt: number;
+};
+
+function readPausedSessionMap(now = Date.now()): Record<string, PausedStudySession> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PAUSED_SESSION_KEY) || 'null') as Record<string, PausedStudySession> | null;
+    if (!raw || typeof raw !== 'object') return {};
+    const fresh: Record<string, PausedStudySession> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (
+        v &&
+        typeof v === 'object' &&
+        Array.isArray(v.queue) &&
+        v.queue.length > 0 &&
+        typeof v.savedAt === 'number' &&
+        now - v.savedAt < PAUSED_SESSION_TTL_MS
+      ) {
+        fresh[k] = v;
+      }
+    }
+    return fresh;
+  } catch {
+    return {};
+  }
+}
+
+function writePausedSessionMap(map: Record<string, PausedStudySession>): void {
+  try {
+    const entries = Object.entries(map).sort((a, b) => b[1].savedAt - a[1].savedAt).slice(0, 20);
+    if (!entries.length) localStorage.removeItem(PAUSED_SESSION_KEY);
+    else localStorage.setItem(PAUSED_SESSION_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function loadPausedSession(key: string): PausedStudySession | null {
+  return readPausedSessionMap()[key] ?? null;
+}
+
+function savePausedSession(entry: PausedStudySession): void {
+  const map = readPausedSessionMap();
+  map[entry.key] = entry;
+  writePausedSessionMap(map);
+}
+
+function clearPausedSession(key: string): void {
+  const map = readPausedSessionMap();
+  if (!(key in map)) return;
+  delete map[key];
+  writePausedSessionMap(map);
+}
 
 /** Offline comparison fallback for typed answers when no AI key is configured. */
 function compareTypedOffline(expected: string, actual: string): { score: Rating; verdict: string; feedback: string } {
@@ -169,6 +236,22 @@ export function StudySession({
     const ids = new Set(items.map((x) => x.deckId));
     return ids.size === 1 ? items[0]?.deckId ?? null : null;
   }, [items]);
+  const sessionKey = useMemo(
+    () => (singleDeckId ? `deck:${singleDeckId}:${title.trim().toLowerCase()}` : `session:${title.trim().toLowerCase()}`),
+    [singleDeckId, title],
+  );
+  const [resumable, setResumable] = useState<PausedStudySession | null>(() => {
+    const saved = loadPausedSession(
+      singleDeckId ? `deck:${singleDeckId}:${title.trim().toLowerCase()}` : `session:${title.trim().toLowerCase()}`,
+    );
+    if (!saved || saved.index <= 0) return null;
+    const valid = saved.queue.filter((it) => {
+      const dk = data.decks.find((d) => d.id === it.deckId);
+      const c = dk?.cards.find((x) => x.id === it.cardId);
+      return !!c && !c.suspended;
+    });
+    return valid.length > 0 ? { ...saved, queue: valid } : null;
+  });
   const initialSinglePct = useMemo(() => {
     const d = singleDeckId ? data.decks.find((x) => x.id === singleDeckId) : undefined;
     return d ? masteryPercent(d.cards) : 0;
@@ -187,7 +270,14 @@ export function StudySession({
   const [scratch, setScratch] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
-  const [answerMode, setAnswerMode] = useState<'flip' | 'mc' | 'type'>('flip');
+  const [answerMode, setAnswerMode] = useState<AnswerMode>(() => loadPreferredAnswerMode(singleDeckId, true));
+  const changeAnswerMode = useCallback(
+    (next: AnswerMode) => {
+      setAnswerMode(next);
+      savePreferredAnswerMode(next, singleDeckId);
+    },
+    [singleDeckId],
+  );
   const typeMode = answerMode === 'type';
   const mcMode = answerMode === 'mc';
   const [mcPick, setMcPick] = useState<number | null>(null);
@@ -255,6 +345,34 @@ export function StudySession({
     return estimateStudyMinutes(queue.length, data.reviews);
   })();
   useTrackStudyTime(Boolean(card) && !voiceOpen);
+
+  // Persist in-progress session so learners can resume right where they left off; clear on completion
+  useEffect(() => {
+    if (queue.length === 0) {
+      clearPausedSession(sessionKey);
+      return;
+    }
+    if (done > 0 || missed.length > 0) {
+      setResumable(null);
+      savePausedSession({
+        key: sessionKey,
+        title,
+        queue,
+        index: done,
+        missedIds: missed,
+        savedAt: Date.now(),
+      });
+    }
+  }, [sessionKey, title, queue, done, missed]);
+
+  // If preferred mode is 'mc' but this session has < 4 cards, softly fall back to 'flip'
+  const canMcSession = useMemo(() => {
+    if (deck && deck.cards.filter((c) => !c.suspended).length >= 4) return true;
+    return items.length >= 4;
+  }, [deck, items.length]);
+  useEffect(() => {
+    if (answerMode === 'mc' && !canMcSession) setAnswerMode('flip');
+  }, [answerMode, canMcSession]);
 
   const resetCardExtras = () => {
     setFlipped(false);
@@ -766,6 +884,49 @@ export function StudySession({
       <span className="bar session-bar">
         <i style={{ width: `${(done / Math.max(1, done + queue.length)) * 100}%` }} />
       </span>
+      {resumable && done === 0 && (
+        <div className="learn-resume-banner" role="region" aria-label={l('Pausierte Lernrunde', 'Paused study round', 'Session en pause')}>
+          <div className="learn-resume-copy">
+            <b>
+              {l('Pausierte Runde fortsetzen', 'Resume paused round', 'Reprendre la session')}
+            </b>
+            <small className="muted">
+              {l(
+                `Karte ${Math.min(resumable.index + 1, resumable.index + resumable.queue.length)}/${resumable.index + resumable.queue.length} · noch ${resumable.queue.length} offen`,
+                `Card ${Math.min(resumable.index + 1, resumable.index + resumable.queue.length)}/${resumable.index + resumable.queue.length} · ${resumable.queue.length} left`,
+                `Carte ${Math.min(resumable.index + 1, resumable.index + resumable.queue.length)}/${resumable.index + resumable.queue.length} · ${resumable.queue.length} restantes`,
+              )}
+            </small>
+          </div>
+          <div className="row-gap">
+            <button
+              type="button"
+              className="btn primary sm"
+              onClick={() => {
+                flushPendingAdvance();
+                setQueue(resumable.queue);
+                setDone(resumable.index);
+                setMissed(resumable.missedIds);
+                setCardKey((k) => k + 1);
+                resetCardExtras();
+                setResumable(null);
+              }}
+            >
+              <IconPlay size={13} /> {l('Fortsetzen', 'Resume', 'Reprendre')}
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => {
+                clearPausedSession(sessionKey);
+                setResumable(null);
+              }}
+            >
+              {l('Neu starten', 'Start fresh', 'Recommencer')}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="session-toolbar">
         <div className="session-toolbar-left">
           <small className="muted session-deck-name" title={deck.name}>{deck.name}</small>
@@ -803,7 +964,7 @@ export function StudySession({
           >
             <IconMic size={15} />
           </button>
-          <button type="button" className="icon-btn sm" title={l('Schmierblatt / Notiz', 'Scratchpad / Note', 'Brouillon')} aria-label={l('Schmierblatt öffnen', 'Open scratchpad', 'Ouvrir brouillon')} onClick={() => setScratch(true)}>
+          <button type="button" className="icon-btn sm" title={l('Schmierblatt & Notizblock', 'Scratchpad & Notes', 'Brouillon & Bloc-notes')} aria-label={l('Schmierblatt & Notizblock öffnen', 'Open scratchpad & notes', 'Ouvrir brouillon & bloc-notes')} onClick={() => setScratch(true)}>
             <IconNote size={15} />
           </button>
           <div className="deck-more-wrap">
@@ -1159,7 +1320,7 @@ export function StudySession({
             </button>
           )}
           <div className="seg compact learn-mode-bar" role="radiogroup" aria-label={l('Antwortmodus', 'Answer mode', 'Mode de réponse')}>
-            <button type="button" role="radio" aria-checked={answerMode === 'flip'} className={answerMode === 'flip' ? 'on' : ''} onClick={() => setAnswerMode('flip')}>
+            <button type="button" role="radio" aria-checked={answerMode === 'flip'} className={answerMode === 'flip' ? 'on' : ''} onClick={() => changeAnswerMode('flip')}>
               {l('Umdrehen', 'Flip', 'Retourner')}
             </button>
             <button
@@ -1169,11 +1330,11 @@ export function StudySession({
               className={answerMode === 'mc' ? 'on' : ''}
               disabled={mcPool.filter((c) => !c.suspended).length < 4}
               title={mcPool.filter((c) => !c.suspended).length >= 4 ? l('4 Antwort-Optionen offline aus diesem Deck (Tasten 1–4)', '4 offline choices from this deck (Keys 1–4)', '4 choix hors ligne') : l('Mindestens 4 Karten nötig', 'Needs at least 4 cards', 'Au moins 4 cartes')}
-              onClick={() => setAnswerMode('mc')}
+              onClick={() => changeAnswerMode('mc')}
             >
               Multiple Choice
             </button>
-            <button type="button" role="radio" aria-checked={answerMode === 'type'} className={answerMode === 'type' ? 'on' : ''} onClick={() => setAnswerMode('type')}>
+            <button type="button" role="radio" aria-checked={answerMode === 'type'} className={answerMode === 'type' ? 'on' : ''} onClick={() => changeAnswerMode('type')}>
               {l('Eintippen', 'Type answer', 'Saisir')}
             </button>
           </div>
@@ -1182,7 +1343,7 @@ export function StudySession({
 
       {editing && <CardEditor deck={deck} card={card} onClose={() => setEditing(false)} />}
       {improving && <ImproveCardDialog deck={deck} card={card} onClose={() => (setImproving(false), setLeechBanner(false))} />}
-      {scratch && <DrawPad onClose={() => setScratch(false)} onSave={() => setScratch(false)} />}
+      {scratch && <DrawPad scratchMode onClose={() => setScratch(false)} />}
       {sourceOpen && resolveCardPage(card, deck.source) && (
         <PdfSourceDrawer
           deck={deck}

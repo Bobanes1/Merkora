@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { IconCheck, IconPlay, IconSparkle } from './Icons';
+import { Markdown } from './Markdown';
 import { runPython, runSql, sameRows, type SqlTable } from '../lib/codeRun';
 import type { Bit } from '../lib/logicSim';
 import {
@@ -13,11 +14,27 @@ import {
   evalHalfAdderLive,
   type LogicGateChoice,
 } from '../lib/skillChallengeCheck';
-import type { StageChallenge } from '../lib/skills';
+import type { ChallengeQuestion, StageChallenge } from '../lib/skills';
+
+function checkMissionQuestion(q: ChallengeQuestion, pickedIdx: number | undefined, textVal: string | undefined): boolean {
+  if (q.options?.length) {
+    return typeof q.correct === 'number' && pickedIdx === q.correct;
+  }
+  const wantRaw = (q.answer ?? '').trim();
+  const gotRaw = (textVal ?? '').trim();
+  if (!wantRaw || !gotRaw) return false;
+  const wantNum = Number(wantRaw.replace(',', '.'));
+  const gotNum = Number(gotRaw.replace(',', '.').replace(/[^\d.+-]/g, ''));
+  if (Number.isFinite(wantNum) && /^-?\d+([.,]\d+)?$/.test(wantRaw)) {
+    const tol = q.tolerance ?? 0.05;
+    return Number.isFinite(gotNum) && Math.abs(gotNum - wantNum) <= tol;
+  }
+  return gotRaw.toLowerCase().replace(/\s+/g, ' ') === wantRaw.toLowerCase().replace(/\s+/g, ' ');
+}
 
 /**
  * Inline auto-verified lab runner inside SkillPage:
- * executes real Python/SQL/Logic/Math/Trading checks without navigating away or relying on self-reporting.
+ * executes real Python/SQL/Logic/Math/Trading checks AND data-driven domain missions without leaving the skill.
  */
 export function SkillChallengeRunner({
   challenge,
@@ -60,6 +77,13 @@ export function SkillChallengeRunner({
   const [slTrigger, setSlTrigger] = useState('102');
   const [finRes, setFinRes] = useState<ReturnType<typeof checkFinanceCrashChallenge> | null>(null);
 
+  // Data-driven domain mission state
+  const [missionChoice, setMissionChoice] = useState<Record<number, number>>({});
+  const [missionText, setMissionText] = useState<Record<number, string>>({});
+  const [missionChecked, setMissionChecked] = useState<Record<number, boolean>>({});
+  const [missionEvaluated, setMissionEvaluated] = useState(false);
+  const [missionHint, setMissionHint] = useState('');
+
   const [justPassed, setJustPassed] = useState(false);
 
   const markPassed = () => {
@@ -67,9 +91,15 @@ export function SkillChallengeRunner({
     if (!alreadyDone) onComplete();
   };
 
+  const missionQuestions = challenge.questions ?? [];
+  const missionChecklist = challenge.checklist ?? [];
+  const isMission =
+    challenge.mode === 'mission' || missionQuestions.length > 0 || missionChecklist.length > 0;
+
   // Determine which inline lab mode applies
-  const mode: 'python' | 'sql' | 'logic' | 'math' | 'trading' =
-    challenge.id === 'ch-sql-query'
+  const mode: 'mission' | 'python' | 'sql' | 'logic' | 'math' | 'trading' = isMission
+    ? 'mission'
+    : challenge.id === 'ch-sql-query'
       ? 'sql'
       : challenge.tool === 'logic'
         ? 'logic'
@@ -78,6 +108,23 @@ export function SkillChallengeRunner({
           : challenge.tool === 'trading'
             ? 'trading'
             : 'python';
+
+  const verifyMission = () => {
+    setMissionEvaluated(true);
+    const qOk = missionQuestions.every((q, i) => checkMissionQuestion(q, missionChoice[i], missionText[i]));
+    const cOk = missionChecklist.every((_, i) => Boolean(missionChecked[i]));
+    if (qOk && cOk) {
+      setMissionHint('');
+      markPassed();
+    } else if (!qOk) {
+      const wrongCount = missionQuestions.filter((q, i) => !checkMissionQuestion(q, missionChoice[i], missionText[i])).length;
+      setMissionHint(
+        `${wrongCount === 1 ? '1 Aufgabe stimmt' : `${wrongCount} Aufgaben stimmen`} noch nicht – lies die Hinweise und korrigiere deine Antwort.`,
+      );
+    } else {
+      setMissionHint('Alle Fach-Aufgaben sitzen! Hake jetzt noch die Praxis-Checkliste ab, um die Mission abzuschließen.');
+    }
+  };
 
   const runPyVerify = async () => {
     setPyErr('');
@@ -130,6 +177,102 @@ export function SkillChallengeRunner({
 
   return (
     <div className="sk-challenge-runner">
+      {mode === 'mission' && (
+        <div className="sk-run-box sk-mission">
+          {missionQuestions.map((q, qi) => {
+            const ok = missionEvaluated ? checkMissionQuestion(q, missionChoice[qi], missionText[qi]) : null;
+            return (
+              <div key={qi} className={`sk-mission-q${ok === true ? ' is-ok' : ok === false ? ' is-bad' : ''}`}>
+                <div className="sk-mission-q-head">
+                  <span className="badge">Aufgabe {qi + 1}/{missionQuestions.length}</span>
+                  {ok === true && <span className="sk-mission-state ok">✓ Richtig</span>}
+                  {ok === false && <span className="sk-mission-state bad">✗ Noch prüfen</span>}
+                </div>
+                <div className="sk-mission-prompt">
+                  <Markdown text={q.prompt} />
+                </div>
+                {q.options?.length ? (
+                  <div className="sk-mission-opts" role="radiogroup" aria-label={`Aufgabe ${qi + 1}`}>
+                    {q.options.map((opt, oi) => {
+                      const selected = missionChoice[qi] === oi;
+                      const showOk = missionEvaluated && selected && oi === q.correct;
+                      const showBad = missionEvaluated && selected && oi !== q.correct;
+                      return (
+                        <button
+                          key={oi}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className={`sk-mission-opt${selected ? ' is-selected' : ''}${showOk ? ' is-ok' : ''}${showBad ? ' is-bad' : ''}`}
+                          onClick={() => {
+                            setMissionChoice((prev) => ({ ...prev, [qi]: oi }));
+                            setMissionHint('');
+                          }}
+                        >
+                          <Markdown text={opt} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="sk-mission-input-row">
+                    <input
+                      className="input sm"
+                      value={missionText[qi] ?? ''}
+                      placeholder="Deine Antwort …"
+                      aria-label={`Antwort zu Aufgabe ${qi + 1}`}
+                      onChange={(e) => {
+                        setMissionText((prev) => ({ ...prev, [qi]: e.target.value }));
+                        setMissionHint('');
+                      }}
+                    />
+                    {q.unit && <span className="muted small">{q.unit}</span>}
+                  </div>
+                )}
+                {missionEvaluated && q.explain && (
+                  <div className={`sk-mission-explain ${ok ? 'ok' : 'bad'}`}>
+                    <Markdown text={q.explain} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {missionChecklist.length > 0 && (
+            <div className="sk-mission-checklist">
+              <div className="field-label" style={{ marginBottom: 6 }}>
+                Praxis-Checkliste ({missionChecklist.filter((_, i) => missionChecked[i]).length}/{missionChecklist.length})
+              </div>
+              {missionChecklist.map((item, ci) => {
+                const done = Boolean(missionChecked[ci]);
+                return (
+                  <label key={ci} className={`sk-mission-check-item${done ? ' is-done' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={done}
+                      onChange={(e) => {
+                        setMissionChecked((prev) => ({ ...prev, [ci]: e.target.checked }));
+                        setMissionHint('');
+                      }}
+                    />
+                    <span>
+                      <Markdown text={item} />
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="row-gap">
+            <button type="button" className="btn primary sm" onClick={verifyMission}>
+              <IconCheck size={13} /> Mission prüfen &amp; abschließen
+            </button>
+          </div>
+          {missionHint && <div className="form-error">{missionHint}</div>}
+        </div>
+      )}
+
       {mode === 'python' && (
         <div className="sk-run-box">
           <p className="muted small">

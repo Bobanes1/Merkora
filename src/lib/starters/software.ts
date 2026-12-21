@@ -1624,10 +1624,49 @@ export function buildVsCodeGitSkill(now: number): Skill {
     challenge: {
       id: 'ch-vscode-debug-test',
       tool: 'code',
-      title: 'Praxis-Mission: Debug- & Test-Workflow verifizieren',
-      goal: 'Implementiere und teste `filter_quadrat(nums)` gegen 3 automatische Testfälle – genau wie beim lokalen Debugging vor einem Pull Request.',
-      instructions: 'Schreibe `filter_quadrat(nums)` so, dass alle geraden Zahlen über 10 quadriert zurückgegeben werden, und prüfe dein Ergebnis direkt gegen die 3 Testfälle (z. B. `[4, 12, 15, 20]` → `[144, 400]`).',
+      mode: 'mission',
+      domain: 'software',
+      title: 'Praxis-Mission: Profi-Workflow in VS Code & Git vor dem Pull Request',
+      goal: 'Meistere Merge-Konflikt, gezieltes Debugging und sichere Git-Korrekturen genau wie vor einem echten Team-PR.',
+      instructions: 'Entscheide in drei realen VS-Code- & Git-Situationen richtig und gehe danach deine Pre-PR-Checkliste Punkt für Punkt durch.',
       linkTab: 'code',
+      questions: [
+        {
+          prompt: 'Nach `git merge main` meldet VS Code einen Konflikt in `cart.ts` mit `<<<<<<< HEAD`, `=======` und `>>>>>>> main`. Was ist der einzige sichere Ablauf bis zum Abschluss?',
+          options: [
+            'Ziel-Code wählen, ALLE Konflikt-Marker restlos entfernen, lokal testen, dann `git add cart.ts` & `git commit`',
+            'Sofort `git commit -m "merged"` ausführen – Git löscht die Marker beim Push selbst',
+            'Die Datei lokal löschen und `git init` neu starten',
+          ],
+          correct: 0,
+          explain: 'Bleibt auch nur eine `>>>>>>>`-Zeile stehen, bricht der Build mit einem Syntaxfehler ab. Erst bereinigen und testen, dann stagen und committen!',
+        },
+        {
+          prompt: 'In einer Schleife über 2.000 Produkte tritt ein Bug nur bei `preis < 0` auf – und danach willst du die Variable `id` projektweit in `productId` umbenennen. Welche Kombination ist Profi-Standard in VS Code?',
+          options: [
+            'Conditional Breakpoint (`preis < 0`) + `F5` zum Debuggen, danach `F2` (Rename Symbol) zum sprachbewussten Umbenennen',
+            '2.000× `F10` klicken und dann blind „Alle ersetzen“ ohne Ganzes-Wort-Option über das ganze Repo',
+            'Überall `console.log` einbauen und `width` von Hand wieder reparieren',
+          ],
+          correct: 0,
+          explain: 'Conditional Breakpoints stoppen punktgenau am fehlerhaften Eintrag, und `F2` benennt nur echte Symbol-Referenzen um (ohne `width` oder `valid` zu beschädigen).',
+        },
+        {
+          prompt: 'Ein fehlerhafter Commit wurde bereits auf den gemeinsamen Team-Branch `main` gepusht, und du hast aus Versehen auch `.env` lokal gestaged. Wie korrigierst du beides sauber?',
+          options: [
+            '`git restore --staged .env` (nimmt `.env` aus dem Staging, Datei bleibt erhalten) und `git revert <hash>` (sicherer Gegen-Commit auf `main`)',
+            '`git reset --hard` auf `main` und Force-Push, ohne das Team zu fragen',
+            '`.env` einmal committen und im nächsten Commit wieder löschen, dann ist sie komplett weg',
+          ],
+          correct: 0,
+          explain: '`git restore --staged` schützt deine lokale Datei, und `git revert` korrigiert geteilte Historie sauber ohne Force-Push. Einmal committete Secrets bleiben sonst in der Historie!',
+        },
+      ],
+      checklist: [
+        '`git status` und `git diff` vor dem Commit auf unbeabsichtigte Dateien (z. B. `.env`) geprüft',
+        'Alle Merge-Marker entfernt und Formatierung über `.vscode/settings.json` einheitlich gehalten',
+        'Kritischen Pfad mit Breakpoint (`F9`/`F5`) oder lokalen Tests erfolgreich verifiziert',
+      ],
     },
   };
 
@@ -3242,10 +3281,49 @@ export function buildRStudioSkill(now: number): Skill {
     challenge: {
       id: 'ch-rstudio-stats-check',
       tool: 'math',
-      title: 'Praxis-Mission: Statistik-Kennzahlen gegenprüfen',
-      goal: 'Berechne für ein Modell mit n = 20 und p = 0,4 den Erwartungswert μ = n·p, die Standardabweichung σ und die 2σ-Obergrenze – genau wie bei der Plausibilitätsprüfung deiner R-Auswertung.',
-      instructions: 'Prüfe deine Werte für n = 20, p = 0,4 direkt im Statistik-Labor: Erwartungswert μ, Standardabweichung σ und μ + 2σ werden automatisch verifiziert.',
+      mode: 'mission',
+      domain: 'software',
+      title: 'Praxis-Mission: Reproduzierbare Datenpipeline in RStudio',
+      goal: 'Prüfe eine komplette R-Analyse von `dplyr`-Pipeline über `ggplot2`-Export bis zum sauberen Quarto-Bericht.',
+      instructions: 'Löse die drei typischen RStudio-Praxisfälle aus Datenbereinigung, Visualisierung und Reporting und hake die Reproduzierbarkeits-Checkliste ab.',
       linkTab: 'calc',
+      questions: [
+        {
+          prompt: 'Deine Spalte `punkte` enthält zwei fehlende Werte (`NA`). Warum liefert `summarise(schnitt = mean(punkte))` plötzlich nur `NA` – und wie behebst du es sauber?',
+          options: [
+            '`mean()` propagiert `NA` standardmäßig – `mean(punkte, na.rm = TRUE)` ignoriert fehlende Werte explizit',
+            'Man muss die Pipe `|>` durch `+` ersetzen',
+            'Man löscht im Environment-Tab alle Variablen mit `rm(list = ls())`',
+          ],
+          correct: 0,
+          explain: 'In R ist `NA` ansteckend, damit fehlende Daten nicht still untergehen. Erst `na.rm = TRUE` (oder gezieltes `filter(!is.na(punkte))`) berechnet den Mittelwert bewusst ohne `NA`.',
+        },
+        {
+          prompt: 'Du möchtest ein `ggplot2`-Streudiagramm für deine Arbeit reproduzierbar in 300 dpi exportieren. Welcher Code ist syntaktisch und fachlich korrekt?',
+          options: [
+            '`ggplot(df, aes(x = zeit, y = punkte)) + geom_point() + theme_minimal()` gefolgt von `ggsave("output/plot.png", width = 7, height = 4, dpi = 300)`',
+            '`ggplot(df, aes(x = zeit, y = punkte)) |> geom_point() |> theme_minimal()` und Screenshot vom Plots-Tab',
+            '`write.csv(plot, "plot.png")` ohne `row.names`',
+          ],
+          correct: 0,
+          explain: '`ggplot2`-Schichten werden immer mit `+` (nicht `|>`) verbunden, und `ggsave()` garantiert feste Maße und 300 dpi bei jedem Datenupdate.',
+        },
+        {
+          prompt: 'Dein Quarto-Bericht (`.qmd`) soll bei Kommilitoninnen auf jedem Rechner per `Strg+Shift+K` laufen und beim Diagramm nur die Grafik (ohne R-Code) zeigen. Was brauchst du?',
+          options: [
+            'Arbeiten im `.Rproj`-Projekt mit relativen Pfaden, alle `library()`-Aufrufe im Dokument und `#| echo: false` im Plot-Chunk',
+            'Absoluten Pfad `C:/Users/Ich/Desktop/daten.csv` und Pakete nur einmal vorher in der Konsole laden',
+            'Den Plot-Code aus dem `.qmd`-Dokument komplett löschen',
+          ],
+          correct: 0,
+          explain: 'Quarto rendert immer in einer frischen R-Session: `.Rproj` + relative Pfade + vollständige `library()`-Zeilen sichern Reproduzierbarkeit, und `#| echo: false` blendet nur den Code aus.',
+        },
+      ],
+      checklist: [
+        'Analyse in einem RStudio-Projekt (`.Rproj`) mit relativen Dateipfaden aufgebaut',
+        'Fehlende Werte (`NA`) geprüft und Tabellen sauber mit `row.names = FALSE` exportiert',
+        'Quarto-Bericht (`Strg+Shift+K`) in einer frischen Session fehlerfrei gerendert',
+      ],
     },
   };
 

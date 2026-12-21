@@ -1479,7 +1479,7 @@ console.log('Tokens sparen, ganzes Deck nutzen');
   const pick = sampleCards(cards, 60);
   ok(pick.length === 60 && pick.some((c) => c.front === 'F250') && pick.some((c) => c.front === 'F10') && pick.some((c) => Number(c.front.slice(1)) > 280) && pick.every((c, i) => !i || Number(c.front.slice(1)) > Number(pick[i - 1].front.slice(1))), 'Karten: schwere/markierte zuerst, sonst über das ganze Deck, Reihenfolge bleibt');
 
-  const { materialFrom, chatWindow, systemFor, CACHE_FROM_CHARS, tokenSettings, thinkingModel } = await import('../src/lib/ai');
+  const { materialFrom, chatWindow, systemFor, CACHE_FROM_CHARS, tokenSettings, thinkingModel, isNanoModel, isCompactModel, cleanReply } = await import('../src/lib/ai');
   const mf = materialFrom('', cards, 6000);
   ok(mf.includes('Auswahl:') && mf.includes('F299') === false ? mf.includes('F2') : true, 'Kartenauswahl wird gekennzeichnet');
   ok(materialFrom('', cards.slice(0, 5), 6000).includes('F4') && !materialFrom('', cards.slice(0, 5), 6000).includes('Auswahl'), 'wenige Karten: alle, ohne Auswahl');
@@ -1510,6 +1510,27 @@ console.log('Tokens sparen, ganzes Deck nutzen');
   ok(sqOr.reasoning.effort === 'low' && sqOrFree.reasoning.effort === 'low', 'SubQ (OpenRouter): bleibt schnell auf low und vermeidet ungültiges none');
   ok((tokenSettings('openai', 'gpt-5', 12000, 'low') as any).reasoning_effort === 'low' && (tokenSettings('openai', 'gpt-5', 800, 'high') as any).reasoning_effort === 'high', 'OpenAI respektiert manuelle Denkaufwand-Stufen');
   ok((tokenSettings('gemini', 'gemini-2.5-flash', 8000, 'low') as any).thinkingConfig.thinkingBudget === 512 && (tokenSettings('gemini', 'gemini-2.5-flash', 8000, 'high') as any).thinkingConfig.thinkingBudget === 8192, 'Gemini respektiert manuelle Thinking-Budgets');
+  const m5NanoAuto = tokenSettings('openrouter', 'mistralai/mistral-5-nano', 12000) as any;
+  const m5NanoMed = tokenSettings('openrouter', 'mistralai/mistral-5-nano', 12000, 'medium') as any;
+  const liteAuto = tokenSettings('openrouter', 'google/gemini-3.5-flash-lite', 12000) as any;
+  const bigAuto = tokenSettings('openrouter', 'anthropic/claude-sonnet-5.5', 12000) as any;
+  const retryNone = tokenSettings('openrouter', 'anthropic/claude-haiku-5.5', 12000, 'none') as any;
+  ok(
+    isNanoModel('mistralai/mistral-5-nano') &&
+      isCompactModel('mistralai/mistral-5-nano') &&
+      isCompactModel('google/gemini-3.5-flash-lite') &&
+      !isNanoModel('anthropic/claude-haiku-5.5') &&
+      m5NanoAuto.max_tokens === 12000 &&
+      m5NanoAuto.reasoning.effort === 'none' &&
+      m5NanoMed.reasoning.effort === 'medium' &&
+      liteAuto.reasoning.effort === 'low' &&
+      bigAuto.reasoning.effort === 'medium' &&
+      retryNone.reasoning.effort === 'none' &&
+      cleanReply('[THINK]überlege...[/THINK]{"ok":1}') === '{"ok":1}' &&
+      cleanReply('<think>abgeschnitten...') === '' &&
+      cleanReply('[THINK]abgeschnitten...') === '',
+    'Nano-/Kompakt-Modelle (z. B. mistral-5-nano): kein unbegrenztes Reasoning im Auto-Modus, saubere [THINK]-Bereinigung & Retry-Fallback',
+  );
 
   const { avoidFronts } = await import('../src/lib/jobs');
   const deck = [...Array.from({ length: 200 }, (_, i) => ({ front: 'alt ' + i, back: 'a' })), { front: 'neu 1', back: 'a', run: 'r' }, { front: 'neu 2', back: 'a', run: 'r' }];
@@ -2428,6 +2449,38 @@ console.log('Weiß nicht und visuelle Erklärungen');
   const L = V.layoutScore(sc);
   ok(sc.items.length === 4 && L.bars.length === 1 && L.items[1].notes[0].acc === '' && L.items[2].notes[0].acc === '♮' && L.items[3].notes.length === 3 && L.items[3].midis.join(',') === '60,64,67', 'Notenblatt: Takte, Vorzeichen nur wo nötig, Akkord');
   ok(V.parseScore({ items: [] }) === null && V.parseScore({ items: ['C4', 'D4'] })!.items.length === 2, 'Notenblatt: leere Noten abgelehnt, Kurzform erlaubt');
+  const M_MUS = await import('../src/lib/music');
+  const mAliasIv = M_MUS.parseMusic({ mode: 'interval_ear', root: 'C4', interval: 'grosse Terz (M3)' });
+  const mAliasIv2 = M_MUS.parseMusic({ mode: 'interval-ear', root: 'C4', interval: 'Quinte' });
+  const mSplitChord = M_MUS.parseMusic({ mode: 'build_chord', chord: 'C-Dur' });
+  const mSplitScale = M_MUS.parseMusic({ mode: 'build-scale', scale: 'G-Dur' });
+  const mPianoStr = M_MUS.parseMusic({ mode: 'piano', notes: 'C4 E4 G4', clef: 'Violinschlüssel' });
+  const scEn = V.parseScore({ clef: 'Bassschlüssel', key: 'A minor', items: ['A2', 'C3', 'E3'] });
+  const S_MUS = await import('../src/lib/skills');
+  const P_MUS = await import('../src/lib/practice');
+  const musSk = { id: 'mus1', topic: 'Intervalle & Klavier', title: 'Intervalle & Klavier', domain: 'music', levels: ['Einstieg', 'Sicher'], targetLevel: 1, level: '', status: 'active', plan: {}, stages: [{ id: 's1', name: 'Basis', goal: 'Intervalle hören & spielen', lessons: [{ id: 'l1', title: 'Terzen & Quinten', goal: 'Am Klavier spielen' }] }], createdAt: 1, updatedAt: 1 } as any;
+  const musPrompt = S_MUS.lessonPrompt(musSk, musSk.stages[0], musSk.stages[0].lessons[0]).system;
+  const musFallbackSet = P_MUS.parsePractice({ kind: 'music', topic: 'Quinten', intro: 'Quinten klingen offen.', problems: [{ type: 'music', prompt: 'Spiele C4 und G4', music: { mode: 'play-notes', notes: ['C4', 'G4'], clef: 'treble' } }] }, 'mf1', 1);
+  ok(
+    mAliasIv?.mode === 'interval-ear' &&
+      mAliasIv.interval === 'große Terz' &&
+      mAliasIv2?.mode === 'interval-ear' &&
+      mAliasIv2.interval === 'reine Quinte' &&
+      mSplitChord?.mode === 'build-chord' &&
+      mSplitChord.root === 'C4' &&
+      mSplitChord.chord === 'Dur' &&
+      mSplitScale?.mode === 'build-scale' &&
+      mSplitScale.root === 'G4' &&
+      mSplitScale.scale === 'Dur' &&
+      mPianoStr?.mode === 'play-notes' &&
+      mPianoStr.notes.join(',') === 'C4,E4,G4' &&
+      scEn?.clef === 'bass' &&
+      musPrompt.includes('PFLICHT-NOTENBLATT') &&
+      musPrompt.includes('KLAVIER & PRAXIS-PFLICHT') &&
+      musPrompt.includes('"score":{"clef":') &&
+      (musFallbackSet?.score?.items.length ?? 0) === 2,
+    'Musik-Skills: robuste Music/Score-Parser (Aliase, C-Dur-Split, Piano-Strings), Pflicht-Notenblatt & Klavier-Didaktik im Prompt + automatischer Fallback-Score',
+  );
 
   const pr = V.parseProgram({ lang: 'python', code: 'a = 1\nb = a + 2\nprint(b)', output: '3', trace: [{ line: 1, vars: { a: 1 }, note: 'a wird 1' }, { line: 2, vars: { a: 1, b: 3 }, note: '' }, { line: 9, vars: {}, note: 'gibt es nicht' }] })!;
   ok(pr.lang === 'python' && pr.trace.length === 2 && pr.trace[0].vars.a === '1' && V.changedVars(pr.trace, 1).join() === 'b' && V.parseProgram({ code: '' }) === null, 'Beispielprogramm: Ablauf, nur gültige Zeilen, geänderte Variablen');
@@ -10753,6 +10806,779 @@ console.log('Kalender (.ics Import & Serien), Quick-Capture 2.0 & Notizbuch 2.0'
         delOk &&
         leftCount === 2,
       'KI-Presets: Speichern, Direktwechsel inkl. API-Key/Modell, Erkennung, Umbenennen, Löschen & Export-Datenschutz exakt',
+    );
+  }
+}
+
+console.log('Upgrade-Sprint Regressionstests (SKILL-01/03, LEARN-01/04, AI-05)');
+{
+  const SK_UP = await import('../src/lib/skills');
+  const DP_UP = await import('../src/lib/dailyPlan');
+  const EX_UP = await import('../src/lib/exams');
+  const AU_UP = await import('../src/lib/aiUsage');
+
+  // SKILL-01: lessonFreshness & markLessonReviewed (3 → 7 → 21 Tage)
+  {
+    const t0 = new Date(2026, 10, 1, 10, 0).getTime();
+    const solvedSet = {
+      id: 'set-1',
+      createdAt: t0,
+      kind: 'general' as const,
+      topic: 'Grundlagen',
+      intro: '',
+      tasks: [{ type: 'calc' as const, prompt: '1+1?', answer: '2', explain: '2' }],
+      labs: [],
+      progress: [{ tries: 1, hints: 0, solved: true }],
+    };
+    const openLesson = { id: 'l-open', title: 'Offen', goal: 'Test' };
+    const knownLesson = { id: 'l-known', title: 'Bekannt', goal: 'Test', known: true };
+    const doneLesson = { id: 'l-done', title: 'Gelernt', goal: 'Test', set: solvedSet, doneAt: t0 };
+
+    const fOpen = SK_UP.lessonFreshness(openLesson, t0 + 10 * DAY);
+    const fKnown = SK_UP.lessonFreshness(knownLesson, t0 + 10 * DAY);
+    const fDay1 = SK_UP.lessonFreshness(doneLesson, t0 + 1 * DAY);
+    const fDay2 = SK_UP.lessonFreshness(doneLesson, t0 + 2 * DAY);
+    const fDay3 = SK_UP.lessonFreshness(doneLesson, t0 + 3 * DAY);
+
+    // Early refresh keeps stage 0; due refresh advances 3 → 7 → 21 (capped at stage 2)
+    const earlyRev = SK_UP.markLessonReviewed(doneLesson, t0 + 1 * DAY);
+    const rev1 = SK_UP.markLessonReviewed(doneLesson, t0 + 3 * DAY);
+    const fRev1Fresh = SK_UP.lessonFreshness(rev1, t0 + 3 * DAY + 4 * DAY);
+    const fRev1Fading = SK_UP.lessonFreshness(rev1, t0 + 3 * DAY + 5 * DAY);
+    const fRev1Due = SK_UP.lessonFreshness(rev1, t0 + 3 * DAY + 7 * DAY);
+    const rev2 = SK_UP.markLessonReviewed(rev1, t0 + 10 * DAY);
+    const fRev2Fresh = SK_UP.lessonFreshness(rev2, t0 + 10 * DAY + 13 * DAY);
+    const fRev2Fading = SK_UP.lessonFreshness(rev2, t0 + 10 * DAY + 14 * DAY);
+    const fRev2Due = SK_UP.lessonFreshness(rev2, t0 + 10 * DAY + 21 * DAY);
+    const rev3 = SK_UP.markLessonReviewed(rev2, t0 + 31 * DAY);
+
+    ok(
+      SK_UP.LESSON_REVIEW_DAYS.join(',') === '3,7,21' &&
+        fOpen.state === 'none' &&
+        fKnown.state === 'none' &&
+        fDay1.state === 'fresh' &&
+        !fDay1.due &&
+        fDay1.intervalDays === 3 &&
+        fDay2.state === 'fading' &&
+        !fDay2.due &&
+        fDay3.state === 'due' &&
+        fDay3.due &&
+        fDay3.daysSince === 3 &&
+        earlyRev.reviewStage === 0 &&
+        rev1.reviewStage === 1 &&
+        rev1.lastReviewedAt === t0 + 3 * DAY &&
+        fRev1Fresh.state === 'fresh' &&
+        fRev1Fresh.intervalDays === 7 &&
+        fRev1Fading.state === 'fading' &&
+        fRev1Due.state === 'due' &&
+        fRev1Due.due &&
+        rev2.reviewStage === 2 &&
+        fRev2Fresh.state === 'fresh' &&
+        fRev2Fresh.intervalDays === 21 &&
+        fRev2Fading.state === 'fading' &&
+        fRev2Due.state === 'due' &&
+        fRev2Due.due &&
+        rev3.reviewStage === 2,
+      'SKILL-01: lessonFreshness & markLessonReviewed laufen sauber durch die Stufen 3 → 7 → 21 Tage',
+    );
+  }
+
+  // SKILL-03: miniPrompt mit & ohne Material
+  {
+    const pPlain = SK_UP.miniPrompt('Quantencomputer', 'Uni');
+    const pBlank = SK_UP.miniPrompt('Quantencomputer', 'Uni', '   \n  ');
+    const pMat = SK_UP.miniPrompt(
+      'Vorlesung 4: Regression',
+      'Bachelor',
+      'Lineare Regression: Kleinste-Quadrate-Methode, R-Quadrat und Residuenanalyse.',
+    );
+    ok(
+      pPlain.json === true &&
+        !pPlain.system.includes('MATERIAL-BEZUG') &&
+        !pPlain.user.includes('MATERIAL (Vorlesung / Notiz)') &&
+        !pBlank.system.includes('MATERIAL-BEZUG') &&
+        pMat.system.includes('MATERIAL-BEZUG') &&
+        pMat.user.includes('MATERIAL (Vorlesung / Notiz)') &&
+        pMat.user.includes('Kleinste-Quadrate-Methode'),
+      'SKILL-03: miniPrompt bindet übergebenes Vorlesungsmaterial gezielt in System- & User-Prompt ein',
+    );
+  }
+
+  // LEARN-01: buildDailyPlan mit studyBlocks + dailyStepLiveProgress
+  {
+    const now = new Date(2026, 10, 15, 10, 0).getTime();
+    const todayYmd = '2026-11-15';
+    const dueCard = (id: string) => ({
+      id,
+      front: 'F ' + id,
+      back: 'A ' + id,
+      createdAt: now - 5 * DAY,
+      srs: { ease: 2.5, interval: 2, reps: 2, lapses: 0, due: now - 3600_000, last: now - 2 * DAY },
+    });
+    const sk1: any = {
+      id: 'sk1',
+      topic: 'Python',
+      title: 'Python Basics',
+      domain: 'java',
+      levels: ['Start', 'Ziel'],
+      targetLevel: 1,
+      level: 'Uni',
+      status: 'active',
+      plan: {},
+      stages: [
+        {
+          id: 'st1',
+          name: 'Stufe 1',
+          goal: 'Start',
+          lessons: [
+            { id: 'ls1', title: 'Schleifen', goal: 'For-Loops' },
+            { id: 'ls2', title: 'Listen', goal: 'Lists' },
+          ],
+        },
+      ],
+      createdAt: now - 2 * DAY,
+      updatedAt: now - DAY,
+    };
+    const mockData: any = {
+      version: 1,
+      workspaces: [{ id: 'w1', name: 'Uni', slug: 'uni', createdAt: 0 }],
+      courses: [{ id: 'c1', workspaceId: 'w1', name: 'Statistik', slug: 'statistik', color: '#3b82f6', createdAt: 0 }],
+      decks: [
+        { id: 'd1', courseId: 'c1', name: 'Statistik 1', slug: 'stat-1', cards: [dueCard('k1'), dueCard('k2')], createdAt: 0, chat: [] },
+        { id: 'd2', courseId: 'c1', name: 'Statistik 2', slug: 'stat-2', cards: [dueCard('k3')], createdAt: 0, chat: [] },
+      ],
+      reviews: [],
+      exams: [],
+      skills: [sk1],
+      todos: [{ id: 'td1', text: 'Skript drucken', createdAt: 0 }],
+      studyBlocks: [
+        { id: 'b1', title: 'Block Statistik 1', date: todayYmd, startMin: 540, endMin: 570, kind: 'deck', deckId: 'd1', createdAt: 0 },
+        { id: 'b2', title: 'Block Python', date: todayYmd, startMin: 600, endMin: 620, kind: 'skill', skillId: 'sk1', createdAt: 0 },
+        { id: 'b3', title: 'Skript drucken', date: todayYmd, startMin: 660, endMin: 675, kind: 'todo', todoId: 'td1', createdAt: 0 },
+        { id: 'b4', title: 'Morgen-Block', date: '2026-11-16', startMin: 540, endMin: 570, kind: 'deck', deckId: 'd2', createdAt: 0 },
+      ],
+      settings: { newPerDay: 20 },
+      game: { xpByDay: {}, dailyGoal: 50 },
+    };
+
+    const plan = DP_UP.buildDailyPlan(mockData, [], 45, now, 'de');
+    const stepDeck = plan.steps.find((st) => st.id === 'plan-block-b1');
+    const stepSkill = plan.steps.find((st) => st.id === 'plan-skill-sk1');
+    const stepTodo = plan.steps.find((st) => st.id === 'plan-block-b3');
+    const stepTomorrow = plan.steps.find((st) => st.id === 'plan-block-b4');
+    const generalCards = plan.steps.find((st) => st.id === 'plan-cards');
+    const noDupDeck = !generalCards || (generalCards.kind === 'cards' && !generalCards.cards.some((c) => c.deckId === 'd1'));
+    const skillCount = plan.steps.filter((st) => st.kind === 'skill' && st.skillId === 'sk1').length;
+
+    const pDeck0 = DP_UP.dailyStepLiveProgress(stepDeck!, mockData, todayYmd, now);
+    const pDeckHalf = DP_UP.dailyStepLiveProgress(
+      stepDeck!,
+      {
+        ...mockData,
+        reviews: [
+          { deckId: 'd1', cardId: 'k1', at: now, rating: 3 },
+          { deckId: 'd1', cardId: 'k2', at: now, rating: 1 },
+        ],
+      },
+      todayYmd,
+      now,
+    );
+    const pDeckDone = DP_UP.dailyStepLiveProgress(
+      stepDeck!,
+      {
+        ...mockData,
+        reviews: [
+          { deckId: 'd1', cardId: 'k1', at: now, rating: 3 },
+          { deckId: 'd1', cardId: 'k2', at: now, rating: 3 },
+        ],
+      },
+      todayYmd,
+      now,
+    );
+
+    const pSkill0 = DP_UP.dailyStepLiveProgress(stepSkill!, mockData, todayYmd, now);
+    const pSkill1 = DP_UP.dailyStepLiveProgress(
+      stepSkill!,
+      {
+        ...mockData,
+        skills: [{ ...sk1, stages: [{ ...sk1.stages[0], lessons: [{ ...sk1.stages[0].lessons[0], doneAt: now }, sk1.stages[0].lessons[1]] }] }],
+      },
+      todayYmd,
+      now,
+    );
+    const pSkill2 = DP_UP.dailyStepLiveProgress(
+      stepSkill!,
+      {
+        ...mockData,
+        skills: [
+          {
+            ...sk1,
+            stages: [{ ...sk1.stages[0], lessons: sk1.stages[0].lessons.map((l: any) => ({ ...l, doneAt: now })) }],
+          },
+        ],
+      },
+      todayYmd,
+      now,
+    );
+
+    const pTodo0 = DP_UP.dailyStepLiveProgress(stepTodo!, mockData, todayYmd, now);
+    const pTodoDone = DP_UP.dailyStepLiveProgress(
+      stepTodo!,
+      { ...mockData, todos: [{ id: 'td1', text: 'Skript drucken', createdAt: 0, doneAt: now }] },
+      todayYmd,
+      now,
+    );
+
+    ok(
+      stepDeck?.kind === 'cards' &&
+        stepDeck.blockId === 'b1' &&
+        stepDeck.timeRange === '09:00–09:30' &&
+        stepDeck.cards.length === 2 &&
+        stepSkill?.kind === 'skill' &&
+        stepSkill.blockId === 'b2' &&
+        stepSkill.lessonCount === 2 &&
+        stepTodo?.kind === 'block' &&
+        stepTodo.todoId === 'td1' &&
+        !stepTomorrow &&
+        noDupDeck &&
+        skillCount === 1 &&
+        !pDeck0.done &&
+        pDeck0.doneCount === 0 &&
+        !pDeckHalf.done &&
+        pDeckHalf.doneCount === 1 &&
+        pDeckHalf.totalCount === 2 &&
+        pDeckDone.done &&
+        pDeckDone.doneCount === 2 &&
+        !pSkill0.done &&
+        !pSkill1.done &&
+        pSkill1.doneCount === 1 &&
+        pSkill2.done &&
+        !pTodo0.done &&
+        pTodoDone.done,
+      'LEARN-01: buildDailyPlan integriert heutige studyBlocks duplikatfrei & dailyStepLiveProgress meldet echten Teil-/Gesamtfortschritt',
+    );
+  }
+
+  // LEARN-04: bidirektionales examSkills (exam.skillIds UND skill.examId)
+  {
+    const mkSkill = (id: string, examId?: string): any => ({
+      id,
+      title: id,
+      topic: id,
+      domain: 'general',
+      levels: ['A'],
+      targetLevel: 0,
+      level: 'Uni',
+      status: 'active',
+      plan: {},
+      stages: [],
+      createdAt: 0,
+      updatedAt: 0,
+      ...(examId ? { examId } : {}),
+    });
+    const skills = [mkSkill('s1'), mkSkill('s2', 'ex1'), mkSkill('s3', 'ex1'), mkSkill('s4', 'ex2')];
+    const linkedEx1 = EX_UP.examSkills({ skills }, { id: 'ex1', skillIds: ['s1', 's3'] });
+    const linkedEx2 = EX_UP.examSkills({ skills }, { id: 'ex2' });
+    const linkedNone = EX_UP.examSkills({ skills }, {});
+    ok(
+      linkedEx1.map((x) => x.id).join(',') === 's1,s2,s3' &&
+        linkedEx2.map((x) => x.id).join(',') === 's4' &&
+        linkedNone.length === 0,
+      'LEARN-04: examSkills löst Skills bidirektional über exam.skillIds und skill.examId duplikatfrei auf',
+    );
+  }
+
+  // AI-05: getMonthlyBudgetEur / setMonthlyBudgetEur & monthlyAiUsage().estCostEur
+  {
+    const mem = new Map<string, string>();
+    const memStorage = {
+      get length() {
+        return mem.size;
+      },
+      clear: () => mem.clear(),
+      getItem: (k: string) => mem.get(k) ?? null,
+      key: (i: number) => [...mem.keys()][i] ?? null,
+      removeItem: (k: string) => {
+        mem.delete(k);
+      },
+      setItem: (k: string, v: string) => {
+        mem.set(k, String(v));
+      },
+    } as Storage;
+
+    const initBudget = AU_UP.getMonthlyBudgetEur(memStorage);
+    AU_UP.setMonthlyBudgetEur(5.5, memStorage);
+    const b1 = AU_UP.getMonthlyBudgetEur(memStorage);
+    AU_UP.setMonthlyBudgetEur(3.456, memStorage);
+    const bRounded = AU_UP.getMonthlyBudgetEur(memStorage);
+    AU_UP.setMonthlyBudgetEur(0, memStorage);
+    const bZeroCleared = AU_UP.getMonthlyBudgetEur(memStorage);
+    AU_UP.setMonthlyBudgetEur(8, memStorage);
+    AU_UP.setMonthlyBudgetEur(null, memStorage);
+    const bNullCleared = AU_UP.getMonthlyBudgetEur(memStorage);
+
+    const now = new Date(2026, 10, 18, 14, 0).getTime();
+    AU_UP.recordAiUsage(
+      { purpose: 'gen', provider: 'openai', model: 'gpt-4o-mini', inTokens: 1_000_000, outTokens: 1_000_000, priceIn: 1, priceOut: 3, at: now - 40 * DAY },
+      memStorage,
+    );
+    AU_UP.recordAiUsage(
+      { purpose: 'chat', provider: 'openai', model: 'gpt-4o-mini', inTokens: 1_000_000, outTokens: 1_000_000, priceIn: 1, priceOut: 3, at: now },
+      memStorage,
+    );
+    const usage = AU_UP.monthlyAiUsage(now, memStorage);
+
+    ok(
+      initBudget === null &&
+        b1 === 5.5 &&
+        bRounded === 3.46 &&
+        bZeroCleared === null &&
+        bNullCleared === null &&
+        usage.requests === 1 &&
+        Math.abs(usage.estCostUsd - 4) < 1e-9 &&
+        Math.abs(usage.estCostEur - 4 * AU_UP.USD_TO_EUR) < 1e-9 &&
+        AU_UP.formatEurAmount(usage.estCostEur) === '3,68 €' &&
+        AU_UP.formatEurCost(0.025) === '2,5 ct',
+      'AI-05: Monatsbudget-Speicherung (get/setMonthlyBudgetEur) & monthlyAiUsage().estCostEur rechnen exakt',
+    );
+  }
+}
+
+console.log('Welle 1–3: Skills-Superkräfte (ENGINE / EXPLAIN / TASK / JOURNEY / STARTER v11)');
+{
+  const PR_W = await import('../src/lib/practice');
+  const SK_W = await import('../src/lib/skills');
+  const TK_W = await import('../src/lib/tasks');
+  const TC_W = await import('../src/lib/taskCheck');
+  const LP_W = await import('../src/lib/lessonPipeline');
+  const SE_W = await import('../src/lib/storyExplain');
+  const GL_W = await import('../src/lib/glossary');
+  const SC_W = await import('../src/lib/skillChallengeCheck');
+  const SS_W = await import('../src/lib/starterSkills');
+
+  // ENGINE-05: taskRules onlyTypes & kompakter lessonPrompt (java <= 12500)
+  {
+    const fullRules = PR_W.taskRules('java');
+    const narrowRules = PR_W.taskRules('java', { onlyTypes: ['code', 'trace'] });
+    const pySkill = SS_W.STARTER_SKILLS.find((m) => m.id === 'starter-python')!.build(Date.now());
+    const javaSkill = { ...pySkill, domain: 'java' as const, title: 'Java Grundlagen', topic: 'Java' };
+    const lp = SK_W.lessonPrompt(javaSkill, javaSkill.stages[0], javaSkill.stages[0].lessons[0]);
+    ok(
+      narrowRules.includes('"type":"code"') &&
+        narrowRules.includes('"type":"trace"') &&
+        !narrowRules.includes('"type":"classify"') &&
+        narrowRules.length < fullRules.length &&
+        lp.system.length <= 12500,
+      `ENGINE-05: taskRules(onlyTypes) kürzt Schema (${narrowRules.length} < ${fullRules.length}) & lessonPrompt(java).system <= 12500 (${lp.system.length})`,
+    );
+  }
+
+  // EXPLAIN-04/05: extractContrast, buildLessonGlossary & splitGlossaryRuns mit Extra-Glossar
+  {
+    const contrast = SE_W.extractContrast(
+      'Viele denken, Korrelation bedeutet Kausalität – tatsächlich zeigt sie nur gemeinsamen Trend, weil eine Drittvariable beide steuern kann.',
+    );
+    const noContrast = SE_W.extractContrast('Ein ganz normaler Erklärungssatz ohne Gegensatz.');
+    const mockSet = {
+      id: 'gl-set',
+      createdAt: 0,
+      kind: 'math' as const,
+      topic: 'Normalverteilung',
+      intro: 'Wir berechnen die Varianz σ² und den Mittelwert μ sowie x̄.',
+      glossary: [{ term: 'Z-Wert', def: 'Abstand vom Mittelwert in Standardabweichungen.' }],
+      commands: [{ cmd: 'mean(x)', desc: 'Berechnet das arithmetische Mittel.' }],
+      vocab: [{ term: 'variance', translation: 'Varianz' }],
+      figures: [
+        {
+          diagram: {
+            type: 'callout' as const,
+            title: 'Glocke',
+            parts: [{ label: 'Wendepunkt', note: 'Liegt genau eine Standardabweichung vom Zentrum entfernt.' }],
+          },
+          caption: 'Normalverteilung',
+        },
+      ],
+      labs: [],
+      tasks: [],
+      progress: [],
+    };
+    const lessonGloss = GL_W.buildLessonGlossary(mockSet);
+    const terms = new Set(lessonGloss.map((g) => g.term));
+    const runs = GL_W.splitGlossaryRuns('Der Z-Wert nutzt σ² und ATP.', lessonGloss);
+    const matchedTerms = runs.filter((r) => r.kind === 'term').map((r) => r.text);
+    ok(
+      !!contrast &&
+        contrast.myth.includes('Korrelation') &&
+        contrast.reality.includes('gemeinsamen Trend') &&
+        !!contrast.why?.startsWith('Weil ') &&
+        noContrast === null &&
+        terms.has('Z-Wert') &&
+        terms.has('mean(x)') &&
+        terms.has('variance') &&
+        terms.has('Wendepunkt') &&
+        terms.has('σ²') &&
+        terms.has('μ') &&
+        terms.has('x̄') &&
+        matchedTerms.includes('Z-Wert') &&
+        matchedTerms.includes('σ²') &&
+        matchedTerms.includes('ATP'),
+      'EXPLAIN-04/05: extractContrast, buildLessonGlossary & splitGlossaryRuns (inkl. Extra-Glossar & Mathe-Symbole)',
+    );
+  }
+
+  // TASK-01..05: tune, trace, breakCode, connect Parser + checkTune/checkConnect, diagramClickableParts, scenario.meters, explain.forbiddenWords
+  {
+    const tuneTask = PR_W.parseTask({
+      type: 'tune',
+      prompt: 'Stelle k und x so ein, dass k*x = 12 ergibt.',
+      expr: 'k * x',
+      vars: [
+        { name: 'k', label: 'Faktor', min: 1, max: 6, step: 1, init: 2 },
+        { name: 'x', label: 'Wert', min: 1, max: 6, step: 1, init: 2 },
+      ],
+      result: { label: 'Produkt' },
+      goal: { kind: 'target', value: 12, tolerance: 0.5 },
+      hints: ['3 * 4 = 12'],
+    });
+    const traceTask = PR_W.parseTask({
+      type: 'trace',
+      lang: 'python',
+      prompt: 'Verfolge die Schleife.',
+      code: 's = 0\ns += 3\ns += 4',
+      steps: [
+        { line: 1, vars: { s: 0 } },
+        { line: 2, vars: { s: 3 } },
+        { line: 3, vars: { s: 7 } },
+      ],
+      checkpoints: [{ stepIndex: 1, ask: 'varValue', varName: 's', expected: '3', options: ['0', '3', '7'] }],
+      hints: ['Nach Zeile 2 wurde 3 addiert.'],
+    });
+    const breakTask = PR_W.parseTask({
+      type: 'breakCode',
+      lang: 'javascript',
+      prompt: 'Finde eine Zahl, bei der isAdult scheitert.',
+      buggyCode: 'function isAdult(age) { return age > 18; }',
+      solutionCode: 'function isAdult(age) { return age >= 18; }',
+      callTemplate: 'isAdult({{input}})',
+      exampleInput: '18',
+      hints: ['Teste genau die Grenze.'],
+    });
+    const connectTask = PR_W.parseTask({
+      type: 'connect',
+      prompt: 'Verbinde Ursache und Wirkung.',
+      nodes: [
+        { id: 'hitze', label: 'Hitze' },
+        { id: 'eis', label: 'Eisverkauf' },
+      ],
+      edgeKinds: [{ id: 'causes', label: 'verursacht' }],
+      expected: [{ from: 'hitze', to: 'eis', kind: 'causes' }],
+      hints: ['Hitze steigert den Eisverkauf.'],
+    });
+    const scenTask = PR_W.parseTask({
+      type: 'scenario',
+      prompt: 'Manage das Budget.',
+      start: 'a',
+      meters: [{ id: 'budget', label: 'Budget', init: 100, min: 0, max: 150, unit: '%' }],
+      nodes: [
+        {
+          id: 'a',
+          text: 'Start',
+          choices: [
+            { text: 'Sparen', next: 'b', score: 2, feedback: 'Gut', effects: { budget: 15 } },
+            { text: 'Ausgeben', next: 'c', score: 0, feedback: 'Teuer', effects: { budget: -30 } },
+          ],
+        },
+        {
+          id: 'b',
+          text: 'Zwischenstand',
+          choices: [
+            { text: 'Investieren', next: 'd', score: 2, feedback: 'Stark', effects: { budget: 10 } },
+            { text: 'Abwarten', next: 'e', score: 1, feedback: 'Okay', effects: { budget: 0 } },
+          ],
+        },
+        { id: 'c', text: 'Ende knapp', choices: [] },
+        { id: 'd', text: 'Ende sehr gut', choices: [] },
+        { id: 'e', text: 'Ende stabil', choices: [] },
+      ],
+      hints: ['Achte aufs Budget.'],
+    });
+    const explainTask = PR_W.parseTask({
+      type: 'explain',
+      prompt: 'Erkläre Inflation ohne Fachwörter.',
+      concept: 'Inflation',
+      twist: 'taboo',
+      forbiddenWords: ['Geldmenge', 'Preisniveau'],
+      maxWords: 50,
+      keyPoints: [
+        { criterion: 'Kaufkraft sinkt', points: 2 },
+        { criterion: 'Alltagsbeispiel', points: 1 },
+      ],
+      solution: 'Für denselben Euro bekommt man im Supermarkt weniger Waren als früher.',
+      hints: ['Denke an den Einkaufswagen.'],
+    });
+
+    const memParts = TK_W.diagramClickableParts({
+      type: 'memory',
+      cells: [
+        { id: 'c0', label: 'a', index: 0, value: '10' },
+        { id: 'c1', label: 'b', index: 1, value: '20' },
+      ],
+    });
+    const layerParts = TK_W.diagramClickableParts({
+      type: 'layers',
+      layers: [
+        { label: 'Anwendung', note: 'HTTP' },
+        { label: 'Transport', note: 'TCP' },
+      ],
+    });
+    const forceParts = TK_W.diagramClickableParts({
+      type: 'forces',
+      body: 'Klotz',
+      vectors: [
+        { dir: 'down', label: 'FG' },
+        { dir: 'up', label: 'FN' },
+      ],
+    });
+
+    const tuneOk =
+      tuneTask?.type === 'tune' &&
+      TK_W.checkTune(tuneTask, { k: 3, x: 4 }) &&
+      !TK_W.checkTune(tuneTask, { k: 1, x: 1 });
+    const connOk =
+      connectTask?.type === 'connect' &&
+      TK_W.checkConnect(connectTask, [{ from: 'hitze', to: 'eis', kind: 'causes' }]).right &&
+      !TK_W.checkConnect(connectTask, []).right;
+
+    ok(
+      tuneOk &&
+        traceTask?.type === 'trace' &&
+        traceTask.checkpoints.length === 1 &&
+        breakTask?.type === 'breakCode' &&
+        connOk &&
+        scenTask?.type === 'scenario' &&
+        scenTask.meters?.length === 1 &&
+        scenTask.nodes[0].choices[0].effects?.budget === 15 &&
+        explainTask?.type === 'explain' &&
+        explainTask.forbiddenWords?.length === 2 &&
+        memParts.length === 2 &&
+        layerParts.length === 2 &&
+        forceParts.length === 2,
+      'TASK-01..05: tune/trace/breakCode/connect Parser & Checks, diagramClickableParts(memory/layers/forces), scenario.meters & explain.forbiddenWords',
+    );
+
+    // ENGINE-01/02/04: lessonTheoryPrompt, lessonTasksPrompt, parsePartialTheory, plausibility für neue Typen
+    const pySkill = SS_W.STARTER_SKILLS.find((m) => m.id === 'starter-python')!.build(Date.now());
+    const st0 = pySkill.stages[0];
+    const les0 = st0.lessons[0];
+    const p1 = LP_W.lessonTheoryPrompt(pySkill, st0, les0);
+    const partialEmpty = LP_W.parsePartialTheory('{"kind":"java"', 'Variablen', 'java');
+    const partialChunk =
+      '{"kind":"java","topic":"Variablen","intro":"Speicherboxen.","mission":{"title":"Boxen","role":"Dev","setting":"Labor","goal":"Werte merken"},"bites":[{"title":"Was ist eine Variable?","text":"Eine Variable speichert einen Wert unter einem klaren Namen wie punkte = 42."},{"title":"Unvollst';
+    const partialSet = LP_W.parsePartialTheory(partialChunk, 'Variablen', 'java');
+    const p2 = partialSet ? LP_W.lessonTasksPrompt(pySkill, st0, les0, partialSet) : null;
+
+    const badTune: any = { ...(tuneTask as any), goal: { kind: 'target', value: 999, tolerance: 0.5 } };
+    const badConnect: any = { ...(connectTask as any), expected: [{ from: 'hitze', to: 'hitze', kind: 'causes' }] };
+    const badTrace: any = { ...(traceTask as any), steps: [{ line: 99, vars: {} }, { line: 1, vars: {} }] };
+    const badBreak: any = { ...(breakTask as any), callTemplate: 'isAdult(18)' };
+
+    ok(
+      p1.system.includes('NUR Erklärung') &&
+        partialEmpty === null &&
+        !!partialSet &&
+        partialSet.streamingPartial === true &&
+        partialSet.tasksPending === true &&
+        (partialSet.bites?.length ?? 0) >= 1 &&
+        !!p2 &&
+        p2.system.includes('NUR Übungsaufgaben') &&
+        p2.user.includes('Eine Variable speichert einen Wert') &&
+        TC_W.plausibility(tuneTask!) === null &&
+        TC_W.plausibility(badTune) !== null &&
+        TC_W.plausibility(connectTask!) === null &&
+        TC_W.plausibility(badConnect) !== null &&
+        TC_W.plausibility(traceTask!) === null &&
+        TC_W.plausibility(badTrace) !== null &&
+        TC_W.plausibility(breakTask!) === null &&
+        TC_W.plausibility(badBreak) !== null,
+      'ENGINE-01/02/04: lessonTheoryPrompt, lessonTasksPrompt, parsePartialTheory & plausibility für tune/connect/trace/breakCode',
+    );
+  }
+
+  // JOURNEY-01..05: skillStreakInfo (1-Ruhetag-Grace), insertLessonsAt, prioritizeLesson, skillDueSummary, buildWarmupTasks, collectSkillHandbook, Challenge-Starter ohne Musterlösung
+  {
+    const now = new Date(2026, 10, 20, 14, 0).getTime();
+    const ymd = (daysAgo: number) => {
+      const d = new Date(now - daysAgo * DAY);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const baseSkill = SS_W.STARTER_SKILLS.find((m) => m.id === 'starter-python')!.build(now - 30 * DAY);
+
+    // 1-Ruhetag-Grace: heute (0), gestern Ruhetag (1 fehlt), davor 2 Tage (2, 3) aktiv → streak 3, graceUsed true
+    const graceSkill = {
+      ...baseSkill,
+      dailyGoal: 3,
+      activity: { [ymd(0)]: 4, [ymd(2)]: 3, [ymd(3)]: 5 },
+    };
+    const graceInfo = SK_W.skillStreakInfo(graceSkill, now);
+    // 2 Ruhetage in Folge (1 & 2 fehlen) → kein Grace, nur heute zählt (streak 1)
+    const brokenSkill = {
+      ...baseSkill,
+      dailyGoal: 3,
+      activity: { [ymd(0)]: 4, [ymd(3)]: 5, [ymd(4)]: 5 },
+    };
+    const brokenInfo = SK_W.skillStreakInfo(brokenSkill, now);
+
+    // insertLessonsAt & prioritizeLesson
+    const st0 = baseSkill.stages[0];
+    const withDoneFirst = {
+      ...baseSkill,
+      stages: baseSkill.stages.map((st, si) =>
+        si !== 0
+          ? st
+          : {
+              ...st,
+              lessons: st.lessons.map((l, li) =>
+                li === 0 && l.set
+                  ? {
+                      ...l,
+                      doneAt: now - 14 * DAY,
+                      set: {
+                        ...l.set,
+                        progress: l.set.progress.map(() => ({ tries: 1, hints: 0, solved: true })),
+                      },
+                    }
+                  : l,
+              ),
+            },
+      ),
+    };
+    const inserted = SK_W.insertLessonsAt(withDoneFirst, st0.id, null, [{ title: 'Fokus: Typen', goal: 'int vs str' }]);
+    const insertedId = inserted.insertedIds[0];
+    const lastOpenId = inserted.skill.stages[0].lessons[inserted.skill.stages[0].lessons.length - 1].id;
+    const prioritized = SK_W.prioritizeLesson(inserted.skill, lastOpenId);
+
+    // skillDueSummary & buildWarmupTasks
+    const dueTarget = ymd(-5); // in 5 Tagen
+    const examSkill = { ...withDoneFirst, targetDate: dueTarget };
+    const summary = SK_W.skillDueSummary(examSkill, now);
+    const warmup = SK_W.buildWarmupTasks(examSkill, st0.lessons[1].id, 2, now);
+
+    // collectSkillHandbook (pitfalls, analogies, vocab)
+    const handbookSkill = {
+      ...baseSkill,
+      stages: [
+        {
+          ...st0,
+          sheet: 'Kurz-Spickzettel',
+          lessons: [
+            {
+              ...st0.lessons[0],
+              note: 'Eigene Notiz',
+              set: {
+                ...st0.lessons[0].set!,
+                bites: [
+                  {
+                    title: 'Kern',
+                    text: 'Text',
+                    takeaway: 'Merksatz A',
+                    pitfall: 'Falle B',
+                    analogy: 'Analogie C',
+                  },
+                ],
+                vocab: [{ term: 'Loop', translation: 'Schleife' }],
+                glossary: [{ term: 'Mutable', def: 'Veränderlich' }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const hb = SK_W.collectSkillHandbook(handbookSkill);
+    const hbLesson = hb.find((e) => e.lessonId === st0.lessons[0].id);
+
+    // Challenge-Starter enthalten KEINE fertige Lösung mehr
+    const pyStarter = SC_W.CODING_CHALLENGE_SPEC.starterCode;
+    const sqlStarter = SC_W.SQL_CHALLENGE_SPEC.starterQuery;
+    const startersClean =
+      pyStarter.includes('TODO') &&
+      !pyStarter.includes('% 2 == 0') &&
+      !pyStarter.includes('** 2') &&
+      sqlStarter.includes('TODO') &&
+      !/SUM\s*\(/i.test(sqlStarter) &&
+      !/GROUP\s+BY/i.test(sqlStarter) &&
+      !/ORDER\s+BY/i.test(sqlStarter);
+
+    ok(
+      graceInfo.streak === 3 &&
+        graceInfo.graceUsed === true &&
+        brokenInfo.streak === 1 &&
+        brokenInfo.graceUsed === false &&
+        inserted.insertedIds.length === 1 &&
+        inserted.skill.stages[0].lessons[1].id === insertedId &&
+        prioritized.stages[0].lessons[0].id === st0.lessons[0].id &&
+        prioritized.stages[0].lessons[1].id === lastOpenId &&
+        summary.dueRefresh >= 1 &&
+        summary.dueLessonIds.includes(st0.lessons[0].id) &&
+        summary.daysUntilExam === 5 &&
+        summary.lessonsPerDay !== null &&
+        summary.lessonsPerDay > 0 &&
+        warmup.tasks.length >= 1 &&
+        warmup.sourceLessonIds.includes(st0.lessons[0].id) &&
+        !!hbLesson &&
+        hbLesson.takeaways.includes('Merksatz A') &&
+        hbLesson.pitfalls.includes('Falle B') &&
+        hbLesson.analogies.includes('Analogie C') &&
+        hbLesson.vocab.some((v) => v.term === 'Loop') &&
+        hbLesson.vocab.some((v) => v.term === 'Mutable') &&
+        startersClean,
+      'JOURNEY-01..05: skillStreakInfo-Grace, insertLessonsAt, prioritizeLesson, skillDueSummary, buildWarmupTasks, collectSkillHandbook & saubere Challenge-Starter',
+    );
+  }
+
+  // STARTER_VERSION = 11 & verlustfreie Challenge-Hydration (Physik, Chemie, Biologie, VS Code, RStudio)
+  {
+    const missionStarterIds = ['starter-physics', 'starter-chemistry', 'starter-biology', 'starter-vscode-git', 'starter-rstudio'];
+    const allHaveMission = missionStarterIds.every((id) => {
+      const sk = SS_W.STARTER_SKILLS.find((m) => m.id === id)!.build(Date.now());
+      return sk.starterVersion === 11 && sk.stages.some((st) => st.challenge?.mode === 'mission' && (st.challenge.questions?.length ?? 0) >= 2);
+    });
+    const freshPhy = SS_W.STARTER_SKILLS.find((m) => m.id === 'starter-physics')!.build(Date.now() - 10 * DAY);
+    const chStageIdx = freshPhy.stages.findIndex((st) => !!st.challenge);
+    const chId = freshPhy.stages[chStageIdx].challenge!.id;
+    const legacyPhy = {
+      ...freshPhy,
+      starterVersion: 10,
+      stages: freshPhy.stages.map((st, idx) => ({
+        ...st,
+        lessons: st.lessons.map((l, li) => (idx === 0 && li === 0 ? { ...l, doneAt: 123456 } : l)),
+        ...(idx === chStageIdx ? { challenge: undefined } : {}),
+      })),
+    };
+    const hydratedPhy = SS_W.hydrateStarterSkillContent(legacyPhy);
+    const hydratedAgain = hydratedPhy ? SS_W.hydrateStarterSkillContent(hydratedPhy) : 'not-null';
+
+    // Erledigte Challenge in completedChallenges bleibt bei Versionssprung unangetastet
+    const customDoneChallenge = { ...freshPhy.stages[chStageIdx].challenge!, title: 'Erledigte Nutzer-Mission' };
+    const donePhy = {
+      ...freshPhy,
+      starterVersion: 10,
+      completedChallenges: [chId],
+      stages: freshPhy.stages.map((st, idx) => (idx === chStageIdx ? { ...st, challenge: customDoneChallenge } : st)),
+    };
+    const hydratedDone = SS_W.hydrateStarterSkillContent(donePhy);
+
+    ok(
+      SS_W.STARTER_VERSION === 11 &&
+        allHaveMission &&
+        !!hydratedPhy &&
+        hydratedPhy.starterVersion === 11 &&
+        hydratedPhy.stages[chStageIdx].challenge?.id === chId &&
+        hydratedPhy.stages[0].lessons[0].doneAt === 123456 &&
+        hydratedAgain === null &&
+        !!hydratedDone &&
+        hydratedDone.stages[chStageIdx].challenge?.title === 'Erledigte Nutzer-Mission' &&
+        (hydratedDone.completedChallenges ?? []).includes(chId),
+      'STARTER_VERSION=11: neue Mission-Challenges auf Physik/Chemie/Biologie/VS Code/RStudio & verlustfreie Hydration respektiert completedChallenges',
     );
   }
 }

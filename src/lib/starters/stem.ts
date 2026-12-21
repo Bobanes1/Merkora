@@ -1518,10 +1518,46 @@ export function buildPhysicsSkill(now: number): Skill {
     challenge: {
       id: 'ch-physics-energy',
       tool: 'math',
-      title: 'Praxis-Mission: Physikalische Messdaten & Streuung auswerten',
-      goal: 'Werte eine 20-teilige Messreihe (Trefferquote p = 0,4) quantitativ mit Erwartungswert, Standardabweichung und 2σ-Grenze aus.',
-      instructions: 'Physik-Experimente brauchen statistische Fehlerabschätzung: Bestimme μ, σ und das 2σ-Intervall direkt im Labor-Prüfer.',
+      mode: 'mission',
+      domain: 'physics',
+      title: 'Praxis-Mission: Energie-, Strom- & Wärmebilanz im Labor',
+      goal: 'Prüfe reale Physik-Aufgaben zu Wärmeenergie, Transformator und Mechanik und hake deine Labor-Checkliste ab.',
+      instructions: 'Wende Energieerhaltung, Transformator-Gleichung und Wärmelehre direkt auf drei kompakte Laborfälle an und kontrolliere die Praxis-Checkliste.',
       linkTab: 'calc',
+      questions: [
+        {
+          prompt: 'Im Wasserkocher werden $m = 2\\,\\text{kg}$ Wasser um $\\Delta T = 50\\,\\text{K}$ erhitzt ($c = 4{,}2\\,\\text{kJ/(kg}\\cdot\\text{K)}$). Wie viel Wärmeenergie $Q$ wird idealerweise benötigt?',
+          answer: '420',
+          tolerance: 1,
+          unit: 'kJ',
+          explain: 'Mit $Q = c \\cdot m \\cdot \\Delta T = 4{,}2 \\cdot 2 \\cdot 50 = 420\\,\\text{kJ}$ (real etwas mehr wegen Wärmeverlusten).',
+        },
+        {
+          prompt: 'Ein Netzteil-Transformator hat $N_1 = 500$ Primär- und $N_2 = 100$ Sekundärwindungen an $U_1 = 230\\,\\text{V}$ Wechselspannung. Welche Sekundärspannung $U_2$ entsteht idealerweise – und warum funktioniert er nicht mit Gleichspannung?',
+          options: [
+            '46 V – weil nur ein sich änderndes Magnetfeld Spannung induziert',
+            '1.150 V – weil Gleichspannung den Eisenkern abkühlt',
+            '46 V – und bei Gleichspannung liefert er denselben Wert noch stabiler',
+          ],
+          correct: 0,
+          explain: '$U_2 = U_1 \\cdot (N_2 / N_1) = 230 \\cdot (100 / 500) = 46\\,\\text{V}$. Nach Faradays Induktionsgesetz braucht es ein zeitlich veränderliches Magnetfeld (Wechselstrom).',
+        },
+        {
+          prompt: 'Ein Auto verdoppelt sein Tempo von $50\\,\\text{km/h}$ auf $100\\,\\text{km/h}$. Wie verändern sich Impuls $p = m \\cdot v$ und kinetische Energie $E_{\\text{kin}} = \\frac{1}{2} m v^2$?',
+          options: [
+            'Beide verdoppeln sich',
+            'Der Impuls verdoppelt sich, die kinetische Energie vervierfacht sich',
+            'Der Impuls vervierfacht sich, die kinetische Energie verdoppelt sich',
+          ],
+          correct: 1,
+          explain: 'Der Impuls wächst linear mit $v$ ($2\\times$), die Bewegungsenergie quadratisch mit $v^2$ ($2^2 = 4\\times$ – darum vervierfacht sich der reine Bremsweg!).',
+        },
+      ],
+      checklist: [
+        'Alle Größen vor dem Rechnen sauber in SI-Einheiten (kg, m, s, K, V, A) geprüft',
+        'Wirkungsgrad $\\eta = E_{\\text{nutz}} / E_{\\text{zu}}$ auf Plausibilität ($\\eta < 100\\,\\%$) kontrolliert',
+        'Störfaktoren wie Luftreibung oder Abwärme bei der Einordnung berücksichtigt',
+      ],
     },
   };
 
@@ -3068,10 +3104,46 @@ export function buildChemistrySkill(now: number): Skill {
     challenge: {
       id: 'ch-chemistry-thermo',
       tool: 'math',
-      title: 'Praxis-Mission: Labor-Ausbeute & Messstatistik prüfen',
-      goal: 'Analysiere 20 Synthese-Durchläufe (Erfolgswahrscheinlichkeit p = 0,4) über Erwartungswert μ, Standardabweichung σ und 2σ-Grenze.',
-      instructions: 'Qualitätssicherung im Chemielabor: Berechne μ, σ und das 2σ-Intervall und lasse sie direkt verifizieren.',
+      mode: 'mission',
+      domain: 'chemistry',
+      title: 'Praxis-Mission: Gleichgewicht, Thermochemie & Organik-Check',
+      goal: 'Steuere eine chemische Synthese nach Le Chatelier, prüfe Reaktionsenthalpie und kontrolliere organische Strukturen.',
+      instructions: 'Löse die drei Chemie-Praxisfälle aus Synthese, Energetik und Organik und hake danach deine Labor-Sicherheitsprüfung ab.',
       linkTab: 'calc',
+      questions: [
+        {
+          prompt: 'Bei der exothermen Ammoniak-Synthese $\\text{N}_2(g) + 3\\,\\text{H}_2(g) \\rightleftharpoons 2\\,\\text{NH}_3(g)$ ($\\Delta H < 0$) willst du die Gleichgewichts-Ausbeute an $\\text{NH}_3$ erhöhen. Welche Änderung wirkt nach Le Chatelier günstig?',
+          options: [
+            'Druck erhöhen (4 mol Gas → 2 mol Gas) und Temperatur moderat senken',
+            'Einen Katalysator zugeben, damit sich die Gleichgewichtslage stark nach rechts verschiebt',
+            'Druck senken und laufend Ammoniak zuführen',
+          ],
+          correct: 0,
+          explain: 'Hoher Druck begünstigt die volumenärmere Produktseite (4 → 2 Gasmoleküle), Kühlung die exotherme Hinreaktion. Ein Katalysator beschleunigt nur das Erreichen des Gleichgewichts, verschiebt es aber nie!',
+        },
+        {
+          prompt: 'Wie viele Wasserstoffatome enthält das unverzweigte Alkan **Octan** ($n = 8$ Kohlenstoffatome, Summenformel $\\text{C}_n\\text{H}_{2n+2}$)?',
+          answer: '18',
+          tolerance: 0,
+          unit: 'H-Atome',
+          explain: 'Für gesättigte Alkane gilt $2n + 2 = 2 \\cdot 8 + 2 = 18$, also $\\text{C}_8\\text{H}_{18}$.',
+        },
+        {
+          prompt: 'Bei einer Reaktion besitzen die Edukte $H_E = 450\\,\\text{kJ/mol}$ und die Produkte $H_P = 310\\,\\text{kJ/mol}$. Wie lautet $\\Delta H = H_P - H_E$ und um welchen Reaktionstyp handelt es sich?',
+          options: [
+            'ΔH = −140 kJ/mol → exotherm (gibt Wärme an die Umgebung ab)',
+            'ΔH = +140 kJ/mol → endotherm (nimmt Wärme auf)',
+            'ΔH = −760 kJ/mol → thermoneutral',
+          ],
+          correct: 0,
+          explain: '$\\Delta H = H_P - H_E = 310 - 450 = -140\\,\\text{kJ/mol}$. Negatives $\\Delta H$ bedeutet: Produkte sind energieärmer, die Differenz wird als Wärme frei (exotherm).',
+        },
+      ],
+      checklist: [
+        'Stöchiometrie & Atombilanz auf Edukt- und Produktseite vollständig ausgeglichen',
+        'Vorzeichen von $\\Delta H$ ($< 0$ exotherm, $> 0$ endotherm) und Katalysator-Rolle sauber getrennt',
+        'Vierbindigkeit des Kohlenstoffs und funktionelle Gruppen ($-\\text{OH}$, $-\\text{COOH}$) in der Struktur geprüft',
+      ],
     },
   };
 
@@ -4631,10 +4703,46 @@ export function buildBiologySkill(now: number): Skill {
     challenge: {
       id: 'ch-biology-genetics',
       tool: 'math',
-      title: 'Praxis-Mission: Mendel-Stichprobe & Binomialverteilung prüfen',
-      goal: 'Berechne für eine genetische Stichprobe aus n = 20 Nachkommen (Merkmals-Wahrscheinlichkeit p = 0,4) Erwartungswert μ, Standardabweichung σ und 2σ-Obergrenze.',
-      instructions: 'Genetik trifft Biostatistik: Prüfe im Labor direkt, welche Schwankungsbreite bei n = 20 und p = 0,4 noch normal ist.',
+      mode: 'mission',
+      domain: 'biology',
+      title: 'Praxis-Mission: Genetik-, Stoffwechsel- & Immun-Diagnose',
+      goal: 'Wende Mendelsche Vererbung, zelluläre Energiebilanz und Immunabwehr an drei realistischen Bio-Fällen sicher an.',
+      instructions: 'Beantworte die drei Diagnose-Aufgaben aus Genetik, Zellatmung und Immunbiologie und bestätige die Fach-Checkliste.',
       linkTab: 'calc',
+      questions: [
+        {
+          prompt: 'Zwei mischerbige Eltern (`Aa × Aa`) tragen ein rezessives Merkmal `a` verdeckt. Wie viel **Prozent** ihrer Nachkommen zeigen erwartungsgemäß das rezessive Merkmal (`aa`)?',
+          answer: '25',
+          tolerance: 0.5,
+          unit: '%',
+          explain: 'Das Punnett-Quadrat von `Aa × Aa` liefert `AA : Aa : Aa : aa` (1 : 2 : 1) – genau 1 von 4 (`25 %`) ist reinerbig rezessiv (`aa`).',
+        },
+        {
+          prompt: 'Während eines harten 400-m-Sprints reicht der Sauerstoff in den Muskelzellen kurzfristig nicht aus. Was passiert mit der ATP-Ausbeute pro Glucose-Molekül?',
+          options: [
+            'Sie sinkt von ca. 36 ATP (aerobe Zellatmung in Mitochondrien) auf nur 2 ATP (Milchsäuregärung)',
+            'Sie verdoppelt sich auf 72 ATP, weil Gärung schneller ist',
+            'Die Muskelzellen schalten auf Fotosynthese in Chloroplasten um',
+          ],
+          correct: 0,
+          explain: 'Ohne $\\text{O}_2$ läuft nur die Glykolyse mit anschließender Milchsäuregärung (2 ATP statt ~36 ATP), weshalb Laktat entsteht und der Muskel rasch ermüdet.',
+        },
+        {
+          prompt: 'Ein Patient hat eine nachgewiesene Influenza (Virusgrippe) und fragt nach einem Antibiotikum. Welche fachliche Antwort stimmt?',
+          options: [
+            'Antibiotika wirken ausschließlich gegen Bakterien, nicht gegen Viren – vorbeugend schützt eine aktive Impfung über Gedächtniszellen',
+            'Antibiotika zerstören Viren und Bakterien gleichermaßen sofort',
+            'Eine passive Impfung baut lebenslange eigene Gedächtniszellen auf',
+          ],
+          correct: 0,
+          explain: 'Viren haben keinen eigenen Stoffwechsel und keine Zellwand – Antibiotika sind gegen sie wirkungslos. Langfristigen Schutz schafft nur die aktive Immunisierung.',
+        },
+      ],
+      checklist: [
+        'Genotyp (Allelpaar z. B. `Aa`) und Phänotyp (sichtbares Merkmal) im Kreuzungsschema klar getrennt',
+        'Zellorganellen (Mitochondrien vs. Chloroplasten) und ATP-Bilanz korrekt zugeordnet',
+        'Bakterien vs. Viren sowie aktive vs. passive Immunisierung fachlich sauber abgegrenzt',
+      ],
     },
   };
 

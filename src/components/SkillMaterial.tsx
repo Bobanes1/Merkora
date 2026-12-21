@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { attachSkillFiles, linkExistingFilesToSkill, materialAsDeckFile, removeSkillFile } from '../lib/deckFiles';
 import { combineMaterialsText } from '../lib/courseDocs';
 import { MATERIAL_ACCEPT, readFileText } from '../lib/files';
-import type { Skill, SkillScreenshotTour } from '../lib/skills';
+import { insertTopicLessons } from '../lib/skillRun';
+import { nextLesson, type Skill, type SkillScreenshotTour } from '../lib/skills';
 import { updateSkill, useData, type DeckFile } from '../lib/store';
 import { CreateWithAI } from './CreateWithAI';
 import { FileViewer } from './FileViewer';
-import { IconCards, IconClose, IconEdit, IconFolder, IconImage, IconNote, IconPlay, IconTrash, IconUpload } from './Icons';
+import { IconCards, IconClose, IconEdit, IconFolder, IconImage, IconNote, IconPlay, IconSparkle, IconTrash, IconUpload } from './Icons';
 import { MaterialFolderPicker } from './MaterialFolderPicker';
 import { ScreenshotHotspotModal } from './ScreenshotHotspotModal';
 import { SelectMenu } from './SelectMenu';
@@ -22,11 +23,34 @@ export function SkillMaterial({ skill }: { skill: Skill }) {
   const [makeDeck, setMakeDeck] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [note, setNote] = useState('');
+  const [freshMaterial, setFreshMaterial] = useState<{ label: string; excerpt: string } | null>(null);
+  const [weaving, setWeaving] = useState(false);
   const [hotspotModal, setHotspotModal] = useState<{ open: boolean; tour?: SkillScreenshotTour; mode: 'edit' | 'play' }>({
     open: false,
     mode: 'edit',
   });
   const tours = skill.uiHotspots ?? [];
+  const activeStage = nextLesson(skill)?.stage ?? skill.stages[skill.stages.length - 1];
+
+  const weaveFreshMaterial = async () => {
+    if (!freshMaterial || !activeStage || weaving) return;
+    setWeaving(true);
+    try {
+      const ids = await insertTopicLessons(skill.id, activeStage.id, null, freshMaterial.label, {
+        materialExcerpt: freshMaterial.excerpt,
+      });
+      setFreshMaterial(null);
+      setNote(
+        ids.length
+          ? `${ids.length} passende ${ids.length === 1 ? 'Lektion' : 'Lektionen'} in „${activeStage.name}“ eingewebt!`
+          : 'Es wurden keine neuen Lektionen ergänzt.',
+      );
+    } catch (e) {
+      setNote((e as Error)?.message || 'Lektionen konnten gerade nicht eingewebt werden.');
+    } finally {
+      setWeaving(false);
+    }
+  };
 
   const add = async (list: FileList | null) => {
     const picked = Array.from(list ?? []);
@@ -38,9 +62,19 @@ export function SkillMaterial({ skill }: { skill: Skill }) {
         setNote(`${f.name}: ${(e as Error).message}`);
       }
     }
+    const addedText = texts.filter(Boolean).join('\n\n');
     if (texts.length) updateSkill(skill.id, (s) => ({ material: [s.material, ...texts].filter(Boolean).join('\n\n').slice(0, 60000) }));
     const n = await attachSkillFiles(skill.id, picked);
-    if (n) setNote(`${n} ${n === 1 ? 'Datei' : 'Dateien'} hinzugefügt – die nächsten Lektionen richten sich auch danach.`);
+    if (n || addedText) {
+      const names = picked.map((f) => f.name.replace(/\.[^.]+$/, '')).filter(Boolean).slice(0, 2).join(', ');
+      setNote(`${n || picked.length} ${(n || picked.length) === 1 ? 'Datei' : 'Dateien'} hinzugefügt – die nächsten Lektionen richten sich auch danach.`);
+      if (skill.status === 'active' && activeStage) {
+        setFreshMaterial({
+          label: names || 'Neue Folien & Notizen',
+          excerpt: (addedText || skill.material || names).slice(0, 8000),
+        });
+      }
+    }
   };
 
   const hasMaterial = Boolean(files.length || skill.material?.trim());
@@ -193,9 +227,33 @@ export function SkillMaterial({ skill }: { skill: Skill }) {
               ...(resolvedCourseId && !s.courseId ? { courseId: resolvedCourseId } : {}),
             }));
             setNote(`${items.length} ${items.length === 1 ? 'Element' : 'Elemente'} aus dem Materialordner verknüpft.`);
+            if (skill.status === 'active' && activeStage) {
+              const names = items.map((m) => m.name.replace(/\.[^.]+$/, '')).filter(Boolean).slice(0, 2).join(', ');
+              setFreshMaterial({
+                label: names || 'Neues Modulmaterial',
+                excerpt: (newText || skill.material || names).slice(0, 8000),
+              });
+            }
             setFolderPickerOpen(false);
           }}
         />
+      )}
+
+      {freshMaterial && activeStage && (
+        <div className="sk-mat-weave-banner" role="status">
+          <div className="sk-mat-weave-copy">
+            <strong>Neues Material bereit:</strong> {freshMaterial.label}
+            <small className="muted">Fügt 1–3 passende Lektionen direkt in „{activeStage.name}“ ein (bestehender Fortschritt bleibt unberührt).</small>
+          </div>
+          <div className="row-gap" style={{ gap: 6 }}>
+            <button type="button" className="btn primary sm" disabled={weaving} onClick={() => void weaveFreshMaterial()}>
+              <IconSparkle size={13} /> {weaving ? 'Wird eingewebt …' : 'Passende Lektionen aus den neuen Folien einweben'}
+            </button>
+            <button type="button" className="icon-btn sm" aria-label="Hinweis schließen" onClick={() => setFreshMaterial(null)}>
+              <IconClose size={12} />
+            </button>
+          </div>
+        </div>
       )}
 
       {note && <small className="muted"> {note}</small>}

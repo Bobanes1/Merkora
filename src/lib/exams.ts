@@ -164,10 +164,11 @@ export function forecastShort(f: Forecast): string {
 
 // ---------- Exam Autopilot: backward planning with cards + skills + traffic light ----------
 
-export function examSkills(data: { skills?: Skill[] }, e: Pick<Exam, 'skillIds'>): Skill[] {
+export function examSkills(data: { skills?: Skill[] }, e: Pick<Exam, 'skillIds'> & { id?: string }): Skill[] {
   const ids = new Set(e.skillIds ?? []);
-  if (!ids.size) return [];
-  return (data.skills ?? []).filter((sk) => ids.has(sk.id));
+  const examId = e.id;
+  if (!ids.size && !examId) return [];
+  return (data.skills ?? []).filter((sk) => ids.has(sk.id) || (!!examId && sk.examId === examId));
 }
 
 export type ExamAutopilotStatus = 'green' | 'yellow' | 'red';

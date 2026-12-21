@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { hasKey } from '../lib/ai';
 import { levelLabel } from '../lib/mockExamCore';
 import { DOMAIN_LABEL } from '../lib/practice';
-import { startSkill } from '../lib/skillRun';
+import { startMiniSkill, startSkill } from '../lib/skillRun';
 import { installStarterSkill, STARTER_SKILLS } from '../lib/starterSkills';
 import { addSkill, setSettings, useData, type DeckFile } from '../lib/store';
+import { dayKey } from '../lib/util';
+import { DatePicker } from './DatePicker';
 import { IconPlay, IconSparkle } from './Icons';
 import { Modal } from './Modal';
 import { NoKeyNotice } from './NoKey';
@@ -45,6 +47,8 @@ export function StartSkillModal({
   const [topic, setTopic] = useState(initialTopic);
   const [level, setLevel] = useState(() => defaultLevel(st));
   const [courseId, setCourseId] = useState(presetCourseId ?? '');
+  const [mini, setMini] = useState(false);
+  const [targetDate, setTargetDate] = useState('');
 
   if (!hasKey()) {
     const existingIds = new Set((data.skills ?? []).map((s) => s.id));
@@ -95,17 +99,25 @@ export function StartSkillModal({
     e.preventDefault();
     if (!topic.trim()) return;
     setSettings({ skillLevel: level });
-    const id = startSkill(topic.trim(), withGoal(level), material, {
-      courseId: courseId || undefined,
-      files: files.length ? files : undefined,
-    });
+    const id = mini
+      ? startMiniSkill(topic.trim(), withGoal(level), {
+          material,
+          courseId: courseId || undefined,
+          files: files.length ? files : undefined,
+          targetDate: targetDate || undefined,
+        })
+      : startSkill(topic.trim(), withGoal(level), material, {
+          courseId: courseId || undefined,
+          files: files.length ? files : undefined,
+          targetDate: targetDate || undefined,
+        });
     onClose();
     navigate(`/skills/${id}`);
   };
 
   return (
     <Modal
-      title="Skill aus Material erstellen"
+      title={mini ? 'Mini-Skill aus Material erstellen' : 'Skill aus Material erstellen'}
       onClose={onClose}
       footer={
         <>
@@ -113,14 +125,39 @@ export function StartSkillModal({
             Abbrechen
           </button>
           <button type="submit" form="start-skill-form" className="btn primary" disabled={!topic.trim()}>
-            <IconSparkle size={14} /> Skill starten
+            <IconSparkle size={14} /> {mini ? 'Mini-Skill starten' : 'Skill starten'}
           </button>
         </>
       }
     >
       <form id="start-skill-form" onSubmit={submit} className="stack-gap">
+        <div className="ssm-mode-toggle" role="radiogroup" aria-label="Lernpfad-Modus">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={!mini}
+            className={`ssm-mode-btn${!mini ? ' active' : ''}`}
+            onClick={() => setMini(false)}
+          >
+            <b>Voller Lernpfad</b>
+            <small>Mehrere Stufen, Tests &amp; Projekte</small>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={mini}
+            className={`ssm-mode-btn${mini ? ' active' : ''}`}
+            onClick={() => setMini(true)}
+          >
+            <b>Mini-Skill (~20 Min.)</b>
+            <small>3 kompakte Lektionen direkt startklar</small>
+          </button>
+        </div>
+
         <p className="muted small" style={{ margin: 0 }}>
-          Pip plant anhand deines Materials einen interaktiven Lernpfad mit aktiven Übungslektionen.
+          {mini
+            ? 'Pip baut aus deinem Material einen kompakten Mini-Skill mit 3 direkten Lektionen – ohne Planungs-Fragen.'
+            : 'Pip plant anhand deines Materials einen interaktiven Lernpfad mit aktiven Übungslektionen.'}
           {files.length > 0 && ` (${files.length} ${files.length === 1 ? 'Datei' : 'Dateien'} direkt verknüpft, ${material.trim().length.toLocaleString('de-DE')} Zeichen)`}
           {!files.length && material.trim().length > 0 && ` (${material.trim().length.toLocaleString('de-DE')} Zeichen Material übernommen)`}
         </p>
@@ -149,6 +186,17 @@ export function StartSkillModal({
             value={level}
             placeholder="z. B. Bachelor 2. Semester, Gymnasium, Einsteiger …"
             onChange={(e) => setLevel(e.target.value)}
+          />
+        </div>
+
+        <div>
+          <span className="field-label">Zieldatum / Prüfungstermin (optional)</span>
+          <DatePicker
+            value={targetDate}
+            min={dayKey(Date.now())}
+            placeholder="Zieldatum wählen (optional)"
+            ariaLabel="Zieldatum"
+            onChange={setTargetDate}
           />
         </div>
 

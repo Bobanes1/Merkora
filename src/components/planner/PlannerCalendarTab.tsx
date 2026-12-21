@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { dueCountsByDay } from '../../lib/appExtras';
-import { dailyPlan, examAt, examCards, examDecks, pastExams, toIcs, upcomingExams } from '../../lib/exams';
+import { dailyPlan, examAt, examCards, examDecks, examSkills, pastExams, toIcs, upcomingExams } from '../../lib/exams';
 import type { HomeworkDoc } from '../../lib/homework';
 import { useT } from '../../lib/i18n';
 import { parseIcsText, type ImportedCalItem } from '../../lib/icsImport';
 import {
   addDaysYmd,
+  autoScheduleWeek,
   expandRecurringBlockPayloads,
   shiftWeekYmd,
   STUDY_BLOCK_KIND_LABEL,
@@ -49,6 +50,7 @@ import { ExamCard } from './ExamCard';
 import { DatePicker } from '../DatePicker';
 import { ScopePicker, type Scope } from '../DeckPicker';
 import {
+  IconCalendar,
   IconCheck,
   IconChevron,
   IconDownload,
@@ -62,6 +64,7 @@ import {
 } from '../Icons';
 import { Mascot } from '../Mascot';
 import { Modal } from '../Modal';
+import { PortalMenu } from '../PortalMenu';
 import { SelectMenu } from '../SelectMenu';
 import { StudySession, weakestFirst, type SessionItem } from '../StudySession';
 import { TimePicker } from '../TimePicker';
@@ -151,6 +154,13 @@ export function PlannerCalendarTab() {
   const [icsFileOver, setIcsFileOver] = useState(false);
 
   const [practice, setPractice] = useState<{ title: string; items: SessionItem[] } | null>(null);
+  const [mockMenuExamId, setMockMenuExamId] = useState<string | null>(null);
+  // Week auto-schedule preview modal state
+  const [weekPlanOpen, setWeekPlanOpen] = useState(false);
+  const [wpMaxPerDay, setWpMaxPerDay] = useState(2);
+  const [wpBlockMin, setWpBlockMin] = useState(45);
+  const [wpIncludeWeekend, setWpIncludeWeekend] = useState(true);
+  const [wpExcluded, setWpExcluded] = useState<Set<string>>(new Set());
 
   const activeCourses = useMemo(() => data.courses.filter((c) => !c.archived), [data.courses]);
   const activeDecks = useMemo(() => data.decks.filter((d) => !d.archived), [data.decks]);
@@ -636,14 +646,78 @@ export function PlannerCalendarTab() {
     setSelectedDay(targetYmd);
   };
 
+  const startExamPractice = (e: Exam) => {
+    const now = Date.now();
+    const items = examDecks(data, e)
+      .filter((d) => !d.archived)
+      .flatMap((d) =>
+        d.cards
+          .filter((c) => !c.suspended)
+          .map((c) => ({ deckId: d.id, cardId: c.id, due: c.srs.due, ease: c.srs.ease, learned: levelOf(c.srs) === 'mastered' })),
+      );
+    setPractice({
+      title: `Üben für „${e.title}“`,
+      items: weakestFirst(items, now).slice(0, Math.max(20, dailyPlan(data, e).left)),
+    });
+  };
+
+  const startExamMockAll = (e: Exam) => {
+    const now = Date.now();
+    const items = examDecks(data, e)
+      .filter((d) => !d.archived)
+      .flatMap((d) =>
+        d.cards
+          .filter((c) => !c.suspended)
+          .map((c) => ({ deckId: d.id, cardId: c.id, due: c.srs.due, ease: c.srs.ease, learned: levelOf(c.srs) === 'mastered' })),
+      );
+    if (!items.length) return;
+    setPractice({
+      title: `Probe-Durchlauf: „${e.title}“`,
+      items: weakestFirst(items, now).slice(0, 40),
+    });
+  };
+
+  useEffect(() => {
+    const practiceExamId = params.get('practiceExam');
+    if (!practiceExamId) return;
+    const ex = data.exams.find((x) => x.id === practiceExamId);
+    const next = new URLSearchParams(params);
+    next.delete('practiceExam');
+    setParams(next, { replace: true });
+    if (ex) {
+      const hasCards = examDecks(data, ex).some((d) => !d.archived && d.cards.some((c) => !c.suspended));
+      if (hasCards) startExamPractice(ex);
+      else {
+        const sk = examSkills(data, ex)[0];
+        if (sk) navigate(`/skills/${sk.id}`);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
   const startBlockTimer = (b: StudyBlock) => {
     const dur = Math.max(15, Math.min(180, b.endMin - b.startMin));
     pomodoro.setActiveTodo(b.todoId ?? null);
     pomodoro.startDuration(dur, b.title, blockSound);
+    if (b.examId) {
+      const ex = data.exams.find((x) => x.id === b.examId);
+      if (ex) {
+        const hasCards = examDecks(data, ex).some((d) => !d.archived && d.cards.some((c) => !c.suspended));
+        if (hasCards) {
+          startExamPractice(ex);
+          return;
+        }
+        const exSkill = examSkills(data, ex)[0];
+        if (exSkill) {
+          navigate(`/skills/${exSkill.id}`);
+          return;
+        }
+      }
+    }
     if (b.deckId) {
       const dk = data.decks.find((x) => x.id === b.deckId);
       if (dk) {
-        navigate(deckUrl(data, dk));
+        navigate(deckUrl(data, dk, 'learn'));
         return;
       }
     }
@@ -666,19 +740,31 @@ export function PlannerCalendarTab() {
     notify(`Timer gestartet (${dur} Min.): ${b.title}`);
   };
 
-  const startExamPractice = (e: Exam) => {
-    const now = Date.now();
-    const items = examDecks(data, e)
-      .filter((d) => !d.archived)
-      .flatMap((d) =>
-        d.cards
-          .filter((c) => !c.suspended)
-          .map((c) => ({ deckId: d.id, cardId: c.id, due: c.srs.due, ease: c.srs.ease, learned: levelOf(c.srs) === 'mastered' })),
-      );
-    setPractice({
-      title: `Üben für „${e.title}“`,
-      items: weakestFirst(items, now).slice(0, Math.max(20, dailyPlan(data, e).left)),
-    });
+  const weekPlanAnchor = weekDates(selectedDay)[6] < today ? today : selectedDay;
+  const weekPlanBlocks = useMemo(
+    () =>
+      weekPlanOpen
+        ? autoScheduleWeek(data, hwDocs, weekPlanAnchor, {
+            maxBlocksPerDay: wpMaxPerDay,
+            blockMinutes: wpBlockMin,
+            includeWeekend: wpIncludeWeekend,
+          })
+        : [],
+    [weekPlanOpen, data, hwDocs, weekPlanAnchor, wpMaxPerDay, wpBlockMin, wpIncludeWeekend],
+  );
+
+  const commitWeekPlan = () => {
+    const chosen = weekPlanBlocks.filter((b) => !wpExcluded.has(b.id));
+    if (!chosen.length) return;
+    addStudyBlocks(
+      chosen.map(({ id: _id, updatedAt: _u, ...rest }) => {
+        void _id;
+        void _u;
+        return rest;
+      }),
+    );
+    notify(`${chosen.length} Lernblock${chosen.length === 1 ? '' : 's'} für die Woche in den Kalender übernommen`);
+    setWeekPlanOpen(false);
   };
 
   if (practice) {
@@ -789,6 +875,17 @@ export function PlannerCalendarTab() {
               e.target.value = '';
             }}
           />
+          <button
+            type="button"
+            className="btn outline sm"
+            title="Freie Zeitfenster dieser Woche automatisch mit Lernblöcken füllen"
+            onClick={() => {
+              setWpExcluded(new Set());
+              setWeekPlanOpen(true);
+            }}
+          >
+            <IconCalendar size={14} /> Woche planen
+          </button>
           <button
             type="button"
             className="btn outline sm"
@@ -1058,10 +1155,57 @@ export function PlannerCalendarTab() {
                       <small className="muted">Prüfung{e.time ? ` · ${e.time} Uhr` : ''}</small>
                     </div>
                     <div className="pl-cal-item-acts">
-                      {linked[0] && (
-                        <Link to={deckUrl(data, linked[0], 'exam')} className="icon-btn sm" title="Probeprüfung">
+                      {linked.length === 1 && (
+                        <Link to={`${deckUrl(data, linked[0], 'exam')}&examId=${encodeURIComponent(e.id)}`} className="icon-btn sm" title="Probeprüfung">
                           <IconTarget size={13} />
                         </Link>
+                      )}
+                      {linked.length > 1 && (
+                        <div className="add-wrap">
+                          <button
+                            type="button"
+                            className="icon-btn sm"
+                            title={`Probeprüfung (${linked.length} Decks)`}
+                            aria-label={`Probeprüfung für ${e.title}`}
+                            aria-expanded={mockMenuExamId === e.id}
+                            aria-haspopup="menu"
+                            onClick={() => setMockMenuExamId((cur) => (cur === e.id ? null : e.id))}
+                          >
+                            <IconTarget size={13} />
+                          </button>
+                          {mockMenuExamId === e.id && (
+                            <PortalMenu className="cards-popover-menu exam-mock-menu" align="right" onClose={() => setMockMenuExamId(null)}>
+                              <div className="exam-mock-menu-head">
+                                <small className="muted">{linked.length} Prüfungs-Decks</small>
+                              </div>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="nav-c1"
+                                onClick={() => {
+                                  setMockMenuExamId(null);
+                                  startExamMockAll(e);
+                                }}
+                              >
+                                <IconPlay size={13} /> Kombi-Prüfung (alle {linked.length} Decks)
+                              </button>
+                              <div className="cards-menu-sep" />
+                              {linked.map((d) => (
+                                <button
+                                  key={d.id}
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setMockMenuExamId(null);
+                                    navigate(`${deckUrl(data, d, 'exam')}&examId=${encodeURIComponent(e.id)}`);
+                                  }}
+                                >
+                                  <IconTarget size={13} /> {d.name} ({d.cards.length})
+                                </button>
+                              ))}
+                            </PortalMenu>
+                          )}
+                        </div>
                       )}
                       <button type="button" className="icon-btn sm" aria-label="Prüfung bearbeiten" onClick={() => openEditExam(e)}>
                         <IconEdit size={13} />
@@ -1229,6 +1373,7 @@ export function PlannerCalendarTab() {
               onEdit={() => openEditExam(e)}
               onDelete={() => undoable(`Prüfung „${e.title}“ gelöscht`, () => deleteExam(e.id))}
               onPractice={() => startExamPractice(e)}
+              onMockAll={() => startExamMockAll(e)}
             />
           ))
         )}
@@ -1705,6 +1850,144 @@ export function PlannerCalendarTab() {
                   )}
                 </div>
               </details>
+            </div>
+          </Modal>
+        );
+      })()}
+
+      {weekPlanOpen && (() => {
+        const chosenCount = weekPlanBlocks.filter((b) => !wpExcluded.has(b.id)).length;
+        const allChecked = weekPlanBlocks.length > 0 && chosenCount === weekPlanBlocks.length;
+        return (
+          <Modal
+            className="pl-entry-modal"
+            backdropClassName="pl-entry-backdrop"
+            title="Woche automatisch planen"
+            onClose={() => setWeekPlanOpen(false)}
+            footer={
+              <>
+                <button type="button" className="btn ghost" onClick={() => setWeekPlanOpen(false)}>
+                  Abbrechen
+                </button>
+                <button type="button" className="btn primary" disabled={chosenCount === 0} onClick={commitWeekPlan}>
+                  <IconCheck size={14} /> {chosenCount} {chosenCount === 1 ? 'Lernblock' : 'Lernblöcke'} übernehmen
+                </button>
+              </>
+            }
+          >
+            <div className="pl-weekplan-modal">
+              <p className="muted small" style={{ margin: 0 }}>
+                Freie Lücken für <b>{weekRangeLabel(weekDates(weekPlanAnchor), locale)}</b> (ohne Konflikte mit Stundenplan &amp; bestehenden Terminen).
+              </p>
+              <div className="pl-weekplan-opts">
+                <div className="pl-entry-field">
+                  <span className="pl-entry-label">Max. Blöcke / Tag</span>
+                  <div className="pl-entry-dur-row">
+                    {[1, 2, 3, 4].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={`chip sm${wpMaxPerDay === n ? ' on' : ''}`}
+                        onClick={() => {
+                          setWpMaxPerDay(n);
+                          setWpExcluded(new Set());
+                        }}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="pl-entry-field">
+                  <span className="pl-entry-label">Blocklänge</span>
+                  <div className="pl-entry-dur-row">
+                    {[30, 45, 60].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`chip sm${wpBlockMin === m ? ' on' : ''}`}
+                        onClick={() => {
+                          setWpBlockMin(m);
+                          setWpExcluded(new Set());
+                        }}
+                      >
+                        {m} Min.
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <label className="check-row small">
+                <input
+                  type="checkbox"
+                  checked={wpIncludeWeekend}
+                  onChange={(e) => {
+                    setWpIncludeWeekend(e.target.checked);
+                    setWpExcluded(new Set());
+                  }}
+                />
+                <span>Wochenende (Sa/So) einbeziehen</span>
+              </label>
+
+              {weekPlanBlocks.length === 0 ? (
+                <div className="pl-weekplan-empty">
+                  <p className="muted small" style={{ margin: 0 }}>
+                    Keine neuen Lernblöcke vorgeschlagen – entweder sind alle Tage dieser Woche schon ausgeplant oder es stehen gerade keine offenen Prüfungen, fälligen Decks, Skills, Hausaufgaben oder To-dos an.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="pl-ics-head">
+                    <small className="muted">
+                      {chosenCount} von {weekPlanBlocks.length} Vorschlägen ausgewählt
+                    </small>
+                    <button
+                      type="button"
+                      className="link-btn small"
+                      onClick={() =>
+                        setWpExcluded(allChecked ? new Set(weekPlanBlocks.map((b) => b.id)) : new Set())
+                      }
+                    >
+                      {allChecked ? 'Alle abwählen' : 'Alle wählen'}
+                    </button>
+                  </div>
+                  <div className="pl-ics-list pl-weekplan-list">
+                    {weekPlanBlocks.map((b) => {
+                      const checked = !wpExcluded.has(b.id);
+                      const dt = new Date(`${b.date}T12:00:00`).toLocaleDateString(locale, {
+                        weekday: 'short',
+                        day: 'numeric',
+                        month: 'short',
+                      });
+                      return (
+                        <label key={b.id} className={`pl-ics-row${checked ? '' : ' off'}`}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            aria-label={`${b.title} übernehmen`}
+                            onChange={() =>
+                              setWpExcluded((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(b.id)) next.delete(b.id);
+                                else next.add(b.id);
+                                return next;
+                              })
+                            }
+                          />
+                          <div className="min0 grow">
+                            <b className="ellipsis-line">{b.title}</b>
+                            <small className="muted">
+                              {dt} · {fmtMin(b.startMin)}–{fmtMin(b.endMin)}
+                              {b.note ? ` · ${b.note}` : ''}
+                            </small>
+                          </div>
+                          <span className="badge soft">{STUDY_BLOCK_KIND_LABEL[b.kind]}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           </Modal>
         );

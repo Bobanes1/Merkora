@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  IconCalendar,
   IconClose,
   IconEdit,
   IconFlame,
@@ -9,11 +10,13 @@ import {
   IconKey,
   IconMore,
   IconNote,
+  IconRefresh,
   IconSearch,
   IconShuffle,
   IconSparkle,
   IconStar,
   IconStarLine,
+  IconTarget,
   IconTrash,
   IconUpload,
 } from '../components/Icons';
@@ -41,6 +44,7 @@ import {
   pageTopics,
   skillComplete,
   skillCompletionProgress,
+  skillDueSummary,
   skillProgress,
   skillStreak,
   skillToday,
@@ -96,6 +100,7 @@ export default function Skills() {
   const [courseFilter, setCourseFilter] = useState<string>('');
   const [sortBy, setSortBy] = useState<SkillSortMode>('recent');
   const [starterFilter, setStarterFilter] = useState<'all' | StarterCategory>('all');
+  const [createMode, setCreateMode] = useState<'full' | 'mini'>('full');
   const [builderOptsOpen, setBuilderOptsOpen] = useState(false);
   const [renaming, setRenaming] = useState<Skill | null>(null);
   const [iconSkill, setIconSkill] = useState<Skill | null>(null);
@@ -192,11 +197,19 @@ export default function Skills() {
     ]
       .filter(Boolean)
       .join('\n\n');
-    const id = startSkill(topic, withGoal(level), combinedMaterial, {
-      courseId: linkedCourseId || undefined,
-      files: linkedFiles.length ? linkedFiles : undefined,
-      targetDate: targetDate || undefined,
-    });
+    const id =
+      createMode === 'mini'
+        ? startMiniSkill(topic, withGoal(level), {
+            material: combinedMaterial || undefined,
+            courseId: linkedCourseId || undefined,
+            files: linkedFiles.length ? linkedFiles : undefined,
+            targetDate: targetDate || undefined,
+          })
+        : startSkill(topic, withGoal(level), combinedMaterial, {
+            courseId: linkedCourseId || undefined,
+            files: linkedFiles.length ? linkedFiles : undefined,
+            targetDate: targetDate || undefined,
+          });
     if (files.length) void attachSkillFiles(id, files);
     navigate(`/skills/${id}`);
   };
@@ -237,9 +250,12 @@ export default function Skills() {
   const onFiles = async (list: FileList | null) => {
     const addedTexts: Record<string, string> = {};
     let okCount = 0;
+    let firstOkName = '';
     for (const f of Array.from(list ?? [])) {
       try {
-        addedTexts[f.name] = await readFileText(f);
+        const text = await readFileText(f);
+        addedTexts[f.name] = text;
+        if (!firstOkName) firstOkName = f.name;
         setFiles((x) => [...x.filter((y) => y.name !== f.name), f]);
         okCount++;
       } catch (e) {
@@ -248,7 +264,11 @@ export default function Skills() {
     }
     if (okCount) {
       setFileTexts((cur) => ({ ...cur, ...addedTexts }));
-      setFileNote(`${okCount} ${okCount === 1 ? 'Datei' : 'Dateien'} angehängt.`);
+      if (!topic.trim() && firstOkName) setTopic(stemOfName(firstOkName));
+      const addedChars = Object.values(addedTexts).reduce((a, t) => a + t.trim().length, 0);
+      setFileNote(
+        `${okCount} ${okCount === 1 ? 'Datei' : 'Dateien'} angehängt · ${addedChars.toLocaleString('de-DE')} Zeichen ausgelesen.`,
+      );
     }
   };
 
@@ -309,6 +329,20 @@ export default function Skills() {
     (targetDate ? 1 : 0) +
     (material.trim() ? 1 : 0);
 
+  const lowTextFiles = useMemo(
+    () =>
+      files
+        .map((f) => ({ name: f.name, chars: (fileTexts[f.name] ?? '').trim().length }))
+        .filter((x) => x.chars < 120),
+    [files, fileTexts],
+  );
+  const totalExtractedChars = useMemo(
+    () =>
+      files.reduce((sum, f) => sum + (fileTexts[f.name] ?? '').trim().length, 0) +
+      courseMaterialText.trim().length,
+    [files, fileTexts, courseMaterialText],
+  );
+
   const studioSection = (
     <section
       key="studio"
@@ -331,7 +365,17 @@ export default function Skills() {
           </span>
           <h2>{l('Eigenen Skill erstellen', 'Create custom skill', 'Créer une compétence')}</h2>
           <p className="muted small" style={{ margin: 0 }}>
-            {l('Gib ein Thema oder eine Software (z. B. VS Code, RStudio, Blender) ein oder ziehe Folien, Handbücher & Screenshots direkt hinein.', 'Enter a topic or software (e.g. VS Code, Blender) or drag and drop slides, manuals, or UI screenshots directly.', 'Entrez un sujet ou logiciel ou glissez vos supports et captures d’écran.')}
+            {createMode === 'mini'
+              ? l(
+                  'Perfekt für 1 Vorlesung oder ein einzelnes Thema: 3 knackige Lektionen in ~20 Minuten – ohne Planungsfragen sofort los.',
+                  'Ideal for 1 lecture or a single topic: 3 crisp lessons in ~20 minutes – jump right in without planning steps.',
+                  'Idéal pour 1 cours : 3 leçons courtes en ~20 min, sans planification.',
+                )
+              : l(
+                  'Gib ein Thema oder eine Software (z. B. VS Code, RStudio, Blender) ein oder ziehe Folien, Handbücher & Screenshots direkt hinein.',
+                  'Enter a topic or software (e.g. VS Code, Blender) or drag and drop slides, manuals, or UI screenshots directly.',
+                  'Entrez un sujet ou logiciel ou glissez vos supports et captures d’écran.',
+                )}
           </p>
         </div>
         {!aiOk && (
@@ -339,6 +383,27 @@ export default function Skills() {
             <IconKey size={13} /> {l('KI-Verbindung einrichten ›', 'Set up AI connection ›', 'Configurer l’IA ›')}
           </Link>
         )}
+      </div>
+
+      <div className="sk-mode-switch" role="group" aria-label={l('Skill-Modus wählen', 'Choose skill mode', 'Choisir le mode')}>
+        <button
+          type="button"
+          className={`sk-mode-btn${createMode === 'full' ? ' on' : ''}`}
+          aria-pressed={createMode === 'full'}
+          onClick={() => setCreateMode('full')}
+        >
+          <b>{l('Kompletter Lernpfad', 'Full Learning Path', 'Parcours complet')}</b>
+          <small>{l('Mehrere Stufen, Tests & Spickzettel', 'Multi-stage path, tests & cheat sheets', 'Plusieurs niveaux et tests')}</small>
+        </button>
+        <button
+          type="button"
+          className={`sk-mode-btn${createMode === 'mini' ? ' on' : ''}`}
+          aria-pressed={createMode === 'mini'}
+          onClick={() => setCreateMode('mini')}
+        >
+          <b>{l('20-Min-Mini-Skill (sofort los)', '20-Min Mini-Skill (instant)', 'Mini-Skill 20 min (direct)')}</b>
+          <small>{l('1 Vorlesung / Thema → 3 Lektionen, ohne Planung', '1 lecture / topic → 3 lessons, no planning', '1 cours → 3 leçons sans attente')}</small>
+        </button>
       </div>
 
       <div className="sk-composer">
@@ -350,11 +415,15 @@ export default function Skills() {
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && start()}
-            placeholder={l('Was möchtest du meistern? z. B. Lineare Algebra, BGB AT, Python …', 'What do you want to master? e.g. Linear Algebra, Python, Spanish …', 'Que souhaitez-vous maîtriser ? ex. Algèbre, Python …')}
+            placeholder={
+              createMode === 'mini'
+                ? l('Thema oder Vorlesungs-PDF hineinziehen … z. B. Vorlesung 4: Spieltheorie', 'Topic or drop lecture PDF … e.g. Lecture 4: Game Theory', 'Sujet ou PDF de cours …')
+                : l('Was möchtest du meistern? z. B. Lineare Algebra, BGB AT, Python …', 'What do you want to master? e.g. Linear Algebra, Python, Spanish …', 'Que souhaitez-vous maîtriser ? ex. Algèbre, Python …')
+            }
             aria-label={l('Thema', 'Topic', 'Sujet')}
           />
           <button type="button" className="sk-composer-go" onClick={start} disabled={aiOk && !topic.trim()}>
-            <IconSparkle size={14} /> {l('Planen', 'Plan', 'Planifier')}
+            <IconSparkle size={14} /> {createMode === 'mini' ? l('Sofort los', 'Start now', 'Démarrer') : l('Planen', 'Plan', 'Planifier')}
           </button>
         </div>
         {noAiHint && !aiOk && (
@@ -434,7 +503,20 @@ export default function Skills() {
 
       {(fileNote || files.length > 0 || linkedFiles.length > 0) && (
         <div className="sk-files-wrap">
-          {fileNote && <small className="muted">{fileNote}</small>}
+          <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {fileNote && <small className="muted">{fileNote}</small>}
+            {totalExtractedChars > 0 && (
+              <small className="sk-char-total">
+                Gesamt: <b>{totalExtractedChars.toLocaleString('de-DE')}</b> Zeichen erkannt
+              </small>
+            )}
+          </div>
+          {lowTextFiles.length > 0 && (
+            <div className="sk-scan-warn" role="alert">
+              <b>Kaum Text erkannt (Scan-PDF?):</b>{' '}
+              {lowTextFiles.map((x) => `„${x.name}“ (${x.chars} Zeichen)`).join(', ')}. Eingescannte PDFs enthalten oft nur Bilder statt Text – mach die PDF vorher per OCR durchsuchbar oder füge deine Stichpunkte unter „Optionen“ ein.
+            </div>
+          )}
           {(files.length > 0 || linkedFiles.length > 0) && (
             <ul className="skill-file-list">
               {linkedFiles.map((f) => (
@@ -457,26 +539,33 @@ export default function Skills() {
                   </button>
                 </li>
               ))}
-              {files.map((f) => (
-                <li key={f.name}>
-                  <IconNote size={14} /> <span className="grow">{f.name}</span>
-                  <button
-                    type="button"
-                    className="icon-btn sm"
-                    aria-label={`${f.name} entfernen`}
-                    onClick={() => {
-                      setFiles((x) => x.filter((y) => y !== f));
-                      setFileTexts((cur) => {
-                        const next = { ...cur };
-                        delete next[f.name];
-                        return next;
-                      });
-                    }}
-                  >
-                    <IconClose size={12} />
-                  </button>
-                </li>
-              ))}
+              {files.map((f) => {
+                const chars = (fileTexts[f.name] ?? '').trim().length;
+                const low = chars < 120;
+                return (
+                  <li key={f.name} className={low ? 'is-low-text' : undefined}>
+                    <IconNote size={14} /> <span className="grow">{f.name}</span>
+                    <span className={`sk-file-chars${low ? ' warn' : ''}`}>
+                      {low ? `⚠ ${chars} Zeichen` : `${chars.toLocaleString('de-DE')} Zeichen`}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      aria-label={`${f.name} entfernen`}
+                      onClick={() => {
+                        setFiles((x) => x.filter((y) => y !== f));
+                        setFileTexts((cur) => {
+                          const next = { ...cur };
+                          delete next[f.name];
+                          return next;
+                        });
+                      }}
+                    >
+                      <IconClose size={12} />
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -839,6 +928,7 @@ export default function Skills() {
             </section>
           ) : (
             <>
+              <SkillsCompass skills={skills} exams={data.exams ?? []} />
               {/* Search, Status, Course, Subtle Today Pill & Sort Bar */}
               <div className="sk-filter-bar">
                 <div className="lib-search sk-search">
@@ -1057,6 +1147,122 @@ export default function Skills() {
   );
 }
 
+/** Quiet, cross-skill daily compass: due refreshes, weak spots & clearest exam pace. Hidden when empty. */
+function SkillsCompass({
+  skills,
+  exams,
+}: {
+  skills: Skill[];
+  exams: { id: string; date: string; title?: string }[];
+}) {
+  const { l } = useT();
+  const compass = useMemo(() => {
+    const now = Date.now();
+    const active = skills.filter((s) => s.status === 'active');
+    const items = active.map((skill) => {
+      const target = effectiveTargetDate(skill, exams);
+      const scoped = target && target !== skill.targetDate ? { ...skill, targetDate: target } : skill;
+      return { skill, sum: skillDueSummary(scoped, now) };
+    });
+    const dueList = items
+      .filter((x) => x.sum.dueRefresh > 0)
+      .sort((a, b) => b.sum.dueRefresh - a.sum.dueRefresh);
+    const weakList = items
+      .filter((x) => x.sum.weakCount > 0)
+      .sort((a, b) => b.sum.weakCount - a.sum.weakCount);
+    const paceItem = items
+      .filter((x) => x.sum.daysUntilExam !== null && x.sum.daysUntilExam >= 0 && x.sum.openCount > 0)
+      .sort((a, b) => (a.sum.daysUntilExam ?? 9999) - (b.sum.daysUntilExam ?? 9999))[0];
+    const totalDue = dueList.reduce((acc, x) => acc + x.sum.dueRefresh, 0);
+    const totalWeak = weakList.reduce((acc, x) => acc + x.sum.weakCount, 0);
+    return { dueList, weakList, paceItem, totalDue, totalWeak };
+  }, [skills, exams]);
+
+  if (!compass.dueList.length && !compass.weakList.length && !compass.paceItem) return null;
+
+  const paceLine = (() => {
+    if (!compass.paceItem) return '';
+    const { skill: ps, sum } = compass.paceItem;
+    const daysLeft = sum.daysUntilExam ?? 0;
+    const perDay = Math.max(1, Math.ceil(sum.lessonsPerDay ?? 1));
+    const finishDays = Math.ceil(sum.openCount / perDay);
+    const buffer = daysLeft - finishDays;
+    const lWord = sum.openCount === 1 ? 'Lektion' : 'Lektionen';
+    if (daysLeft === 0) {
+      return `${ps.title}: Termin heute – noch ${sum.openCount} ${lWord} offen`;
+    }
+    if (buffer >= 1) {
+      return `${ps.title}: noch ${sum.openCount} ${lWord} → ${perDay} pro Tag hält dich ${buffer} ${buffer === 1 ? 'Tag' : 'Tage'} vor dem Termin fertig`;
+    }
+    return `${ps.title}: noch ${sum.openCount} ${lWord} in ${daysLeft} ${daysLeft === 1 ? 'Tag' : 'Tagen'} → ${perDay} pro Tag bis zum Termin`;
+  })();
+
+  return (
+    <section className="panel skills-compass" aria-label={l('Heute im Fokus', 'Focus today', 'Focus du jour')}>
+      <div className="skills-compass-head">
+        <IconTarget size={15} />
+        <b>{l('Heute im Fokus', 'Focus today', 'Focus du jour')}</b>
+        <small className="muted">
+          {l('Dein ruhiger Tages-Kompass über alle aktiven Skills', 'Your daily compass across active skills', 'Votre boussole quotidienne')}
+        </small>
+      </div>
+      <div className="skills-compass-grid">
+        {compass.dueList.length > 0 && (
+          <div className="skills-compass-item due">
+            <span className="skills-compass-label">
+              <IconRefresh size={13} /> Fällige Auffrischungen ({compass.totalDue})
+            </span>
+            <div className="skills-compass-pills">
+              {compass.dueList.slice(0, 3).map(({ skill: s, sum }) => (
+                <Link
+                  key={s.id}
+                  to={`/skills/${s.id}?v=review&focus=${encodeURIComponent(sum.dueLessonIds.slice(0, 3).join(','))}&count=4`}
+                  className="skills-compass-chip"
+                >
+                  <b>{s.title}</b>
+                  <span>
+                    {sum.dueRefresh} {sum.dueRefresh === 1 ? 'Lektion' : 'Lektionen'} ›
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+        {compass.weakList.length > 0 && (
+          <div className="skills-compass-item weak">
+            <span className="skills-compass-label">
+              <IconSparkle size={13} /> Offene Schwachstellen ({compass.totalWeak})
+            </span>
+            <div className="skills-compass-pills">
+              {compass.weakList.slice(0, 3).map(({ skill: s, sum }) => (
+                <Link key={s.id} to={`/skills/${s.id}?v=weakness`} className="skills-compass-chip">
+                  <b>{s.title}</b>
+                  <span>
+                    {sum.weakCount} {sum.weakCount === 1 ? 'Aufgabe' : 'Aufgaben'} ›
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+        {compass.paceItem && (
+          <div className="skills-compass-item pace">
+            <span className="skills-compass-label">
+              <IconCalendar size={13} /> Prüfungs-Tempo
+            </span>
+            <div className="skills-compass-pills">
+              <Link to={`/skills/${compass.paceItem.skill.id}`} className="skills-compass-chip pace">
+                <span>{paceLine}</span>
+                <b>Öffnen ›</b>
+              </Link>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function SkillTile({ skill, onRename, onPickIcon }: { skill: Skill; onRename: () => void; onPickIcon: () => void }) {
   const data = useData();
   const aiOk = hasKey();
@@ -1071,6 +1277,7 @@ function SkillTile({ skill, onRename, onPickIcon }: { skill: Skill; onRename: ()
     : undefined;
   const course = skill.courseId ? data.courses.find((c) => c.id === skill.courseId) : undefined;
   const dueDate = effectiveTargetDate(skill, data.exams ?? []);
+  const dueSummary = useMemo(() => (skill.status === 'active' ? skillDueSummary(skill) : null), [skill]);
   const emblem = resolveSkillEmblem(skill);
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1257,6 +1464,14 @@ function SkillTile({ skill, onRename, onPickIcon }: { skill: Skill; onRename: ()
           {skill.mini && <span className="badge mini-badge">Mini</span>}
           {course && <span className="badge course-badge">{course.name}</span>}
           {dueDate && <span className="badge course-badge">{daysUntil(dueDate)}</span>}
+          {dueSummary && dueSummary.dueRefresh > 0 && (
+            <span
+              className="sk-tile-due"
+              title={`${dueSummary.dueRefresh} ${dueSummary.dueRefresh === 1 ? 'Lektion' : 'Lektionen'} fällig zur Auffrischung`}
+            >
+              <IconRefresh size={11} /> {dueSummary.dueRefresh} auffrischen
+            </span>
+          )}
           {!skill.mini && !course && !dueDate && (
             <span className="small muted">
               {skill.status === 'planning' ? 'In Planung' : `${p.done}/${p.total} Lektionen`}

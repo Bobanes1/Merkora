@@ -69,7 +69,59 @@ export const INTERVALS: [string, number, number][] = [
   ['Oktave', 12, 7],
 ];
 export const intervalBySemis = (n: number) => INTERVALS.find(([, s]) => s === Math.abs(n))?.[0] ?? '';
-export const findInterval = (name: string) => INTERVALS.find(([n]) => n.toLowerCase() === name.trim().toLowerCase());
+
+const INTERVAL_ALIAS: Record<string, string> = {
+  'reine prime': 'prime',
+  unison: 'prime',
+  'kleine sekund': 'kleine sekunde',
+  'minor second': 'kleine sekunde',
+  'grosse sekunde': 'große sekunde',
+  'grosse sekund': 'große sekunde',
+  'große sekund': 'große sekunde',
+  'major second': 'große sekunde',
+  'minor third': 'kleine terz',
+  'grosse terz': 'große terz',
+  'major third': 'große terz',
+  quarte: 'reine quarte',
+  quart: 'reine quarte',
+  'reine quart': 'reine quarte',
+  'perfect fourth': 'reine quarte',
+  tritone: 'tritonus',
+  'übermäßige quarte': 'tritonus',
+  'uebermaessige quarte': 'tritonus',
+  'verminderte quinte': 'tritonus',
+  quinte: 'reine quinte',
+  quint: 'reine quinte',
+  'reine quint': 'reine quinte',
+  'perfect fifth': 'reine quinte',
+  'kleine sext': 'kleine sexte',
+  'minor sixth': 'kleine sexte',
+  'grosse sexte': 'große sexte',
+  'grosse sext': 'große sexte',
+  'große sext': 'große sexte',
+  'major sixth': 'große sexte',
+  'kleine sept': 'kleine septime',
+  'minor seventh': 'kleine septime',
+  'grosse septime': 'große septime',
+  'grosse sept': 'große septime',
+  'große sept': 'große septime',
+  'major seventh': 'große septime',
+  'reine oktave': 'oktave',
+  oktav: 'oktave',
+  octave: 'oktave',
+  'perfect octave': 'oktave',
+};
+
+export const findInterval = (name: string) => {
+  const cleaned = name
+    .trim()
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  const target = INTERVAL_ALIAS[cleaned] ?? cleaned;
+  return INTERVALS.find(([n]) => n.toLowerCase() === target);
+};
 
 /** The note `semis` half steps and `steps` letters above `n` – correctly spelled (D + große Terz = Fis, not Ges). */
 export function transpose(n: Note, semis: number, steps: number): Note {
@@ -207,30 +259,80 @@ export function staffStep(n: Note, clef: 'treble' | 'bass'): number {
 }
 
 // ---------- reading what the AI wrote ----------
+const MUSIC_MODE_ALIAS: Record<string, MusicMode> = {
+  'interval-ear': 'interval-ear',
+  interval: 'interval-ear',
+  'chord-ear': 'chord-ear',
+  'build-chord': 'build-chord',
+  chord: 'build-chord',
+  'build-scale': 'build-scale',
+  scale: 'build-scale',
+  'name-note': 'name-note',
+  'read-note': 'name-note',
+  'note-read': 'name-note',
+  rhythm: 'rhythm',
+  'play-notes': 'play-notes',
+  piano: 'play-notes',
+  play: 'play-notes',
+};
+
+/** Splits combined root+quality strings like "C-Dur", "Fis-Moll", "D major" when the AI omits `root`. */
+function splitRootQuality(combined: string): { root: string; quality: string } | null {
+  const m = /^([A-Ha-h](?:is|es|s|#|b)?\d?)\s*[-–—\s]\s*(.+)$/.exec(combined.trim());
+  if (!m) return null;
+  const rn = parseNote(m[1]);
+  if (!rn) return null;
+  return { root: /\d$/.test(m[1]) ? m[1] : `${m[1]}4`, quality: m[2].trim() };
+}
+
 /** A music task from the AI, checked (unknown notes, chords or scales → null). */
 export function parseMusic(raw: unknown): MusicSpec | null {
   const r = (raw ?? {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-  const mode = str(r.mode);
-  const root = parseNote(str(r.root) || 'C4');
+  const rawMode = str(r.mode).toLowerCase().replace(/[_\s]+/g, '-');
+  const mode = MUSIC_MODE_ALIAS[rawMode];
+  if (!mode) return null;
+  const rawRoot = str(r.root);
+  const rootStr = rawRoot || 'C4';
+  const root = parseNote(rootStr);
+  const parseClef = (v: unknown): 'treble' | 'bass' => (/bass|^f$/i.test(str(v)) ? 'bass' : 'treble');
   switch (mode) {
-    case 'interval-ear':
-      return root && findInterval(str(r.interval)) ? { mode, root: str(r.root) || 'C4', interval: findInterval(str(r.interval))![0], harmonic: r.harmonic === true } : null;
+    case 'interval-ear': {
+      const iv = findInterval(str(r.interval));
+      return root && iv ? { mode, root: rootStr, interval: iv[0], harmonic: r.harmonic === true } : null;
+    }
     case 'chord-ear':
-    case 'build-chord':
-      return root && findChord(str(r.chord)) ? { mode, root: str(r.root) || 'C4', chord: findChord(str(r.chord))![0] } : null;
-    case 'build-scale':
-      return root && findScale(str(r.scale)) ? { mode, root: str(r.root) || 'C4', scale: findScale(str(r.scale))![0] } : null;
+    case 'build-chord': {
+      const rawChord = str(r.chord);
+      const direct = findChord(rawChord);
+      if (root && direct) return { mode, root: rootStr, chord: direct[0] };
+      const split = !rawRoot ? splitRootQuality(rawChord) : null;
+      const splitHit = split ? findChord(split.quality) : null;
+      return split && splitHit ? { mode, root: split.root, chord: splitHit[0] } : null;
+    }
+    case 'build-scale': {
+      const rawScale = str(r.scale);
+      const direct = findScale(rawScale);
+      if (root && direct) return { mode, root: rootStr, scale: direct[0] };
+      const split = !rawRoot ? splitRootQuality(rawScale) : null;
+      const splitHit = split ? findScale(split.quality) : null;
+      return split && splitHit ? { mode, root: split.root, scale: splitHit[0] } : null;
+    }
     case 'name-note': {
       const n = parseNote(str(r.note));
-      const clef = str(r.clef) === 'bass' ? 'bass' : 'treble';
+      const clef = parseClef(r.clef);
       if (!n) return null;
       const step = staffStep(n, clef);
       return step >= -4 && step <= 12 ? { mode, note: str(r.note), clef } : null;
     }
     case 'play-notes': {
-      const clef = str(r.clef) === 'bass' ? 'bass' : 'treble';
-      const list = (Array.isArray(r.notes) ? r.notes : []).map((x) => str(x)).filter((x) => {
+      const clef = parseClef(r.clef);
+      const rawList = Array.isArray(r.notes)
+        ? r.notes
+        : typeof r.notes === 'string'
+          ? r.notes.split(/[\s,;–—-]+/).filter(Boolean)
+          : [];
+      const list = rawList.map((x) => str(x)).filter((x) => {
         const n = parseNote(x);
         if (!n) return false;
         const step = staffStep(n, clef);

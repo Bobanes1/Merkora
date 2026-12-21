@@ -22,7 +22,7 @@ const DURS = [0.25, 0.5, 1, 1.5, 2, 3, 4];
 
 export function parseScore(raw: unknown): Score | null {
   const r = (raw ?? {}) as Record<string, unknown>;
-  const clef = s(r.clef) === 'bass' ? 'bass' : 'treble';
+  const clef = /bass|^f$/i.test(s(r.clef)) ? 'bass' : 'treble';
   const items = arr<Record<string, unknown>>(r.items ?? r.notes, 24)
     .map((it): ScoreItem | null => {
       const o = typeof it === 'string' ? { notes: [it] } : (it ?? {});
@@ -45,9 +45,10 @@ const MAJOR: Record<string, number> = { c: 0, g: 1, d: 2, a: 3, e: 4, h: 5, fis:
 const MINOR: Record<string, number> = { a: 0, e: 1, h: 2, fis: 3, cis: 4, gis: 5, dis: 6, ais: 7, d: -1, g: -2, c: -3, f: -4, b: -5, es: -6, as: -7 };
 /** "G-Dur" → 1, "F-Dur" → −1, "e-Moll" → 1, "d" → −1 (lower case = minor); null if unknown. */
 export function keyFifths(key: string): number | null {
-  const m = /^([A-Ha-h](?:is|es|s)?)(?:[\s-]*(dur|moll))?$/i.exec(key.trim());
+  const m = /^([A-Ha-h](?:is|es|s)?)(?:[\s-]*(dur|moll|major|minor))?$/i.exec(key.trim());
   if (!m) return null;
-  const minor = m[2] ? m[2].toLowerCase() === 'moll' : m[1][0] === m[1][0].toLowerCase();
+  const qual = m[2]?.toLowerCase();
+  const minor = qual ? qual === 'moll' || qual === 'minor' : m[1][0] === m[1][0].toLowerCase();
   const name = m[1].toLowerCase();
   const v = (minor ? MINOR : MAJOR)[name];
   return v === undefined ? null : v;

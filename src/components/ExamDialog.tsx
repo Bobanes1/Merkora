@@ -10,15 +10,43 @@ import { ScopePicker, type Scope } from './DeckPicker';
 import { Modal } from './Modal';
 
 /** Create or edit an exam and choose the decks it covers. */
-export function ExamDialog({ exam, presetDeckId, presetDate, onClose }: { exam?: Exam; presetDeckId?: string; presetDate?: string; onClose: () => void }) {
+export function ExamDialog({
+  exam,
+  presetDeckId,
+  presetCourseId,
+  presetDate,
+  onClose,
+}: {
+  exam?: Exam;
+  presetDeckId?: string;
+  presetCourseId?: string;
+  presetDate?: string;
+  onClose: () => void;
+}) {
   const rawSkills = useStore((s) => s.data.skills);
   const skills = rawSkills ?? EMPTY_SKILLS;
   const [title, setTitle] = useState(exam?.title ?? '');
   const [date, setDate] = useState(exam?.date ?? presetDate ?? dayKey(Date.now() + 14 * 86_400_000));
   const [time, setTime] = useState(exam?.time ?? '');
   const [note, setNote] = useState(exam?.note ?? '');
-  const [scope, setScope] = useState<Scope>({ deckIds: exam?.deckIds ?? (presetDeckId ? [presetDeckId] : []), courseIds: exam?.courseIds, folderIds: exam?.folderIds });
-  const [skillIds, setSkillIds] = useState<string[]>(exam?.skillIds ?? []);
+  const [scope, setScope] = useState<Scope>(() => ({
+    deckIds: exam?.deckIds ?? (presetDeckId ? [presetDeckId] : []),
+    courseIds: exam?.courseIds ?? (presetCourseId ? [presetCourseId] : undefined),
+    folderIds: exam?.folderIds,
+  }));
+  const [skillIds, setSkillIds] = useState<string[]>(() => {
+    if (exam) {
+      const set = new Set(exam.skillIds ?? []);
+      for (const sk of skills) {
+        if (sk.examId === exam.id) set.add(sk.id);
+      }
+      return [...set];
+    }
+    if (presetCourseId) {
+      return skills.filter((sk) => sk.courseId === presetCourseId).map((sk) => sk.id);
+    }
+    return [];
+  });
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     ref.current?.focus();

@@ -22,7 +22,8 @@ import {
   type Course,
 } from '../lib/store';
 import { notify, undoable } from '../lib/undo';
-import { IconCards, IconDoc, IconEye, IconNote, IconPlus, IconSearch, IconStar, IconStarLine, IconTrash } from './Icons';
+import { CreateWithAI } from './CreateWithAI';
+import { IconCards, IconDoc, IconEye, IconNote, IconPlus, IconSearch, IconSparkle, IconStar, IconStarLine, IconTrash } from './Icons';
 import { Markdown } from './Markdown';
 import { RsvpOverlay } from './RsvpOverlay';
 
@@ -123,6 +124,7 @@ export function CourseNotesPanel({
   );
   const [linkPicker, setLinkPicker] = useState(false);
   const [rsvpOpen, setRsvpOpen] = useState(false);
+  const [aiCardsOpen, setAiCardsOpen] = useState(false);
   const [targetDeckId, setTargetDeckId] = useState<string>(() => courseDecks[0]?.id ?? '');
 
   // `/` Slash-Command Menu state
@@ -354,6 +356,14 @@ export function CourseNotesPanel({
     return parts.join('\n\n').replace(/[#*_`>\[\]]+/g, ' ');
   }, [draftTitle, draftCues, draftBody, draftSummary]);
   const rsvpWordCount = useMemo(() => rsvpText.split(/\s+/).filter(Boolean).length, [rsvpText]);
+  const aiNoteText = useMemo(() => {
+    const parts = [
+      draftCues.trim() ? `Leitfragen:\n${draftCues.trim()}` : '',
+      draftBody.trim(),
+      draftSummary.trim() ? `Zusammenfassung:\n${draftSummary.trim()}` : '',
+    ].filter(Boolean);
+    return parts.join('\n\n');
+  }, [draftCues, draftBody, draftSummary]);
 
   const generateCardsFromCornell = () => {
     if (!activeDraft) return;
@@ -496,6 +506,18 @@ export function CourseNotesPanel({
                 title="[[Verknüpfung]] zu anderer Notiz, Deck oder PDF-Seite einfügen"
               >
                 + [[Link]]
+              </button>
+              <button
+                type="button"
+                className="btn outline sm"
+                disabled={!aiNoteText.trim()}
+                title="Aus dieser Notiz mit KI ein Kartendeck erstellen"
+                onClick={() => {
+                  flushDraft();
+                  setAiCardsOpen(true);
+                }}
+              >
+                <IconSparkle size={13} /> KI-Karten aus Notiz
               </button>
               {rsvpWordCount >= 20 && (
                 <button
@@ -764,6 +786,14 @@ export function CourseNotesPanel({
           text={rsvpText}
           courseId={course.id}
           onClose={() => setRsvpOpen(false)}
+        />
+      )}
+      {aiCardsOpen && active && (
+        <CreateWithAI
+          courseId={course.id}
+          initialTitle={draftTitle.trim() || active.title}
+          initialNotes={aiNoteText}
+          onClose={() => setAiCardsOpen(false)}
         />
       )}
     </div>

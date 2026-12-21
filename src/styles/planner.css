@@ -1336,3 +1336,94 @@ html.phone.glass .modal.pl-entry-modal {
     padding: 1px 4px;
   }
 }
+
+/* ==================== Week Auto-Schedule & Exam Schedule Preview ==================== */
+.pl-weekplan-modal {
+  display: grid;
+  gap: 10px;
+}
+
+.pl-weekplan-opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.pl-weekplan-empty {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px dashed var(--line);
+}
+
+.pl-weekplan-list.compact {
+  max-height: 220px;
+}
+
+.exam-plan-preview {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid color-mix(in srgb, var(--pl-acc, var(--primary)) 32%, var(--line));
+  display: grid;
+  gap: 8px;
+}
+
+.exam-plan-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.exam-mock-menu-head,
+.exam-mock-menu-foot {
+  padding: 4px 10px;
+}
+
+.exam-mock-menu-foot {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 6px;
+  max-width: 240px;
+}
+
+/* Paused study round resume banner (LEARN-03) */
+.learn-resume-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin: 0 auto 12px;
+  max-width: 560px;
+  width: 100%;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--primary) 32%, var(--line));
+  text-align: left;
+}
+
+.learn-resume-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.learn-resume-copy b {
+  font-size: 13.5px;
+}
+
+@media (max-width: 520px) {
+  .pl-weekplan-opts {
+    grid-template-columns: 1fr;
+  }
+}

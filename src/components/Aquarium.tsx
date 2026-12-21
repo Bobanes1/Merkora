@@ -253,7 +253,7 @@ export function watchAquarium() {
             pushToast({
               text: `Neues Pip-Accessoire freigeschaltet: ${acc.label}!`,
               ok: true,
-              to: '/settings#darstellung',
+              to: '/stats#meerestiere',
               toLabel: 'Pip aufsetzen',
             });
             unlockedSomething = true;
@@ -310,7 +310,11 @@ export function SeaCreaturesCollection() {
   const activeList = resolveBannerCreatures(have, bannerCreatures, MAX_BANNER_CREATURES);
   const activeIds = new Set(activeList.map((i) => i.id));
   const unlocked = BANNER_CREATURES.filter((i) => Boolean(have[i.id]));
-  const locked = BANNER_CREATURES.filter((i) => !have[i.id]);
+  const locked = BANNER_CREATURES.filter((i) => !have[i.id]).sort((a, b) => {
+    const diff = progressOf(b, stats) - progressOf(a, stats);
+    if (Math.abs(diff) > 0.0001) return diff;
+    return a.need - b.need;
+  });
   const ordered = [...unlocked, ...locked];
   const limitReached = activeIds.size >= MAX_BANNER_CREATURES;
 

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { DatePicker, formatPickerDate } from '../components/DatePicker';
 import { SkillCelebration, SkillGoal } from '../components/SkillSchedule';
 import { SkillChallengeRunner } from '../components/SkillChallengeRunner';
-import { SkillCompetence } from '../components/SkillCompetence';
+import { CompetenceStrip, SkillCompetence } from '../components/SkillCompetence';
 import { playUi } from '../lib/uiSound';
 import { ProjectView, SheetView } from '../components/SkillStageExtras';
 import { SkillMaterial } from '../components/SkillMaterial';
@@ -14,6 +14,7 @@ import { notify, undoable } from '../lib/undo';
 import { dayKey, download } from '../lib/util';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CardContent } from '../components/CardContent';
+import { Markdown } from '../components/Markdown';
 import { ConfirmModal, Modal } from '../components/Modal';
 import { CostHint } from '../components/CostHint';
 import { SelectMenu } from '../components/SelectMenu';
@@ -22,6 +23,7 @@ import { resolveSkillEmblem } from '../lib/skillIcons';
 import {
   IconArrowDown,
   IconArrowUp,
+  IconBulb,
   IconCalendar,
   IconCards,
   IconCheck,
@@ -32,6 +34,8 @@ import {
   IconDoc,
   IconDownload,
   IconEdit,
+  IconEye,
+  IconEyeOff,
   IconGrid,
   IconImage,
   IconList,
@@ -58,6 +62,7 @@ import { recordRecentItem } from '../lib/recentActivity';
 import { pokeMove, type PokeMove } from '../lib/pipLines';
 import type { AiKind } from '../lib/aiTiming';
 import { PracticeSetView, type SetHost } from '../components/practice/PracticeSetView';
+import { buildLessonTimeline } from '../lib/lessonTimeline';
 import { formatShortcutKey } from '../lib/tasks';
 import { computeSessionStats } from '../lib/practiceFlow';
 import {
@@ -67,11 +72,13 @@ import {
   buildMini,
   completeProposal,
   makeNextIdeas,
+  preloadLesson,
   preloadNextLesson,
   startMiniSkill,
   startSkill,
   askQuestions,
   ensureLesson,
+  insertTopicLessons,
   redoLesson,
   makeProposal,
   makeReview,
@@ -89,6 +96,7 @@ import {
   addLesson,
   buildOfflineReviewSet,
   buildSkillNotesMarkdown,
+  buildWarmupTasks,
   canReview,
   collectSkillHandbook,
   collectSkillReferences,
@@ -97,7 +105,9 @@ import {
   effectiveTargetDate,
   extractSkillFlashcards,
   lessonDone,
+  lessonFreshness,
   lessonStars,
+  markLessonReviewed,
   mastered,
   minutesPerLesson,
   nextStep,
@@ -128,7 +138,7 @@ import {
   type Skill,
   type Stage,
 } from '../lib/skills';
-import { cleanSolve, DOMAIN_LABEL, LESSON_FORMAT_META, problemCount, settledCount, solvedCount, type PracticeSet, type ProblemProgress } from '../lib/practice';
+import { cleanSolve, DOMAIN_LABEL, LESSON_FORMAT_META, problemCount, settledCount, solvedCount, type PracticeSet, type ProblemProgress, type Task } from '../lib/practice';
 import { noteStudyActivity, useTrackStudyTime } from '../lib/studyTime';
 import {
   addCards,
@@ -144,6 +154,7 @@ import {
   updateCourseNote,
   updateSkill,
   useData,
+  useStore,
 } from '../lib/store';
 
 function daysCountdown(dateIso: string): string {
@@ -172,20 +183,21 @@ function ensureSkillCourseAndDeck(skill: Skill) {
   return { deck, existingFronts: new Set(deck.cards.map((c) => c.front.trim().toLowerCase())) };
 }
 
-function exportFlashcardsFromSkill(skill: Skill) {
+function exportFlashcardsFromSkill(skill: Skill, opts?: { silent?: boolean }): number {
   const cards = extractSkillFlashcards(skill);
   if (!cards.length) {
-    notify('Noch keine Merksätze oder Checks vorhanden – öffne zuerst eine Lektion.');
-    return;
+    if (!opts?.silent) notify('Noch keine Merksätze oder Checks vorhanden – öffne zuerst eine Lektion.');
+    return 0;
   }
   const { deck, existingFronts } = ensureSkillCourseAndDeck(skill);
   const fresh = cards.filter((c) => !existingFronts.has(c.front.trim().toLowerCase()));
   if (!fresh.length) {
-    notify(`Alle ${cards.length} Merksätze sind schon in „${deck.name}“`);
-    return;
+    if (!opts?.silent) notify(`Alle ${cards.length} Merksätze sind schon in „${deck.name}“`);
+    return 0;
   }
   addCards(deck.id, fresh);
-  notify(`${fresh.length} neue ${fresh.length === 1 ? 'Karte' : 'Karten'} in „${deck.name}“ gespeichert`);
+  if (!opts?.silent) notify(`${fresh.length} neue ${fresh.length === 1 ? 'Karte' : 'Karten'} in „${deck.name}“ gespeichert`);
+  return fresh.length;
 }
 
 function exportSkillToNotebook(skill: Skill) {
@@ -1241,7 +1253,11 @@ function Proposal({ skill }: { skill: Skill }) {
           type="button"
           className="btn primary"
           disabled={pr.busy || summary.toLearn === 0}
-          onClick={() => updateSkill(skill.id, (s) => ({ status: 'active', plan: { ...s.plan, proposals: undefined, proposalKey: undefined } }))}
+          onClick={() => {
+            updateSkill(skill.id, (s) => ({ status: 'active', plan: { ...s.plan, proposals: undefined, proposalKey: undefined } }));
+            const firstLesson = skill.stages.flatMap((st) => st.lessons).find((l) => !l.known && !l.set);
+            if (hasKey() && firstLesson) preloadLesson(skill.id, firstLesson.id);
+          }}
         >
           Lernpfad starten ›
         </button>
@@ -1263,6 +1279,116 @@ type View =
   | { kind: 'weakness' }
   | { kind: 'handbook' }
   | null;
+
+/** Inline bar to weave 1–3 custom focus lessons into any stage without touching existing progress. */
+function InlineTopicInsert({
+  skillId,
+  stageId,
+  afterLessonId,
+  stageName,
+  aiOk,
+}: {
+  skillId: string;
+  stageId: string;
+  afterLessonId: string | null;
+  stageName: string;
+  aiOk: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [topic, setTopic] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const submit = async () => {
+    const clean = topic.trim();
+    if (!clean || busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const inserted = await insertTopicLessons(
+        skillId,
+        stageId,
+        afterLessonId,
+        clean,
+        aiOk ? undefined : { offlineTitle: clean },
+      );
+      if (inserted.length > 0) {
+        notify(
+          inserted.length === 1
+            ? `1 Fokus-Lektion zu „${clean}“ eingefügt`
+            : `${inserted.length} Fokus-Lektionen zu „${clean}“ eingefügt`,
+        );
+        setTopic('');
+        setOpen(false);
+      } else {
+        setErr('Keine passenden Lektionen erstellt – bitte anders formulieren.');
+      }
+    } catch (e) {
+      setErr((e as Error)?.message || 'Einfügen fehlgeschlagen.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={`sk-insert-bar${open ? ' open' : ''}`}>
+      {!open ? (
+        <button
+          type="button"
+          className="btn ghost sm sk-insert-trigger"
+          onClick={() => setOpen(true)}
+          title={`Fokus-Thema in „${stageName}“ einfügen`}
+        >
+          <IconPlus size={13} /> Fokus-Thema einfügen
+        </button>
+      ) : (
+        <form
+          className="sk-insert-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <input
+            className="input sm"
+            autoFocus
+            value={topic}
+            disabled={busy}
+            onChange={(e) => setTopic(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !busy) {
+                setOpen(false);
+                setErr('');
+              }
+            }}
+            placeholder={`Wunsch-Thema für „${stageName}“ …`}
+            aria-label={`Fokus-Thema in ${stageName} einfügen`}
+          />
+          <button type="submit" className="btn primary sm" disabled={busy || !topic.trim()}>
+            {busy ? 'Wird eingefügt …' : aiOk ? 'Einfügen' : 'Anlegen'}
+          </button>
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label="Abbrechen"
+            disabled={busy}
+            onClick={() => {
+              setOpen(false);
+              setErr('');
+            }}
+          >
+            <IconClose size={14} />
+          </button>
+          {err && (
+            <small className="sk-insert-err" role="alert">
+              {err}
+            </small>
+          )}
+        </form>
+      )}
+    </div>
+  );
+}
 
 /** Compact structured Chapter List view for fast orientation & uni/school study workflows. */
 function ChapterList({
@@ -1350,6 +1476,7 @@ function ChapterList({
                       const done = lessonDone(l);
                       const isNext = nextLessonId === l.id;
                       const stars = lessonStars(l);
+                      const fresh = done && !l.known ? lessonFreshness(l) : null;
                       const solved = l.set ? solvedCount(l.set) : 0;
                       const total = l.set ? problemCount(l.set) : 0;
                       return (
@@ -1363,6 +1490,20 @@ function ChapterList({
                               {l.known ? 'Als bekannt übersprungen' : total > 0 ? `${solved}/${total} Aufgaben gelöst` : l.goal || 'Bereit zum Üben'}
                             </small>
                           </div>
+                          {fresh && fresh.state !== 'none' && (
+                            <span
+                              className={`sk-fresh-pill ${fresh.state}`}
+                              title={
+                                fresh.state === 'due'
+                                  ? `Seit ${fresh.daysSince} Tagen nicht wiederholt (Intervall: ${fresh.intervalDays} Tage)`
+                                  : fresh.state === 'fading'
+                                    ? `Vor ${fresh.daysSince} Tagen gelernt · bald auffrischen (${fresh.intervalDays}-Tage-Intervall)`
+                                    : `Frisch gelernt (nächste Auffrischung in ${Math.max(1, fresh.intervalDays - fresh.daysSince)} Tagen)`
+                              }
+                            >
+                              {fresh.label}
+                            </span>
+                          )}
                           {done && (
                             <span className="node-stars sk-stars" aria-label={`${stars} von 3 Sternen`}>
                               {[1, 2, 3].map((s) => (
@@ -1370,15 +1511,15 @@ function ChapterList({
                               ))}
                             </span>
                           )}
-                          {!done && (
+                          {!done && l.known && (
                             <button
                               type="button"
-                              className={`sk-skip-pill${l.known ? ' on' : ''}`}
-                              title={l.known ? 'Wieder in den Lernpfad aufnehmen' : 'Kann ich schon (überspringen)'}
-                              aria-pressed={!!l.known}
+                              className="sk-skip-pill on"
+                              title="Wieder in den Lernpfad aufnehmen"
+                              aria-pressed
                               onClick={() => updateSkill(skill.id, (s) => ({ stages: toggleKnown(s.stages, l.id) }))}
                             >
-                              {l.known ? 'Wieder lernen' : 'Kann ich schon'}
+                              Wieder lernen
                             </button>
                           )}
                           <button
@@ -1397,6 +1538,14 @@ function ChapterList({
                     Alle Lektionen dieser Stufe sind übersprungen.
                   </p>
                 )}
+
+                <InlineTopicInsert
+                  skillId={skill.id}
+                  stageId={st.id}
+                  afterLessonId={st.lessons[st.lessons.length - 1]?.id ?? null}
+                  stageName={st.name}
+                  aiOk={aiOk}
+                />
 
                 {st.challenge && (() => {
                   const ch = st.challenge;
@@ -1524,6 +1673,41 @@ function Path({ skill }: { skill: Skill }) {
   const weakTasks = useMemo(() => collectWeakSkillTasks(skill), [skill]);
   const handbookEntries = useMemo(() => collectSkillHandbook(skill), [skill]);
   const skillRefs = useMemo(() => collectSkillReferences(skill), [skill]);
+  const masterworks = useMemo(() => {
+    const items: {
+      key: string;
+      kind: 'challenge' | 'project';
+      stageId: string;
+      stageName: string;
+      title: string;
+      meta: string;
+    }[] = [];
+    const doneChIds = new Set(skill.completedChallenges ?? []);
+    for (const st of skill.stages) {
+      if (st.challenge && doneChIds.has(st.challenge.id)) {
+        items.push({
+          key: `ch:${st.id}:${st.challenge.id}`,
+          kind: 'challenge',
+          stageId: st.id,
+          stageName: st.name,
+          title: st.challenge.title,
+          meta: 'Verifiziert ✓ · +25 XP',
+        });
+      }
+      if (st.project?.done) {
+        const g = st.project.grade;
+        items.push({
+          key: `pr:${st.id}`,
+          kind: 'project',
+          stageId: st.id,
+          stageName: st.name,
+          title: st.project.title,
+          meta: g ? `${g.total}/${g.max} Pkt. · Bestanden ✓` : 'Abgeschlossen ✓',
+        });
+      }
+    }
+    return items;
+  }, [skill.stages, skill.completedChallenges]);
   const [viewMode, setViewMode] = useState<SkillViewMode>(readSkillView);
   const [hideSkipped, setHideSkipped] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
@@ -1665,6 +1849,7 @@ function Path({ skill }: { skill: Skill }) {
         onBack={() => setView(null)}
         onPath={(lid) => (setJustDone(lid), setView(null))}
         onOpen={(lid) => setView({ kind: 'lesson', id: lid })}
+        onStageTest={(stageId) => setView({ kind: 'test', stageId })}
       />
     );
   if (view?.kind === 'test')
@@ -1820,7 +2005,17 @@ function Path({ skill }: { skill: Skill }) {
               <button
                 type="button"
                 className="btn primary"
-                onClick={() => setView({ kind: 'review', plan: step.kind === 'weak' ? { focus: [step.lesson.id], count: 4 } : { count: 4 } })}
+                onClick={() =>
+                  setView({
+                    kind: 'review',
+                    plan:
+                      step.kind === 'weak'
+                        ? { focus: [step.lesson.id], count: 4 }
+                        : step.focusIds?.length
+                          ? { focus: step.focusIds, count: 4 }
+                          : { count: 4 },
+                  })
+                }
               >
                 {step.kind === 'review' ? 'Weiter: Kurze Wiederholung ›' : `Weiter: „${step.lesson.title}“ festigen ›`}
               </button>
@@ -1946,6 +2141,25 @@ function Path({ skill }: { skill: Skill }) {
                 </button>
                 <button
                   type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={Boolean(skill.autoSyncCards)}
+                  className={`sk-more-item sk-more-toggle${skill.autoSyncCards ? ' on' : ''}`}
+                  onClick={() => {
+                    const nextVal = !skill.autoSyncCards;
+                    updateSkill(skill.id, { autoSyncCards: nextVal });
+                    notify(
+                      nextVal
+                        ? 'Merksätze werden nach abgeschlossenen Lektionen automatisch als Karteikarten gespeichert'
+                        : 'Automatisches Speichern als Karteikarten deaktiviert',
+                    );
+                  }}
+                >
+                  <IconSparkle size={14} />
+                  <span className="grow">Merksätze automatisch als Karteikarten speichern</span>
+                  <span className={`sk-more-switch${skill.autoSyncCards ? ' on' : ''}`} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
                   role="menuitem"
                   className="sk-more-item"
                   onClick={() => (exportSkillToNotebook(skill), setMoreOpen(false))}
@@ -2017,6 +2231,86 @@ function Path({ skill }: { skill: Skill }) {
           </div>
         </div>
       </header>
+      {(() => {
+        const totalStages = Math.max(1, skill.stages.length);
+        const passedCount = skill.stages.filter((st) => st.passed).length;
+        const startIdx = effectiveStartLevel(skill);
+        const rankNum = skill.mini ? (doneAll ? 1 : 0) : Math.min(totalStages, passedCount + 1);
+        const rankLabel = skill.mini
+          ? doneAll
+            ? 'Mini-Skill gemeistert'
+            : `${p.done}/${p.total} Lektionen`
+          : passedCount >= totalStages
+            ? `${skill.levels[Math.min(skill.levels.length - 1, startIdx + totalStages - 1)] ?? 'Meister'} · Gemeistert`
+            : skill.levels[Math.min(skill.levels.length - 1, startIdx + passedCount)] ??
+              skill.stages[Math.min(skill.stages.length - 1, passedCount)]?.name ??
+              `Stufe ${rankNum}`;
+        return (
+          <section className="sk-mastery-bar" aria-label="Meisterschafts-Rang & Kompetenz">
+            <div className="sk-mastery-rank">
+              <span className="sk-mastery-rank-badge">
+                <IconTrophy size={14} />
+                {skill.mini ? (doneAll ? 'Gemeistert' : 'Mini-Skill') : `Rang ${rankNum}/${totalStages}`}
+              </span>
+              <div className="sk-mastery-rank-copy">
+                <b>{rankLabel}</b>
+                {!skill.mini && (
+                  <small className="muted">
+                    {passedCount >= totalStages
+                      ? 'Alle Stufen bestanden'
+                      : `${passedCount} von ${totalStages} ${totalStages === 1 ? 'Stufe' : 'Stufen'} bestanden`}
+                  </small>
+                )}
+              </div>
+              {!skill.mini && skill.stages.length > 1 && (
+                <div className="sk-mastery-rank-pips" aria-hidden="true">
+                  {skill.stages.map((st, idx) => (
+                    <span
+                      key={st.id}
+                      className={`sk-mastery-pip${st.passed ? ' done' : idx === passedCount ? ' cur' : ''}`}
+                      title={st.name}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+            <CompetenceStrip
+              skill={skill}
+              onOpen={(lid) => setView({ kind: 'lesson', id: lid })}
+              onTrain={(ids) => setView({ kind: 'review', plan: { focus: ids, count: 6 } })}
+            />
+          </section>
+        );
+      })()}
+      {masterworks.length > 0 && (
+        <section className="panel sk-showcase sk-trophy-showcase" aria-label="Meisterstücke-Vitrine">
+          <div className="sk-trophy-head">
+            <div className="row-gap" style={{ gap: 8, alignItems: 'center' }}>
+              <IconTrophy size={16} />
+              <h2>Meisterstücke-Vitrine</h2>
+            </div>
+            <span className="badge ok">
+              {masterworks.length} {masterworks.length === 1 ? 'Meisterstück' : 'Meisterstücke'}
+            </span>
+          </div>
+          <div className="sk-trophy-grid">
+            {masterworks.map((mw) => (
+              <button
+                key={mw.key}
+                type="button"
+                className={`sk-trophy-card ${mw.kind}`}
+                onClick={() => setView({ kind: mw.kind, stageId: mw.stageId })}
+              >
+                <span className="sk-trophy-kind">{mw.kind === 'challenge' ? 'Labor-Challenge' : 'Mini-Projekt'}</span>
+                <b>{mw.title}</b>
+                <small className="sk-trophy-meta">
+                  {mw.stageName} · {mw.meta}
+                </small>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <SkillCelebration skill={skill} />
       {wantsNextIdeas(skill) && <NextIdeas skill={skill} />}
       <div className="sk-view-bar">
@@ -2113,15 +2407,21 @@ function Path({ skill }: { skill: Skill }) {
           // the lesson just finished was the last one of this stage: the stage test glows
           const unlocked = !!justDone && ready && !st.passed && st.lessons.some((l) => l.id === justDone);
           let prevOff: number | null = null;
-          const nodes = [
-            ...st.lessons.map((l) => ({ key: l.id, lesson: l as Lesson | null })),
+          type PathNode =
+            | { key: string; kind: 'lesson'; lesson: Lesson }
+            | { key: string; kind: 'challenge'; challenge: NonNullable<Stage['challenge']> }
+            | { key: string; kind: 'test' }
+            | { key: string; kind: 'project' };
+          const nodes: PathNode[] = [
+            ...st.lessons.map((l) => ({ key: l.id, kind: 'lesson' as const, lesson: l })),
+            ...(st.challenge ? [{ key: st.id + ':challenge', kind: 'challenge' as const, challenge: st.challenge }] : []),
             // a mini skill ends with its lessons – no stage test, no project
             ...(skill.mini
               ? []
               : [
-                  { key: st.id + ':test', lesson: null as Lesson | null },
+                  { key: st.id + ':test', kind: 'test' as const },
                   // the mini project: apply the whole stage once (after the stage test)
-                  { key: st.id + ':project', lesson: null as Lesson | null, project: true },
+                  { key: st.id + ':project', kind: 'project' as const },
                 ]),
           ];
           const isFirstStage = si === 0;
@@ -2170,9 +2470,15 @@ function Path({ skill }: { skill: Skill }) {
               </header>
               <div className="unit-nodes">
                 {nodes.map((n, k) => {
-                  const l = n.lesson;
-                  const isProject = 'project' in n;
-                  const state = isProject
+                  const l = n.kind === 'lesson' ? n.lesson : null;
+                  const isChallenge = n.kind === 'challenge';
+                  const isProject = n.kind === 'project';
+                  const doneCh = isChallenge ? (skill.completedChallenges ?? []).includes(n.challenge.id) : false;
+                  const state = isChallenge
+                    ? doneCh
+                      ? 'done'
+                      : 'open'
+                    : isProject
                     ? st.project?.done
                       ? 'done'
                       : st.passed
@@ -2199,13 +2505,52 @@ function Path({ skill }: { skill: Skill }) {
                   const mascotSide = off > 0 ? 'left' : 'right';
                   let decoSide: 'left' | 'right' = off > 0 ? 'left' : off < 0 ? 'right' : k % 2 ? 'left' : 'right';
                   if (state === 'current') decoSide = mascotSide === 'left' ? 'right' : 'left';
-                  const Icon = isProject ? (state === 'locked' ? IconLock : state === 'done' ? IconCheck : IconTools) : !l ? (state === 'locked' ? IconLock : IconTrophy) : state === 'skipped' ? IconSkip : state === 'done' ? IconCheck : IconStar;
+                  const Icon = isChallenge
+                    ? doneCh
+                      ? IconCheck
+                      : IconTools
+                    : isProject
+                      ? state === 'locked'
+                        ? IconLock
+                        : state === 'done'
+                          ? IconCheck
+                          : IconTools
+                      : !l
+                        ? state === 'locked'
+                          ? IconLock
+                          : IconTrophy
+                        : state === 'skipped'
+                          ? IconSkip
+                          : state === 'done'
+                            ? IconCheck
+                            : IconStar;
                   const nStars = l ? lessonStars(l) : 0;
-                  const sub = isProject ? (st.project?.done ? 'geschafft' : st.passed ? 'jetzt anwenden' : 'nach dem Stufentest') : l ? (l.known ? 'übersprungen – kannst du schon' : l.set ? `${solvedCount(l.set)}/${problemCount(l.set)} gelöst` : '') : st.passed ? 'bestanden' : ready ? 'Stufentest' : 'erst alle Lektionen';
+                  const nFresh = l && state === 'done' && !l.known ? lessonFreshness(l) : null;
+                  const sub = isChallenge
+                    ? doneCh
+                      ? 'Labor-Challenge gelöst ✓'
+                      : 'Labor-Challenge (+25 XP)'
+                    : isProject
+                      ? st.project?.done
+                        ? 'geschafft'
+                        : st.passed
+                          ? 'jetzt anwenden'
+                          : 'nach dem Stufentest'
+                      : l
+                        ? l.known
+                          ? 'übersprungen – kannst du schon'
+                          : l.set
+                            ? `${solvedCount(l.set)}/${problemCount(l.set)} gelöst`
+                            : ''
+                        : st.passed
+                          ? 'bestanden'
+                          : ready
+                            ? 'Stufentest'
+                            : 'erst alle Lektionen';
                   return (
                     <div
                       key={n.key}
-                      className={`path-node-wrap ${state}${l && l.id === justDone && lessonDone(l) ? ' just-done' : ''}${justDone && state === 'current' ? ' arrived' : ''}`}
+                      className={`path-node-wrap ${state}${nFresh?.state === 'due' ? ' is-due' : ''}${l && l.id === justDone && lessonDone(l) ? ' just-done' : ''}${justDone && state === 'current' ? ' arrived' : ''}`}
                       style={{ transform: `translateX(${off}px)`, animationDelay: `${Math.min(offIndex, 8) * 14}ms`, zIndex: 200 - k }}
                     >
                       {dx !== null && <PathLink dx={dx} height={state === 'current' ? 88 : 58} done={state === 'done' || state === 'current'} fill={!!justDone && state === 'current'} />}
@@ -2234,16 +2579,26 @@ function Path({ skill }: { skill: Skill }) {
                       <button
                         ref={state === 'current' ? currentRef : undefined}
                         type="button"
-                        className={`path-node ${l ? 'lesson' : 'final'} ${isProject ? 'project' : ''} ${state}`}
+                        className={`path-node ${l ? 'lesson' : 'final'} ${isChallenge ? 'challenge' : ''} ${isProject ? 'project' : ''} ${state}`}
                         disabled={state === 'locked'}
-                        onClick={() => setView(isProject ? { kind: 'project', stageId: st.id } : l ? { kind: 'lesson', id: l.id } : { kind: 'test', stageId: st.id })}
-                        aria-label={`${isProject ? 'Mini-Projekt ' + st.name : l ? l.title : 'Stufentest ' + st.name}${state === 'locked' ? ' (gesperrt)' : state === 'done' && l ? ` (${nStars} Sterne)` : ''}`}
+                        onClick={() =>
+                          setView(
+                            isChallenge
+                              ? { kind: 'challenge', stageId: st.id }
+                              : isProject
+                                ? { kind: 'project', stageId: st.id }
+                                : l
+                                  ? { kind: 'lesson', id: l.id }
+                                  : { kind: 'test', stageId: st.id },
+                          )
+                        }
+                        aria-label={`${isChallenge ? 'Labor-Challenge ' + n.challenge.title : isProject ? 'Mini-Projekt ' + st.name : l ? l.title : 'Stufentest ' + st.name}${state === 'locked' ? ' (gesperrt)' : state === 'done' && l ? ` (${nStars} Sterne)` : ''}`}
                       >
                         <Icon size={l ? 28 : 30} />
                       </button>
                       <span className="node-label">
                         <span className="node-title">
-                          {isProject ? 'Mini-Projekt' : l ? l.title : `Stufentest`}
+                          {isChallenge ? n.challenge.title : isProject ? 'Mini-Projekt' : l ? l.title : `Stufentest`}
                         </span>
                         {((state === 'done' && l) || sub) && (
                           <span className="node-meta">
@@ -2254,7 +2609,25 @@ function Path({ skill }: { skill: Skill }) {
                                 ))}
                               </span>
                             )}
+                            {nFresh && nFresh.state === 'due' && (
+                              <span className="sk-fresh-pill due" title={`Seit ${nFresh.daysSince} Tagen nicht wiederholt`}>
+                                Auffrischen
+                              </span>
+                            )}
                             {sub && <small className="node-sub">{sub}</small>}
+                          </span>
+                        )}
+                        {l && !lessonDone(l) && l.known && (
+                          <span className="sk-node-actions">
+                            <button
+                              type="button"
+                              className="sk-skip-pill sk-node-skip-btn on"
+                              aria-pressed
+                              title="Wieder in den Lernpfad aufnehmen"
+                              onClick={() => updateSkill(skill.id, (s) => ({ stages: toggleKnown(s.stages, l.id) }))}
+                            >
+                              Wieder lernen
+                            </button>
                           </span>
                         )}
                       </span>
@@ -2262,6 +2635,13 @@ function Path({ skill }: { skill: Skill }) {
                   );
                 })}
               </div>
+              <InlineTopicInsert
+                skillId={skill.id}
+                stageId={st.id}
+                afterLessonId={st.lessons[st.lessons.length - 1]?.id ?? null}
+                stageName={st.name}
+                aiOk={aiOk}
+              />
               <SwimmingFish seed={si} showTurtle={si === turtleStageIdx} />
               {!isLastStage && <BiomeEdge biome={theme.id} />}
               {isLastStage && (
@@ -2407,24 +2787,201 @@ function ChallengeView({ skill, stageId, onBack }: { skill: Skill; stageId: stri
   );
 }
 
-function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill; lessonId: string; onBack: () => void; onPath: (lessonId: string) => void; onOpen: (id: string) => void }) {
+/** Optional 45-second 0-token recall warmup from fading earlier lessons before entering a new lesson. */
+function WarmupCard({
+  skill,
+  tasks,
+  sourceTitles,
+  lessonTitle,
+  onReviewed,
+  onComplete,
+  onSkip,
+}: {
+  skill: Skill;
+  tasks: Task[];
+  sourceTitles: string[];
+  lessonTitle: string;
+  onReviewed: () => void;
+  onComplete: () => void;
+  onSkip: () => void;
+}) {
+  const [warmupSet, setWarmupSet] = useState<PracticeSet>(() => ({
+    id: `warmup-${skill.id}-${Date.now()}`,
+    createdAt: Date.now(),
+    kind: skill.domain,
+    topic: `Blitz-Rückblick · ${skill.title}`,
+    intro: '',
+    tasks,
+    labs: [],
+    checked: { at: Date.now(), fixed: 0, dropped: 0 },
+    progress: tasks.map(() => ({ tries: 0, hints: 0 })),
+  }));
+  const warmupSetRef = useRef(warmupSet);
+  warmupSetRef.current = warmupSet;
+  const reviewedRef = useRef(false);
+
+  const host = cardHost(
+    skill,
+    tracked(
+      skill.id,
+      () => warmupSetRef.current,
+      (idx, patch) => {
+        setWarmupSet((prev) => {
+          const next = patchSet(prev, idx, patch);
+          warmupSetRef.current = next;
+          if (!reviewedRef.current && problemCount(next) > 0 && settledCount(next) >= problemCount(next)) {
+            reviewedRef.current = true;
+            queueMicrotask(onReviewed);
+          }
+          return next;
+        });
+      },
+    ),
+    (patch) => {
+      setWarmupSet((prev) => {
+        const next = applySetPatch(prev, patch);
+        warmupSetRef.current = next;
+        return next;
+      });
+    },
+  );
+
+  return (
+    <section className="panel sk-warmup-card" aria-label="45-Sekunden-Blitz-Rückblick">
+      <div className="sk-warmup-head">
+        <div className="grow">
+          <span className="sk-warmup-badge">
+            <IconRefresh size={12} /> 45-Sek.-Blitz-Rückblick · 0 KI-Tokens
+          </span>
+          <h2>Kurz aufwärmen vor „{lessonTitle}“</h2>
+          {sourceTitles.length > 0 && (
+            <small className="sk-warmup-meta muted">Aus früheren Lektionen: {sourceTitles.join(' · ')}</small>
+          )}
+        </div>
+        <button type="button" className="btn ghost sm" onClick={onSkip}>
+          Überspringen ›
+        </button>
+      </div>
+      <div className="sk-warmup-body">
+        <PracticeSetView
+          key={warmupSet.id}
+          set={warmupSet}
+          host={host}
+          onDone={
+            <div className="sk-warmup-done">
+              <p className="form-ok grow">Aufgefrischt – direkt rein in „{lessonTitle}“!</p>
+              <button type="button" className="btn primary" data-primary onClick={onComplete}>
+                Weiter zur Lektion ›
+              </button>
+            </div>
+          }
+        />
+      </div>
+    </section>
+  );
+}
+
+function LessonView({
+  skill,
+  lessonId,
+  onBack,
+  onPath,
+  onOpen,
+  onStageTest,
+}: {
+  skill: Skill;
+  lessonId: string;
+  onBack: () => void;
+  onPath: (lessonId: string) => void;
+  onOpen: (id: string) => void;
+  onStageTest: (stageId: string) => void;
+}) {
   const found = findLesson(skill, lessonId);
   const t = useSkillTask(skill.id + ':' + lessonId);
   const aiOk = hasKey();
   const [noteOpen, setNoteOpen] = useState(false);
+  const [autoSynced, setAutoSynced] = useState(false);
+  const preloadedRef = useRef<string | null>(null);
+  const warmupStorageKey = `merkora.warmupDone.${skill.id}`;
+  const [activeWarmup, setActiveWarmup] = useState<ReturnType<typeof buildWarmupTasks> | null>(() => {
+    try {
+      if (localStorage.getItem(warmupStorageKey) === dayKey(Date.now())) return null;
+    } catch {
+      /* ignore */
+    }
+    const cur = findLesson(skill, lessonId);
+    if (!cur || lessonDone(cur.lesson)) return null;
+    const built = buildWarmupTasks(skill, lessonId, 2);
+    return built.tasks.length > 0 ? built : null;
+  });
+  const warmupReviewedRef = useRef(false);
+  const markWarmupDoneToday = useCallback(() => {
+    try {
+      localStorage.setItem(warmupStorageKey, dayKey(Date.now()));
+    } catch {
+      /* ignore */
+    }
+  }, [warmupStorageKey]);
+  const applyWarmupReviewed = useCallback(() => {
+    if (warmupReviewedRef.current || !activeWarmup?.sourceLessonIds.length) return;
+    warmupReviewedRef.current = true;
+    markWarmupDoneToday();
+    const idSet = new Set(activeWarmup.sourceLessonIds);
+    const now = Date.now();
+    updateSkill(skill.id, (s) => ({
+      stages: s.stages.map((st) => ({
+        ...st,
+        lessons: st.lessons.map((l) => (idSet.has(l.id) ? markLessonReviewed(l, now) : l)),
+      })),
+    }));
+  }, [activeWarmup, markWarmupDoneToday, skill.id]);
+  useEffect(() => {
+    setAutoSynced(false);
+    preloadedRef.current = null;
+  }, [lessonId]);
   useEffect(() => {
     if (found?.lesson.set || !aiOk) return;
     void ensureLesson(skill.id, lessonId);
   }, [skill.id, lessonId, found?.lesson.set, aiOk]);
 
-  // Smart background preload: only start generating the next lesson once >50% of this lesson is settled
+  // Smart background preload: start preloading the next lesson (or stage test if last in stage)
+  // as soon as the learner enters the practice phase or makes progress on >= 1 task
   const curSet = found?.lesson.set;
+  const curStage = found?.stage;
   const settled = curSet ? settledCount(curSet) : 0;
   const coreTotal = curSet ? problemCount(curSet) : 0;
+  const firstTaskStep = useMemo(() => {
+    if (!curSet) return 0;
+    const hasEx = Boolean(curSet.example || curSet.score || curSet.sketch || curSet.syntax?.length || curSet.tables?.length || curSet.program);
+    const tl = buildLessonTimeline(curSet, { hasExample: hasEx, labCount: curSet.labs?.length ?? 0 });
+    const idx = tl.findIndex((s) => s.kind === 'task');
+    return idx >= 0 ? idx : Math.max(1, (curSet.hook ? 1 : 0) + (curSet.bites?.length ?? 0));
+  }, [curSet]);
+  const enteredPractice = useMemo(() => {
+    if (!curSet || curSet.tasksPending || curSet.streamingPartial) return false;
+    if (settled >= 1) return true;
+    if (curSet.progress.some((p) => !p.extra && ((p.tries ?? 0) > 0 || p.solved || p.dunno || p.shown))) return true;
+    if ((curSet.seenSteps ?? []).some((id) => id.startsWith('task-'))) return true;
+    if (typeof curSet.step === 'number' && firstTaskStep > 0 && curSet.step >= firstTaskStep) return true;
+    return false;
+  }, [curSet, settled, firstTaskStep]);
   useEffect(() => {
-    if (!curSet || !coreTotal || !hasKey()) return;
-    if (settled >= Math.max(1, Math.ceil(coreTotal * 0.5))) preloadNextLesson(skill.id, lessonId);
-  }, [skill.id, lessonId, curSet, settled, coreTotal]);
+    if (!curSet || !curStage || !coreTotal || curSet.tasksPending || curSet.streamingPartial || !hasKey() || !enteredPractice) return;
+    const preloadKey = `${skill.id}:${lessonId}`;
+    if (preloadedRef.current === preloadKey) return;
+    preloadedRef.current = preloadKey;
+    const stageToLearn = curStage.lessons.filter((l) => !l.known);
+    const idxInStage = stageToLearn.findIndex((l) => l.id === lessonId);
+    const isLastInStage =
+      idxInStage >= 0 &&
+      (idxInStage === stageToLearn.length - 1 ||
+        stageToLearn.every((l) => l.id === lessonId || lessonDone(l)));
+    if (isLastInStage && !skill.mini && !curStage.test && !curStage.passed) {
+      void makeStageTest(skill.id, curStage.id);
+    } else {
+      preloadNextLesson(skill.id, lessonId);
+    }
+  }, [skill.id, skill.mini, lessonId, curSet, curStage, coreTotal, enteredPractice]);
 
   // the time spent in the lesson (for „noch ca. … Std.“) – at most an hour per visit
   useTrackStudyTime(Boolean(curSet), (m) => {
@@ -2435,7 +2992,25 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
   if (!found) return null;
   const { lesson } = found;
   const all = skill.stages.flatMap((st) => st.lessons);
-  const after = all[all.findIndex((l) => l.id === lessonId) + 1];
+  const curIdx = all.findIndex((l) => l.id === lessonId);
+  const after = all.slice(curIdx + 1).find((l) => !l.known) ?? all[curIdx + 1];
+  const stageTestReady =
+    !skill.mini && curStage && stageReady(curStage) && !curStage.passed && (aiOk || Boolean(curStage.test))
+      ? { stageName: curStage.name, onStart: () => onStageTest(curStage.id) }
+      : undefined;
+  const nextTeaser = (() => {
+    if (!after) return undefined;
+    const estMins = minutesPerLesson(skill);
+    const parts: string[] = [`~${estMins} Min.`];
+    if (curStage && !skill.mini && !curStage.passed && curStage.lessons.some((l) => l.id === after.id)) {
+      const rem = curStage.lessons.filter((l) => !l.known && !lessonDone(l)).length;
+      if (rem > 0) {
+        parts.push(rem === 1 ? 'noch 1 Lektion bis zum Stufentest' : `noch ${rem} Lektionen bis zum Stufentest`);
+      }
+    }
+    if (after.goal) parts.push(after.goal);
+    return parts.join(' · ');
+  })();
   const retryMistakes = () => {
     if (!lesson.set) return;
     const { set, resetCount } = resetMistakeTasks(lesson.set);
@@ -2447,18 +3022,34 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
       })),
     }));
   };
-  const host = cardHost(skill, tracked(skill.id, (s) => s.stages.flatMap((st) => st.lessons).find((l) => l.id === lessonId)?.set, (i, patch) =>
+  const host = cardHost(skill, tracked(skill.id, (s) => s.stages.flatMap((st) => st.lessons).find((l) => l.id === lessonId)?.set, (i, patch) => {
+    let completedFirstTime = false;
     updateSkill(skill.id, (s) => ({
       stages: s.stages.map((st) => ({
         ...st,
         lessons: st.lessons.map((l) => {
           if (l.id !== lessonId || !l.set) return l;
           const set = patchSet(l.set, i, patch);
-          // when it is finished for the first time (the smart „Weiter“ counts new lessons since the last review)
-          return { ...l, set, ...(!l.doneAt && lessonDone({ ...l, set }) ? { doneAt: Date.now() } : {}) };
+          const now = Date.now();
+          const nowDone = lessonDone({ ...l, set });
+          // when finished for the first time, record doneAt; when re-practiced later, refresh lastReviewedAt
+          if (!l.doneAt && nowDone) {
+            completedFirstTime = true;
+            return { ...l, set, doneAt: now, lastReviewedAt: now };
+          }
+          if (l.doneAt && patch.solved) return { ...l, set, lastReviewedAt: now };
+          return { ...l, set };
         }),
       })),
-    }))),
+    }));
+    if (completedFirstTime) {
+      const latest = getState().data.skills?.find((x) => x.id === skill.id);
+      if (latest?.autoSyncCards) {
+        exportFlashcardsFromSkill(latest, { silent: true });
+        setAutoSynced(true);
+      }
+    }
+  }),
     (patch) =>
       updateSkill(skill.id, (s) => ({
         stages: s.stages.map((st) => ({
@@ -2468,6 +3059,32 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
       })),
   );
   const hasNote = Boolean(lesson.note?.trim());
+  const isLiveOrPending = Boolean(lesson.set && (lesson.set.streamingPartial || lesson.set.tasksPending));
+  if (activeWarmup) {
+    return (
+      <div className="practice">
+        <button type="button" className="btn ghost sm" onClick={onBack}>
+          ‹ {skill.title}
+        </button>
+        <WarmupCard
+          skill={skill}
+          tasks={activeWarmup.tasks}
+          sourceTitles={activeWarmup.sourceTitles}
+          lessonTitle={lesson.title}
+          onReviewed={applyWarmupReviewed}
+          onComplete={() => {
+            applyWarmupReviewed();
+            setActiveWarmup(null);
+            notify('Blitz-Rückblick geschafft – Erinnerungen aufgefrischt!');
+          }}
+          onSkip={() => {
+            markWarmupDoneToday();
+            setActiveWarmup(null);
+          }}
+        />
+      </div>
+    );
+  }
   return (
     <div className="practice">
       {!lesson.set && (
@@ -2502,6 +3119,17 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
         </section>
       )}
       <Failed error={t.error} retry={() => void ensureLesson(skill.id, lessonId)} />
+      {isLiveOrPending && (
+        <div className="sk-bg-pill" role="status" aria-live="polite">
+          <span className="sk-bg-dot" aria-hidden="true" />
+          <IconSparkle size={13} />
+          <span>
+            {lesson.set?.streamingPartial
+              ? 'Pip schreibt die Erklärung live weiter …'
+              : 'Pip erstellt & prüft deine Aufgaben im Hintergrund …'}
+          </span>
+        </div>
+      )}
       {lesson.set && (
         <PracticeSetView
           key={lesson.set.id}
@@ -2534,6 +3162,17 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
                   <IconNote size={13} /> Notiz{hasNote ? ' •' : ''}
                 </button>
                 <CheckNote skillId={skill.id} set={lesson.set} />
+                {aiOk && lessonDone(lesson) && (
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    disabled={t.busy}
+                    onClick={() => void redoLesson(skill.id, lessonId)}
+                    title="Erstellt eine frische Variante dieser Lektion mit neuen Aufgaben"
+                  >
+                    <IconSparkle size={13} /> Mit frischen Aufgaben neu üben
+                  </button>
+                )}
                 <SkillGoal skill={skill} compact />
               </div>
               {noteOpen && (
@@ -2558,13 +3197,21 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
               )}
             </>
           }
-          onDone={
+          onDone={(doneStats) => (
             <LessonEnd
               lesson={lesson}
               after={after}
+              stageTestReady={stageTestReady}
+              nextTeaser={nextTeaser}
+              bestStreak={doneStats?.bestStreak}
+              autoSynced={autoSynced}
               onPath={() => onPath(lessonId)}
               onNext={() => after && onOpen(after.id)}
               onRetryMistakes={retryMistakes}
+              onRedoFresh={aiOk ? () => void redoLesson(skill.id, lessonId) : undefined}
+              redoBusy={t.busy}
+              paceOverride={skill.paceOverride}
+              onPaceFeedback={(pace) => updateSkill(skill.id, { paceOverride: pace })}
               onSaveTakeaways={() => {
                 const bites = (lesson.set?.bites ?? []).filter((b) => !!b.takeaway?.trim());
                 if (!bites.length) return null;
@@ -2575,10 +3222,10 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
                 return `${bites.length} Merksätze · ${note}`;
               }}
             />
-          }
+          )}
         />
       )}
-      {lesson.set && !lesson.set.theory && !lesson.set.bites?.length && (
+      {lesson.set && !isLiveOrPending && !lesson.set.theory && !lesson.set.bites?.length && (
         <p className="muted small redo-lesson">
           Zu schwer zum Einstieg?{' '}
           <button type="button" className="link-btn" onClick={() => void redoLesson(skill.id, lessonId)} disabled={t.busy}>
@@ -2591,25 +3238,87 @@ function LessonView({ skill, lessonId, onBack, onPath, onOpen }: { skill: Skill;
   );
 }
 
+/** Local count-up animation for LessonEnd KPIs; respects prefers-reduced-motion, no-anim, and calmMode. */
+function useCountUp(target: number, durationMs = 520, instant = false): number {
+  const cleanTarget = Math.round(Number.isFinite(target) ? target : 0);
+  const skipAnim = () => {
+    if (instant || typeof document === 'undefined') return true;
+    if (document.documentElement.classList.contains('no-anim')) return true;
+    return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  };
+  const [val, setVal] = useState(() => (skipAnim() || cleanTarget <= 0 ? cleanTarget : 0));
+  const valRef = useRef(val);
+  valRef.current = val;
+
+  useEffect(() => {
+    if (skipAnim() || typeof requestAnimationFrame === 'undefined' || cleanTarget === valRef.current) {
+      setVal(cleanTarget);
+      return;
+    }
+    const from = valRef.current;
+    const delta = cleanTarget - from;
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      if (skipAnim()) {
+        setVal(cleanTarget);
+        return;
+      }
+      const p = Math.min(1, (now - t0) / Math.max(1, durationMs));
+      const eased = 1 - Math.pow(1 - p, 3);
+      setVal(p >= 1 ? cleanTarget : Math.round(from + delta * eased));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cleanTarget, durationMs, instant]);
+
+  return val;
+}
+
 /** The end of a lesson: what went well, what you can do now – and back onto the path, where you see yourself move on. */
 function LessonEnd({
   lesson,
   after,
+  stageTestReady,
+  nextTeaser,
+  bestStreak,
+  autoSynced,
   onPath,
   onNext,
   onRetryMistakes,
+  onRedoFresh,
+  redoBusy,
+  paceOverride,
+  onPaceFeedback,
   onSaveTakeaways,
 }: {
   lesson: Lesson;
   after?: Lesson;
+  stageTestReady?: { stageName: string; onStart: () => void };
+  nextTeaser?: string;
+  bestStreak?: number;
+  autoSynced?: boolean;
   onPath: () => void;
   onNext: () => void;
   onRetryMistakes: () => void;
+  onRedoFresh?: () => void;
+  redoBusy?: boolean;
+  paceOverride?: Skill['paceOverride'];
+  onPaceFeedback?: (pace: 'fast' | 'normal' | 'gentle') => void;
   onSaveTakeaways?: () => string | null;
 }) {
+  const calmMode = useStore((s) => s.data.settings.experienceMode === 'calm');
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [pickedPace, setPickedPace] = useState<'fast' | 'normal' | 'gentle' | null>(() =>
+    paceOverride && paceOverride !== 'auto' ? paceOverride : null,
+  );
   const progress = lesson.set?.progress ?? [];
-  const stats = computeSessionStats(lesson.set);
+  const stats = computeSessionStats(lesson.set, bestStreak ?? 0);
+  const animAccuracy = useCountUp(stats.accuracyPct, 520, calmMode);
+  const animXp = useCountUp(stats.earnedXp, 560, calmMode);
+  const animStreak = useCountUp(stats.bestStreak >= 2 ? stats.bestStreak : 0, 460, calmMode);
   const mistakeCount = progress.filter((p) => !p.extra && !cleanSolve(p)).length;
   // with „Weiß nicht“ you still finish the lesson and Pip moves on to the next level
   const full = mastered(lesson.set);
@@ -2645,22 +3354,28 @@ function LessonEnd({
           <b>
             {stats.cleanCount}/{stats.coreCount}
           </b>
-          <span>{stats.accuracyPct} %</span>
+          <span>{animAccuracy} %</span>
         </div>
         <div className="lesson-stat-tile xp">
           <small>Verdiente XP</small>
-          <b>+{stats.earnedXp} XP</b>
+          <b>+{animXp} XP</b>
           <span>{stats.skippedCount ? `${stats.skippedCount} übersprungen` : 'Komplett'}</span>
         </div>
         <div className={`lesson-stat-tile${stats.bestStreak >= 2 ? ' streak' : ''}`}>
           <small>Beste Serie</small>
           <b>
             {stats.bestStreak >= 2 ? '🔥 ' : ''}
-            {stats.bestStreak}×
+            {stats.bestStreak >= 2 ? animStreak : stats.bestStreak}×
           </b>
           <span>in Folge</span>
         </div>
       </div>
+
+      {autoSynced && (
+        <p className="lesson-end-autosync" role="status">
+          <IconCheck size={13} /> Merksätze als Karteikarten gesichert
+        </p>
+      )}
 
       {!full && stats.skippedCount > 0 && (
         <p className="muted small">
@@ -2671,7 +3386,7 @@ function LessonEnd({
         <div className="lesson-end-takeaways">
           <div className="let-head">
             <b>Merksätze zum Mitnehmen</b>
-            {onSaveTakeaways && (
+            {onSaveTakeaways && !autoSynced && (
               <button
                 type="button"
                 className="btn outline sm"
@@ -2694,8 +3409,67 @@ function LessonEnd({
           </ul>
         </div>
       )}
-      <div className="row-gap">
-        {after ? (
+      {onPaceFeedback && (
+        <div className="lesson-pace-feedback" role="group" aria-label="Schwierigkeits-Feedback">
+          <span className="muted small">War diese Lektion:</span>
+          <div className="lesson-pace-pills">
+            {([
+              ['fast', 'Zu leicht', 'Nächste Lektionen kompakter und zügiger gestalten'],
+              ['normal', 'Genau richtig', 'Ausgewogenes Tempo beibehalten'],
+              ['gentle', 'Zu schwer', 'Nächste Lektionen in kleineren Schritten und ausführlicher erklären'],
+            ] as const).map(([val, label, tip]) => (
+              <button
+                key={val}
+                type="button"
+                className={`chip${pickedPace === val ? ' on' : ''}`}
+                aria-pressed={pickedPace === val}
+                title={tip}
+                onClick={() => {
+                  setPickedPace(val);
+                  onPaceFeedback(val);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {pickedPace && (
+            <small className="lesson-pace-note">
+              {pickedPace === 'fast'
+                ? 'Tempo auf „Kompakt“ gestellt – nächste Lektionen gehen zügiger voran.'
+                : pickedPace === 'gentle'
+                  ? 'Tempo auf „Ausführlich“ gestellt – nächste Lektionen gehen in kleineren Schritten.'
+                  : 'Tempo auf „Normal“ gestellt – ausgewogener Rhythmus bleibt.'}
+            </small>
+          )}
+        </div>
+      )}
+      {stageTestReady ? (
+        <div className="lesson-next-teaser is-stage-test">
+          <IconTrophy size={14} />
+          <span>
+            Alle Lektionen von <b>„{stageTestReady.stageName}“</b> geschafft – hol dir jetzt deinen Stufen-Aufstieg (+50 XP)!
+          </span>
+        </div>
+      ) : after && nextTeaser ? (
+        <div className="lesson-next-teaser">
+          <IconClock size={13} />
+          <span>
+            <b>Nächste Mission:</b> {nextTeaser}
+          </span>
+        </div>
+      ) : null}
+      <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+        {stageTestReady ? (
+          <>
+            <button type="button" className="btn primary" data-primary onClick={stageTestReady.onStart}>
+              <IconTrophy size={15} /> Stufentest „{stageTestReady.stageName}“ starten ›
+            </button>
+            <button type="button" className="btn outline" onClick={onPath}>
+              Zurück zum Lernpfad
+            </button>
+          </>
+        ) : after ? (
           <>
             <button type="button" className="btn primary" data-primary onClick={onNext}>
               Weiter: {after.title} ›
@@ -2714,8 +3488,150 @@ function LessonEnd({
             <IconRefresh size={14} /> Fehler &amp; Geraten nochmal üben ({mistakeCount})
           </button>
         )}
+        {onRedoFresh && (
+          <button type="button" className="btn ghost" onClick={onRedoFresh} disabled={redoBusy}>
+            <IconSparkle size={14} /> Mit frischen Aufgaben neu üben
+          </button>
+        )}
       </div>
     </div>
+  );
+}
+
+/** Crisp celebration modal right after passing a stage test: before → after, +50 XP, unlocked next stage & cheat sheet. */
+function StageLevelUpModal({
+  skill,
+  stage,
+  stageIdx,
+  nextStage,
+  nextStageLesson,
+  showProjectTeaser,
+  canSheet,
+  onClose,
+  onOpenNext,
+  onProject,
+  onSheet,
+}: {
+  skill: Skill;
+  stage: Stage;
+  stageIdx: number;
+  nextStage?: Stage;
+  nextStageLesson?: Lesson;
+  showProjectTeaser: boolean;
+  canSheet: boolean;
+  onClose: () => void;
+  onOpenNext: () => void;
+  onProject: () => void;
+  onSheet: () => void;
+}) {
+  const startIdx = effectiveStartLevel(skill);
+  const beforeLabel =
+    skill.levels[Math.max(0, Math.min(skill.levels.length - 1, startIdx + stageIdx))] ??
+    (stageIdx === 0 ? 'Einstieg' : skill.stages[stageIdx - 1]?.name ?? `Stufe ${stageIdx}`);
+  const afterLevel = skill.levels[Math.min(skill.levels.length - 1, startIdx + stageIdx + 1)];
+  const nowCan =
+    stage.goal ||
+    (afterLevel ? `Niveau „${afterLevel}“ sicher erreicht` : `Alle Inhalte aus „${stage.name}“ anwenden`);
+
+  return (
+    <Modal
+      title="Stufe gemeistert!"
+      className="sk-levelup-modal"
+      onClose={onClose}
+      footer={
+        <>
+          {canSheet && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => {
+                onClose();
+                onSheet();
+              }}
+            >
+              Spickzettel
+            </button>
+          )}
+          {showProjectTeaser && (
+            <button
+              type="button"
+              className="btn outline sm"
+              onClick={() => {
+                onClose();
+                onProject();
+              }}
+            >
+              <IconTools size={13} /> Mini-Projekt
+            </button>
+          )}
+          {nextStageLesson ? (
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => {
+                onClose();
+                onOpenNext();
+              }}
+            >
+              Weiter: {nextStageLesson.title} ›
+            </button>
+          ) : (
+            <button type="button" className="btn primary" onClick={onClose}>
+              Weiter zum Lernpfad
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="sk-levelup-hero">
+        <Mascot who="pip" mood="cheer" size={76} />
+        <div className="min0 grow">
+          <span className="sk-levelup-xp">
+            <IconTrophy size={13} /> +50 XP
+          </span>
+          <h4>{stage.name}</h4>
+          <p className="muted small" style={{ margin: 0 }}>
+            Stark durchgezogen – du bist sichtbar aufgestiegen!
+          </p>
+        </div>
+      </div>
+
+      <div className="sk-levelup-delta">
+        <div className="sk-levelup-before">
+          <small>Vorher</small>
+          <b>{beforeLabel}</b>
+        </div>
+        <span className="sk-levelup-arrow" aria-hidden="true">
+          →
+        </span>
+        <div className="sk-levelup-after">
+          <small>Jetzt kannst du</small>
+          <b>
+            <CardContent text={nowCan} className="inline" />
+          </b>
+        </div>
+      </div>
+
+      {(nextStage || canSheet || showProjectTeaser) && (
+        <ul className="sk-levelup-unlocks">
+          {nextStage && (
+            <li>
+              <IconCheck size={14} /> Nächste Stufe freigeschaltet: <b>{nextStage.name}</b>
+            </li>
+          )}
+          {canSheet && (
+            <li>
+              <IconCheck size={14} /> Spickzettel für „{stage.name}“ freigeschaltet
+            </li>
+          )}
+          {showProjectTeaser && (
+            <li>
+              <IconCheck size={14} /> Praxis-Mini-Projekt zu dieser Stufe verfügbar
+            </li>
+          )}
+        </ul>
+      )}
+    </Modal>
   );
 }
 
@@ -2738,6 +3654,7 @@ function StageTestView({
   const stage = stageIdx >= 0 ? skill.stages[stageIdx] : undefined;
   const aiOk = hasKey();
   const t = useSkillTask(skill.id + ':test:' + stageId);
+  const [levelUpOpen, setLevelUpOpen] = useState(false);
   useEffect(() => {
     if (aiOk && stage && !stage.test) void makeStageTest(skill.id, stageId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2771,7 +3688,11 @@ function StageTestView({
             return { ...st, test, ...(now ? { passed: true } : {}) };
           }),
         }));
-        if (justPassed) addXp(50);
+        if (justPassed) {
+          addXp(50);
+          playUi('level');
+          setLevelUpOpen(true);
+        }
       },
     ),
   );
@@ -2875,6 +3796,21 @@ function StageTestView({
           )}
         </>
       )}
+      {levelUpOpen && stage.passed && (
+        <StageLevelUpModal
+          skill={skill}
+          stage={stage}
+          stageIdx={stageIdx}
+          nextStage={skill.stages[stageIdx + 1]}
+          nextStageLesson={nextStageLesson}
+          showProjectTeaser={showProjectTeaser}
+          canSheet={Boolean(stage.sheet || aiOk)}
+          onClose={() => setLevelUpOpen(false)}
+          onOpenNext={() => nextStageLesson && onOpenLesson(nextStageLesson.id)}
+          onProject={onProject}
+          onSheet={onSheet}
+        />
+      )}
     </div>
   );
 }
@@ -2903,7 +3839,29 @@ function ReviewView({ skill, plan, onBack }: { skill: Skill; plan?: ReviewPlan; 
   }, []);
   const host = cardHost(
     skill,
-    tracked(skill.id, (s) => s.review, (i, patch) => updateSkill(skill.id, (s) => ({ review: s.review && patchSet(s.review, i, patch) }))),
+    tracked(skill.id, (s) => s.review, (i, patch) =>
+      updateSkill(skill.id, (s) => {
+        const nextReview = s.review && patchSet(s.review, i, patch);
+        if (!nextReview) return { review: nextReview };
+        const finishedNow = problemCount(nextReview) > 0 && settledCount(nextReview) >= problemCount(nextReview);
+        if (!finishedNow) return { review: nextReview };
+        const now = Date.now();
+        const focusSet = plan?.focus?.length ? new Set(plan.focus) : null;
+        return {
+          review: nextReview,
+          stages: s.stages.map((st) => ({
+            ...st,
+            lessons: st.lessons.map((l) => {
+              if (l.known || !lessonDone(l)) return l;
+              if (focusSet ? focusSet.has(l.id) : lessonFreshness(l, now).state !== 'fresh') {
+                return markLessonReviewed(l, now);
+              }
+              return l;
+            }),
+          })),
+        };
+      }),
+    ),
     (patch) => updateSkill(skill.id, (s) => ({ review: s.review && applySetPatch(s.review, patch) })),
   );
   return (
@@ -2958,29 +3916,92 @@ function ReviewView({ skill, plan, onBack }: { skill: Skill; plan?: ReviewPlan; 
   );
 }
 
-/** Offline 0-token drill collecting all tasks across the skill where the learner struggled or needed hints. */
+/** Offline 0-token drill collecting all tasks across the skill where the learner struggled or needed hints. Solved tasks heal their source lesson progress directly. */
 function WeaknessView({ skill, onBack }: { skill: Skill; onBack: () => void }) {
   const { l } = useT();
-  const collected = useMemo(() => collectWeakSkillTasks(skill), [skill]);
+  const [snapshot] = useState(() => {
+    const col = collectWeakSkillTasks(skill);
+    const tasks = col.tasks.slice(0, 10);
+    const sources = col.sources.slice(0, 10);
+    return { tasks, sources, lessonTitles: col.lessonTitles };
+  });
   const [weakSet, setWeakSet] = useState<PracticeSet>(() => ({
     id: `weak-${skill.id}-${Date.now()}`,
     createdAt: Date.now(),
     kind: skill.domain,
     topic: `Schwachstellen · ${skill.title}`,
     intro: '',
-    tasks: collected.tasks.slice(0, 10),
+    tasks: snapshot.tasks,
     labs: [],
     checked: { at: Date.now(), fixed: 0, dropped: 0 },
-    progress: collected.tasks.slice(0, 10).map(() => ({ tries: 0, hints: 0 })),
+    progress: snapshot.tasks.map(() => ({ tries: 0, hints: 0 })),
   }));
+  const weakSetRef = useRef(weakSet);
+  weakSetRef.current = weakSet;
   useTrackStudyTime((weakSet.tasks ?? []).length > 0);
   const host = cardHost(
     skill,
-    (index, patch) => {
-      setWeakSet((prev) => patchSet(prev, index, patch));
-    },
+    tracked(
+      skill.id,
+      () => weakSetRef.current,
+      (index, patch) => {
+        setWeakSet((prev) => {
+          const next = patchSet(prev, index, patch);
+          weakSetRef.current = next;
+          return next;
+        });
+        const src = snapshot.sources[index];
+        if (!src) return;
+        const healSolved = Boolean(patch.solved && !patch.shown && !patch.dunno && !patch.guessed);
+        const syncGuessed = patch.guessed !== undefined;
+        if (!healSolved && !syncGuessed) return;
+        const now = Date.now();
+        updateSkill(skill.id, (s) => ({
+          stages: s.stages.map((st) =>
+            st.id !== src.stageId
+              ? st
+              : {
+                  ...st,
+                  lessons: st.lessons.map((les) => {
+                    if (les.id !== src.lessonId || !les.set) return les;
+                    const nextProgress = les.set.progress.map((p, k) => {
+                      if (k !== src.taskIndex) return p;
+                      if (healSolved) {
+                        return {
+                          ...p,
+                          tries: 1,
+                          hints: 0,
+                          solved: true,
+                          dunno: false,
+                          shown: false,
+                          guessed: false,
+                          last: undefined,
+                          mistake: undefined,
+                          mistakeFor: undefined,
+                        };
+                      }
+                      return { ...p, guessed: patch.guessed };
+                    });
+                    const nextSet: PracticeSet = { ...les.set, progress: nextProgress };
+                    const nowDone = lessonDone({ ...les, set: nextSet });
+                    return {
+                      ...les,
+                      set: nextSet,
+                      ...(!les.doneAt && nowDone ? { doneAt: now } : {}),
+                      lastReviewedAt: now,
+                    };
+                  }),
+                },
+          ),
+        }));
+      },
+    ),
     (patch) => {
-      setWeakSet((prev) => applySetPatch(prev, patch));
+      setWeakSet((prev) => {
+        const next = applySetPatch(prev, patch);
+        weakSetRef.current = next;
+        return next;
+      });
     },
   );
   return (
@@ -3004,8 +4025,8 @@ function WeaknessView({ skill, onBack }: { skill: Skill; onBack: () => void }) {
           head={
             <div className="lesson-head">
               <p className="muted small grow">
-                {l('Schwachstellen-Training', 'Weak-spot training', 'Entraînement ciblé')} · {collected.lessonTitles.slice(0, 3).join(', ')}
-                {collected.lessonTitles.length > 3 ? ` +${collected.lessonTitles.length - 3}` : ''}
+                {l('Schwachstellen-Training', 'Weak-spot training', 'Entraînement ciblé')} · {snapshot.lessonTitles.slice(0, 3).join(', ')}
+                {snapshot.lessonTitles.length > 3 ? ` +${snapshot.lessonTitles.length - 3}` : ''}
               </p>
               <SkillGoal skill={skill} compact />
             </div>
@@ -3027,15 +4048,70 @@ function WeaknessView({ skill, onBack }: { skill: Skill; onBack: () => void }) {
 /** Searchable consolidated cheat sheet across all unlocked lessons, notes, and stage sheets of a skill. */
 const IS_MAC_HB = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 
+type HandbookCat = 'all' | 'takeaways' | 'pitfalls' | 'analogies' | 'vocab' | 'sheet';
+
 function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: () => void; onExportCards: () => void }) {
   const { l } = useT();
   const [query, setQuery] = useState('');
+  const [cat, setCat] = useState<HandbookCat>('all');
+  const [maskMode, setMaskMode] = useState(false);
+  const [revealed, setRevealed] = useState<Set<string>>(() => new Set());
   const [refFilter, setRefFilter] = useState<'all' | 'shortcut' | 'command' | 'panel'>('all');
   const [mac, setMac] = useState(IS_MAC_HB);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const entries = useMemo(() => collectSkillHandbook(skill), [skill]);
   const refs = useMemo(() => collectSkillReferences(skill), [skill]);
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+  const toggleReveal = (key: string) => {
+    setRevealed((cur) => {
+      const next = new Set(cur);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const renderSpoiler = (key: string, node: ReactNode, opts?: { inline?: boolean; hint?: string }) => {
+    if (!maskMode) return node;
+    const open = revealed.has(key);
+    const Tag = opts?.inline ? 'span' : 'div';
+    return (
+      <Tag
+        className={`handbook-spoiler${opts?.inline ? ' is-inline' : ''}${open ? ' is-revealed' : ' is-masked'}`}
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        aria-label={open ? 'Wieder verdecken' : (opts?.hint ?? 'Tippen zum Aufdecken')}
+        onClick={() => toggleReveal(key)}
+        onKeyDown={(ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            toggleReveal(key);
+          }
+        }}
+      >
+        <span className="handbook-spoiler-body">{node}</span>
+        {!open && <span className="handbook-spoiler-hint">{opts?.hint ?? 'Tippen zum Aufdecken'}</span>}
+      </Tag>
+    );
+  };
+
+  const counts = useMemo(() => {
+    let takeaways = 0;
+    let pitfalls = 0;
+    let analogies = 0;
+    let vocab = 0;
+    let sheet = 0;
+    for (const e of entries) {
+      takeaways += e.takeaways.length;
+      pitfalls += (e.pitfalls ?? []).length;
+      analogies += (e.analogies ?? []).length;
+      vocab += (e.vocab ?? []).length;
+      if (e.sheet?.trim()) sheet += 1;
+    }
+    return { takeaways, pitfalls, analogies, vocab, sheet };
+  }, [entries]);
 
   const filteredRefs = useMemo(() => {
     return refs.filter((r) => {
@@ -3047,12 +4123,21 @@ function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: 
   }, [refs, refFilter, words]);
 
   const filtered = useMemo(() => {
-    if (!words.length) return entries;
     return entries.filter((e) => {
-      const hay = `${e.stageName} ${e.lessonTitle} ${e.summary ?? ''} ${e.takeaways.join(' ')} ${e.note ?? ''} ${e.sheet ?? ''}`.toLowerCase();
+      const pf = e.pitfalls ?? [];
+      const an = e.analogies ?? [];
+      const vc = e.vocab ?? [];
+      if (cat === 'takeaways' && !e.takeaways.length) return false;
+      if (cat === 'pitfalls' && !pf.length) return false;
+      if (cat === 'analogies' && !an.length) return false;
+      if (cat === 'vocab' && !vc.length) return false;
+      if (cat === 'sheet' && !e.sheet?.trim()) return false;
+      if (!words.length) return true;
+      const vocabText = vc.map((v) => `${v.term} ${v.meaning}`).join(' ');
+      const hay = `${e.stageName} ${e.lessonTitle} ${e.summary ?? ''} ${e.takeaways.join(' ')} ${pf.join(' ')} ${an.join(' ')} ${vocabText} ${e.note ?? ''} ${e.sheet ?? ''}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-  }, [entries, words]);
+  }, [entries, cat, words]);
 
   const formatKeysForDisplay = (raw: string) =>
     raw
@@ -3099,7 +4184,58 @@ function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: 
           />
         </div>
 
-        {refs.length > 0 && (
+        <div className="handbook-toolbar">
+          <div className="handbook-filters" role="group" aria-label="Kategorien filtern">
+            {(
+              [
+                ['all', 'Alle', entries.length],
+                ['takeaways', 'Merksätze', counts.takeaways],
+                ['pitfalls', 'Fallen', counts.pitfalls],
+                ['analogies', 'Eselsbrücken', counts.analogies],
+                ['vocab', 'Vokabeln', counts.vocab],
+                ['sheet', 'Spickzettel', counts.sheet],
+              ] as const
+            ).map(([id, label, count]) => (
+              <button
+                key={id}
+                type="button"
+                className={`chip${cat === id ? ' on' : ''}`}
+                aria-pressed={cat === id}
+                disabled={id !== 'all' && count === 0}
+                onClick={() => setCat(id)}
+              >
+                {label}
+                {count > 0 ? <span className="handbook-chip-n">{count}</span> : null}
+              </button>
+            ))}
+          </div>
+          <div className="handbook-mask">
+            <button
+              type="button"
+              className={`btn sm ${maskMode ? 'primary' : 'outline'}`}
+              aria-pressed={maskMode}
+              onClick={() => {
+                setMaskMode((m) => !m);
+                setRevealed(new Set());
+              }}
+              title="Verdeckt Merksätze, Erklärungen und Vokabel-Bedeutungen zum schnellen Selbstabfragen"
+            >
+              {maskMode ? <IconEyeOff size={14} /> : <IconEye size={14} />}
+              Selbsttest-Blende
+            </button>
+            {maskMode && revealed.size > 0 && (
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => setRevealed(new Set())}
+              >
+                Alle verdecken
+              </button>
+            )}
+          </div>
+        </div>
+
+        {refs.length > 0 && cat === 'all' && (
           <div className="sk-ref-section">
             <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
               <div>
@@ -3169,32 +4305,109 @@ function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: 
           </div>
         )}
 
-        {filtered.length === 0 && filteredRefs.length === 0 ? (
+        {filtered.length === 0 && (cat !== 'all' || filteredRefs.length === 0) ? (
           <p className="muted">{l('Keine passenden Einträge gefunden.', 'No matching entries found.', 'Aucun résultat.')}</p>
         ) : (
           <div className="sk-handbook-list">
-            {filtered.map((e, idx) => (
-              <article key={`${e.stageId}-${e.lessonId ?? 'sheet'}-${idx}`} className="sk-handbook-card">
-                <div className="sk-handbook-meta">
-                  <small className="muted">{e.stageName}</small>
-                  <b>{e.lessonTitle}</b>
-                </div>
-                {e.summary && <p className="small muted">{e.summary}</p>}
-                {e.takeaways.length > 0 && (
-                  <ul className="sk-handbook-bullets">
-                    {e.takeaways.map((tk, i) => (
-                      <li key={i}>{tk}</li>
-                    ))}
-                  </ul>
-                )}
-                {e.sheet && <div className="sk-handbook-sheet">{e.sheet}</div>}
-                {e.note && (
-                  <p className="small sk-handbook-note">
-                    <b>{l('Eigene Notiz:', 'Your note:', 'Note :')}</b> {e.note}
-                  </p>
-                )}
-              </article>
-            ))}
+            {filtered.map((e, idx) => {
+              const entryKey = `${e.stageId}-${e.lessonId ?? 'sheet'}-${idx}`;
+              const pitfalls = e.pitfalls ?? [];
+              const analogies = e.analogies ?? [];
+              const vocab = e.vocab ?? [];
+              const showSummary = cat === 'all' && Boolean(e.summary);
+              const showTakeaways = (cat === 'all' || cat === 'takeaways') && e.takeaways.length > 0;
+              const showPitfalls = (cat === 'all' || cat === 'pitfalls') && pitfalls.length > 0;
+              const showAnalogies = (cat === 'all' || cat === 'analogies') && analogies.length > 0;
+              const showVocab = (cat === 'all' || cat === 'vocab') && vocab.length > 0;
+              const showSheet = (cat === 'all' || cat === 'sheet') && Boolean(e.sheet);
+              const showNote = cat === 'all' && Boolean(e.note);
+              return (
+                <article key={entryKey} className="sk-handbook-card">
+                  <div className="sk-handbook-meta">
+                    <small className="muted">{e.stageName}</small>
+                    <b>{e.lessonTitle}</b>
+                  </div>
+                  {showSummary && e.summary && (
+                    <div className="sk-handbook-summary">
+                      <Markdown text={e.summary} />
+                    </div>
+                  )}
+                  {showTakeaways && (
+                    <ul className="sk-handbook-bullets">
+                      {e.takeaways.map((tk, i) => (
+                        <li key={i}>
+                          {renderSpoiler(`${entryKey}-tk-${i}`, <CardContent text={tk} className="inline" />, {
+                            inline: true,
+                            hint: 'Merksatz aufdecken',
+                          })}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {showPitfalls && (
+                    <div className="handbook-pitfalls">
+                      {pitfalls.map((pf, i) => (
+                        <div key={i} className="handbook-pitfall">
+                          <span className="handbook-box-tag">Typische Falle</span>
+                          {renderSpoiler(`${entryKey}-pf-${i}`, <Markdown text={pf} />, {
+                            hint: 'Falle aufdecken',
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {showAnalogies && (
+                    <div className="handbook-analogies">
+                      {analogies.map((an, i) => (
+                        <div key={i} className="handbook-analogy">
+                          <span className="handbook-box-tag">
+                            <IconBulb size={12} /> Eselsbrücke
+                          </span>
+                          {renderSpoiler(`${entryKey}-an-${i}`, <Markdown text={an} />, {
+                            hint: 'Eselsbrücke aufdecken',
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {showVocab && (
+                    <div className="handbook-vocab">
+                      <span className="handbook-box-tag">Vokabeln &amp; Begriffe</span>
+                      <dl className="handbook-vocab-list">
+                        {vocab.map((v, i) => (
+                          <div key={i} className="handbook-vocab-row">
+                            <dt>
+                              <CardContent text={v.term} className="inline" />
+                            </dt>
+                            <dd>
+                              {renderSpoiler(`${entryKey}-vc-${i}`, <CardContent text={v.meaning} className="inline" />, {
+                                inline: true,
+                                hint: 'Bedeutung aufdecken',
+                              })}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
+                  )}
+                  {showSheet && e.sheet && (
+                    <div className="sk-handbook-sheet">
+                      {renderSpoiler(`${entryKey}-sh`, <Markdown text={e.sheet} />, {
+                        hint: 'Spickzettel aufdecken',
+                      })}
+                    </div>
+                  )}
+                  {showNote && e.note && (
+                    <div className="small sk-handbook-note">
+                      <b>{l('Eigene Notiz:', 'Your note:', 'Note :')}</b>{' '}
+                      {renderSpoiler(`${entryKey}-nt`, <Markdown text={e.note} />, {
+                        hint: 'Notiz aufdecken',
+                      })}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

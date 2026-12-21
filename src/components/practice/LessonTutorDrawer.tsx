@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { hasKey, streamSystemChat } from '../../lib/ai';
+import { aiConfig, hasKey, streamSystemChat } from '../../lib/ai';
+import { applyAiPreset, findMatchingPreset, presetSubtitle, useAiPresets } from '../../lib/aiPresets';
 import { estimate } from '../../lib/costs';
+import { buildLessonGlossary } from '../../lib/glossary';
 import { buildLessonTutorSystem, lessonTutorSuggestions, type LessonTutorFocus } from '../../lib/lessonTutor';
 import { useT } from '../../lib/i18n';
 import type { PracticeSet } from '../../lib/practice';
 import { detectSpeechLang } from '../../lib/speechLang';
 import { markdownSpeech } from '../../lib/speechText';
 import { useStore, type ChatMsg } from '../../lib/store';
+import { notify } from '../../lib/undo';
 import { useVoiceInput } from '../../lib/voiceInput';
 import { CostHint } from '../CostHint';
-import { IconCheck, IconClose, IconCopy, IconMic, IconNote, IconPlus, IconRefresh, IconSend, IconStop } from '../Icons';
+import { IconCheck, IconChevronDown, IconClose, IconCopy, IconMic, IconNote, IconPlus, IconRefresh, IconSend, IconStop } from '../Icons';
 import { Markdown } from '../Markdown';
 import { Mascot, PipFace } from '../Mascot';
 import { NoKeyNotice } from '../NoKey';
+import { PortalMenu } from '../PortalMenu';
 import { SpeakButton } from '../SpeakButton';
 import { useChatWidth } from '../useChatWidth';
 import { useFocusTrap } from '../useFocusTrap';
@@ -53,6 +57,22 @@ export function LessonTutorDrawer({
   const { lang, l } = useT();
   const pipName = useStore((s) => s.data.game.pipName?.trim() || 'Pip');
   const displayName = useStore((s) => s.data.settings.displayName);
+  const apiKey = useStore((s) => s.apiKey);
+  const settings = useStore((s) => s.data.settings);
+  const presets = useAiPresets();
+  const [presetMenu, setPresetMenu] = useState(false);
+  const activePreset = useMemo(
+    () =>
+      findMatchingPreset(presets, {
+        provider: settings.provider,
+        model: settings.model,
+        baseUrl: settings.baseUrl,
+        reasoningEffort: settings.reasoningEffort,
+        claudeBatch: settings.claudeBatch,
+        apiKey,
+      }),
+    [presets, settings.provider, settings.model, settings.baseUrl, settings.reasoningEffort, settings.claudeBatch, apiKey],
+  );
   const [localChat, setLocalChat] = useState<ChatMsg[]>(() => set.chat ?? []);
   const msgs = host.updateSet ? (set.chat ?? []) : localChat;
   const msgsRef = useRef(msgs);
@@ -67,6 +87,10 @@ export function LessonTutorDrawer({
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [savedCardMsg, setSavedCardMsg] = useState<Record<number, string>>({});
   const [notedIdx, setNotedIdx] = useState<Record<number, boolean>>({});
+  const [lastMsgFocus, setLastMsgFocus] = useState<string | undefined>(() =>
+    (set.chat?.length ?? 0) > 0 ? undefined : focus?.label,
+  );
+  const lessonGlossary = useMemo(() => buildLessonGlossary(set), [set]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const [showJumpDown, setShowJumpDown] = useState(false);
@@ -88,6 +112,10 @@ export function LessonTutorDrawer({
   useEffect(() => {
     if (!host.updateSet) setLocalChat(set.chat ?? []);
   }, [set.id, set.chat, host.updateSet]);
+
+  useEffect(() => {
+    setLastMsgFocus(undefined);
+  }, [set.id]);
 
   const voice = useVoiceInput({
     lang: detectSpeechLang(`${set.topic} ${lessonTitle ?? ''}`, 'de'),
@@ -148,10 +176,12 @@ export function LessonTutorDrawer({
   const suggestions = useMemo(() => lessonTutorSuggestions(focus, lang), [focus, lang]);
   const ready = hasKey('chat');
   const noSpoiler = focus?.kind === 'task' && !focus.settled;
+  const stepFocusChip = msgs.length > 0 && focus?.label && focus.label !== lastMsgFocus ? suggestions[0] : undefined;
 
   const send = async (text: string) => {
     const t = text.trim();
     if (!t || busy) return;
+    setLastMsgFocus(focus?.label);
     setInput('');
     setError('');
     setStreamText('');
@@ -201,6 +231,7 @@ export function LessonTutorDrawer({
     setError('');
     setSavedCardMsg({});
     setNotedIdx({});
+    setLastMsgFocus(undefined);
     commitChat([]);
   };
 
@@ -268,6 +299,53 @@ export function LessonTutorDrawer({
           <PipFace size={26} />
           <b>{l(`Tutor ${pipName}`, `Tutor ${pipName}`, `Tuteur ${pipName}`)}</b>
           <span className="grow" />
+          {presets.length > 0 && (
+            <div className="chat-preset-wrap">
+              <button
+                type="button"
+                className="btn ghost sm chat-preset-btn"
+                aria-expanded={presetMenu}
+                aria-haspopup="menu"
+                title={l('KI-Preset direkt wechseln', 'Switch AI preset', 'Changer de préréglage IA')}
+                onClick={() => setPresetMenu((v) => !v)}
+              >
+                <span>{activePreset ? activePreset.name : aiConfig('chat').model.split('/').pop()}</span>
+                <IconChevronDown size={12} />
+              </button>
+              {presetMenu && (
+                <PortalMenu className="ai-preset-pop" align="right" onClose={() => setPresetMenu(false)}>
+                  <div className="ai-preset-pop-head">{l('KI-Preset wechseln', 'Switch AI preset', 'Changer de préréglage IA')}</div>
+                  <div className="ai-preset-pop-list">
+                    {presets.map((p) => {
+                      const isOn = activePreset?.id === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isOn}
+                          className={`ai-preset-pop-item${isOn ? ' on' : ''}`}
+                          onClick={() => {
+                            applyAiPreset(p);
+                            setPresetMenu(false);
+                            notify(l(`KI-Preset: ${p.name}`, `AI preset: ${p.name}`, `Préréglage IA : ${p.name}`));
+                          }}
+                        >
+                          <span className="ai-preset-pop-check" aria-hidden="true">
+                            {isOn && <IconCheck size={13} />}
+                          </span>
+                          <span className="ai-preset-pop-text">
+                            <b>{p.name}</b>
+                            <small>{presetSubtitle(p)}</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </PortalMenu>
+              )}
+            </div>
+          )}
           {msgs.length > 0 && (
             <button type="button" className="btn ghost sm" onClick={resetChat}>
               <IconRefresh size={14} /> {l('Neuer Chat', 'New chat', 'Nouveau chat')}
@@ -318,7 +396,7 @@ export function LessonTutorDrawer({
                 <div key={i} className="msg-row">
                   <PipFace size={26} />
                   <div className={`msg assistant${i === msgs.length - 1 ? ' msg-in' : ''}`}>
-                    <Markdown text={m.content} />
+                    <Markdown text={m.content} extraGlossary={lessonGlossary} />
                     <div className="chat-msg-actions">
                       <button type="button" className="chat-act-btn" title="Antwort kopieren" onClick={() => copyMsg(i, m.content)}>
                         {copiedIdx === i ? <IconCheck size={12} /> : <IconCopy size={12} />} {copiedIdx === i ? 'Kopiert' : 'Kopieren'}
@@ -361,7 +439,7 @@ export function LessonTutorDrawer({
               <PipFace size={26} />
               {streamText ? (
                 <div className="msg assistant msg-in">
-                  <Markdown text={streamText} />
+                  <Markdown text={streamText} extraGlossary={lessonGlossary} />
                 </div>
               ) : (
                 <div className="msg assistant typing-dots" aria-hidden="true">
@@ -392,6 +470,15 @@ export function LessonTutorDrawer({
 
         {ready && msgs.length > 0 && !busy && (
           <div className="chat-quickbar">
+            {stepFocusChip && (
+              <button
+                type="button"
+                className="chip is-step-focus"
+                onClick={() => void send(stepFocusChip)}
+              >
+                ✦ {stepFocusChip}
+              </button>
+            )}
             {QUICK_FOLLOWUPS.map((q) => {
               const label = q.label === 'Einfacher' ? l('Einfacher', 'Simpler', 'Plus simple') : q.label === 'Anderes Beispiel' ? l('Anderes Beispiel', 'Another example', 'Autre exemple') : l('Prüf mich kurz', 'Quiz me', 'Teste-moi');
               return (
@@ -451,6 +538,7 @@ export function LessonTutorDrawer({
         <CostHint
           className="chat-cost"
           label="Pro Frage"
+          purpose="chat"
           est={estimate.chat(systemPrompt.length, msgs.slice(-12).reduce((n, m) => n + m.content.length, 0) + input.length)}
         />
       </aside>

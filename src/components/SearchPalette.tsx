@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { isPackInstalled } from '../lib/addons';
+import { applyAiPreset, findMatchingPreset, presetSubtitle, useAiPresets } from '../lib/aiPresets';
+import { lastSoundMix, pauseAll, playMix, PRESETS as SOUND_PRESETS, resumeAll, useAmbient } from '../lib/ambient';
 import { useT } from '../lib/i18n';
 import { EXPERIENCE_MODES, experienceSettingsPatch } from '../lib/learnerProfile';
 import { openQuickLink } from './QuickLinks';
 import { getRecentItems, pruneRecentItems } from '../lib/recentActivity';
-import { PALETTES } from '../lib/theme';
+import { PALETTES, transitionThemeChange } from '../lib/theme';
 import { pomodoro, usePomodoro } from '../lib/pomodoro';
 import { searchAll, type SearchHit } from '../lib/search';
 import { deckUrl, dueCards, getState, setSettings, useData, type Deck, type DeckFile } from '../lib/store';
@@ -25,8 +27,10 @@ import {
   IconDownload,
   IconFolder,
   IconGlobe,
+  IconHeadphones,
   IconHelp,
   IconHome,
+  IconKey,
   IconLibrary,
   IconMoon,
   IconNote,
@@ -68,8 +72,18 @@ type QuickAction = {
   keywords?: string;
   color: string;
   icon: ReactNode;
+  badge?: string;
   run: () => void;
 };
+
+type SearchFilter = 'all' | 'learn' | 'planner' | 'cmd';
+
+function hitCategory(h: SearchHit): Exclude<SearchFilter, 'all'> {
+  if (h.kind === 'exam' || h.kind === 'todo' || h.kind === 'homework' || h.kind === 'link') return 'planner';
+  if (h.kind === 'tool') return h.id.startsWith('planner') ? 'planner' : 'cmd';
+  if (h.kind === 'setting') return 'cmd';
+  return 'learn';
+}
 
 /** The search word marked in a text. */
 function Mark({ text, term }: { text: string; term: string }) {
@@ -90,23 +104,40 @@ export function SearchPalette({
   onNewDeck,
   onQuickCapture,
   onToggleSidebar,
+  onOpenShortcuts,
 }: {
   onClose: () => void;
   onNewDeck?: () => void;
   onQuickCapture?: () => void;
   onToggleSidebar?: () => void;
+  onOpenShortcuts?: () => void;
 }) {
   const data = useData();
   const { lang, l } = useT();
   const pomo = usePomodoro();
+  const amb = useAmbient();
+  const aiPresets = useAiPresets();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<SearchFilter>('all');
   const [active, setActive] = useState(0);
   const [viewing, setViewing] = useState<{ deck: Deck; file: DeckFile } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const hits = useMemo(() => searchAll(data, q), [data, q]);
+  const dueCountByDeckId = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of data.decks) {
+      if (!d.archived) m.set(d.id, dueCards(d).length);
+    }
+    return m;
+  }, [data.decks]);
+  const deckById = useMemo(() => new Map(data.decks.map((d) => [d.id, d])), [data.decks]);
   useEffect(() => input.current?.focus(), []);
-  useEffect(() => setActive(0), [q]);
+  useEffect(() => {
+    setActive(0);
+    if (!q.trim()) setFilter('all');
+  }, [q]);
+  useEffect(() => setActive(0), [filter]);
   useEffect(() => {
     document.querySelector('.search-hit.on')?.scrollIntoView({ block: 'nearest' });
   }, [active]);
@@ -128,11 +159,23 @@ export function SearchPalette({
   };
 
   const quickActions = useMemo<QuickAction[]>(() => {
-    const dueDecks = data.decks.filter((d) => !d.archived && dueCards(d).length > 0).sort((a, b) => dueCards(b).length - dueCards(a).length);
-    const totalDue = dueDecks.reduce((n, d) => n + dueCards(d).length, 0);
+    const dueDecks = data.decks
+      .filter((d) => !d.archived && (dueCountByDeckId.get(d.id) ?? 0) > 0)
+      .sort((a, b) => (dueCountByDeckId.get(b.id) ?? 0) - (dueCountByDeckId.get(a.id) ?? 0));
+    const totalDue = dueDecks.reduce((n, d) => n + (dueCountByDeckId.get(d.id) ?? 0), 0);
     const isDarkNow =
       data.settings.theme === 'dark' ||
       (data.settings.theme !== 'light' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+    const hasSounds = Object.keys(amb.playing).length > 0;
+    const soundsRunning = hasSounds && !amb.paused;
+    const activeAiPreset = findMatchingPreset(aiPresets, {
+      provider: data.settings.provider,
+      model: data.settings.model,
+      baseUrl: data.settings.baseUrl,
+      reasoningEffort: data.settings.reasoningEffort,
+      claudeBatch: data.settings.claudeBatch,
+      apiKey: getState().apiKey,
+    });
     const list: QuickAction[] = [];
 
     // 1) Recently opened items (decks, skills, courses, tools) via recentActivity.ts
@@ -191,27 +234,57 @@ export function SearchPalette({
         icon: <IconMoon size={16} />,
         run: () => {
           const next = isDarkNow ? 'light' : 'dark';
-          setSettings({ theme: next });
+          transitionThemeChange(() => setSettings({ theme: next }));
           notify(next === 'dark' ? l('Dunkles Design aktiviert', 'Dark mode enabled', 'Mode sombre activé') : l('Helles Design aktiviert', 'Light mode enabled', 'Mode clair activé'));
         },
       },
       {
-        id: 'act-pomo-toggle',
+        id: 'act-sounds-toggle',
         group: gQuick,
-        title: pomo.running ? l('Pomodoro-Timer pausieren', 'Pause Pomodoro timer', 'Mettre Pomodoro en pause') : l('Pomodoro-Timer starten', 'Start Pomodoro timer', 'Démarrer Pomodoro'),
-        sub: pomo.running ? l('Laufende Fokus-Phase anhalten', 'Pause current focus block', 'Mettre en pause') : l('25-Minuten-Fokusrunde direkt starten', 'Start a 25-minute focus round', 'Lancer 25 min de focus'),
-        keywords: 'pomodoro timer fokus start pause stopp focus',
-        color: 'nav-c1',
-        icon: pomo.running ? <IconTimer size={16} /> : <IconPlay size={16} />,
+        title: soundsRunning
+          ? l('Lern-Klänge pausieren', 'Pause study sounds', 'Mettre les sons en pause')
+          : hasSounds
+            ? l('Lern-Klänge fortsetzen', 'Resume study sounds', 'Reprendre les sons')
+            : l('Lern-Klänge starten', 'Start study sounds', 'Démarrer les sons d’étude'),
+        sub: soundsRunning
+          ? l('Laufende Fokus-Klänge anhalten', 'Pause active ambient sounds', 'Mettre en pause l’audio')
+          : l('Ruhige Fokus-Klänge im Hintergrund', 'Calm ambient study audio', 'Ambiance sonore d’étude'),
+        keywords: 'klänge sounds musik audio lofi regen ambient start pause stopp musikplayer',
+        color: 'nav-c3',
+        icon: <IconHeadphones size={16} />,
         run: () => {
-          if (pomo.running) {
-            pomodoro.pause();
-            notify(l('Pomodoro pausiert', 'Pomodoro paused', 'Pomodoro en pause'));
+          if (soundsRunning) {
+            pauseAll();
+            notify(l('Lern-Klänge pausiert', 'Study sounds paused', 'Sons en pause'));
+          } else if (hasSounds) {
+            resumeAll();
+            notify(l('Lern-Klänge fortgesetzt', 'Study sounds resumed', 'Sons repris'));
           } else {
-            pomodoro.start();
-            notify(l('Pomodoro gestartet', 'Pomodoro started', 'Pomodoro démarré'));
+            const mix = lastSoundMix() ?? SOUND_PRESETS[0].mix;
+            playMix(mix);
+            notify(l('Lern-Klänge gestartet', 'Study sounds started', 'Sons démarrés'));
           }
         },
+      },
+      {
+        id: 'act-sounds-popup',
+        group: gQuick,
+        title: l('Lern-Klänge-Fenster öffnen', 'Open Study Sounds window', 'Ouvrir fenêtre Sons'),
+        sub: l('Schwebender Sound-Mixer & Radio', 'Floating ambient mixer & radio', 'Lecteur de sons flottant'),
+        keywords: 'klänge sounds fenster popup mixer radio',
+        color: 'nav-c3',
+        icon: <IconHeadphones size={16} />,
+        run: () => toolWindows.open('sounds'),
+      },
+      {
+        id: 'act-todos-popup',
+        group: gQuick,
+        title: l('To-do-Fenster öffnen', 'Open To-dos window', 'Ouvrir fenêtre Tâches'),
+        sub: l('Schwebende Aufgabenliste direkt nebenher', 'Floating to-do checklist', 'Liste de tâches flottante'),
+        keywords: 'todos to-do aufgaben fenster popup checkliste',
+        color: 'nav-c5',
+        icon: <IconChecklist size={16} />,
+        run: () => toolWindows.open('todos'),
       },
       ...(onNewDeck
         ? [
@@ -276,14 +349,37 @@ export function SearchPalette({
         run: () => navigate('/settings#darstellung'),
       },
       {
+        id: 'act-pomo-toggle',
+        group: gQuick,
+        title: pomo.running ? l('Pomodoro-Timer pausieren', 'Pause Pomodoro timer', 'Mettre Pomodoro en pause') : l('Pomodoro-Timer starten', 'Start Pomodoro timer', 'Démarrer Pomodoro'),
+        sub: pomo.running ? l('Laufende Fokus-Phase anhalten', 'Pause current focus block', 'Mettre en pause') : l('25-Minuten-Fokusrunde direkt starten', 'Start a 25-minute focus round', 'Lancer 25 min de focus'),
+        keywords: 'pomodoro timer fokus start pause stopp focus',
+        color: 'nav-c1',
+        icon: pomo.running ? <IconTimer size={16} /> : <IconPlay size={16} />,
+        run: () => {
+          if (pomo.running) {
+            pomodoro.pause();
+            notify(l('Pomodoro pausiert', 'Pomodoro paused', 'Pomodoro en pause'));
+          } else {
+            pomodoro.start();
+            notify(l('Pomodoro gestartet', 'Pomodoro started', 'Pomodoro démarré'));
+          }
+        },
+      },
+      {
         id: 'act-shortcuts',
         group: gQuick,
         title: l('Tastenkürzel-Übersicht (?)', 'Keyboard shortcuts (?)', 'Raccourcis clavier (?)'),
-        sub: l('Alle Shortcuts in den Einstellungen ansehen', 'View all shortcuts in Settings', 'Voir tous les raccourcis'),
+        sub: onOpenShortcuts
+          ? l('Kompakte Shortcut-Hilfe direkt öffnen', 'Open quick shortcuts modal', 'Ouvrir l’aide des raccourcis')
+          : l('Alle Shortcuts in den Einstellungen ansehen', 'View all shortcuts in Settings', 'Voir tous les raccourcis'),
         keywords: 'tastenkürzel shortcuts hilfe hotkeys cheatsheet',
         color: 'nav-c4',
         icon: <IconHelp size={16} />,
-        run: () => navigate('/settings#shortcuts'),
+        run: () => {
+          if (onOpenShortcuts) onOpenShortcuts();
+          else navigate('/settings#shortcuts');
+        },
       },
       {
         id: 'act-backup-dl',
@@ -440,6 +536,28 @@ export function SearchPalette({
       },
     );
 
+    // Searchable AI presets
+    if (aiPresets.length > 0) {
+      const gAi = l('KI-Presets', 'AI Presets', 'Préréglages IA');
+      for (const preset of aiPresets) {
+        const isOn = activeAiPreset?.id === preset.id;
+        list.push({
+          id: `aip-${preset.id}`,
+          group: gAi,
+          title: `${l('KI-Preset:', 'AI Preset:', 'Préréglage IA :')} ${preset.name}`,
+          sub: presetSubtitle(preset),
+          keywords: `ki ai preset modell provider wechseln ${preset.name} ${preset.provider} ${preset.model} claude openai gemini lokal openrouter`,
+          color: 'nav-c3',
+          icon: <IconKey size={16} />,
+          badge: isOn ? l('Aktiv', 'Active', 'Actif') : undefined,
+          run: () => {
+            applyAiPreset(preset);
+            notify(l(`KI-Preset: ${preset.name}`, `AI preset: ${preset.name}`, `Préréglage IA : ${preset.name}`));
+          },
+        });
+      }
+    }
+
     // Searchable palette & mood actions
     for (const p of PALETTES) {
       list.push({
@@ -451,7 +569,7 @@ export function SearchPalette({
         color: 'nav-c6',
         icon: <IconPalette size={16} />,
         run: () => {
-          setSettings({ palette: p.id });
+          transitionThemeChange(() => setSettings({ palette: p.id }));
           notify(`${l('Farbwelt:', 'Color world:', 'Palette :')} ${p.label[lang]}`);
         },
       });
@@ -473,7 +591,7 @@ export function SearchPalette({
     }
 
     return list;
-  }, [data, lang, pomo.running, navigate, onNewDeck, onQuickCapture, onToggleSidebar]);
+  }, [data, lang, pomo.running, amb.playing, amb.paused, aiPresets, dueCountByDeckId, navigate, onNewDeck, onQuickCapture, onToggleSidebar, onOpenShortcuts]);
 
   /** Compact list shown when the search field is empty: only recentVisited + 5 top actions. */
   const idleActions = useMemo(() => {
@@ -497,7 +615,7 @@ export function SearchPalette({
     return [...visited, ...top];
   }, [quickActions]);
 
-  const matchedActions = useMemo(() => {
+  const allMatchedActions = useMemo(() => {
     const words = q.trim().toLocaleLowerCase('de').split(/\s+/).filter(Boolean);
     if (!words.length) return [];
     return quickActions
@@ -505,9 +623,38 @@ export function SearchPalette({
       .filter((a) => {
         const hay = `${a.title} ${a.sub} ${a.keywords ?? ''}`.toLocaleLowerCase('de');
         return words.every((w) => hay.includes(w));
-      })
-      .slice(0, 6);
+      });
   }, [quickActions, q]);
+
+  const filterCounts = useMemo(() => {
+    let learn = 0;
+    let planner = 0;
+    let cmdHits = 0;
+    for (const h of hits) {
+      const cat = hitCategory(h);
+      if (cat === 'learn') learn++;
+      else if (cat === 'planner') planner++;
+      else cmdHits++;
+    }
+    const cmdActions = Math.min(allMatchedActions.length, 14);
+    const defaultActions = Math.min(allMatchedActions.length, 6);
+    return {
+      all: defaultActions + hits.length,
+      learn,
+      planner,
+      cmd: cmdActions + cmdHits,
+    };
+  }, [hits, allMatchedActions]);
+
+  const matchedActions = useMemo(() => {
+    if (filter === 'learn' || filter === 'planner') return [];
+    return allMatchedActions.slice(0, filter === 'cmd' ? 14 : 6);
+  }, [allMatchedActions, filter]);
+
+  const filteredHits = useMemo(() => {
+    if (filter === 'all') return hits;
+    return hits.filter((h) => hitCategory(h) === filter);
+  }, [hits, filter]);
 
   const openHit = (h: SearchHit) => {
     if (h.kind === 'file') {
@@ -561,7 +708,7 @@ export function SearchPalette({
   };
 
   const hasQuery = q.trim().length > 0;
-  const listLen = hasQuery ? matchedActions.length + hits.length : idleActions.length;
+  const listLen = hasQuery ? matchedActions.length + filteredHits.length : idleActions.length;
 
   const hitIcon = (kind: SearchHit['kind']) => {
     switch (kind) {
@@ -619,17 +766,21 @@ export function SearchPalette({
                 </b>
                 <small className="muted">{a.sub}</small>
               </span>
+              {a.badge && <span className="pill on">{a.badge}</span>}
             </button>
           </li>,
         );
       });
     }
-    hits.forEach((h, i) => {
+    filteredHits.forEach((h, i) => {
       const idx = matchedActions.length + i;
       const toolTc = h.kind === 'tool' && isToolId(h.id) ? toolCopy(getToolMeta(h.id), lang) : undefined;
       const hitTitle = toolTc ? toolTc.label : h.title;
       const hitSub = toolTc ? toolTc.desc : h.sub;
-      if (i === 0 || hits[i - 1].kind !== h.kind)
+      const deckDue = h.kind === 'deck' ? (dueCountByDeckId.get(h.id) ?? 0) : 0;
+      const deckObj = h.kind === 'deck' ? deckById.get(h.id) : undefined;
+      const hasRowAction = h.kind === 'shortcut' || (h.kind === 'deck' && deckDue > 0 && Boolean(deckObj));
+      if (i === 0 || filteredHits[i - 1].kind !== h.kind)
         rows.push(
           <li key={'g-' + h.kind} className="search-group" role="presentation">
             {groupLabels[h.kind]}
@@ -640,7 +791,7 @@ export function SearchPalette({
           key={h.kind + h.id}
           role="option"
           aria-selected={idx === active}
-          className={h.kind === 'shortcut' ? 'search-hit-row' : undefined}
+          className={hasRowAction ? 'search-hit-row' : undefined}
         >
           <button
             type="button"
@@ -661,6 +812,20 @@ export function SearchPalette({
             </span>
             {h.kind === 'shortcut' && <code className="search-shortcut-code">{h.value}</code>}
           </button>
+          {h.kind === 'deck' && deckDue > 0 && deckObj && (
+            <button
+              type="button"
+              className="btn primary sm search-deck-learn"
+              title={l('Direkt lernen (Shift+Enter)', 'Study now (Shift+Enter)', 'Réviser (Maj+Entrée)')}
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(deckUrl(data, deckObj, 'learn'));
+                onClose();
+              }}
+            >
+              <IconPlay size={12} /> {l('Lernen', 'Study', 'Réviser')}
+            </button>
+          )}
           {h.kind === 'shortcut' && (
             <button
               type="button"
@@ -742,8 +907,19 @@ export function SearchPalette({
                 if (active < matchedActions.length) {
                   matchedActions[active].run();
                   onClose();
-                } else if (hits[active - matchedActions.length]) {
-                  openHit(hits[active - matchedActions.length]);
+                } else {
+                  const hit = filteredHits[active - matchedActions.length];
+                  if (hit) {
+                    if (hit.kind === 'deck' && e.shiftKey) {
+                      const d = deckById.get(hit.id);
+                      if (d) {
+                        navigate(deckUrl(data, d, 'learn'));
+                        onClose();
+                        return;
+                      }
+                    }
+                    openHit(hit);
+                  }
                 }
               } else if (idleActions[active]) {
                 idleActions[active].run();
@@ -753,7 +929,31 @@ export function SearchPalette({
           }}
         />
       </div>
-      {hasQuery && !matchedActions.length && !hits.length ? (
+      {hasQuery && (
+        <div className="search-filters" role="tablist" aria-label={l('Suchfilter', 'Search filter', 'Filtre de recherche')}>
+          {(
+            [
+              ['all', l('Alle', 'All', 'Tout'), filterCounts.all],
+              ['learn', l('Lernen', 'Learning', 'Étude'), filterCounts.learn],
+              ['planner', l('Planer', 'Planner', 'Agenda'), filterCounts.planner],
+              ['cmd', l('Befehle', 'Commands', 'Commandes'), filterCounts.cmd],
+            ] as const
+          ).map(([id, label, count]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={filter === id}
+              className={`chip sm${filter === id ? ' on' : ''}`}
+              onClick={() => setFilter(id)}
+            >
+              {label}
+              <span className="search-filter-n">{count}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {hasQuery && !matchedActions.length && !filteredHits.length ? (
         <p className="muted small">{l('Nichts gefunden.', 'Nothing found.', 'Aucun résultat.')}</p>
       ) : (
         <ul className="search-list" role="listbox" aria-label={hasQuery ? l('Treffer', 'Results', 'Résultats') : l('Schnellaktionen', 'Quick actions', 'Actions rapides')}>
@@ -761,7 +961,11 @@ export function SearchPalette({
         </ul>
       )}
       <p className="muted small" style={{ marginTop: 8, marginBottom: 0 }}>
-        {l('↑ ↓ wählen · Enter öffnen · Esc schließen · durchsucht auch Tags & Hinweise', '↑ ↓ select · Enter open · Esc close · searches tags & hints too', '↑ ↓ choisir · Entrée ouvrir · Échap fermer')}
+        {l(
+          '↑ ↓ wählen · Enter öffnen · Shift+Enter Deck direkt lernen · Esc schließen',
+          '↑ ↓ select · Enter open · Shift+Enter study deck · Esc close',
+          '↑ ↓ choisir · Entrée ouvrir · Maj+Entrée réviser · Échap fermer',
+        )}
       </p>
     </Modal>
   );

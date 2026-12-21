@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type P
 import { createPortal } from 'react-dom';
 import { CardContent } from '../CardContent';
 import { IconArrowDown, IconArrowUp, IconCheck, IconClose, IconGrip } from '../Icons';
-import { completeJson, LANG_RULE } from '../../lib/ai';
+import { completeJson, hasKey, LANG_RULE } from '../../lib/ai';
 import { CODE_LANG_LABEL, detectCodeLang, highlightCode } from '../../lib/javaHighlight';
 import { playUi } from '../../lib/uiSound';
 import {
@@ -729,10 +729,11 @@ export function MultiTaskView({ ctx, task }: { ctx: TaskCtx; task: MultiTask }) 
   );
 }
 
-/** Case study: read the facts, write your own solution, the AI grades it against the scheme. */
+/** Case study: read the facts, write your own solution; AI grades against the scheme or offline 0-token self-check. */
 export function CaseTaskView({ ctx, task }: { ctx: TaskCtx; task: CaseTask }) {
   const { prog, host, i } = ctx;
   const key = `merkora.case.${ctx.set.id}.${i}`;
+  const aiOk = hasKey();
   const [answer, setAnswer] = useState(() => {
     try {
       return localStorage.getItem(key) ?? '';
@@ -741,8 +742,16 @@ export function CaseTaskView({ ctx, task }: { ctx: TaskCtx; task: CaseTask }) {
     }
   });
   const [grade, setGrade] = useState<CaseGrade | null>(null);
+  const [selfOpen, setSelfOpen] = useState(false);
+  const [checkedPts, setCheckedPts] = useState<boolean[]>(() => task.rubric.map(() => false));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useEffect(() => {
+    setGrade(null);
+    setSelfOpen(false);
+    setCheckedPts(task.rubric.map(() => false));
+    setError('');
+  }, [ctx.set.id, i, task.rubric]);
   const words = answer.trim() ? answer.trim().split(/\s+/).length : 0;
   const write = (v: string) => {
     setAnswer(v);
@@ -760,13 +769,38 @@ export function CaseTaskView({ ctx, task }: { ctx: TaskCtx; task: CaseTask }) {
       const p = caseGradePrompt(task, answer, LANG_RULE);
       const g = matchesSolution(answer, task.solution) ? fullGrade(task) : parseCaseGrade(task, await completeJson(p.system, p.user, 2500));
       setGrade(g);
-      host.progress(i, { tries: prog.tries + 1, ...(g.total / g.max >= 0.6 ? { solved: true } : {}) });
+      setSelfOpen(false);
+      host.progress(i, { tries: prog.tries + 1, ...(g.total / g.max >= 0.6 ? { solved: true } : { last: answer.slice(0, 600) }) });
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  const selfMax = task.rubric.reduce((a, r) => a + r.points, 0);
+  const selfTotal = task.rubric.reduce((a, r, idx) => a + (checkedPts[idx] ? r.points : 0), 0);
+  const selfPct = selfMax > 0 ? Math.round((selfTotal / selfMax) * 100) : 0;
+  const finishSelfCheck = () => {
+    const right = selfMax > 0 && selfTotal / selfMax >= 0.6;
+    const g: CaseGrade = {
+      total: selfTotal,
+      max: selfMax,
+      summary: right
+        ? 'Im Selbstcheck bestanden – gut gelöst!'
+        : 'Noch unter 60 % – ergänze die fehlenden Prüfungspunkte und versuch es nochmal.',
+      criteria: task.rubric.map((r, idx) => ({
+        criterion: r.criterion,
+        max: r.points,
+        points: checkedPts[idx] ? r.points : 0,
+        feedback: checkedPts[idx] ? 'Selbst abgehakt' : 'Fehlt noch',
+      })),
+    };
+    setGrade(g);
+    setSelfOpen(false);
+    host.progress(i, { tries: prog.tries + 1, ...(right ? { solved: true } : { last: answer.slice(0, 600) }) });
+  };
+  const passed = !!grade && grade.max > 0 && grade.total / grade.max >= 0.6;
+  const verdictOk: boolean | null = grade ? passed : prog.solved ? true : null;
   return (
     <div className="practice-task">
       <div className="case-facts">
@@ -791,14 +825,68 @@ export function CaseTaskView({ ctx, task }: { ctx: TaskCtx; task: CaseTask }) {
         <b>Aufgabe:</b> <CardContent text={task.question} className="inline" />
       </p>
       <textarea className="input case-answer" rows={10} value={answer} onChange={(e) => write(e.target.value)} placeholder="Deine Lösung – z. B. im Gutachtenstil: Obersatz, Definition, Subsumtion, Ergebnis" />
-      <div className="row-gap">
-        <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || words < 15}>
-          {busy ? 'Wird bewertet …' : grade ? 'Neu bewerten lassen' : 'Abgeben'}
-        </button>
+      <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+        {aiOk ? (
+          <>
+            <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || words < 15}>
+              {busy ? 'Wird bewertet …' : grade ? 'Neu mit KI bewerten' : 'Mit KI bewerten'}
+            </button>
+            <button
+              type="button"
+              className="btn outline"
+              onClick={() => setSelfOpen((o) => !o)}
+              disabled={busy || words < 5}
+              title="Musterlösung aufdecken und Kriterien selbst abhaken – ganz ohne KI-Tokens"
+            >
+              {selfOpen ? 'Selbstcheck schließen' : 'Selbstcheck (0 Token)'}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => setSelfOpen((o) => !o)}
+            disabled={words < 5}
+          >
+            {selfOpen ? 'Selbstcheck schließen' : 'Musterlösung & Selbstcheck starten'}
+          </button>
+        )}
         <span className="muted small">
-          {words} Wörter{words < 15 ? ' – schreib etwas mehr' : ''} · Bewertung nach {task.rubric.length} Kriterien
+          {words} Wörter{words < (aiOk ? 15 : 5) ? ' – schreib etwas mehr' : ''} · {task.rubric.length} Kriterien{!aiOk ? ' · Offline-Selbstcheck' : ''}
         </span>
       </div>
+      {selfOpen && (
+        <div className="self-check-box">
+          {task.solution && (
+            <div className="self-check-sol">
+              <b>Musterlösung zum Vergleichen</b>
+              <CardContent text={task.solution} />
+            </div>
+          )}
+          <div className="self-check-list" role="group" aria-label="Bewertungskriterien abhaken">
+            <b>Hake ehrlich ab, welche Kriterien deine Lösung trifft (ab 60 % gelöst):</b>
+            {task.rubric.map((r, idx) => (
+              <label key={idx} className={`self-check-item${checkedPts[idx] ? ' on' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={!!checkedPts[idx]}
+                  onChange={() => setCheckedPts((cur) => cur.map((v, j) => (j === idx ? !v : v)))}
+                />
+                <span className="grow">
+                  <CardContent text={r.criterion} className="inline" />
+                </span>
+                <span className="self-check-pts">+{pts(r.points)} Pkt.</span>
+              </label>
+            ))}
+          </div>
+          <div className="row-gap" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn primary sm" onClick={finishSelfCheck}>
+              Selbstcheck abschließen ({pts(selfTotal)}/{pts(selfMax)} Pkt. · {selfPct} %)
+            </button>
+            <small className="muted">{selfPct >= 60 ? 'Bestanden (≥ 60 %)' : 'Noch unter 60 %'}</small>
+          </div>
+        </div>
+      )}
       {error && <p className="form-error">{error}</p>}
       {grade && (
         <div className="case-grade">
@@ -823,8 +911,21 @@ export function CaseTaskView({ ctx, task }: { ctx: TaskCtx; task: CaseTask }) {
           </ul>
         </div>
       )}
+      <Verdict
+        ok={verdictOk}
+        ctx={ctx}
+        text={
+          grade
+            ? passed
+              ? 'Fall bestanden – sauber argumentiert!'
+              : 'Unter 60 % – ergänze die fehlenden Prüfungspunkte und versuch es nochmal.'
+            : prog.solved
+              ? 'Fall bereits gelöst.'
+              : ''
+        }
+      />
       <Hints hints={task.hints} used={prog.hints} onMore={() => host.progress(i, { hints: prog.hints + 1 })} />
-      <TaskFooter ctx={ctx} solution={task.solution ? <CardContent text={task.solution} className="case-solution" /> : undefined} card={() => [`${task.facts}\n\n${task.question}`, task.solution]} />
+      <TaskFooter noNext={verdictOk === true} ctx={ctx} solution={task.solution ? <CardContent text={task.solution} className="case-solution" /> : undefined} card={() => [`${task.facts}\n\n${task.question}`, task.solution]} />
     </div>
   );
 }

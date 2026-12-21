@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { addCards, addTodo, setScratchNotes, useStore, type ScratchNote } from '../../lib/store';
+import { CreateWithAI } from '../CreateWithAI';
 import { Markdown } from '../Markdown';
-import { IconCheck, IconCopy, IconDownload, IconEye, IconPlus, IconTrash } from '../Icons';
+import { IconCheck, IconCopy, IconDownload, IconEye, IconPlus, IconSparkle, IconTrash } from '../Icons';
 
 type ViewMode = 'write' | 'split' | 'preview';
 
@@ -60,6 +61,7 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
   const [deckId, setDeckId] = useState<string>(() => decks[0]?.id ?? '');
   const [savedMsg, setSavedMsg] = useState('');
   const [copied, setCopied] = useState(false);
+  const [aiCardsOpen, setAiCardsOpen] = useState(false);
 
   const active = notes.find((n) => n.id === activeId) ?? notes[0];
   const [draftTitle, setDraftTitle] = useState(active.title);
@@ -384,8 +386,29 @@ export function ScratchpadTool({ compact = false }: { compact?: boolean }) {
             </button>
           </>
         )}
+        <button
+          type="button"
+          className="btn outline sm"
+          disabled={!draftBody.trim()}
+          title="Aus dieser Notiz mit KI mehrere Karteikarten generieren"
+          onClick={() => {
+            flushDraft();
+            setAiCardsOpen(true);
+          }}
+        >
+          <IconSparkle size={13} /> KI-Karten aus Notiz
+        </button>
         {savedMsg && <small className="form-ok">{savedMsg}</small>}
       </div>
+      {aiCardsOpen && (
+        <CreateWithAI
+          deckId={deckId || undefined}
+          courseId={active.courseId}
+          initialTitle={draftTitle.trim() && draftTitle !== 'Schmierzettel' ? draftTitle.trim() : undefined}
+          initialNotes={draftBody}
+          onClose={() => setAiCardsOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { hasKey } from '../lib/ai';
-import { GOALS, minutesPerLesson, openLessons, planLessons, remainingText, skillComplete, skillStreak, skillToday, type Skill } from '../lib/skills';
+import { GOALS, minutesPerLesson, openLessons, planLessons, remainingText, skillComplete, skillStreakInfo, skillToday, type Skill } from '../lib/skills';
 import { addTodo, getState, updateSkill } from '../lib/store';
 import { playUi } from '../lib/uiSound';
 import { dayKey } from '../lib/util';
@@ -101,7 +101,7 @@ export function SkillCelebration({ skill }: { skill: Skill }) {
 export function SkillGoal({ skill, compact = false }: { skill: Skill; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const t = skillToday(skill);
-  const streak = skillStreak(skill);
+  const { streak, graceUsed } = skillStreakInfo(skill);
   const share = Math.min(1, t.done / t.goal);
   const R = compact ? 9 : 13;
   const C = 2 * Math.PI * R;
@@ -111,9 +111,9 @@ export function SkillGoal({ skill, compact = false }: { skill: Skill; compact?: 
       <button
         type="button"
         className="skill-goal-btn"
-        onClick={() => !compact && setOpen(!open)}
-        aria-expanded={compact ? undefined : open}
-        title={compact ? 'Tagesziel dieses Skills' : 'Tagesziel ändern'}
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        title={graceUsed ? 'Tagesziel ändern · Serienschutz aktiv (1 Ruhetag diese Woche)' : 'Tagesziel ändern'}
       >
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
           <circle cx={size / 2} cy={size / 2} r={R} className="sg-track" />
@@ -131,6 +131,11 @@ export function SkillGoal({ skill, compact = false }: { skill: Skill; compact?: 
           )}
           <small className={streak ? 'sg-streak on' : 'sg-streak'}>
             <IconFlame size={13} /> {streak ? `Serie ${streak} ${streak === 1 ? 'Tag' : 'Tage'}` : 'Noch keine Serie'}
+            {graceUsed && streak > 0 && (
+              <span className="sg-grace" title="1 fairer Ruhetag diese Woche schützt deine Serie">
+                · geschützt
+              </span>
+            )}
           </small>
         </span>
       </button>

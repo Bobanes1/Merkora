@@ -1,20 +1,21 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { repairMath, splitMath } from '../lib/emphasis';
-import { splitGlossaryRuns } from '../lib/glossary';
+import { splitGlossaryRuns, type GlossaryItem } from '../lib/glossary';
 import { parseMarkdownTableAt } from '../lib/mdTable';
 import { consumeCalloutAt, matchCalloutHeader, type CalloutKind } from '../lib/storyExplain';
 import { MathSpan, RichCodeBlock } from './CardContent';
 
-function TermTip({ term, def }: { term: string; def: string }) {
+function TermTip({ term, def, example }: { term: string; def: string; example?: string }) {
   const [open, setOpen] = useState(false);
+  const tipText = example ? `${def} — Bsp.: ${example}` : def;
   return (
     <span
       className={`md-term${open ? ' open' : ''}`}
       tabIndex={0}
       role="button"
-      aria-label={`${term}: ${def}`}
+      aria-label={`${term}: ${tipText}`}
       aria-expanded={open}
-      data-tip={def}
+      data-tip={tipText}
       onClick={(e) => {
         e.stopPropagation();
         setOpen((v) => !v);
@@ -34,10 +35,125 @@ function TermTip({ term, def }: { term: string; def: string }) {
   );
 }
 
-function renderGlossaryPlain(text: string, key: string): ReactNode[] {
-  const runs = splitGlossaryRuns(text);
+const FORMULA_SYMBOL_PATTERNS: Record<string, RegExp> = {
+  μ: /\\mu(?![a-zA-Z])|μ/,
+  '\\mu': /\\mu(?![a-zA-Z])|μ/,
+  'σ²': /\\sigma\s*\^\s*\{?2\}?|σ²/,
+  '\\sigma^2': /\\sigma\s*\^\s*\{?2\}?|σ²/,
+  σ: /\\sigma(?![a-zA-Z])|σ/,
+  '\\sigma': /\\sigma(?![a-zA-Z])|σ/,
+  'x̄': /\\(?:bar|overline)\s*\{?\s*x\s*\}?|x̄/,
+  '\\bar{x}': /\\(?:bar|overline)\s*\{?\s*x\s*\}?|x̄/,
+  '∑': /\\sum(?![a-zA-Z])|[∑Σ]/,
+  Σ: /\\sum(?![a-zA-Z])|[∑Σ]/,
+  '\\sum': /\\sum(?![a-zA-Z])|[∑Σ]/,
+  π: /\\pi(?![a-zA-Z])|π/,
+  '\\pi': /\\pi(?![a-zA-Z])|π/,
+  λ: /\\lambda(?![a-zA-Z])|λ/,
+  '\\lambda': /\\lambda(?![a-zA-Z])|λ/,
+  α: /\\alpha(?![a-zA-Z])|α/,
+  '\\alpha': /\\alpha(?![a-zA-Z])|α/,
+  β: /\\beta(?![a-zA-Z])|β/,
+  '\\beta': /\\beta(?![a-zA-Z])|β/,
+  Δ: /\\Delta(?![a-zA-Z])|Δ/,
+  '\\Delta': /\\Delta(?![a-zA-Z])|Δ/,
+  θ: /\\theta(?![a-zA-Z])|θ/,
+  '\\theta': /\\theta(?![a-zA-Z])|θ/,
+  ρ: /\\rho(?![a-zA-Z])|ρ/,
+  '\\rho': /\\rho(?![a-zA-Z])|ρ/,
+  ω: /\\omega(?![a-zA-Z])|ω/,
+  '\\omega': /\\omega(?![a-zA-Z])|ω/,
+  φ: /\\(?:var)?phi(?![a-zA-Z])|[φϕ]/,
+  '\\phi': /\\(?:var)?phi(?![a-zA-Z])|[φϕ]/,
+  '∫': /\\int(?![a-zA-Z])|∫/,
+  '\\int': /\\int(?![a-zA-Z])|∫/,
+  '∞': /\\infty(?![a-zA-Z])|∞/,
+  '\\infty': /\\infty(?![a-zA-Z])|∞/,
+  'P(A|B)': /P\s*\(\s*A\s*(?:\||\\mid)\s*B\s*\)/,
+};
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchFormulaSymbols(tex: string, glossary?: GlossaryItem[]): GlossaryItem[] {
+  if (!tex || !glossary?.length) return [];
+  const cleanTex = tex
+    .replace(/\\(?:text|mathrm|operatorname|mathbf|mathit)\s*\{[^}]*\}/g, ' ')
+    .replace(/\\[a-zA-Z]+/g, ' ');
+  const out: GlossaryItem[] = [];
+  const seen = new Set<string>();
+  for (const item of glossary) {
+    const rawTerm = item.term.trim();
+    if (!rawTerm || seen.has(rawTerm.toLowerCase())) continue;
+    let matched = false;
+    const aliasRe = FORMULA_SYMBOL_PATTERNS[rawTerm];
+    if (aliasRe) {
+      matched = aliasRe.test(tex);
+    } else if (rawTerm.startsWith('\\')) {
+      matched = new RegExp(`${escapeRegExp(rawTerm)}(?![a-zA-Z])`).test(tex);
+    } else if (/^[a-zA-Z]$/.test(rawTerm)) {
+      matched = new RegExp(`(?<![a-zA-Z])${escapeRegExp(rawTerm)}(?![a-zA-Z])`).test(cleanTex);
+    } else if (rawTerm.length <= 10 && /[²³_^{}()|μσπλαβγδΔθρωφ∑∫∞]/.test(rawTerm)) {
+      const flex = escapeRegExp(rawTerm)
+        .replace(/²/g, '(?:\\^\\s*\\{?2\\}?|²)')
+        .replace(/³/g, '(?:\\^\\s*\\{?3\\}?|³)')
+        .replace(/\\\|/g, '(?:\\||\\\\mid)');
+      matched = new RegExp(flex).test(tex);
+    }
+    if (matched) {
+      seen.add(rawTerm.toLowerCase());
+      out.push(item);
+      if (out.length >= 6) break;
+    }
+  }
+  return out;
+}
+
+function FormulaXray({ tex, glossary }: { tex: string; glossary?: GlossaryItem[] }) {
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const items = useMemo(() => matchFormulaSymbols(tex, glossary), [tex, glossary]);
+  if (!items.length) return null;
+  const active = activeIdx !== null ? items[activeIdx] : null;
+  return (
+    <div className="md-formula-xray" role="group" aria-label="Symbol-Legende zur Formel">
+      <span className="md-xray-label">Symbole:</span>
+      <div className="md-xray-chips">
+        {items.map((it, idx) => {
+          const isOpen = activeIdx === idx;
+          const tipText = it.example ? `${it.def} — Bsp.: ${it.example}` : it.def;
+          return (
+            <button
+              key={it.term}
+              type="button"
+              className={`md-xray-chip${isOpen ? ' is-open' : ''}`}
+              aria-expanded={isOpen}
+              title={tipText}
+              onClick={() => setActiveIdx((cur) => (cur === idx ? null : idx))}
+            >
+              <code>{it.term}</code>
+            </button>
+          );
+        })}
+      </div>
+      {active && (
+        <div className="md-xray-detail" role="status">
+          <b>{active.term}:</b> {active.def}
+          {active.example && <span className="md-xray-ex"> · Bsp.: {active.example}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function renderGlossaryPlain(text: string, key: string, extraGlossary?: GlossaryItem[]): ReactNode[] {
+  const runs = splitGlossaryRuns(text, extraGlossary);
   return runs.map((r, idx) =>
-    r.kind === 'term' ? <TermTip key={`${key}-g${idx}`} term={r.text} def={r.def} /> : <Fragment key={`${key}-t${idx}`}>{r.text}</Fragment>,
+    r.kind === 'term' ? (
+      <TermTip key={`${key}-g${idx}`} term={r.text} def={r.def} example={r.example} />
+    ) : (
+      <Fragment key={`${key}-t${idx}`}>{r.text}</Fragment>
+    ),
   );
 }
 
@@ -49,7 +165,7 @@ const MD_CALLOUT_ICON: Record<CalloutKind, string> = {
 };
 
 /** Tiny, safe Markdown renderer (headings, lists, callouts, bold, italics, code, formulas) – no HTML injection. */
-function inline(text: string, key: string): ReactNode[] {
+function inline(text: string, key: string, extraGlossary?: GlossaryItem[]): ReactNode[] {
   // 1) Protect inline `code` first so `$a^2$` inside backticks stays literal code
   const tokens: ReactNode[] = [];
   const put = (node: ReactNode) => `\u0000T${tokens.push(node) - 1}\u0000`;
@@ -59,47 +175,47 @@ function inline(text: string, key: string): ReactNode[] {
   const tokenized = pieces
     .map((p) => (p.math ? put(<MathSpan key={`${key}-m${tokens.length}`} tex={p.inner} display={p.display} />) : p.text))
     .join('');
-  return plain(tokenized, key, tokens);
+  return plain(tokenized, key, tokens, extraGlossary);
 }
 
-function expandTokens(text: string, tokens: ReactNode[], key: string): ReactNode[] {
-  if (!tokens.length || !text.includes('\u0000T')) return renderGlossaryPlain(text, key);
+function expandTokens(text: string, tokens: ReactNode[], key: string, extraGlossary?: GlossaryItem[]): ReactNode[] {
+  if (!tokens.length || !text.includes('\u0000T')) return renderGlossaryPlain(text, key, extraGlossary);
   const out: ReactNode[] = [];
   const re = /\u0000T(\d+)\u0000/g;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(...renderGlossaryPlain(text.slice(last, m.index), `${key}-g${m.index}`));
+    if (m.index > last) out.push(...renderGlossaryPlain(text.slice(last, m.index), `${key}-g${m.index}`, extraGlossary));
     const node = tokens[Number(m[1])];
     if (node !== undefined) out.push(<Fragment key={`${key}-x${m.index}`}>{node}</Fragment>);
     last = m.index + m[0].length;
   }
-  if (last < text.length) out.push(...renderGlossaryPlain(text.slice(last), `${key}-gend`));
+  if (last < text.length) out.push(...renderGlossaryPlain(text.slice(last), `${key}-gend`, extraGlossary));
   return out;
 }
 
-function plain(text: string, key: string, tokens: ReactNode[]): ReactNode[] {
+function plain(text: string, key: string, tokens: ReactNode[], extraGlossary?: GlossaryItem[]): ReactNode[] {
   const out: ReactNode[] = [];
   const re = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(...expandTokens(text.slice(last, m.index), tokens, `${key}-p${i}`));
+    if (m.index > last) out.push(...expandTokens(text.slice(last, m.index), tokens, `${key}-p${i}`, extraGlossary));
     const t = m[0];
     const k = `${key}-${i++}`;
-    const inner = expandTokens(t.startsWith('**') ? t.slice(2, -2) : t.slice(1, -1), tokens, `${k}-in`);
+    const inner = expandTokens(t.startsWith('**') ? t.slice(2, -2) : t.slice(1, -1), tokens, `${k}-in`, extraGlossary);
     if (t.startsWith('**')) out.push(<strong key={k}>{inner}</strong>);
     else out.push(<em key={k}>{inner}</em>);
     last = m.index + t.length;
   }
-  if (last < text.length) out.push(...expandTokens(text.slice(last), tokens, `${key}-end`));
+  if (last < text.length) out.push(...expandTokens(text.slice(last), tokens, `${key}-end`, extraGlossary));
   return out;
 }
 
 const MATH_BLOCK_OPEN = /^(\$\$|\\\[|\\\\\[|\\begin\{(equation\*?|align\*?|alignat\*?|gather\*?|CD)\})/;
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, extraGlossary }: { text: string; extraGlossary?: GlossaryItem[] }) {
   const lines = repairMath(text).replace(/\r/g, '').split('\n');
   const blocks: ReactNode[] = [];
   const st: { list: { ordered: boolean; items: string[] } | null } = { list: null };
@@ -109,14 +225,14 @@ export function Markdown({ text }: { text: string }) {
   const flushPara = () => {
     if (para.length) {
       const k = `p${blocks.length}`;
-      blocks.push(<p key={k}>{inline(para.join(' '), k)}</p>);
+      blocks.push(<p key={k}>{inline(para.join(' '), k, extraGlossary)}</p>);
       para = [];
     }
   };
   const flushList = () => {
     if (st.list) {
       const k = `l${blocks.length}`;
-      const items = st.list.items.map((it, i) => <li key={i}>{inline(it, `${k}-${i}`)}</li>);
+      const items = st.list.items.map((it, i) => <li key={i}>{inline(it, `${k}-${i}`, extraGlossary)}</li>);
       blocks.push(st.list.ordered ? <ol key={k}>{items}</ol> : <ul key={k}>{items}</ul>);
       st.list = null;
     }
@@ -144,7 +260,13 @@ export function Markdown({ text }: { text: string }) {
       mathBlock.lines.push(line);
       if (trimmed.endsWith(mathBlock.end) || (mathBlock.end === '\\]' && trimmed.endsWith('\\\\]'))) {
         const k = `mb${blocks.length}`;
-        blocks.push(<MathSpan key={k} tex={mathBlock.lines.join('\n')} display />);
+        const rawTex = mathBlock.lines.join('\n');
+        blocks.push(
+          <Fragment key={k}>
+            <MathSpan tex={rawTex} display />
+            <FormulaXray tex={rawTex} glossary={extraGlossary} />
+          </Fragment>,
+        );
         mathBlock = null;
       }
       continue;
@@ -159,6 +281,22 @@ export function Markdown({ text }: { text: string }) {
         flushPara();
         flushList();
         mathBlock = { end, lines: [line] };
+        continue;
+      }
+      const closesAtEnd =
+        (end === '$$' && trimmed.endsWith('$$') && trimmed.length > 4) ||
+        (end === '\\]' && (trimmed.endsWith('\\]') || trimmed.endsWith('\\\\]'))) ||
+        (open.startsWith('\\begin{') && trimmed.endsWith(end));
+      if (closesAtEnd) {
+        flushPara();
+        flushList();
+        const k = `mb${blocks.length}`;
+        blocks.push(
+          <Fragment key={k}>
+            <MathSpan tex={trimmed} display />
+            <FormulaXray tex={trimmed} glossary={extraGlossary} />
+          </Fragment>,
+        );
         continue;
       }
     }
@@ -183,7 +321,7 @@ export function Markdown({ text }: { text: string }) {
               <tr>
                 {tbl.table.headers.map((hd, ci) => (
                   <th key={ci} style={tbl.table.aligns[ci] !== 'left' ? { textAlign: tbl.table.aligns[ci] } : undefined}>
-                    {inline(hd, `${k}-h${ci}`)}
+                    {inline(hd, `${k}-h${ci}`, extraGlossary)}
                   </th>
                 ))}
               </tr>
@@ -193,7 +331,7 @@ export function Markdown({ text }: { text: string }) {
                 <tr key={ri}>
                   {row.map((cell, ci) => (
                     <td key={ci} style={tbl.table.aligns[ci] !== 'left' ? { textAlign: tbl.table.aligns[ci] } : undefined}>
-                      {inline(cell, `${k}-r${ri}c${ci}`)}
+                      {inline(cell, `${k}-r${ri}c${ci}`, extraGlossary)}
                     </td>
                   ))}
                 </tr>
@@ -213,7 +351,7 @@ export function Markdown({ text }: { text: string }) {
           <b className="story-callout-label">
             {MD_CALLOUT_ICON[callout.kind]} {callout.label}
           </b>
-          <p>{inline(callout.text, k)}</p>
+          <p>{inline(callout.text, k, extraGlossary)}</p>
         </div>,
       );
       li = consumedCallout.nextIndex - 1;
@@ -223,7 +361,7 @@ export function Markdown({ text }: { text: string }) {
       const k = `q${blocks.length}`;
       blocks.push(
         <blockquote key={k} className="md-quote">
-          {inline(bq[1], k)}
+          {inline(bq[1], k, extraGlossary)}
         </blockquote>,
       );
     } else if (h) {
@@ -231,7 +369,7 @@ export function Markdown({ text }: { text: string }) {
       flushList();
       const k = `h${blocks.length}`;
       const lvl = Math.min(4, h[1].length + 1);
-      const content = inline(h[2], k);
+      const content = inline(h[2], k, extraGlossary);
       blocks.push(lvl <= 2 ? <h2 key={k}>{content}</h2> : lvl === 3 ? <h3 key={k}>{content}</h3> : <h4 key={k}>{content}</h4>);
     } else if (ul || ol) {
       flushPara();
@@ -253,7 +391,7 @@ export function Markdown({ text }: { text: string }) {
   }
   if (mathBlock) {
     const k = `mb${blocks.length}`;
-    blocks.push(<p key={k}>{inline(mathBlock.lines.join(' '), k)}</p>);
+    blocks.push(<p key={k}>{inline(mathBlock.lines.join(' '), k, extraGlossary)}</p>);
   }
   flushPara();
   flushList();

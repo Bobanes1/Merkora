@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { groupTotals, levelCounts, masteryPercent, statsTree, type DeckStat, type StatTotals } from '../lib/stats';
 import { ratingBreakdown, statsToCsv, timeOfDayStats, weekdayStats } from '../lib/appExtras';
 import { deckUrl, dueCards, setSettings, useData } from '../lib/store';
-import { IconCards, IconChart, IconChevronDown, IconDownload, IconFlame, IconFolder, IconPractice, IconShield, IconSparkle } from '../components/Icons';
+import { IconCards, IconChart, IconChevronDown, IconDownload, IconFlame, IconFolder, IconPlay, IconPractice, IconShield, IconSparkle } from '../components/Icons';
 import { bestStreakAll, skillDays } from '../lib/skills';
 import {
   collectHolisticActivity,
@@ -46,6 +46,7 @@ const fmtMinutes = (m: number) =>
 const fmtDay = (t: number, locale = 'de-DE') => new Date(t).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
 
 type StatsTab = 'overview' | 'activity' | 'decks';
+type DeckSort = 'tree' | 'due' | 'mastery' | 'correct';
 
 export default function Stats() {
   const data = useData();
@@ -53,9 +54,13 @@ export default function Stats() {
   const { locale, t, l } = useT();
   const [tab, setTab] = useState<StatsTab>('overview');
   const [showArchived, setShowArchived] = useState(false);
+  const [deckSort, setDeckSort] = useState<DeckSort>('tree');
   const [hmFilter, setHmFilter] = useState<'all' | 'cards' | 'skills'>('all');
   const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(7);
   const [selectedHmDay, setSelectedHmDay] = useState<number | null>(null);
+  const [selectedStudyDay, setSelectedStudyDay] = useState<number | null>(null);
+  const [selectedForecastDay, setSelectedForecastDay] = useState<number | null>(null);
+  const [selectedWeekday, setSelectedWeekday] = useState<string | null>(null);
   // /stats#meerestiere (or legacy #aquarium) opens Tab 1 and scrolls to the sea creatures collection
   useEffect(() => {
     if (location.hash === '#meerestiere' || location.hash === '#aquarium') {
@@ -153,7 +158,7 @@ export default function Stats() {
   const level = (n: number) => (n === 0 ? 0 : Math.min(4, Math.ceil((n / maxDay) * 4)));
 
   // ---- forecast: active cards due per day, next 30 days (overdue counts today)
-  const { forecast, maxF, total30 } = useMemo(() => {
+  const { forecast, maxF, total30, peakForecast } = useMemo(() => {
     const buckets = new Array<number>(30).fill(0);
     for (const c of cards) {
       if (c.srs.last === undefined) continue;
@@ -165,14 +170,16 @@ export default function Stats() {
         if (idx >= 1 && idx < 30) buckets[idx]++;
       }
     }
-    const list = buckets.map((n, i) => ({ day: today + i * DAY, n }));
+    const list = buckets.map((n, i) => ({ day: today + i * DAY, n, index: i }));
     let max = 1;
     let sum = 0;
+    let peak: (typeof list)[number] | null = null;
     for (const f of list) {
       if (f.n > max) max = f.n;
+      if (f.n > 0 && (!peak || f.n > peak.n)) peak = f;
       sum += f.n;
     }
-    return { forecast: list, maxF: max, total30: sum };
+    return { forecast: list, maxF: max, total30: sum, peakForecast: peak };
   }, [cards, today]);
 
   // ---- study time (Pomodoro + learning), configurable 7 / 30 / 90 days
@@ -196,6 +203,22 @@ export default function Stats() {
     });
   }, [data, today, rangeDays]);
   const maxW = Math.max(1, ...rangeSeries.map((w) => w.min));
+  const peakStudyDay = useMemo(
+    () => rangeSeries.reduce<(typeof rangeSeries)[number] | null>((best, w) => (w.min > 0 && (!best || w.min > best.min) ? w : best), null),
+    [rangeSeries],
+  );
+  const activeStudyDay = useMemo(
+    () => (selectedStudyDay !== null ? rangeSeries.find((w) => w.day === selectedStudyDay) ?? null : null),
+    [rangeSeries, selectedStudyDay],
+  );
+  const activeForecastDay = useMemo(
+    () => (selectedForecastDay !== null ? forecast.find((f) => f.day === selectedForecastDay) ?? null : null),
+    [forecast, selectedForecastDay],
+  );
+  const activeWeekdayStat = useMemo(
+    () => (selectedWeekday !== null ? wdStats.find((w) => w.id === selectedWeekday) ?? null : null),
+    [wdStats, selectedWeekday],
+  );
   const totalRangeMin = useMemo(() => rangeSeries.reduce((a, w) => a + w.min, 0), [rangeSeries]);
   const splitStats = useMemo(() => {
     const cardsMin = rangeSeries.reduce((a, w) => a + w.cardsMin, 0);
@@ -244,6 +267,20 @@ export default function Stats() {
     return [...candidates].sort((a, b) => (b.due > 0 ? 1 : 0) - (a.due > 0 ? 1 : 0) || a.mastery - b.mastery)[0];
   }, [rows]);
   const bottleneckDeck = bottleneckRow ? data.decks.find((d) => d.id === bottleneckRow.deckId) : undefined;
+  const courseNameById = useMemo(() => new Map(data.courses.map((c) => [c.id, c.name])), [data.courses]);
+  const sortedFlatRows = useMemo(() => {
+    if (deckSort === 'tree') return [];
+    const copy = [...rows];
+    if (deckSort === 'due') {
+      return copy.sort((a, b) => b.due - a.due || a.mastery - b.mastery || a.name.localeCompare(b.name, 'de'));
+    }
+    if (deckSort === 'mastery') {
+      return copy.sort((a, b) => (a.cards > 0 ? 0 : 1) - (b.cards > 0 ? 0 : 1) || a.mastery - b.mastery || b.due - a.due || a.name.localeCompare(b.name, 'de'));
+    }
+    // 'correct': lowest recall first (decks without reviews in last 30 days at bottom)
+    const rate = (r: DeckStat) => (r.reviews > 0 ? r.known / r.reviews : 2);
+    return copy.sort((a, b) => rate(a) - rate(b) || b.due - a.due || a.name.localeCompare(b.name, 'de'));
+  }, [rows, deckSort]);
   const tree = useMemo(() => statsTree({ ...data, decks: visibleDecks }, rows), [data, visibleDecks, rows]);
   const allTotals = useMemo(() => groupTotals(rows), [rows]);
   const openIds = new Set(data.settings.statsOpen?.groups ?? []);
@@ -276,17 +313,30 @@ export default function Stats() {
       <td>{t.correct === null ? '–' : `${t.correct}%`}</td>
     </>
   );
-  const deckLine = (r: DeckStat, depth: number) => {
+  const deckLine = (r: DeckStat, depth: number, showCourse = false) => {
     const deck = data.decks.find((d) => d.id === r.deckId)!;
+    const courseName = showCourse ? courseNameById.get(deck.courseId) : undefined;
     return (
       <tr key={r.deckId} className={`st-deck depth-${depth}`}>
         <td>
           <span className="st-name">
             <IconCards size={14} />
-            <Link to={deckUrl(data, deck)} title={r.name}>
-              {r.name}
-            </Link>
+            <span className="st-name-copy">
+              <Link to={deckUrl(data, deck)} title={r.name}>
+                {r.name}
+              </Link>
+              {courseName && <small className="muted st-course-sub">{courseName}</small>}
+            </span>
             {deck.archived && <small className="muted"> (Archiv)</small>}
+            {r.due > 0 && !deck.archived && (
+              <Link
+                to={deckUrl(data, deck, 'learn')}
+                className="btn primary sm st-learn-btn"
+                title={l(`${r.due} fällige Karten üben`, `Practice ${r.due} due cards`, `Réviser ${r.due} cartes dues`)}
+              >
+                <IconPlay size={11} /> {l('Üben', 'Study', 'Réviser')}
+              </Link>
+            )}
           </span>
         </td>
         {cells(groupTotals([r]))}
@@ -384,6 +434,15 @@ export default function Stats() {
               <small>{l('Lernzeit', 'Study Time', 'Temps d’étude')}</small>
               <b>{fmtMinutes(totalRangeMin)}</b>
               <span>{l(`in den letzten ${rangeDays} Tagen`, `in the last ${rangeDays} days`, `ces ${rangeDays} derniers jours`)}</span>
+              <div className="stat-tile-meta">
+                <div className="seg compact stat-range-seg" role="radiogroup" aria-label={l('Zeitraum für Lernzeit', 'Study time range', 'Période du temps d’étude')}>
+                  {([7, 30, 90] as const).map((d) => (
+                    <button key={d} type="button" role="radio" aria-checked={rangeDays === d} className={rangeDays === d ? 'on' : ''} onClick={() => setRangeDays(d)}>
+                      {d}{l('T', 'd', 'j')}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
             <div className="stat-tile">
               <small>{l('Gemeistert', 'Mastered', 'Maîtrisées')}</small>
@@ -563,6 +622,18 @@ export default function Stats() {
                 <h2>{l('Lernzeit pro Tag', 'Daily Study Time', 'Temps d’étude quotidien')}</h2>
                 <small className="muted">
                   {fmtMinutes(totalRangeMin)} · {l('automatisch beim Lernen & mit Pomodoro gemessen', 'tracked automatically during study & Pomodoro', 'mesuré automatiquement')}
+                  {peakStudyDay && (
+                    <>
+                      {' · '}
+                      <button
+                        type="button"
+                        className="link-btn small"
+                        onClick={() => setSelectedStudyDay(peakStudyDay.day)}
+                      >
+                        {l('Spitzentag:', 'Peak day:', 'Pic :')} {fmtDay(peakStudyDay.day, locale)} ({fmtMinutes(peakStudyDay.min)})
+                      </button>
+                    </>
+                  )}
                 </small>
               </div>
               <div className="seg compact" role="radiogroup" aria-label={l('Zeitraum wählen', 'Select timeframe', 'Période')}>
@@ -573,17 +644,28 @@ export default function Stats() {
                 ))}
               </div>
             </div>
-            <div className={`forecast ${rangeDays === 7 ? 'week' : ''}`} role="img" aria-label={l(`Lernminuten der letzten ${rangeDays} Tage`, `Study minutes last ${rangeDays} days`, `Minutes d’étude (${rangeDays} j)`)}>
-              {rangeSeries.map((w, idx) => (
-                <div
-                  key={w.day}
-                  className="fc-col"
-                  onMouseEnter={(e) => tip.show(e, <><b>{fmtMinutes(w.min)}</b><br />{fmtDay(w.day, locale)}</>)}
-                  onMouseLeave={tip.hide}
-                >
-                  <i style={{ height: `${(w.min / maxW) * 100}%`, ['--bar-delay' as string]: `${Math.min(idx, 20) * 18}ms` }} className={w.min ? 'fc-bar-rise' : 'zero'} />
-                </div>
-              ))}
+            <div className={`forecast ${rangeDays === 7 ? 'week' : ''}`} role="group" aria-label={l(`Lernminuten der letzten ${rangeDays} Tage`, `Study minutes last ${rangeDays} days`, `Minutes d’étude (${rangeDays} j)`)}>
+              {rangeSeries.map((w, idx) => {
+                const isSel = selectedStudyDay === w.day;
+                const isPeak = peakStudyDay?.day === w.day;
+                const label = `${fmtDay(w.day, locale)}: ${fmtMinutes(w.min)}`;
+                return (
+                  <button
+                    key={w.day}
+                    type="button"
+                    className={`fc-col${isSel ? ' sel' : ''}${isPeak ? ' peak' : ''}`}
+                    aria-label={label}
+                    aria-pressed={isSel}
+                    onClick={() => setSelectedStudyDay((cur) => (cur === w.day ? null : w.day))}
+                    onFocus={(e) => tip.show(e, <><b>{fmtMinutes(w.min)}</b><br />{fmtDay(w.day, locale)}</>)}
+                    onBlur={tip.hide}
+                    onMouseEnter={(e) => tip.show(e, <><b>{fmtMinutes(w.min)}</b><br />{fmtDay(w.day, locale)}</>)}
+                    onMouseLeave={tip.hide}
+                  >
+                    <i style={{ height: `${(w.min / maxW) * 100}%`, ['--bar-delay' as string]: `${Math.min(idx, 20) * 18}ms` }} className={w.min ? 'fc-bar-rise' : 'zero'} />
+                  </button>
+                );
+              })}
             </div>
             <div className="fc-axis">
               {rangeDays === 7 ? (
@@ -598,6 +680,21 @@ export default function Stats() {
                 </>
               )}
             </div>
+            {activeStudyDay && (
+              <div className="hm-day-detail">
+                <div className="hm-day-detail-copy">
+                  <b>{fmtDay(activeStudyDay.day, locale)}</b>
+                  <span>
+                    {fmtMinutes(activeStudyDay.min)} {l('gesamt', 'total', 'au total')}
+                    {activeStudyDay.cardsMin > 0 ? ` · ${fmtMinutes(activeStudyDay.cardsMin)} ${l('Karten', 'cards', 'cartes')}` : ''}
+                    {peakStudyDay?.day === activeStudyDay.day ? ` · ${l('Spitzentag im Zeitraum', 'Peak day in range', 'Jour record')}` : ''}
+                  </span>
+                </div>
+                <button type="button" className="icon-btn xs" aria-label={l('Schließen', 'Close', 'Fermer')} onClick={() => setSelectedStudyDay(null)}>
+                  ×
+                </button>
+              </div>
+            )}
             {totalRangeMin > 0 && (
               <div className="rating-dist" style={{ marginTop: 12 }}>
                 <div className="rating-dist-head">
@@ -618,30 +715,73 @@ export default function Stats() {
           </section>
 
           <section className="panel">
-            <div className="panel-head">
-              <h2>{l('Fällige Karten in den nächsten 30 Tagen', 'Due Cards Next 30 Days', 'Cartes dues sur 30 jours')}</h2>
-              <small className="muted">{total30} {l('insgesamt (ohne pausierte & archivierte)', 'total (excl. suspended & archived)', 'au total')}</small>
-            </div>
-            <div className="forecast" role="img" aria-label={l('Fällige Karten pro Tag, nächste 30 Tage', 'Due cards per day, next 30 days', 'Cartes dues par jour (30 j)')}>
-              {forecast.map((f, i) => (
-                <div
-                  key={f.day}
-                  className={`fc-col${i === 0 ? ' today' : ''}`}
-                  onMouseEnter={(e) => tip.show(e, <><b>{f.n} {l('Karten', 'cards', 'cartes')}</b><br />{i === 0 ? l('heute (inkl. überfällige)', 'today (incl. overdue)', 'aujourd’hui (incl. retard)') : fmtDay(f.day, locale)}</>)}
-                  onMouseLeave={tip.hide}
+            <div className="panel-head" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <div>
+                <h2>{l('Fällige Karten in den nächsten 30 Tagen', 'Due Cards Next 30 Days', 'Cartes dues sur 30 jours')}</h2>
+                <small className="muted">
+                  {total30} {l('insgesamt (ohne pausierte & archivierte)', 'total (excl. suspended & archived)', 'au total')}
+                </small>
+              </div>
+              {peakForecast && (
+                <button
+                  type="button"
+                  className={`chip sm${selectedForecastDay === peakForecast.day ? ' on' : ''}`}
+                  onClick={() => setSelectedForecastDay((cur) => (cur === peakForecast.day ? null : peakForecast.day))}
                 >
-                  <i
-                    style={{ height: `${(f.n / maxF) * 100}%`, ['--bar-delay' as string]: `${Math.min(i, 18) * 18}ms` }}
-                    className={`${f.n ? 'fc-bar-rise' : 'zero'}${i === 0 ? ' today' : ''}`}
-                  />
-                </div>
-              ))}
+                  {l('Spitzentag:', 'Peak day:', 'Pic :')}{' '}
+                  {peakForecast.index === 0 ? l('heute', 'today', 'auj.') : fmtDay(peakForecast.day, locale)} ({peakForecast.n})
+                </button>
+              )}
+            </div>
+            <div className="forecast" role="group" aria-label={l('Fällige Karten pro Tag, nächste 30 Tage', 'Due cards per day, next 30 days', 'Cartes dues par jour (30 j)')}>
+              {forecast.map((f, i) => {
+                const isSel = selectedForecastDay === f.day;
+                const isPeak = peakForecast?.day === f.day;
+                const dayLabel = i === 0 ? l('heute (inkl. überfällige)', 'today (incl. overdue)', 'aujourd’hui (incl. retard)') : fmtDay(f.day, locale);
+                return (
+                  <button
+                    key={f.day}
+                    type="button"
+                    className={`fc-col${i === 0 ? ' today' : ''}${isSel ? ' sel' : ''}${isPeak ? ' peak' : ''}`}
+                    aria-label={`${dayLabel}: ${f.n} ${l('Karten', 'cards', 'cartes')}`}
+                    aria-pressed={isSel}
+                    onClick={() => setSelectedForecastDay((cur) => (cur === f.day ? null : f.day))}
+                    onFocus={(e) => tip.show(e, <><b>{f.n} {l('Karten', 'cards', 'cartes')}</b><br />{dayLabel}</>)}
+                    onBlur={tip.hide}
+                    onMouseEnter={(e) => tip.show(e, <><b>{f.n} {l('Karten', 'cards', 'cartes')}</b><br />{dayLabel}</>)}
+                    onMouseLeave={tip.hide}
+                  >
+                    <i
+                      style={{ height: `${(f.n / maxF) * 100}%`, ['--bar-delay' as string]: `${Math.min(i, 18) * 18}ms` }}
+                      className={`${f.n ? 'fc-bar-rise' : 'zero'}${i === 0 ? ' today' : ''}`}
+                    />
+                  </button>
+                );
+              })}
             </div>
             <div className="fc-axis">
               <small><b style={{ color: 'var(--warn-ink, #d97706)' }}>{l('heute', 'today', 'auj.')}</b></small>
               <small>{l('in 2 Wochen', 'in 2 weeks', 'dans 2 sem.')}</small>
               <small>{l('in 30 Tagen', 'in 30 days', 'dans 30 j.')}</small>
             </div>
+            {activeForecastDay && (
+              <div className="hm-day-detail">
+                <div className="hm-day-detail-copy">
+                  <b>
+                    {activeForecastDay.index === 0
+                      ? l('Heute (inkl. überfällige)', 'Today (incl. overdue)', 'Aujourd’hui (incl. retard)')
+                      : fmtDay(activeForecastDay.day, locale)}
+                  </b>
+                  <span>
+                    {activeForecastDay.n} {l('fällige Karten', 'due cards', 'cartes dues')}
+                    {peakForecast?.day === activeForecastDay.day ? ` · ${l('Spitzentag der nächsten 30 Tage', 'Peak day in next 30 days', 'Jour le plus chargé')}` : ''}
+                  </span>
+                </div>
+                <button type="button" className="icon-btn xs" aria-label={l('Schließen', 'Close', 'Fermer')} onClick={() => setSelectedForecastDay(null)}>
+                  ×
+                </button>
+              </div>
+            )}
             <details className="table-view">
               <summary>{l('Als Tabelle', 'As table', 'En tableau')}</summary>
               <table>
@@ -715,23 +855,48 @@ export default function Stats() {
             {data.reviews.length > 0 && (
               <div className="insight-card" style={{ marginTop: 14 }}>
                 <h3>{l('Nach Wochentag', 'By weekday', 'Par jour')}</h3>
-                <div className="forecast week" style={{ height: 90 }}>
-                  {wdStats.map((w) => (
-                    <div
-                      key={w.id}
-                      className="fc-col"
-                      onMouseEnter={(e) => tip.show(e, <><b>{w.percent === null ? l('Keine Daten', 'No data', 'Aucune donnée') : `${w.percent}% ${l('gewusst', 'recall', 'réussi')}`}</b><br />{w.label} · {w.total} {l('Antworten', 'reviews', 'réponses')}</>)}
-                      onMouseLeave={tip.hide}
-                    >
-                      <i style={{ height: `${w.percent ?? 0}%` }} className={w.total ? '' : 'zero'} />
-                    </div>
-                  ))}
+                <div className="forecast week" style={{ height: 90 }} role="group" aria-label={l('Trefferquote nach Wochentag', 'Recall by weekday', 'Réussite par jour')}>
+                  {wdStats.map((w) => {
+                    const isSel = selectedWeekday === w.id;
+                    const summary = w.percent === null ? l('Keine Daten', 'No data', 'Aucune donnée') : `${w.percent}% ${l('gewusst', 'recall', 'réussi')}`;
+                    return (
+                      <button
+                        key={w.id}
+                        type="button"
+                        className={`fc-col${isSel ? ' sel' : ''}`}
+                        aria-label={`${w.label}: ${summary} (${w.total} ${l('Antworten', 'reviews', 'réponses')})`}
+                        aria-pressed={isSel}
+                        onClick={() => setSelectedWeekday((cur) => (cur === w.id ? null : w.id))}
+                        onFocus={(e) => tip.show(e, <><b>{summary}</b><br />{w.label} · {w.total} {l('Antworten', 'reviews', 'réponses')}</>)}
+                        onBlur={tip.hide}
+                        onMouseEnter={(e) => tip.show(e, <><b>{summary}</b><br />{w.label} · {w.total} {l('Antworten', 'reviews', 'réponses')}</>)}
+                        onMouseLeave={tip.hide}
+                      >
+                        <i style={{ height: `${w.percent ?? 0}%` }} className={w.total ? '' : 'zero'} />
+                      </button>
+                    );
+                  })}
                 </div>
                 <div className="fc-axis">
                   {wdStats.map((w) => (
                     <small key={w.id}>{w.label}</small>
                   ))}
                 </div>
+                {activeWeekdayStat && (
+                  <div className="hm-day-detail">
+                    <div className="hm-day-detail-copy">
+                      <b>{activeWeekdayStat.label}</b>
+                      <span>
+                        {activeWeekdayStat.percent === null
+                          ? l('Keine Antworten an diesem Wochentag', 'No reviews on this weekday', 'Aucune réponse ce jour')
+                          : `${activeWeekdayStat.percent}% ${l('gewusst', 'recall', 'réussi')} · ${activeWeekdayStat.total} ${l('Antworten', 'reviews', 'réponses')}`}
+                      </span>
+                    </div>
+                    <button type="button" className="icon-btn xs" aria-label={l('Schließen', 'Close', 'Fermer')} onClick={() => setSelectedWeekday(null)}>
+                      ×
+                    </button>
+                  </div>
+                )}
               </div>
             )}
             {ratings30.total > 0 && (
@@ -818,12 +983,35 @@ export default function Stats() {
               </button>
               {sectionOpen && (
                 <span className="row-gap" style={{ flexWrap: 'wrap' }}>
+                  {rows.length > 1 && (
+                    <div className="seg compact" role="radiogroup" aria-label={l('Decks sortieren', 'Sort decks', 'Trier les paquets')}>
+                      {(
+                        [
+                          ['tree', l('Ordner', 'Folders', 'Dossiers')],
+                          ['due', l('Fällig', 'Due', 'Dû')],
+                          ['mastery', l('Fortschritt', 'Progress', 'Progrès')],
+                          ['correct', l('Gewusst', 'Recall', 'Réussite')],
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          role="radio"
+                          aria-checked={deckSort === id}
+                          className={deckSort === id ? 'on' : ''}
+                          onClick={() => setDeckSort(id)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {archivedCount > 0 && (
                     <button type="button" className="link-btn" onClick={() => setShowArchived((v) => !v)}>
                       {showArchived ? l('Archiv ausblenden', 'Hide archive', 'Masquer l’archive') : `${l('Archiv anzeigen', 'Show archive', 'Afficher l’archive')} (${archivedCount})`}
                     </button>
                   )}
-                  {groupIds.length > 0 && (
+                  {deckSort === 'tree' && groupIds.length > 0 && (
                     <>
                       <button type="button" className="link-btn" onClick={() => setOpen(groupIds)}>
                         {l('Alle aufklappen', 'Expand all', 'Tout déplier')}
@@ -846,7 +1034,7 @@ export default function Stats() {
                 <table className="deck-stats">
                   <thead>
                     <tr>
-                      <th>{l('Kurs / Ordner / Deck', 'Course / Folder / Deck', 'Cours / Dossier / Paquet')}</th>
+                      <th>{deckSort === 'tree' ? l('Kurs / Ordner / Deck', 'Course / Folder / Deck', 'Cours / Dossier / Paquet') : l('Deck', 'Deck', 'Paquet')}</th>
                       <th>{l('Karten', 'Cards', 'Cartes')}</th>
                       <th>{l('Fortschritt', 'Progress', 'Progrès')}</th>
                       <th>{l('Fällig', 'Due', 'Dû')}</th>
@@ -854,24 +1042,28 @@ export default function Stats() {
                       <th>{l('Gewusst', 'Recall', 'Réussite')}</th>
                     </tr>
                   </thead>
-                  {tree.map((w) => (
-                    <tbody key={w.id}>
-                      {tree.length > 1 && (
-                        <tr className="st-ws">
-                          <td colSpan={6}>{w.name}</td>
-                        </tr>
-                      )}
-                      {w.courses.flatMap((c) => [
-                        groupLine(c.id, c.name, c.totals, 'course', 0),
-                        ...(openIds.has(c.id)
-                          ? [
-                              ...c.folders.flatMap((f) => [groupLine(f.id, f.name, f.totals, 'folder', 1), ...(openIds.has(f.id) ? f.decks.map((r) => deckLine(r, 2)) : [])]),
-                              ...c.decks.map((r) => deckLine(r, 1)),
-                            ]
-                          : []),
-                      ])}
-                    </tbody>
-                  ))}
+                  {deckSort === 'tree' ? (
+                    tree.map((w) => (
+                      <tbody key={w.id}>
+                        {tree.length > 1 && (
+                          <tr className="st-ws">
+                            <td colSpan={6}>{w.name}</td>
+                          </tr>
+                        )}
+                        {w.courses.flatMap((c) => [
+                          groupLine(c.id, c.name, c.totals, 'course', 0),
+                          ...(openIds.has(c.id)
+                            ? [
+                                ...c.folders.flatMap((f) => [groupLine(f.id, f.name, f.totals, 'folder', 1), ...(openIds.has(f.id) ? f.decks.map((r) => deckLine(r, 2)) : [])]),
+                                ...c.decks.map((r) => deckLine(r, 1)),
+                              ]
+                            : []),
+                        ])}
+                      </tbody>
+                    ))
+                  ) : (
+                    <tbody>{sortedFlatRows.map((r) => deckLine(r, 0, true))}</tbody>
+                  )}
                 </table>
               </div>
             )}
@@ -887,11 +1079,13 @@ export default function Stats() {
 function SkillWeek() {
   const { locale, l } = useT();
   const skills = useData().skills ?? [];
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
   if (!skills.length) return null;
   const days = skillDays(skills, 7);
   const max = Math.max(1, ...days.map((d) => d.tasks));
   const best = bestStreakAll(skills);
   const total = days.reduce((a, d) => a + d.tasks, 0);
+  const active = selectedDay !== null ? days.find((d) => d.t === selectedDay) ?? null : null;
   return (
     <section className="panel">
       <div className="panel-head">
@@ -907,18 +1101,40 @@ function SkillWeek() {
         </small>
       </div>
       <p className="muted small">{total} {l('gelöste Aufgaben in den letzten 7 Tagen', 'tasks solved in the last 7 days', 'exercices résolus (7 j)')}</p>
-      <div className="forecast week" role="img" aria-label={l('Gelöste Skill-Aufgaben der letzten 7 Tage', 'Solved skill tasks over last 7 days', 'Exercices sur 7 jours')}>
-        {days.map((d) => (
-          <div key={d.t} className="fc-col" title={`${d.tasks} ${l('Aufgaben', 'tasks', 'exercices')}`}>
-            <i style={{ height: `${(d.tasks / max) * 100}%` }} className={d.tasks ? '' : 'zero'} />
-          </div>
-        ))}
+      <div className="forecast week" role="group" aria-label={l('Gelöste Skill-Aufgaben der letzten 7 Tage', 'Solved skill tasks over last 7 days', 'Exercices sur 7 jours')}>
+        {days.map((d) => {
+          const isSel = selectedDay === d.t;
+          return (
+            <button
+              key={d.t}
+              type="button"
+              className={`fc-col${isSel ? ' sel' : ''}`}
+              title={`${fmtDay(d.t, locale)}: ${d.tasks} ${l('Aufgaben', 'tasks', 'exercices')}`}
+              aria-label={`${fmtDay(d.t, locale)}: ${d.tasks} ${l('Aufgaben', 'tasks', 'exercices')}`}
+              aria-pressed={isSel}
+              onClick={() => setSelectedDay((cur) => (cur === d.t ? null : d.t))}
+            >
+              <i style={{ height: `${(d.tasks / max) * 100}%` }} className={d.tasks ? '' : 'zero'} />
+            </button>
+          );
+        })}
       </div>
       <div className="fc-axis">
         {days.map((d) => (
           <small key={d.t}>{new Date(d.t).toLocaleDateString(locale, { weekday: 'short' })}</small>
         ))}
       </div>
+      {active && (
+        <div className="hm-day-detail">
+          <div className="hm-day-detail-copy">
+            <b>{fmtDay(active.t, locale)}</b>
+            <span>{active.tasks} {l('gelöste Skill-Aufgaben', 'solved skill tasks', 'exercices résolus')}</span>
+          </div>
+          <button type="button" className="icon-btn xs" aria-label={l('Schließen', 'Close', 'Fermer')} onClick={() => setSelectedDay(null)}>
+            ×
+          </button>
+        </div>
+      )}
     </section>
   );
 }

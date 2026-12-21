@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { aiReady, completeJson } from '../../lib/ai';
 import { analyzeChronotype } from '../../lib/chronotype';
-import { examDecks } from '../../lib/exams';
+import { daysUntil, examDecks, upcomingExams } from '../../lib/exams';
 import { dueBucket, loadHomeworkDocs, subscribeHomework, type HomeworkDoc } from '../../lib/homework';
 import { pomodoro } from '../../lib/pomodoro';
 import { addStudyBlocks, addTodo, dueCards, updateTodo, useStore } from '../../lib/store';
@@ -19,6 +19,7 @@ import {
   nextStartTime,
   PHASE_LABEL,
   SIZE_LABEL,
+  studyBlockKindForTask,
   type EnergyMode,
   type Motivation,
   type PlanInputTask,
@@ -157,8 +158,12 @@ export function WorkPlanner({
         motivation: item?.motivation ?? motivation,
         size: item?.size ?? size,
         important: item?.important ?? important,
-        deckId: item?.deckId,
-        todoId: item?.todoId,
+        ...(item?.deckId ? { deckId: item.deckId } : {}),
+        ...(item?.skillId ? { skillId: item.skillId } : {}),
+        ...(item?.homeworkId ? { homeworkId: item.homeworkId } : {}),
+        ...(item?.examId ? { examId: item.examId } : {}),
+        ...(item?.courseId ? { courseId: item.courseId } : {}),
+        ...(item?.todoId ? { todoId: item.todoId } : {}),
       },
     ]);
     // a to-do with a planned duration keeps it
@@ -185,7 +190,18 @@ export function WorkPlanner({
   // The to-do list as a checklist: checked = in the plan (the link to the to-do stays)
   const candidates = useMemo(() => planCandidates(data.todos ?? []), [data.todos]);
   const inPlan = useMemo(() => new Map(tasks.filter((t) => t.todoId).map((t) => [t.todoId!, t.id])), [tasks]);
-  const fromTodo = (t: Todo) => addTask({ title: t.text, size: sizeFor(t.minutes), motivation: 2, important: t.priority === 'high', deckId: t.deckId, todoId: t.id });
+  const fromTodo = (t: Todo) => {
+    const dk = t.deckId ? data.decks.find((d) => d.id === t.deckId) : undefined;
+    addTask({
+      title: t.text,
+      size: sizeFor(t.minutes),
+      motivation: 2,
+      important: t.priority === 'high',
+      deckId: t.deckId,
+      courseId: dk?.courseId,
+      todoId: t.id,
+    });
+  };
   const toggleTodoInPlan = (t: Todo) => {
     const id = inPlan.get(t.id);
     if (id) removeTask(id);
@@ -234,7 +250,7 @@ export function WorkPlanner({
     }
   };
 
-  // Quick suggestions from open to-dos, open homework, decks with due cards & skills
+  // Quick suggestions from upcoming exams, open to-dos, open homework, decks with due cards & skills
   const quickSuggestions = useMemo(() => {
     const existing = new Set(tasks.map((t) => t.title.toLowerCase()));
     const todayKey = dayKey(Date.now());
@@ -243,12 +259,39 @@ export function WorkPlanner({
       label: string;
       title: string;
       size: TaskSize;
-      kind: 'todo' | 'homework' | 'deck' | 'skill';
+      kind: 'exam' | 'todo' | 'homework' | 'deck' | 'skill';
       deckId?: string;
+      skillId?: string;
+      homeworkId?: string;
+      examId?: string;
+      courseId?: string;
       todoId?: string;
       important?: boolean;
       exam?: boolean;
     }[] = [];
+
+    // 0. Upcoming exams (next 14 days)
+    let exCount = 0;
+    for (const ex of upcomingExams(data)) {
+      if (exCount >= 2) break;
+      const left = daysUntil(ex);
+      if (left > 14) continue;
+      const t = `${ex.title}: Prüfungsvorbereitung`;
+      if (existing.has(t.toLowerCase()) || tasks.some((x) => x.examId === ex.id)) continue;
+      const linkedDecks = examDecks(data, ex).filter((d) => !d.archived);
+      out.push({
+        key: `exam:${ex.id}`,
+        label: ex.title,
+        title: t,
+        size: 'l',
+        kind: 'exam',
+        examId: ex.id,
+        courseId: ex.courseIds?.[0] ?? linkedDecks[0]?.courseId,
+        important: true,
+        exam: true,
+      });
+      exCount++;
+    }
 
     // 1. Open To-dos (today/overdue first, then later/no-date)
     const openTodos = [...candidates.today, ...candidates.later];
@@ -256,6 +299,7 @@ export function WorkPlanner({
     for (const td of openTodos) {
       if (todoCount >= 5) break;
       if (inPlan.has(td.id) || existing.has(td.text.toLowerCase())) continue;
+      const tdDeck = td.deckId ? data.decks.find((d) => d.id === td.deckId) : undefined;
       out.push({
         key: `todo:${td.id}`,
         label: td.text,
@@ -263,6 +307,7 @@ export function WorkPlanner({
         size: sizeFor(td.minutes),
         kind: 'todo',
         deckId: td.deckId,
+        courseId: tdDeck?.courseId,
         todoId: td.id,
         important: td.priority === 'high',
       });
@@ -273,7 +318,7 @@ export function WorkPlanner({
     let hwCount = 0;
     for (const hw of hwDocs) {
       if (hwCount >= 4) break;
-      if (hw.status === 'done' || existing.has(hw.title.toLowerCase())) continue;
+      if (hw.status === 'done' || existing.has(hw.title.toLowerCase()) || tasks.some((x) => x.homeworkId === hw.id)) continue;
       const b = dueBucket(hw, todayKey);
       out.push({
         key: `hw:${hw.id}`,
@@ -281,6 +326,8 @@ export function WorkPlanner({
         title: hw.title,
         size: 'm',
         kind: 'homework',
+        homeworkId: hw.id,
+        courseId: hw.courseId,
         important: b === 'overdue' || b === 'today',
       });
       hwCount++;
@@ -292,7 +339,7 @@ export function WorkPlanner({
       const due = dueCards(d).length;
       if (due <= 0) continue;
       const t = `${d.name} (${due} fällig)`;
-      if (!existing.has(t.toLowerCase())) {
+      if (!existing.has(t.toLowerCase()) && !tasks.some((x) => x.deckId === d.id)) {
         deckSugs.push({
           key: `deck:${d.id}`,
           label: d.name,
@@ -300,6 +347,7 @@ export function WorkPlanner({
           size: due > 25 ? 'l' : due > 10 ? 'm' : 's',
           kind: 'deck',
           deckId: d.id,
+          courseId: d.courseId,
           exam: examSoon.has(d.id),
         });
       }
@@ -312,13 +360,22 @@ export function WorkPlanner({
     for (const sk of data.skills ?? []) {
       if (skCount >= 4) break;
       const t = `Skill üben: ${sk.title}`;
-      if (!existing.has(t.toLowerCase())) {
-        out.push({ key: `skill:${sk.id}`, label: sk.title, title: t, size: 'm', kind: 'skill' });
+      if (!existing.has(t.toLowerCase()) && !tasks.some((x) => x.skillId === sk.id)) {
+        out.push({
+          key: `skill:${sk.id}`,
+          label: sk.title,
+          title: t,
+          size: 'm',
+          kind: 'skill',
+          skillId: sk.id,
+          courseId: sk.courseId,
+          ...(sk.examId ? { examId: sk.examId } : {}),
+        });
         skCount++;
       }
     }
-    return out.slice(0, 12);
-  }, [candidates, hwDocs, inPlan, data.decks, data.skills, tasks, examSoon]);
+    return out.slice(0, 14);
+  }, [candidates, hwDocs, inPlan, data, tasks, examSoon]);
 
   const plan = useMemo(() => buildWorkPlan(effTasks, totalMin, withBreaks, { overrides, start, energy }), [effTasks, totalMin, withBreaks, overrides, start, energy]);
   const taskSteps = plan.steps.filter((s): s is PlanTaskStep => s.kind === 'task');
@@ -410,7 +467,13 @@ export function WorkPlanner({
       const dur = Math.max(5, step.minutes);
       const endMin = Math.max(startMin + 5, parseHmMinutes(step.to, Math.min(23 * 60 + 59, startMin + dur)));
       cursor = endMin;
-      const kind: StudyBlockKind = step.deckId ? 'deck' : src?.todoId ? 'todo' : 'custom';
+      const examId = step.examId ?? src?.examId;
+      const deckId = step.deckId ?? src?.deckId;
+      const skillId = step.skillId ?? src?.skillId;
+      const homeworkId = step.homeworkId ?? src?.homeworkId;
+      const courseId = step.courseId ?? src?.courseId;
+      const todoId = src?.todoId;
+      const kind: StudyBlockKind = studyBlockKindForTask({ examId, deckId, skillId, homeworkId, todoId });
       const titleLabel = step.parts ? `${step.title} (${step.part}/${step.parts})` : step.title;
       const note = (!step.part || step.part === 1 ? aiTips[step.taskId] : undefined) ?? step.reason;
       return {
@@ -420,8 +483,12 @@ export function WorkPlanner({
         endMin,
         kind,
         auto: true,
-        ...(step.deckId ? { deckId: step.deckId } : {}),
-        ...(src?.todoId ? { todoId: src.todoId } : {}),
+        ...(examId ? { examId } : {}),
+        ...(deckId ? { deckId } : {}),
+        ...(skillId ? { skillId } : {}),
+        ...(homeworkId ? { homeworkId } : {}),
+        ...(courseId ? { courseId } : {}),
+        ...(todoId ? { todoId } : {}),
         ...(note ? { note } : {}),
       };
     });
@@ -699,12 +766,16 @@ export function WorkPlanner({
                         motivation: 2,
                         important: q.important,
                         deckId: q.deckId,
+                        skillId: q.skillId,
+                        homeworkId: q.homeworkId,
+                        examId: q.examId,
+                        courseId: q.courseId,
                         todoId: q.todoId,
                       })
                     }
                   >
                     + {q.label}
-                    {q.kind === 'todo' ? ' · To-do' : q.kind === 'homework' ? ' · Aufgabe' : q.exam ? ' · Prüfung bald' : ''}
+                    {q.kind === 'exam' ? ' · Prüfung' : q.kind === 'todo' ? ' · To-do' : q.kind === 'homework' ? ' · Aufgabe' : q.kind === 'skill' ? ' · Skill' : q.exam ? ' · Prüfung bald' : ''}
                   </button>
                 ))}
               </div>
@@ -718,8 +789,11 @@ export function WorkPlanner({
                   <li key={t.id} className="wp-task-item">
                     <div className="wp-task-head">
                       <b>{t.title}</b>
+                      {t.examId && <span className="badge warn">Prüfung</span>}
+                      {t.skillId && <span className="badge soft">Skill</span>}
+                      {t.homeworkId && <span className="badge soft">Aufgabe</span>}
                       {t.todoId && <span className="badge soft">aus To-dos</span>}
-                      {t.deckId && examSoon.has(t.deckId) && <span className="badge warn">Prüfung bald</span>}
+                      {t.deckId && !t.examId && examSoon.has(t.deckId) && <span className="badge warn">Prüfung bald</span>}
                       <button type="button" className="icon-btn sm" aria-label="Entfernen" onClick={() => removeTask(t.id)}>
                         <IconTrash size={14} />
                       </button>

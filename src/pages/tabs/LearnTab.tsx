@@ -71,6 +71,111 @@ import { ActionCardEmbed } from '../../components/ActionCardEmbed';
 const VALID_SPEECH_LANGS = new Set<string>(['de', 'en', 'fr', 'es', 'it']);
 const SPEECH_RATES = [0.8, 1, 1.25] as const;
 
+export type AnswerMode = 'flip' | 'mc' | 'type';
+
+const ANSWER_MODE_KEY = 'merkora.answerMode.v1';
+const PAUSED_LEARN_KEY = 'merkora.pausedLearn.v1';
+const PAUSED_TTL_MS = 12 * 60 * 60 * 1000;
+
+type StoredAnswerModes = {
+  global?: AnswerMode;
+  byDeck?: Record<string, AnswerMode>;
+};
+
+const isAnswerMode = (v: unknown): v is AnswerMode => v === 'flip' || v === 'mc' || v === 'type';
+
+/** Loads the preferred answer mode (per deck with global fallback) from localStorage. */
+export function loadPreferredAnswerMode(deckId?: string | null, canMc = true): AnswerMode {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ANSWER_MODE_KEY) || 'null') as StoredAnswerModes | null;
+    const picked = (deckId && raw?.byDeck?.[deckId]) || raw?.global;
+    if (!isAnswerMode(picked)) return 'flip';
+    if (picked === 'mc' && !canMc) return 'flip';
+    return picked;
+  } catch {
+    return 'flip';
+  }
+}
+
+/** Saves the preferred answer mode globally and (when provided) per deck in localStorage. */
+export function savePreferredAnswerMode(mode: AnswerMode, deckId?: string | null): void {
+  try {
+    const prev = (JSON.parse(localStorage.getItem(ANSWER_MODE_KEY) || 'null') as StoredAnswerModes | null) ?? {};
+    const nextByDeck: Record<string, AnswerMode> = { ...(prev.byDeck ?? {}) };
+    if (deckId) {
+      nextByDeck[deckId] = mode;
+      const keys = Object.keys(nextByDeck);
+      if (keys.length > 100) {
+        for (const k of keys.slice(0, keys.length - 100)) delete nextByDeck[k];
+      }
+    }
+    localStorage.setItem(ANSWER_MODE_KEY, JSON.stringify({ global: mode, byDeck: nextByDeck }));
+  } catch {
+    /* ignore storage errors (e.g. private browsing) */
+  }
+}
+
+type PausedLearnRound = {
+  deckId: string;
+  title: string;
+  mode: 'due' | 'all';
+  queue: string[];
+  index: number;
+  missedIds: string[];
+  savedAt: number;
+};
+
+function readPausedLearnMap(now = Date.now()): Record<string, PausedLearnRound> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PAUSED_LEARN_KEY) || 'null') as Record<string, PausedLearnRound> | null;
+    if (!raw || typeof raw !== 'object') return {};
+    const fresh: Record<string, PausedLearnRound> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (
+        v &&
+        typeof v === 'object' &&
+        Array.isArray(v.queue) &&
+        v.queue.length > 0 &&
+        typeof v.savedAt === 'number' &&
+        now - v.savedAt < PAUSED_TTL_MS
+      ) {
+        fresh[k] = v;
+      }
+    }
+    return fresh;
+  } catch {
+    return {};
+  }
+}
+
+function writePausedLearnMap(map: Record<string, PausedLearnRound>): void {
+  try {
+    const keys = Object.keys(map);
+    if (!keys.length) localStorage.removeItem(PAUSED_LEARN_KEY);
+    else localStorage.setItem(PAUSED_LEARN_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function loadPausedLearn(deckId: string): PausedLearnRound | null {
+  const map = readPausedLearnMap();
+  return map[deckId] ?? null;
+}
+
+function savePausedLearn(entry: PausedLearnRound): void {
+  const map = readPausedLearnMap();
+  map[entry.deckId] = entry;
+  writePausedLearnMap(map);
+}
+
+function clearPausedLearn(deckId: string): void {
+  const map = readPausedLearnMap();
+  if (!(deckId in map)) return;
+  delete map[deckId];
+  writePausedLearnMap(map);
+}
+
 function LearnRateChip() {
   const can = useCanSpeak();
   const rate = useStore((s) => s.data.settings.speechRate ?? 1);
@@ -201,7 +306,17 @@ export default function LearnTab({
   const [showKeys, setShowKeys] = useState(false);
   const [done, setDone] = useState(0);
   const [typed, setTyped] = useState('');
-  const [answerMode, setAnswerMode] = useState<'flip' | 'mc' | 'type'>('flip');
+  const [answerMode, setAnswerMode] = useState<AnswerMode>(() =>
+    loadPreferredAnswerMode(deck.id, deck.cards.filter((c) => !c.suspended).length >= 4),
+  );
+  const changeAnswerMode = useCallback(
+    (next: AnswerMode) => {
+      setAnswerMode(next);
+      savePreferredAnswerMode(next, deck.id);
+    },
+    [deck.id],
+  );
+  const [pausedRound, setPausedRound] = useState<PausedLearnRound | null>(() => loadPausedLearn(deck.id));
   const typeMode = answerMode === 'type';
   const mcMode = answerMode === 'mc';
   const [mcPick, setMcPick] = useState<number | null>(null);
@@ -290,6 +405,36 @@ export default function LearnTab({
   const activeCards = useMemo(() => deck.cards.filter((c) => !c.suspended), [deck.cards]);
   const tags = useMemo(() => allTags(activeCards), [activeCards]);
 
+  // Reload deck-preferred answer mode & paused round when switching decks
+  useEffect(() => {
+    setAnswerMode(loadPreferredAnswerMode(deck.id, activeCards.length >= 4));
+    setPausedRound(loadPausedLearn(deck.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deck.id]);
+
+  // Persist in-progress round after every step; auto-clear on completion
+  useEffect(() => {
+    if (mode === null) return;
+    if (queue.length === 0) {
+      clearPausedLearn(deck.id);
+      setPausedRound(null);
+      return;
+    }
+    if (done > 0 || missedIds.length > 0) {
+      const entry: PausedLearnRound = {
+        deckId: deck.id,
+        title: modeLabel || (mode === 'due' ? 'Fällige Karten' : 'Freies Üben'),
+        mode,
+        queue,
+        index: done,
+        missedIds,
+        savedAt: Date.now(),
+      };
+      savePausedLearn(entry);
+      setPausedRound(entry);
+    }
+  }, [deck.id, mode, modeLabel, queue, done, missedIds]);
+
   const dueIds = useMemo(
     () =>
       dueCards(deck)
@@ -339,6 +484,8 @@ export default function LearnTab({
     const ids = batchCap > 0 ? rawIds.slice(0, batchCap) : rawIds;
     if (!ids.length) return;
     flushPendingAdvance();
+    clearPausedLearn(deck.id);
+    setPausedRound(null);
     startPctRef.current = masteryPercent(deck.cards);
     roundStartRef.current = Date.now();
     setRoundSeed(Date.now());
@@ -354,6 +501,54 @@ export default function LearnTab({
     setUndo(null);
     setSay({ text: pipGreeting(new Date().getHours(), ids.length, pipName), big: false });
     reset();
+  };
+
+  const resumePausedRound = () => {
+    if (!pausedRound) return;
+    const validSet = new Set(activeCards.map((c) => c.id));
+    const remaining = pausedRound.queue.filter((id) => validSet.has(id));
+    if (!remaining.length) {
+      clearPausedLearn(deck.id);
+      setPausedRound(null);
+      return;
+    }
+    flushPendingAdvance();
+    startPctRef.current = masteryPercent(deck.cards);
+    roundStartRef.current = Date.now();
+    setRoundSeed(Date.now());
+    setQueue(remaining);
+    setCardKey((k) => k + 1);
+    setExitDir(null);
+    setMode(pausedRound.mode);
+    setModeLabel(pausedRound.title);
+    setDone(pausedRound.index);
+    setMissedIds(pausedRound.missedIds.filter((id) => validSet.has(id)));
+    setRun({ streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0, seen: new Set() });
+    setLastRating(null);
+    setUndo(null);
+    setSay({ text: `Willkommen zurück – weiter bei Karte ${pausedRound.index + 1}!`, big: false });
+    reset();
+  };
+
+  const pauseCurrentRound = () => {
+    flushPendingAdvance();
+    stopSpeaking();
+    if (mode !== null && queue.length > 0) {
+      const entry: PausedLearnRound = {
+        deckId: deck.id,
+        title: modeLabel || (mode === 'due' ? 'Fällige Karten' : 'Freies Üben'),
+        mode,
+        queue,
+        index: done,
+        missedIds,
+        savedAt: Date.now(),
+      };
+      savePausedLearn(entry);
+      setPausedRound(entry);
+      notify(`Runde pausiert (Karte ${done + 1}/${done + queue.length})`);
+    }
+    setQueue([]);
+    setMode(null);
   };
 
   // Auto-launch when Deck.tsx passes a custom card selection (from CardsTab / MasteryTab)
@@ -880,6 +1075,39 @@ export default function LearnTab({
           />
         )}
 
+        {mode === null && pausedRound && (() => {
+          const validSet = new Set(activeCards.map((c) => c.id));
+          const rem = pausedRound.queue.filter((id) => validSet.has(id));
+          if (!rem.length) return null;
+          const totalCards = pausedRound.index + rem.length;
+          return (
+            <div className="learn-resume-banner" role="region" aria-label="Pausierte Lernrunde">
+              <div className="learn-resume-copy">
+                <b>Pausierte Runde: {pausedRound.title}</b>
+                <small className="muted">
+                  Karte {Math.min(pausedRound.index + 1, totalCards)}/{totalCards} · noch {rem.length}{' '}
+                  {rem.length === 1 ? 'Karte' : 'Karten'} offen
+                </small>
+              </div>
+              <div className="row-gap">
+                <button type="button" className="btn primary sm" onClick={resumePausedRound}>
+                  <IconPlay size={13} /> Fortsetzen
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => {
+                    clearPausedLearn(deck.id);
+                    setPausedRound(null);
+                  }}
+                >
+                  Verwerfen
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         <div className="row-gap center" style={{ flexWrap: 'wrap', marginTop: 4 }}>
           <button type="button" className="btn primary learn-start-btn" disabled={effectiveCount === 0} onClick={startSelectedFilter}>
             <IconPlay size={14} /> Starten · {effectiveCount} {effectiveCount === 1 ? 'Karte' : 'Karten'}
@@ -1006,9 +1234,18 @@ export default function LearnTab({
         </div>
       )}
       <div className="learn-progress">
-        {phone && (
-          <button type="button" className="icon-btn learn-exit" aria-label="Runde beenden" onClick={() => (setQueue([]), setMode(null))}>
+        {phone ? (
+          <button type="button" className="icon-btn learn-exit" aria-label="Runde pausieren" onClick={pauseCurrentRound}>
             ✕
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn ghost sm"
+            title="Lernrunde pausieren und später genau hier fortsetzen"
+            onClick={pauseCurrentRound}
+          >
+            <IconPause size={13} /> Pause
           </button>
         )}
         <span>
@@ -1092,7 +1329,7 @@ export default function LearnTab({
             </PortalMenu>
           )}
         </div>
-        <button type="button" className={'icon-btn sm' + (showPad ? ' on' : '')} aria-label="Schmierblatt öffnen" title="Zeichen-Schmierblatt öffnen" onClick={() => setShowPad(true)}>
+        <button type="button" className={'icon-btn sm' + (showPad ? ' on' : '')} aria-label="Schmierblatt & Notizblock öffnen" title="Schmierblatt & Notizblock öffnen" onClick={() => setShowPad(true)}>
           <IconNote size={14} />
         </button>
         {!phone && (
@@ -1139,7 +1376,7 @@ export default function LearnTab({
         />
       )}
       {editingCard && <CardEditor deck={deck} card={card} onClose={() => setEditingCard(false)} />}
-      {showPad && <DrawPad onClose={() => setShowPad(false)} onSave={() => setShowPad(false)} />}
+      {showPad && <DrawPad scratchMode onClose={() => setShowPad(false)} />}
       {showKeys && (
         <Modal title="Tastenkürzel beim Lernen" onClose={() => setShowKeys(false)}>
           <ul className="shortcuts-list">
@@ -1499,7 +1736,7 @@ export default function LearnTab({
             </button>
           )}
           <div className="seg compact learn-mode-bar" role="radiogroup" aria-label="Antwortmodus">
-            <button type="button" role="radio" aria-checked={answerMode === 'flip'} className={answerMode === 'flip' ? 'on' : ''} onClick={() => setAnswerMode('flip')}>
+            <button type="button" role="radio" aria-checked={answerMode === 'flip'} className={answerMode === 'flip' ? 'on' : ''} onClick={() => changeAnswerMode('flip')}>
               Umdrehen
             </button>
             <button
@@ -1509,11 +1746,11 @@ export default function LearnTab({
               className={answerMode === 'mc' ? 'on' : ''}
               disabled={!canMcDeck}
               title={canMcDeck ? '4 Antwort-Optionen offline aus diesem Deck (Tasten 1–4)' : 'Mindestens 4 Karten im Deck nötig'}
-              onClick={() => setAnswerMode('mc')}
+              onClick={() => changeAnswerMode('mc')}
             >
               Multiple Choice
             </button>
-            <button type="button" role="radio" aria-checked={answerMode === 'type'} className={answerMode === 'type' ? 'on' : ''} onClick={() => setAnswerMode('type')}>
+            <button type="button" role="radio" aria-checked={answerMode === 'type'} className={answerMode === 'type' ? 'on' : ''} onClick={() => changeAnswerMode('type')}>
               Eintippen
             </button>
           </div>

@@ -4,14 +4,25 @@
  */
 import { useSyncExternalStore } from 'react';
 import { kindOfKey, recordAiTime } from './aiTiming';
-import { aiConfig, completeJson, completeJsonInfo, type Prompt } from './ai';
-import { parsePractice, taskList, toDomain, type PracticeSet, type Task } from './practice';
+import { aiConfig, completeJson, completeJsonInfo, hasKey, isCompactModel, onInteractiveAiStart, type CompleteJsonExtra, type Prompt } from './ai';
+import {
+  lessonTasksPrompt,
+  lessonTheoryPrompt,
+  mergeLessonTasks,
+  parsePartialTheory,
+  parseTasksPhase,
+  parseTheorySet,
+} from './lessonPipeline';
+import { parsePractice, taskList, toDomain, type PracticeSet, type ProblemProgress, type Task } from './practice';
 import { applyVerify, codeSelfCheck, parseVerify, plausibility, unexplainedTaskTerms, verifyPrompt } from './taskCheck';
 import {
   detectTargetLang,
   effectiveStartLevel,
   expectedProposalBounds,
+  insertLessonsAt,
+  insertTopicPrompt,
   lessonAfter,
+  lessonVariety,
   jurisdictionOf,
   JURISDICTION_RULE,
   lessonPrompt,
@@ -49,11 +60,70 @@ export type ActiveSkillTask = { key: string; skillId: string; kind: string; sinc
 const EMPTY_ACTIVE: ActiveSkillTask[] = [];
 
 type Status = { busy: boolean; error?: string; /** When the request started (for the progress display). */ since?: number; note?: string };
-type RunCtx = { signal: AbortSignal; setNote: (note?: string) => void };
+type RunCtx = { signal: AbortSignal; setNote: (note?: string) => void; background?: boolean };
 const status = new Map<string, Status>();
 const controllers = new Map<string, AbortController>();
 const subs = new Set<() => void>();
 let activeTasksSnap: ActiveSkillTask[] = [];
+
+// 1-slot background preload queue for `provider === 'local'` with instant abort priority on interactive requests
+let activeForegroundRuns = 0;
+let activeLocalPreload: { key: string; id: string; lessonId: string; ac: AbortController } | null = null;
+let queuedLocalPreload: { id: string; lessonId: string } | null = null;
+let localPreloadDrainTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearLocalDrainTimer() {
+  if (localPreloadDrainTimer !== null) {
+    clearTimeout(localPreloadDrainTimer);
+    localPreloadDrainTimer = null;
+  }
+}
+
+/** Aborts any active local background preload immediately (unless it matches `exceptKey`, which gets promoted to foreground). */
+export function cancelBackgroundPreloads(exceptKey?: string) {
+  clearLocalDrainTimer();
+  if (activeLocalPreload) {
+    if (exceptKey && activeLocalPreload.key === exceptKey) {
+      // User actively opened the exact lesson already preloading — promote it instead of throwing away progress
+      activeLocalPreload = null;
+      return;
+    }
+    const { key, ac } = activeLocalPreload;
+    activeLocalPreload = null;
+    if (controllers.get(key) === ac) controllers.delete(key);
+    status.delete(key);
+    ac.abort();
+    emit();
+  }
+  if (!exceptKey) {
+    queuedLocalPreload = null;
+  } else if (queuedLocalPreload && `${queuedLocalPreload.id}:${queuedLocalPreload.lessonId}` === exceptKey) {
+    queuedLocalPreload = null;
+  }
+}
+
+function scheduleLocalPreloadDrain(delayMs = 250) {
+  if (!queuedLocalPreload || activeForegroundRuns > 0 || activeLocalPreload) return;
+  if (aiConfig('gen').provider !== 'local') {
+    queuedLocalPreload = null;
+    return;
+  }
+  clearLocalDrainTimer();
+  localPreloadDrainTimer = setTimeout(() => {
+    localPreloadDrainTimer = null;
+    if (activeForegroundRuns > 0 || activeLocalPreload || !queuedLocalPreload) return;
+    const next = queuedLocalPreload;
+    queuedLocalPreload = null;
+    startPreloadNow(next.id, next.lessonId, true);
+  }, delayMs);
+}
+
+// Whenever the user starts ANY interactive AI call (e.g. Pip-Chat, active lesson, quiz), pause/abort local preloads immediately
+onInteractiveAiStart(() => {
+  if (aiConfig('gen').provider === 'local' || aiConfig('chat').provider === 'local') {
+    cancelBackgroundPreloads();
+  }
+});
 const rebuildActiveTasks = () => {
   const out: ActiveSkillTask[] = [];
   for (const [key, st] of status.entries()) {
@@ -130,11 +200,19 @@ export function cancelSkillTask(key: string) {
 
 /** Runs `fn` once per key; errors are kept for the page to show („Nochmal versuchen“). */
 async function run(key: string, fn: (ctx: RunCtx) => Promise<void>) {
+  // User-initiated task takes immediate priority over any local background preload
+  if (activeLocalPreload?.key === key) {
+    // Already running in the background for this exact key: promote to foreground without duplicating
+    activeLocalPreload = null;
+    return;
+  }
+  cancelBackgroundPreloads(key);
   if (status.get(key)?.busy) return;
   const since = Date.now();
   const ac = new AbortController();
   controllers.set(key, ac);
   status.set(key, { busy: true, since });
+  activeForegroundRuns++;
   emit();
   const setNote = (note?: string) => {
     if (controllers.get(key) !== ac) return;
@@ -158,7 +236,9 @@ async function run(key: string, fn: (ctx: RunCtx) => Promise<void>) {
       status.set(key, { busy: false, error: (e as Error).message || 'Unbekannter Fehler' });
     }
   } finally {
+    activeForegroundRuns = Math.max(0, activeForegroundRuns - 1);
     if (controllers.get(key) === ac) controllers.delete(key);
+    scheduleLocalPreloadDrain();
   }
   emit();
 }
@@ -170,10 +250,28 @@ const skill = (id: string) => {
   const j = jurisdictionOf(s, getState().data.settings.gradeScale);
   return j ? { ...s, jurisdiction: j } : s;
 };
-const ask = <T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx) =>
-  completeJson<T>(p.system, p.user, p.maxTokens, 'gen', ctx ? { signal: ctx.signal, onStatus: ctx.setNote } : undefined);
-const askInfo = <T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx) =>
-  completeJsonInfo<T>(p.system, p.user, p.maxTokens, 'gen', ctx ? { signal: ctx.signal, onStatus: ctx.setNote } : undefined);
+const ask = <T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx, extra?: CompleteJsonExtra) =>
+  completeJson<T>(
+    p.system,
+    p.user,
+    p.maxTokens,
+    'gen',
+    {
+      ...(ctx ? { signal: ctx.signal, onStatus: ctx.setNote, background: ctx.background } : {}),
+      ...extra,
+    },
+  );
+const askInfo = <T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx, extra?: CompleteJsonExtra) =>
+  completeJsonInfo<T>(
+    p.system,
+    p.user,
+    p.maxTokens,
+    'gen',
+    {
+      ...(ctx ? { signal: ctx.signal, onStatus: ctx.setNote, background: ctx.background } : {}),
+      ...extra,
+    },
+  );
 const isTimeoutErr = (e: unknown) => /Zeitüberschreitung|timeout/i.test((e as Error)?.message ?? '');
 const isAbortErr = (e: unknown) => (e as Error)?.name === 'AbortError';
 async function askWithTimeoutRetry<T>(p: { system: string; user: string; maxTokens: number }, ctx?: RunCtx): Promise<T> {
@@ -247,11 +345,33 @@ async function askSet(p: Prompt, ctx?: RunCtx) {
   return again;
 }
 
-/** A mini skill: one AI call makes the short path (3 lessons) – then it can be learned right away. Returns the id at once. */
-export function startMiniSkill(topic: string, level = ''): string {
+/** A mini skill: one AI call makes the short path (3 lessons) – then it can be learned right away. Supports optional lecture material & course link. Returns the id at once. */
+export function startMiniSkill(
+  topic: string,
+  level = '',
+  opts?: { material?: string; courseId?: string; files?: import('./store').DeckFile[]; targetDate?: string },
+): string {
   const id = newId();
   const now = Date.now();
-  addSkill({ id, topic: topic.trim(), title: topic.trim(), domain: 'general', levels: ['Mini-Skill'], targetLevel: 0, level, mini: true, status: 'planning', plan: {}, stages: [], createdAt: now, updatedAt: now });
+  addSkill({
+    id,
+    topic: topic.trim(),
+    title: topic.trim(),
+    domain: 'general',
+    levels: ['Mini-Skill'],
+    targetLevel: 0,
+    level,
+    ...(opts?.material?.trim() ? { material: opts.material.trim().slice(0, 60000) } : {}),
+    ...(opts?.courseId ? { courseId: opts.courseId } : {}),
+    ...(opts?.files?.length ? { files: opts.files } : {}),
+    ...(opts?.targetDate ? { targetDate: opts.targetDate } : {}),
+    mini: true,
+    status: 'planning',
+    plan: {},
+    stages: [],
+    createdAt: now,
+    updatedAt: now,
+  });
   void buildMini(id);
   return id;
 }
@@ -259,14 +379,25 @@ export function buildMini(id: string) {
   return run(id + ':mini', async (ctx) => {
     const s = skill(id);
     if (!s) return;
-    const raw = (await askWithTimeoutRetry(miniPrompt(s.topic, s.level), ctx)) as Record<string, unknown>;
+    const raw = (await askWithTimeoutRetry(miniPrompt(s.topic, s.level, s.material), ctx)) as Record<string, unknown>;
     if (ctx.signal.aborted) return;
     const p = parseProposal(raw);
     if (!p) throw new Error('Die KI hat keinen Mini-Skill geliefert. Bitte versuche es noch einmal.');
     const stages = p.stages.slice(0, 1).map((st) => ({ ...st, lessons: st.lessons.slice(0, 4).map((l) => ({ ...l, known: undefined })) }));
     const dom = toDomain(raw?.domain);
-    const tl = dom === 'language' ? detectTargetLang(`${s.topic} ${p.title}`) : undefined;
-    updateSkill(id, { title: p.title || s.title, domain: dom, ...(tl ? { targetLang: tl } : {}), stages, status: 'active', plan: { approach: p.approach } });
+    const tl = dom === 'language' ? detectTargetLang(`${s.topic} ${p.title} ${s.material ?? ''}`) : undefined;
+    const jur = dom === 'law' ? s.jurisdiction ?? jurisdictionOf({ ...s, title: p.title || s.title }, getState().data.settings.gradeScale) : undefined;
+    updateSkill(id, {
+      title: p.title || s.title,
+      domain: dom,
+      ...(tl ? { targetLang: tl } : {}),
+      ...(jur ? { jurisdiction: jur } : {}),
+      stages,
+      status: 'active',
+      plan: { approach: p.approach },
+    });
+    const firstLesson = stages[0]?.lessons[0];
+    if (firstLesson) preloadLesson(id, firstLesson.id);
     notifyAway(id, `Mini-Skill „${p.title || s.title}“ ist bereit!`);
   });
 }
@@ -313,7 +444,11 @@ function checkSet(id: string, setId: string, spot: SetSpot) {
         if (note) notes[k + 1] = note;
       }
       const extra = s.domain === 'law' && s.jurisdiction ? JURISDICTION_RULE[s.jurisdiction] : '';
-      const verdict = parseVerify(await ask(verifyPrompt(set, notes, extra), ctx), set);
+      const hasNotes = Object.keys(notes).length > 0;
+      const verdict = parseVerify(
+        await ask(verifyPrompt(set, notes, extra), ctx, hasNotes ? undefined : { effortOverride: 'low' }),
+        set,
+      );
       if (ctx.signal.aborted) return;
       const now = skill(id);
       const cur = now && spot.get(now);
@@ -629,30 +764,358 @@ export function completeProposal(id: string) {
   });
 }
 
-/** A lesson's tasks (made once); background preload of the next lesson runs separately once >50 % is settled. */
+/** Preserves learner reading/navigation progress made on an already-open partial/pending theory set. */
+function preserveReadingState(prev: PracticeSet | undefined, next: PracticeSet): PracticeSet {
+  if (!prev) return next;
+  const mergedBites =
+    next.bites && prev.bites
+      ? next.bites.map((b, i) => (prev.bites?.[i]?.simpler && !b.simpler ? { ...b, simpler: prev.bites[i].simpler } : b))
+      : next.bites;
+  return {
+    ...next,
+    ...(mergedBites ? { bites: mergedBites } : {}),
+    ...(prev.step !== undefined ? { step: prev.step } : {}),
+    ...(prev.seenSteps ? { seenSteps: prev.seenSteps } : {}),
+    ...(prev.bite !== undefined ? { bite: prev.bite } : {}),
+    ...(prev.phase ? { phase: prev.phase } : {}),
+    ...(prev.chat ? { chat: prev.chat } : {}),
+    ...(prev.simple ? { simple: prev.simple } : {}),
+  };
+}
+
+/** Runs deterministic plausibility + real sandbox + AI verification BEFORE Phase 2 tasks are exposed to the learner. */
+async function verifyTasksBeforeRelease(
+  s: Skill,
+  candidate: PracticeSet,
+  ctx: RunCtx,
+): Promise<{ tasks: Task[]; progress: ProblemProgress[]; checked: NonNullable<PracticeSet['checked']> }> {
+  const tasks = taskList(candidate);
+  const notes: Record<number, string> = {};
+  for (let k = 0; k < tasks.length; k++) {
+    if (ctx.signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+    const note = [plausibility(tasks[k]), unexplainedTaskTerms(tasks[k], candidate), await codeSelfCheck(tasks[k])]
+      .filter(Boolean)
+      .join(' ');
+    if (note) notes[k + 1] = note;
+  }
+  const hasNotes = Object.keys(notes).length > 0;
+  try {
+    const extra = s.domain === 'law' && s.jurisdiction ? JURISDICTION_RULE[s.jurisdiction] : '';
+    const verdict = parseVerify(
+      await ask(verifyPrompt(candidate, notes, extra), ctx, hasNotes ? undefined : { effortOverride: 'low' }),
+      candidate,
+    );
+    if (ctx.signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+    const fresh = applyVerify(candidate, verdict);
+    return {
+      tasks: fresh.fixed || fresh.dropped ? fresh.patch.tasks ?? tasks : tasks,
+      progress: fresh.fixed || fresh.dropped ? fresh.patch.progress : candidate.progress,
+      checked: { at: Date.now(), fixed: fresh.fixed, dropped: fresh.dropped },
+    };
+  } catch (e) {
+    if (ctx.signal.aborted || isAbortErr(e)) throw e;
+    // Verification is a safety net, never a hard blocker
+    return {
+      tasks,
+      progress: candidate.progress,
+      checked: { at: Date.now(), fixed: 0, dropped: 0 },
+    };
+  }
+}
+
+/**
+ * Two-phase lesson builder with live SSE progressive streaming (ENGINE-01 + ENGINE-02):
+ * 1) Streams Phase 1 (`lessonTheoryPrompt`) into the skill store as soon as ≥ 1 bite is ready (`streamingPartial: true, tasksPending: true`).
+ * 2) Saves the finished Phase 1 theory (`tasksPending: true`) immediately so the learner can read right away.
+ * 3) Builds Phase 2 (`lessonTasksPrompt` on top of the finished explanation) + verifies all tasks BEFORE revealing them atomically (`tasksPending: false`).
+ * 4) Falls back transparently to the classic single-shot `askSet(lessonPrompt)` if either phase fails.
+ */
+async function buildLessonTwoPhase(id: string, lessonId: string, ctx: RunCtx, streamLive: boolean): Promise<void> {
+  const s = skill(id);
+  const stage = s?.stages.find((st) => st.lessons.some((l) => l.id === lessonId));
+  const lesson = stage?.lessons.find((l) => l.id === lessonId);
+  if (!s || !stage || !lesson) return;
+  if (lesson.set && !lesson.set.tasksPending && !lesson.set.streamingPartial) return;
+
+  const compact = aiConfig('gen').provider === 'local' || isCompactModel(aiConfig('gen').model);
+  const allLessons = s.stages.flatMap((st) => st.lessons);
+  const lessonIndex = Math.max(0, allLessons.findIndex((l) => l.id === lessonId));
+  const stageIndex = Math.max(0, s.stages.findIndex((st) => st.id === stage.id));
+  const inStageIndex = Math.max(0, stage.lessons.findIndex((l) => l.id === lessonId));
+  const variety = lessonVariety(s, stageIndex, lessonIndex, inStageIndex);
+
+  let theorySet: PracticeSet | null =
+    lesson.set && lesson.set.tasksPending && !lesson.set.streamingPartial ? lesson.set : null;
+  let wrotePartial = false;
+
+  const clearPartialIfStillStreaming = (targetSetId: string) => {
+    updateSkill(id, (x) => ({
+      stages: x.stages.map((st) => ({
+        ...st,
+        lessons: st.lessons.map((l) =>
+          l.id === lessonId && l.set?.id === targetSetId && l.set.streamingPartial ? { ...l, set: undefined } : l,
+        ),
+      })),
+    }));
+  };
+
+  // ---------- Phase 1: Theory (progressive live stream) ----------
+  if (!theorySet) {
+    const setId = newId();
+    const createdAt = Date.now();
+    let lastSig = '';
+    let lastBites = 0;
+
+    const onPartial = streamLive
+      ? (acc: string) => {
+          if (ctx.signal.aborted) return;
+          const partial = parsePartialTheory(acc, lesson.title, s.domain, setId);
+          if (!partial) return;
+          const biteCount = partial.bites?.length ?? 0;
+          if (biteCount < lastBites) return;
+          const sig = `${partial.mission?.title ?? ''}|${partial.figures?.length ?? 0}|${partial.hook ? 1 : 0}|${biteCount}|${partial.example?.problem ? 1 : 0}|${partial.glossary?.length ?? 0}`;
+          if (sig === lastSig) return;
+          lastSig = sig;
+          lastBites = biteCount;
+          wrotePartial = true;
+          updateSkill(id, (x) => ({
+            stages: x.stages.map((st) => ({
+              ...st,
+              lessons: st.lessons.map((l) => {
+                if (l.id !== lessonId) return l;
+                if (l.set && !l.set.streamingPartial && !l.set.tasksPending) return l;
+                const prev = l.set && l.set.id === setId ? l.set : undefined;
+                return { ...l, set: preserveReadingState(prev, { ...partial, createdAt }) };
+              }),
+            })),
+          }));
+        }
+      : undefined;
+
+    try {
+      const theoryPrompt = lessonTheoryPrompt(s, stage, lesson, { compact });
+      let rawTheory: unknown;
+      try {
+        rawTheory = await ask(theoryPrompt, ctx, onPartial ? { onPartial } : undefined);
+      } catch (e) {
+        if (!isTimeoutErr(e) || ctx.signal.aborted) throw e;
+        ctx.setNote('Erklärung wird kompakter angefordert …');
+        rawTheory = await ask(
+          {
+            ...theoryPrompt,
+            system: theoryPrompt.system + '\nAntworte kompakt und direkt als gültiges JSON.',
+            maxTokens: Math.min(theoryPrompt.maxTokens, 3600),
+          },
+          ctx,
+          onPartial ? { onPartial } : undefined,
+        );
+      }
+      if (ctx.signal.aborted) {
+        if (wrotePartial) clearPartialIfStillStreaming(setId);
+        return;
+      }
+      theorySet = parseTheorySet(rawTheory, setId, createdAt, {
+        kind: s.domain,
+        topic: lesson.title,
+        style: variety.style,
+        format: variety.format,
+      });
+      if (theorySet) {
+        const finalizedTheory = theorySet;
+        updateSkill(id, (x) => ({
+          stages: x.stages.map((st) => ({
+            ...st,
+            lessons: st.lessons.map((l) => {
+              if (l.id !== lessonId) return l;
+              if (l.set && !l.set.streamingPartial && !l.set.tasksPending) return l;
+              const prev = l.set && l.set.id === setId ? l.set : undefined;
+              return { ...l, set: preserveReadingState(prev, finalizedTheory) };
+            }),
+          })),
+        }));
+      } else if (wrotePartial) {
+        clearPartialIfStillStreaming(setId);
+      }
+    } catch (e) {
+      if (ctx.signal.aborted || isAbortErr(e)) {
+        if (wrotePartial) clearPartialIfStillStreaming(setId);
+        throw e;
+      }
+      if (wrotePartial) clearPartialIfStillStreaming(setId);
+      theorySet = null;
+    }
+  }
+
+  // ---------- Phase 2: Tasks (against finished explanation) + Pre-Release Verify ----------
+  if (theorySet) {
+    try {
+      ctx.setNote('Pip erstellt & prüft deine Aufgaben im Hintergrund …');
+      const tasksPrompt = lessonTasksPrompt(s, stage, lesson, theorySet, { compact });
+      let parsedTasks: { tasks: Task[]; bossIndex?: number } | null = null;
+      let timedOutFirst = false;
+      try {
+        parsedTasks = parseTasksPhase(await ask(tasksPrompt, ctx));
+      } catch (e) {
+        if (!isTimeoutErr(e) || ctx.signal.aborted) throw e;
+        timedOutFirst = true;
+      }
+      if (ctx.signal.aborted) return;
+      if (!parsedTasks) {
+        ctx.setNote(timedOutFirst ? 'Aufgaben dauerten zu lang – kompakter 2. Versuch …' : 'Aufgaben werden erneut angefordert …');
+        parsedTasks = parseTasksPhase(
+          await ask(
+            {
+              ...tasksPrompt,
+              system: tasksPrompt.system + '\nWICHTIG: Liefere unbedingt mindestens 3 gültige Aufgaben im Feld "problems".',
+              maxTokens: timedOutFirst ? Math.min(tasksPrompt.maxTokens, 4000) : Math.min(6000, Math.round(tasksPrompt.maxTokens * 1.25)),
+            },
+            ctx,
+          ),
+        );
+      }
+      if (ctx.signal.aborted) return;
+      if (parsedTasks && parsedTasks.tasks.length > 0) {
+        const candidate: PracticeSet = {
+          ...theorySet,
+          tasks: parsedTasks.tasks,
+          ...(parsedTasks.bossIndex !== undefined ? { bossIndex: parsedTasks.bossIndex } : {}),
+          progress: parsedTasks.tasks.map(() => ({ tries: 0, hints: 0 })),
+        };
+        const verified = await verifyTasksBeforeRelease(s, candidate, ctx);
+        if (ctx.signal.aborted) return;
+        const targetId = theorySet.id;
+        updateSkill(id, (x) => ({
+          stages: x.stages.map((st) => ({
+            ...st,
+            lessons: st.lessons.map((l) => {
+              if (l.id !== lessonId) return l;
+              const base = l.set && l.set.id === targetId ? l.set : theorySet!;
+              return {
+                ...l,
+                set: mergeLessonTasks(base, verified.tasks, {
+                  bossIndex: parsedTasks!.bossIndex,
+                  progress: verified.progress,
+                  checked: verified.checked,
+                }),
+              };
+            }),
+          })),
+        }));
+        return;
+      }
+    } catch (e) {
+      if (ctx.signal.aborted || isAbortErr(e)) throw e;
+      // Fall through to single-shot fallback below
+    }
+  }
+
+  // ---------- Classic Single-Shot Fallback (100% robust) ----------
+  ctx.setNote('Erstelle Lektion im Standard-Modus …');
+  const fallbackSet = await askSet(lessonPrompt(s, stage, lesson, undefined, { compact }), ctx);
+  if (ctx.signal.aborted) return;
+  let mergedIntoExistingId: string | null = null;
+  updateSkill(id, (x) => ({
+    stages: x.stages.map((st) => ({
+      ...st,
+      lessons: st.lessons.map((l) => {
+        if (l.id !== lessonId) return l;
+        // If learner is already reading Phase 1 theory, keep their reading view and attach fallback tasks cleanly
+        if (l.set && l.set.tasksPending && !l.set.streamingPartial) {
+          mergedIntoExistingId = l.set.id;
+          return {
+            ...l,
+            set: mergeLessonTasks(l.set, taskList(fallbackSet), { bossIndex: fallbackSet.bossIndex }),
+          };
+        }
+        return { ...l, set: { ...fallbackSet, tasksPending: false, streamingPartial: false } };
+      }),
+    })),
+  }));
+  void checkSet(id, mergedIntoExistingId ?? fallbackSet.id, lessonSpot(lessonId));
+}
+
+/** A lesson's tasks (made once); uses 2-phase live-streaming pipeline with automatic single-shot fallback. */
 export function ensureLesson(id: string, lessonId: string) {
   return run(id + ':' + lessonId, async (ctx) => {
-    const s = skill(id);
-    const stage = s?.stages.find((st) => st.lessons.some((l) => l.id === lessonId));
-    const lesson = stage?.lessons.find((l) => l.id === lessonId);
-    if (!s || !stage || !lesson) return;
-    if (!lesson.set) {
-      const set = await askSet(lessonPrompt(s, stage, lesson, undefined, { compact: aiConfig('gen').provider === 'local' }), ctx);
-      if (ctx.signal.aborted) return;
-      updateSkill(id, (x) => ({ stages: x.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, set } : l)) })) }));
-      void checkSet(id, set.id, lessonSpot(lessonId));
-    }
+    await buildLessonTwoPhase(id, lessonId, ctx, true);
   });
 }
+function startPreloadNow(id: string, lessonId: string, isLocal: boolean) {
+  const s = skill(id);
+  const stage = s?.stages.find((st) => st.lessons.some((l) => l.id === lessonId));
+  const lesson = stage?.lessons.find((l) => l.id === lessonId);
+  if (!s || !stage || !lesson || lesson.set || lesson.known) return;
+  const key = id + ':' + lessonId;
+  if (status.get(key)?.busy) return;
+
+  const since = Date.now();
+  const ac = new AbortController();
+  controllers.set(key, ac);
+  status.set(key, { busy: true, since });
+  if (isLocal) {
+    activeLocalPreload = { key, id, lessonId, ac };
+  }
+  emit();
+
+  const setNote = (note?: string) => {
+    if (controllers.get(key) !== ac) return;
+    const cur = status.get(key);
+    if (!cur?.busy || cur.note === note) return;
+    status.set(key, { ...cur, note });
+    emit();
+  };
+
+  void (async () => {
+    try {
+      await ensureLessonQuiet(id, lessonId, { signal: ac.signal, setNote, background: true });
+      if (ac.signal.aborted || controllers.get(key) !== ac) return;
+      recordAiTime(kindOfKey(key), Date.now() - since);
+      status.delete(key);
+    } catch {
+      // Silent background preload: never leave an error banner on an unopened lesson
+      if (controllers.get(key) === ac) status.delete(key);
+    } finally {
+      if (activeLocalPreload?.ac === ac) activeLocalPreload = null;
+      if (controllers.get(key) === ac) controllers.delete(key);
+      emit();
+      scheduleLocalPreloadDrain();
+    }
+  })();
+}
+
+/**
+ * Quietly preloads a specific unbuilt lesson in the background (non-blocking).
+ * For `provider === 'local'`, uses a 1-slot background queue with immediate abort priority
+ * whenever the user opens another lesson or starts a Pip-Chat.
+ */
+export function preloadLesson(id: string, lessonId: string): void {
+  const s = skill(id);
+  const stage = s?.stages.find((st) => st.lessons.some((l) => l.id === lessonId));
+  const lesson = stage?.lessons.find((l) => l.id === lessonId);
+  if (!s || !stage || !lesson || lesson.set || lesson.known) return;
+  const key = id + ':' + lessonId;
+  if (status.get(key)?.busy) return;
+
+  const isLocal = aiConfig('gen').provider === 'local';
+  if (isLocal) {
+    if (activeForegroundRuns > 0 || activeLocalPreload) {
+      // 1-slot background queue: keep only the newest preload target until local inference is free
+      queuedLocalPreload = { id, lessonId };
+      return;
+    }
+    startPreloadNow(id, lessonId, true);
+    return;
+  }
+  startPreloadNow(id, lessonId, false);
+}
+
 /** Quietly preloads the next unbuilt lesson once the learner has crossed 50 % of the current lesson. */
 export function preloadNextLesson(id: string, currentLessonId: string) {
   const s = skill(id);
   if (!s) return;
   const next = lessonAfter(s, currentLessonId);
   if (!next || next.lesson.set) return;
-  const key = id + ':' + next.lesson.id;
-  if (status.get(key)?.busy) return;
-  void run(key, async (ctx) => ensureLessonQuiet(id, next.lesson.id, ctx));
+  preloadLesson(id, next.lesson.id);
 }
 /** Makes a lesson again (new explanation and tasks) – its progress starts over. */
 export function redoLesson(id: string, lessonId: string) {
@@ -660,14 +1123,56 @@ export function redoLesson(id: string, lessonId: string) {
   return ensureLesson(id, lessonId);
 }
 async function ensureLessonQuiet(id: string, lessonId: string, ctx: RunCtx) {
-  const s = skill(id);
-  const stage = s?.stages.find((st) => st.lessons.some((l) => l.id === lessonId));
-  const lesson = stage?.lessons.find((l) => l.id === lessonId);
-  if (!s || !stage || !lesson || lesson.set) return;
-  const set = await askSet(lessonPrompt(s, stage, lesson, undefined, { compact: aiConfig('gen').provider === 'local' }), ctx);
-  if (ctx.signal.aborted) return;
-  updateSkill(id, (x) => ({ stages: x.stages.map((st) => ({ ...st, lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, set } : l)) })) }));
-  void checkSet(id, set.id, lessonSpot(lessonId));
+  await buildLessonTwoPhase(id, lessonId, ctx, false);
+}
+
+/**
+ * JOURNEY-02: Inserts 1–3 focused custom lessons into a stage without touching any existing progress.
+ * Uses `insertTopicPrompt` when AI is configured (or creates 1 manual lesson offline / when `offlineTitle` is given)
+ * and inserts them cleanly via `insertLessonsAt`. Returns the newly inserted lesson IDs.
+ */
+export async function insertTopicLessons(
+  skillId: string,
+  stageId: string,
+  afterLessonId: string | null,
+  topic: string,
+  opts?: { materialExcerpt?: string; offlineTitle?: string },
+): Promise<string[]> {
+  const s = skill(skillId);
+  const st = s?.stages.find((x) => x.id === stageId) ?? s?.stages[0];
+  const cleanTopic = topic.trim();
+  const offlineTitle = opts?.offlineTitle?.trim();
+  if (!s || !st || (!cleanTopic && !offlineTitle)) return [];
+
+  const manualTitle = (offlineTitle || cleanTopic).slice(0, 100);
+  const fallbackLessons = [{ title: manualTitle, goal: `Fokus-Thema gezielt anwenden: ${manualTitle}`, minutes: 12 }];
+
+  let planned: { title: string; goal: string; minutes?: number }[] = fallbackLessons;
+
+  if (!offlineTitle && hasKey('gen')) {
+    const prompt = insertTopicPrompt(s, st.name, cleanTopic, opts?.materialExcerpt);
+    const raw = await completeJson<{ lessons?: unknown[] }>(prompt.system, prompt.user, prompt.maxTokens, 'gen');
+    const parsed = (Array.isArray(raw?.lessons) ? raw.lessons : [])
+      .map((item) => {
+        const o = (item ?? {}) as Record<string, unknown>;
+        const title = typeof o.title === 'string' ? o.title.trim().slice(0, 100) : '';
+        const goal = typeof o.goal === 'string' ? o.goal.trim().slice(0, 300) : '';
+        const minsRaw = Number(o.minutes);
+        const minutes = Number.isFinite(minsRaw) && minsRaw >= 3 && minsRaw <= 90 ? Math.round(minsRaw) : undefined;
+        return title ? { title, goal: goal || `Fokus-Thema: ${title}`, ...(minutes ? { minutes } : {}) } : null;
+      })
+      .filter((x): x is { title: string; goal: string; minutes?: number } => !!x)
+      .slice(0, 3);
+    if (parsed.length > 0) planned = parsed;
+  }
+
+  let insertedIds: string[] = [];
+  updateSkill(skillId, (cur) => {
+    const res = insertLessonsAt(cur, st.id, afterLessonId, planned);
+    insertedIds = res.insertedIds;
+    return { stages: res.skill.stages };
+  });
+  return insertedIds;
 }
 
 export function makeStageTest(id: string, stageId: string) {

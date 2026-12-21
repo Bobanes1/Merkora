@@ -208,8 +208,18 @@ export function Piano({
   );
 }
 
-/** A note (or a few) on a five-line staff, treble or bass clef. */
-export function Staff({ notes, clef }: { notes: Note[]; clef: 'treble' | 'bass' }) {
+/** A note (or a few) on a five-line staff, treble or bass clef. Supports live active cursor and per-note ok/bad marks. */
+export function Staff({
+  notes,
+  clef,
+  activeIndex,
+  marks,
+}: {
+  notes: Note[];
+  clef: 'treble' | 'bass';
+  activeIndex?: number;
+  marks?: (boolean | null)[];
+}) {
   const gap = 10, top = 30, left = 60;
   const width = Math.max(240, left + 50 + notes.length * 40 + 10);
   const y = (step: number) => top + 4 * gap - (step * gap) / 2;
@@ -227,17 +237,38 @@ export function Staff({ notes, clef }: { notes: Note[]; clef: 'treble' | 'bass' 
         const ledgers: number[] = [];
         for (let s = -2; s >= st; s -= 2) ledgers.push(s);
         for (let s = 10; s <= st; s += 2) ledgers.push(s);
+        const mark = marks?.[k];
+        const isActive = activeIndex === k;
+        const noteCls =
+          'staff-note' +
+          (mark === true ? ' is-ok' : mark === false ? ' is-bad' : isActive ? ' is-active' : '');
+        const accCls =
+          'staff-acc' +
+          (mark === true ? ' is-ok' : mark === false ? ' is-bad' : isActive ? ' is-active' : '');
         return (
           <g key={k}>
+            {isActive && (
+              <rect x={x - 16} y={top - 14} width={32} height={4 * gap + 28} rx={8} className="staff-cursor" />
+            )}
             {ledgers.map((s) => (
               <line key={s} x1={x - 11} x2={x + 11} y1={y(s)} y2={y(s)} className="staff-line" />
             ))}
             {n.acc !== 0 && (
-              <text x={x - 22} y={y(st) + 5} className="staff-acc">
+              <text x={x - 22} y={y(st) + 5} className={accCls}>
                 {n.acc > 0 ? '♯'.repeat(n.acc) : '♭'.repeat(-n.acc)}
               </text>
             )}
-            <ellipse cx={x} cy={y(st)} rx={7} ry={5.2} transform={`rotate(-20 ${x} ${y(st)})`} className="staff-note" />
+            <ellipse cx={x} cy={y(st)} rx={7} ry={5.2} transform={`rotate(-20 ${x} ${y(st)})`} className={noteCls} />
+            {mark === true && (
+              <text x={x} y={102} textAnchor="middle" className="staff-mark ok">
+                ✓
+              </text>
+            )}
+            {mark === false && (
+              <text x={x} y={102} textAnchor="middle" className="staff-mark bad">
+                ×
+              </text>
+            )}
           </g>
         );
       })}
@@ -245,11 +276,65 @@ export function Staff({ notes, clef }: { notes: Note[]; clef: 'treble' | 'bass' 
   );
 }
 
+const NOTE_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'H'] as const;
+
+function beatVisual(b: number): { glyph: string; name: string } {
+  if (b === 4) return { glyph: '𝅝', name: 'Ganze' };
+  if (b === 3) return { glyph: '𝅗𝅥.', name: 'Punkt. Halbe' };
+  if (b === 2) return { glyph: '𝅗𝅥', name: 'Halbe' };
+  if (b === 1.5) return { glyph: '♩.', name: 'Punkt. Viertel' };
+  if (b === 1) return { glyph: '♩', name: 'Viertel' };
+  if (b === 0.75) return { glyph: '♪.', name: 'Punkt. Achtel' };
+  if (b === 0.5) return { glyph: '♪', name: 'Achtel' };
+  if (b === 0.25) return { glyph: '𝅘𝅥𝅯', name: 'Sechzehntel' };
+  return { glyph: '♩', name: `${b}×` };
+}
+
+function rhythmFeedbackText(offs: number[]): string {
+  const issues: string[] = [];
+  offs.forEach((off, idx) => {
+    const abs = Math.abs(off);
+    if (abs <= 0.2) return;
+    const deg = abs > 0.45 ? 'deutlich' : 'etwas';
+    issues.push(`Schlag ${idx + 2} ${deg} zu ${off < 0 ? 'früh' : 'spät'}`);
+  });
+  return issues.length ? issues.slice(0, 3).join(' · ') : '';
+}
+
 function OptionButtons({ options, onPick, disabled }: { options: string[]; onPick: (o: string) => void; disabled?: boolean }) {
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
+  useEffect(() => {
+    if (disabled || !options.length) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (
+        el?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""], .cheat-sheet, .modal-backdrop') ||
+        el?.isContentEditable
+      ) {
+        return;
+      }
+      if (/^[1-4]$/.test(e.key)) {
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < options.length) {
+          e.preventDefault();
+          onPickRef.current(options[idx]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [disabled, options]);
   return (
     <div className="practice-choices row">
-      {options.map((o) => (
+      {options.map((o, idx) => (
         <button key={o} type="button" className="btn outline" onClick={() => onPick(o)} disabled={disabled}>
+          {idx < 4 && (
+            <span className="choice-key" aria-hidden="true">
+              {idx + 1}
+            </span>
+          )}
           <CardContent text={o} className="inline" />
         </button>
       ))}
@@ -263,9 +348,12 @@ export function MusicTaskView({ ctx, task }: { ctx: TaskCtx; task: MusicTask }) 
   const m = task.music;
   const [result, setResult] = useState<boolean | null>(prog.solved ? true : null);
   const [played, setPlayed] = useState<number[]>([]);
+  const [seqMarks, setSeqMarks] = useState<(boolean | null)[] | null>(null);
   const [input, setInput] = useState('');
+  const [accPick, setAccPick] = useState<-1 | 0 | 1>(0);
   const taps = useRef<number[]>([]);
   const [tapCount, setTapCount] = useState(0);
+  const [rhythmOffs, setRhythmOffs] = useState<number[] | null>(null);
   const heldRef = useRef<number[]>([]);
   const resultRef = useRef(result);
   resultRef.current = result;
@@ -276,9 +364,12 @@ export function MusicTaskView({ ctx, task }: { ctx: TaskCtx; task: MusicTask }) 
     resultRef.current = solved;
     setResult(solved);
     setPlayed([]);
+    setSeqMarks(null);
     setInput('');
+    setAccPick(0);
     taps.current = [];
     setTapCount(0);
+    setRhythmOffs(null);
     heldRef.current = [];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx.set.id, i]);
@@ -326,19 +417,45 @@ export function MusicTaskView({ ctx, task }: { ctx: TaskCtx; task: MusicTask }) 
     } else if (m.mode === 'rhythm') playRhythm(m.beats, m.tempo);
   };
   const tap = () => {
-    if (m.mode !== 'rhythm') return;
+    if (m.mode !== 'rhythm' || resultRef.current === true) return;
     const now = performance.now();
-    if (!taps.current.length || now - taps.current[taps.current.length - 1] > 4000) taps.current = [];
+    if (!taps.current.length || now - taps.current[taps.current.length - 1] > 4000) {
+      taps.current = [];
+      setRhythmOffs(null);
+      if (resultRef.current === false) {
+        resultRef.current = null;
+        setResult(null);
+      }
+    }
     taps.current.push(now);
     playNote(84, 0, 0.15, 0.15);
     setTapCount(taps.current.length);
     if (taps.current.length === m.beats.length) {
       const t0 = taps.current[0];
-      finish(checkRhythm(m.beats, m.tempo, taps.current.map((t) => t - t0)).right);
+      const res = checkRhythm(m.beats, m.tempo, taps.current.map((t) => t - t0));
+      setRhythmOffs(res.offs);
+      finish(res.right);
       taps.current = [];
       setTapCount(0);
     }
   };
+  const tapRef = useRef(tap);
+  tapRef.current = tap;
+
+  // Spacebar support for rhythm tapping without page scrolling
+  useEffect(() => {
+    if (m.mode !== 'rhythm') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.key !== ' ') return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest?.('input, textarea, select, [contenteditable="true"], .modal-backdrop, .cheat-sheet')) return;
+      e.preventDefault();
+      tapRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [m.mode]);
 
   const solutionText =
     m.mode === 'interval-ear'
@@ -361,7 +478,11 @@ export function MusicTaskView({ ctx, task }: { ctx: TaskCtx; task: MusicTask }) 
           <button type="button" className="btn outline" onClick={listen}>
             <IconSpeaker size={15} /> Anhören
           </button>
-          <OptionButtons options={options} onPick={(o) => finish(o === (m.mode === 'interval-ear' ? m.interval : m.chord))} />
+          <OptionButtons
+            options={options}
+            disabled={result === true}
+            onPick={(o) => finish(o === (m.mode === 'interval-ear' ? m.interval : m.chord))}
+          />
         </>
       )}
       {(m.mode === 'build-chord' || m.mode === 'build-scale') && (
@@ -416,76 +537,253 @@ export function MusicTaskView({ ctx, task }: { ctx: TaskCtx; task: MusicTask }) 
             >
               Zurücksetzen
             </button>
-            <CheckButton
-              ctx={ctx}
-              right={result === true}
-              disabled={!played.length && !(m.mode === 'build-chord' && heldRef.current.length)}
-              onCheck={() => finish(m.mode === 'build-chord' ? checkChordInput(target, played, heldRef.current) : checkScale(target, played))}
-            />
+            {result !== true && (
+              <CheckButton
+                ctx={ctx}
+                right={false}
+                disabled={!played.length && !(m.mode === 'build-chord' && heldRef.current.length)}
+                onCheck={() => finish(m.mode === 'build-chord' ? checkChordInput(target, played, heldRef.current) : checkScale(target, played))}
+              />
+            )}
           </div>
         </>
       )}
-      {m.mode === 'name-note' && (
-        <>
-          <Staff notes={target} clef={m.clef} />
-          <div className="input-row">
-            <input className="input" value={input} onChange={(e) => (setInput(e.target.value), setResult(null))} onKeyDown={(e) => e.key === 'Enter' && input.trim() && finish(checkNoteName(target[0], input))} placeholder="Name der Note, z. B. Fis" />
-            <CheckButton ctx={ctx} right={result === true} disabled={!input.trim()} onCheck={() => finish(checkNoteName(target[0], input))} />
-            <button type="button" className="btn ghost" onClick={() => playNote(midiOf(target[0]))} aria-label="Anhören">
-              <IconSpeaker size={16} />
-            </button>
-          </div>
-        </>
-      )}
+      {m.mode === 'name-note' && (() => {
+        const parsed = parseNote(input.replace(/\d/g, ''));
+        const activeLetter = parsed ? NOTE_LETTERS[parsed.letter] : null;
+        const activeAcc: -1 | 0 | 1 = parsed ? (Math.max(-1, Math.min(1, parsed.acc)) as -1 | 0 | 1) : accPick;
+        const tapLetter = (letter: (typeof NOTE_LETTERS)[number]) => {
+          if (result === true) return;
+          const idx = NOTE_LETTERS.indexOf(letter);
+          const next = noteName({ letter: idx, acc: accPick });
+          setInput(next);
+          setResult(null);
+        };
+        const tapAcc = (acc: -1 | 1) => {
+          if (result === true) return;
+          const nextAcc: -1 | 0 | 1 = activeAcc === acc ? 0 : acc;
+          setAccPick(nextAcc);
+          if (parsed) {
+            setInput(noteName({ letter: parsed.letter, acc: nextAcc }));
+            setResult(null);
+          }
+        };
+        return (
+          <>
+            <Staff notes={target} clef={m.clef} marks={result === null ? undefined : [result]} />
+            <div className="note-pad" role="group" aria-label="Noten-Schnellauswahl">
+              <div className="note-pad-letters">
+                {NOTE_LETTERS.map((L) => (
+                  <button
+                    key={L}
+                    type="button"
+                    className={`note-pad-btn${activeLetter === L ? ' on' : ''}`}
+                    aria-pressed={activeLetter === L}
+                    disabled={result === true}
+                    onClick={() => tapLetter(L)}
+                  >
+                    {L}
+                  </button>
+                ))}
+              </div>
+              <div className="note-pad-accs" role="group" aria-label="Vorzeichen">
+                <button
+                  type="button"
+                  className={`note-pad-btn acc${activeAcc === 1 ? ' on' : ''}`}
+                  aria-pressed={activeAcc === 1}
+                  disabled={result === true}
+                  title="Kreuz (♯, -is)"
+                  onClick={() => tapAcc(1)}
+                >
+                  ♯
+                </button>
+                <button
+                  type="button"
+                  className={`note-pad-btn acc${activeAcc === -1 ? ' on' : ''}`}
+                  aria-pressed={activeAcc === -1}
+                  disabled={result === true}
+                  title="Be (♭, -es / B)"
+                  onClick={() => tapAcc(-1)}
+                >
+                  ♭
+                </button>
+              </div>
+            </div>
+            <div className="input-row">
+              <input
+                className="input"
+                value={input}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInput(val);
+                  setResult(null);
+                  const p = parseNote(val.replace(/\d/g, ''));
+                  if (p) setAccPick(Math.max(-1, Math.min(1, p.acc)) as -1 | 0 | 1);
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && input.trim() && finish(checkNoteName(target[0], input))}
+                placeholder="Name der Note, z. B. Fis oder oben antippen"
+              />
+              {result !== true && (
+                <CheckButton ctx={ctx} right={false} disabled={!input.trim()} onCheck={() => finish(checkNoteName(target[0], input))} />
+              )}
+              <button type="button" className="btn ghost" onClick={() => playNote(midiOf(target[0]))} aria-label="Anhören">
+                <IconSpeaker size={16} />
+              </button>
+            </div>
+          </>
+        );
+      })()}
       {m.mode === 'play-notes' && (
         <>
-          <Staff notes={target} clef={m.clef} />
-          <p className="muted small">Spiele {target.length === 1 ? 'diese Note' : `diese ${target.length} Noten von links nach rechts`} auf dem Klavier.</p>
+          <Staff
+            notes={target}
+            clef={m.clef}
+            activeIndex={result === null && played.length < target.length ? played.length : undefined}
+            marks={result === true ? target.map(() => true) : seqMarks ?? undefined}
+          />
+          <p className="muted small">
+            Spiele {target.length === 1 ? 'diese Note' : `diese ${target.length} Noten von links nach rechts`} auf dem Klavier.
+          </p>
           <Piano
             from={pianoFrom(target.map(midiOf))}
             onPlay={(x) => {
-              if (result === true) return;
-              const next = [...played, x].slice(-target.length);
+              if (resultRef.current === true) return;
+              const base = resultRef.current === false ? [] : played;
+              const next = [...base, x].slice(0, target.length);
+              const seq = checkSequence(target, next);
+              const liveMarks = target.map((_, idx) => (idx < next.length ? seq.places[idx] : null));
               setPlayed(next);
-              setResult(null);
-              if (next.length === target.length && played.length + 1 >= target.length) {
-                const ok = checkSequence(target, next).right;
-                finish(ok);
-                if (!ok) setPlayed([]);
+              setSeqMarks(liveMarks);
+              if (next.length === target.length) {
+                finish(seq.right);
+              } else {
+                resultRef.current = null;
+                setResult(null);
               }
             }}
           />
+          {played.length > 0 && (
+            <div className="played-notes" aria-label="Gespielte Notenfolge">
+              {played.map((x, idx) => {
+                const okMark = seqMarks?.[idx];
+                return (
+                  <span
+                    key={`${idx}-${x}`}
+                    className={`played-note-chip static${okMark === true ? ' ok' : okMark === false ? ' bad' : ''}`}
+                  >
+                    <small>{idx + 1}.</small> {midiLabel(x)} {okMark === true ? '✓' : okMark === false ? '×' : ''}
+                  </span>
+                );
+              })}
+            </div>
+          )}
           <div className="row-gap">
             <span className="played">
-              {result === true ? 'Richtig gespielt' : `${played.length} von ${target.length} ${target.length === 1 ? 'Note' : 'Noten'}`}
+              {result === true
+                ? 'Richtig gespielt'
+                : result === false && seqMarks
+                  ? `${seqMarks.filter((v) => v === true).length} von ${target.length} richtig`
+                  : `${played.length} von ${target.length} ${target.length === 1 ? 'Note' : 'Noten'}`}
             </span>
-            <button type="button" className="btn ghost sm" onClick={() => (setPlayed([]), setResult(null))} disabled={!played.length}>
-              Zurücksetzen
-            </button>
-            {result === true && <CheckButton ctx={ctx} right onCheck={() => undefined} />}
-          </div>
-        </>
-      )}
-      {m.mode === 'rhythm' && (
-        <>
-          <p className="muted small">
-            Hör zu (erst 4 Klicks zum Einzählen), dann klopfe den Rhythmus nach: {m.beats.length} Schläge.
-          </p>
-          <div className="row-gap">
-            <button type="button" className="btn outline" onClick={listen}>
-              <IconSpeaker size={15} /> Vorspielen
-            </button>
-            <button type="button" className="btn primary rhythm-tap" onPointerDown={(e) => (e.preventDefault(), tap())}>
-              Klopfen {tapCount ? `(${tapCount}/${m.beats.length})` : ''}
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => {
+                setPlayed([]);
+                setSeqMarks(null);
+                setResult(null);
+                resultRef.current = null;
+              }}
+              disabled={!played.length || result === true}
+            >
+              {result === false ? 'Nochmal spielen' : 'Zurücksetzen'}
             </button>
           </div>
         </>
       )}
-      <Verdict ok={result} text={result === false && (m.mode === 'build-chord' || m.mode === 'build-scale') ? 'Hör dir die Töne nochmal einzeln an.' : result === false && m.mode === 'play-notes' ? 'Noch nicht – schau dir die Noten nochmal an und spiel sie neu.' : ''} />
+      {m.mode === 'rhythm' && (() => {
+        const fb = rhythmOffs && result === false ? rhythmFeedbackText(rhythmOffs) : '';
+        return (
+          <>
+            <p className="muted small">
+              Hör zu (erst 4 Klicks zum Einzählen), dann klopfe den Rhythmus nach: {m.beats.length} Schläge ({m.tempo} BPM) – per Klick oder <b>Leertaste</b>.
+            </p>
+            <div className="rhythm-strip" aria-label="Rhythmus-Notenwerte">
+              {m.beats.map((b, idx) => {
+                const vis = beatVisual(b);
+                const off = idx > 0 && rhythmOffs ? rhythmOffs[idx - 1] : undefined;
+                const beatState =
+                  result === true
+                    ? 'ok'
+                    : off !== undefined
+                      ? Math.abs(off) <= 0.2
+                        ? 'ok'
+                        : off < 0
+                          ? 'early'
+                          : 'late'
+                      : idx === 0 && rhythmOffs
+                        ? 'ok'
+                        : tapCount > 0 && idx < tapCount
+                          ? 'tapped'
+                          : tapCount === idx && result === null
+                            ? 'active'
+                            : '';
+                return (
+                  <div
+                    key={idx}
+                    className={`rhythm-beat${beatState ? ` is-${beatState}` : ''}`}
+                    style={{ flexGrow: Math.max(0.5, b) }}
+                    title={`Schlag ${idx + 1}: ${vis.name}`}
+                  >
+                    <span className="rhythm-glyph" aria-hidden="true">
+                      {vis.glyph}
+                    </span>
+                    <small className="rhythm-name">{vis.name}</small>
+                    <span className="rhythm-num">
+                      {idx + 1}
+                      {beatState === 'early' ? ' · früh' : beatState === 'late' ? ' · spät' : beatState === 'ok' && rhythmOffs ? ' · ✓' : ''}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="row-gap">
+              <button type="button" className="btn outline" onClick={listen}>
+                <IconSpeaker size={15} /> Vorspielen
+              </button>
+              <button
+                type="button"
+                className="btn primary rhythm-tap"
+                disabled={result === true}
+                onPointerDown={(e) => (e.preventDefault(), tap())}
+              >
+                Klopfen {tapCount ? `(${tapCount}/${m.beats.length})` : ''} <kbd className="rhythm-kbd">Leertaste</kbd>
+              </button>
+            </div>
+            {fb && <p className="muted small rhythm-feedback">{fb}</p>}
+          </>
+        );
+      })()}
+      <Verdict
+        ok={result}
+        ctx={ctx}
+        text={
+          result === false && (m.mode === 'build-chord' || m.mode === 'build-scale')
+            ? 'Hör dir die Töne nochmal einzeln an.'
+            : result === false && m.mode === 'play-notes'
+              ? `${seqMarks ? `${seqMarks.filter((v) => v === true).length} von ${target.length} Noten passen – ` : ''}spiel einfach direkt neu los, um die roten Töne zu korrigieren.`
+              : result === false && m.mode === 'rhythm'
+                ? rhythmOffs && rhythmFeedbackText(rhythmOffs)
+                  ? `Noch nicht ganz im Takt: ${rhythmFeedbackText(rhythmOffs)}.`
+                  : 'Noch nicht ganz im Takt – hör nochmal rein und klopfe mit.'
+                : ''
+        }
+        explain={result === true ? task.explain : undefined}
+      />
       {result && <p className="muted small">{solutionText}</p>}
       <Hints hints={task.hints} used={prog.hints} onMore={() => host.progress(i, { hints: prog.hints + 1 })} />
       <TaskFooter
-        noNext={m.mode === 'build-chord' || m.mode === 'build-scale' || m.mode === 'name-note' || m.mode === 'play-notes'}
+        noNext
         ctx={ctx}
         solution={
           <div className="practice-steps">

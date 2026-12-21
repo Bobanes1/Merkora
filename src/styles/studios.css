@@ -10544,3 +10544,74 @@ select:not([multiple]):not([size]) {
   padding-top: 0;
   border-top: 0;
 }
+
+/* ---------- AI-01..AI-05: Chat Preset Switcher, Cost Budget Notice & Lecture Pack Bar ---------- */
+.chat-preset-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.chat-preset-btn {
+  max-width: 146px;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.chat-preset-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cost-hint-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cost-hint-wrap.chat-cost {
+  margin: -2px 14px 10px;
+  padding: 0;
+}
+.cost-hint-wrap.chat-cost .cost-hint {
+  margin: 0;
+}
+.cost-budget-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: var(--r-sm);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--warn-ink, #92400e);
+  background: color-mix(in srgb, var(--warn, #f59e0b) 13%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warn, #f59e0b) 32%, transparent);
+}
+.cost-budget-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.cost-budget-warn .btn.sm {
+  padding: 2px 7px;
+  font-size: 11px;
+  height: auto;
+}
+.lecture-pack-bar {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pdf-pip-actions .btn.sm {
+  font-size: 11.5px;
+}

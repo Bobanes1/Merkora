@@ -5,7 +5,8 @@
  */
 import type { MusicSpec } from './music';
 import { parseMusic } from './music';
-import { diagramLabels, parseDiagram, type Diagram } from './diagram';
+import { diagramLabels, parseDiagram, upgradeSizedLayers, type Diagram } from './diagram';
+import { compileExpr } from './plotExpr';
 import { cellPos, evalSheet, isErr, type CellValue } from './sheet';
 import type { SpeechLang } from './speechLang';
 import { resolveVisualPreset } from './visualPresets';
@@ -34,12 +35,25 @@ export type LabelTask = { type: 'label'; prompt: string; diagram: Diagram; hide:
 /** A small spreadsheet: fill the empty cells (numbers or formulas); checked by the computed values. */
 export type SheetTask = { type: 'sheet'; prompt: string; rows: string[][]; expect: Record<string, string>; hints: string[]; explain?: string };
 /** A branching story: choices with consequences; points per choice. */
-export type ScenarioNode = { id: string; text: string; choices: { text: string; next?: string; score: number; feedback: string }[] };
-export type ScenarioTask = { type: 'scenario'; prompt: string; start: string; nodes: ScenarioNode[]; hints: string[]; explain?: string };
+export type ScenarioMeter = { id: string; label: string; init: number; min?: number; max?: number; unit?: string };
+export type ScenarioNode = { id: string; text: string; choices: { text: string; next?: string; score: number; feedback: string; effects?: Record<string, number> }[] };
+export type ScenarioTask = { type: 'scenario'; prompt: string; start: string; nodes: ScenarioNode[]; meters?: ScenarioMeter[]; hints: string[]; explain?: string };
 /** A conversation with an AI character; graded with a scheme at the end. */
 export type RoleplayTask = { type: 'roleplay'; prompt: string; scenario: string; persona: string; goal: string; opening: string; turns: number; rubric: { criterion: string; points: number }[]; solution: string; hints: string[] };
 /** „Erklär es mir“ (Feynman): explain a concept in your own words; the AI checks the key points. */
-export type ExplainTask = { type: 'explain'; prompt: string; concept: string; audience?: string; keyPoints: { criterion: string; points: number }[]; solution: string; hints: string[] };
+export type ExplainTwist = 'taboo' | 'pitch' | 'devil' | 'eli5';
+export type ExplainTask = {
+  type: 'explain';
+  prompt: string;
+  concept: string;
+  audience?: string;
+  keyPoints: { criterion: string; points: number }[];
+  solution: string;
+  forbiddenWords?: string[];
+  maxWords?: number;
+  twist?: ExplainTwist;
+  hints: string[];
+};
 /** „Finde den Fehler“ (Error Analysis): pick the faulty step/line and optionally explain or pick the fix. */
 export type SpotErrorTask = {
   type: 'spotError';
@@ -81,13 +95,18 @@ export type LangTask = {
   hints: string[];
   explain?: string;
 };
-/** Click the matching panel/part directly inside a `workspace`, `preset`, or `illustration` SVG. */
+/** Click the matching panel/part directly inside an interactive SVG diagram. */
 export type HotspotTask = {
   type: 'hotspot';
   prompt: string;
   diagram: Diagram;
   targetId: string;
   acceptIds?: string[];
+  mode?: 'find' | 'bug' | 'path';
+  targetPath?: string[];
+  hideChips?: boolean;
+  fixes?: string[];
+  correctFix?: number;
   hints: string[];
   explain?: string;
 };
@@ -116,8 +135,126 @@ export type TerminalTask = {
   hints: string[];
   explain?: string;
 };
-export type ActiveTask = OrderTask | ClassifyTask | ClozeTask | MultiTask | CaseTask | MusicTask | EstimateTask | LabelTask | SheetTask | ScenarioTask | RoleplayTask | ExplainTask | SpotErrorTask | LangTask | HotspotTask | ShortcutTask | TerminalTask;
-export const ACTIVE_TYPES = ['order', 'classify', 'cloze', 'multi', 'case', 'music', 'estimate', 'label', 'sheet', 'scenario', 'roleplay', 'explain', 'spoterror', 'spotError', 'lang', 'hotspot', 'shortcut', 'terminal'];
+/** Interactive slider mission: tune formula variables until the live result enters the target zone. */
+export type TuneVar = { name: string; label?: string; min: number; max: number; step?: number; init: number; unit?: string };
+export type TuneGoal = { kind: 'target' | 'above' | 'below'; value: number; tolerance?: number; claim?: string };
+export type TuneTask = {
+  type: 'tune';
+  prompt: string;
+  expr: string;
+  vars: TuneVar[];
+  result: { label: string; unit?: string };
+  plot?: { xVar: string; min?: number; max?: number };
+  goal: TuneGoal;
+  predictFirst?: { q: string; options: string[]; correct: number };
+  hints?: string[];
+  explain?: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
+  afterBite?: number;
+};
+/** Step-by-step code trace oracle: predict the next executed line or variable value at checkpoints. */
+export type TraceTaskStep = {
+  line: number;
+  vars: Record<string, string | number | boolean>;
+  output?: string;
+  note?: string;
+};
+export type TraceCheckpoint = {
+  stepIndex: number;
+  ask: 'nextLine' | 'varValue';
+  varName?: string;
+  expected: string;
+  options?: string[];
+};
+export type TraceTask = {
+  type: 'trace';
+  prompt: string;
+  lang?: string;
+  code: string;
+  steps: TraceTaskStep[];
+  checkpoints: TraceCheckpoint[];
+  hints?: string[];
+  explain?: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
+  afterBite?: number;
+};
+/** Counterexample hunt: find an input where buggyCode disagrees with solutionCode. */
+export type BreakCodeTask = {
+  type: 'breakCode';
+  prompt: string;
+  lang: 'javascript' | 'python';
+  buggyCode: string;
+  solutionCode: string;
+  callTemplate: string;
+  inputHint?: string;
+  exampleInput?: string;
+  hints?: string[];
+  explain?: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
+  afterBite?: number;
+};
+/** Interactive relationship board: connect nodes with typed directed arrows. */
+export type ConnectNode = { id: string; label: string; role?: string };
+export type ConnectEdgeKind = { id: string; label: string; tone?: string };
+export type ConnectEdge = { from: string; to: string; kind: string };
+export type ConnectTask = {
+  type: 'connect';
+  prompt: string;
+  nodes: ConnectNode[];
+  edgeKinds: ConnectEdgeKind[];
+  expected: ConnectEdge[];
+  hints?: string[];
+  explain?: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
+  afterBite?: number;
+};
+export type ActiveTask =
+  | OrderTask
+  | ClassifyTask
+  | ClozeTask
+  | MultiTask
+  | CaseTask
+  | MusicTask
+  | EstimateTask
+  | LabelTask
+  | SheetTask
+  | ScenarioTask
+  | RoleplayTask
+  | ExplainTask
+  | SpotErrorTask
+  | LangTask
+  | HotspotTask
+  | ShortcutTask
+  | TerminalTask
+  | TuneTask
+  | TraceTask
+  | BreakCodeTask
+  | ConnectTask;
+export const ACTIVE_TYPES = [
+  'order',
+  'classify',
+  'cloze',
+  'multi',
+  'case',
+  'music',
+  'estimate',
+  'label',
+  'sheet',
+  'scenario',
+  'roleplay',
+  'explain',
+  'spoterror',
+  'spotError',
+  'lang',
+  'hotspot',
+  'shortcut',
+  'terminal',
+  'tune',
+  'trace',
+  'breakcode',
+  'breakCode',
+  'connect',
+];
 
 const s = (v: unknown, max = 4000) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
 const arr = (v: unknown, max = 12, len = 2000) => (Array.isArray(v) ? v : []).map((x) => s(x, len)).filter(Boolean).slice(0, max);
@@ -128,6 +265,12 @@ export function parseActive(raw: unknown): ActiveTask | null {
   const hints = arr(r.hints, 5);
   const explain = s(r.explain ?? r.explanation, 2000) || undefined;
   const prompt = s(r.prompt ?? r.problem ?? r.task, 3000);
+  const rawDiff = String(r.difficulty ?? '').toLowerCase();
+  const difficulty: 'easy' | 'medium' | 'hard' | undefined =
+    rawDiff === 'easy' || rawDiff === 'medium' || rawDiff === 'hard' ? rawDiff : undefined;
+  const rawAb = r.afterBite === undefined || r.afterBite === null || r.afterBite === '' ? NaN : Number(r.afterBite);
+  const afterBite = Number.isInteger(rawAb) && rawAb >= 0 && rawAb < 6 ? rawAb : undefined;
+  const meta = { ...(difficulty ? { difficulty } : {}), ...(afterBite !== undefined ? { afterBite } : {}) };
   switch (String(r.type ?? '').toLowerCase()) {
     case 'order': {
       let items = arr(r.items ?? r.steps, 10, 300);
@@ -203,8 +346,26 @@ export function parseActive(raw: unknown): ActiveTask | null {
         .slice(0, 6);
       const solution = s(r.solution ?? r.sample, 3000);
       const audience = s(r.audience, 120) || undefined;
+      const forbiddenWords = [...new Set(arr(r.forbiddenWords ?? r.forbidden_words ?? r.tabooWords ?? r.taboo, 8, 40))];
+      const rawMaxW = r.maxWords ?? r.max_words;
+      const maxWordsNum = rawMaxW === undefined || rawMaxW === null || rawMaxW === '' ? NaN : Math.round(Number(rawMaxW));
+      const maxWords = Number.isInteger(maxWordsNum) && maxWordsNum >= 10 && maxWordsNum <= 400 ? maxWordsNum : undefined;
+      const rawTwist = String(r.twist ?? '').trim().toLowerCase();
+      const twist: ExplainTwist | undefined =
+        rawTwist === 'taboo' || rawTwist === 'pitch' || rawTwist === 'devil' || rawTwist === 'eli5' ? rawTwist : undefined;
       return concept && keyPoints.length >= 2 && solution
-        ? { type: 'explain', prompt: prompt || `Erkläre „${concept}“ in eigenen Worten.`, concept, ...(audience ? { audience } : {}), keyPoints, solution, hints }
+        ? {
+            type: 'explain',
+            prompt: prompt || `Erkläre „${concept}“ in eigenen Worten.`,
+            concept,
+            ...(audience ? { audience } : {}),
+            keyPoints,
+            solution,
+            ...(forbiddenWords.length ? { forbiddenWords } : {}),
+            ...(maxWords !== undefined ? { maxWords } : {}),
+            ...(twist ? { twist } : {}),
+            hints,
+          }
         : null;
     }
     case 'music': {
@@ -261,6 +422,41 @@ export function parseActive(raw: unknown): ActiveTask | null {
       return { type: 'sheet', prompt, rows, expect, hints, explain };
     }
     case 'scenario': {
+      const meterSeen = new Set<string>();
+      const meters: ScenarioMeter[] = (Array.isArray(r.meters) ? r.meters : [])
+        .slice(0, 5)
+        .map((m): ScenarioMeter | null => {
+          const o = (m ?? {}) as Record<string, unknown>;
+          const id = s(o.id ?? o.name, 32);
+          const label = s(o.label ?? o.name ?? o.id, 48);
+          const init = Number(String(o.init ?? o.value ?? '').replace(',', '.'));
+          if (!id || !label || !Number.isFinite(init) || meterSeen.has(id.toLowerCase())) return null;
+          meterSeen.add(id.toLowerCase());
+          const minRaw = o.min === undefined || o.min === null || o.min === '' ? NaN : Number(String(o.min).replace(',', '.'));
+          const maxRaw = o.max === undefined || o.max === null || o.max === '' ? NaN : Number(String(o.max).replace(',', '.'));
+          const hasMin = Number.isFinite(minRaw);
+          const hasMax = Number.isFinite(maxRaw);
+          const validRange = hasMin && hasMax ? minRaw < maxRaw : true;
+          const clampedInit =
+            validRange && hasMin && hasMax
+              ? Math.min(maxRaw, Math.max(minRaw, init))
+              : hasMin
+                ? Math.max(minRaw, init)
+                : hasMax
+                  ? Math.min(maxRaw, init)
+                  : init;
+          const unit = s(o.unit, 16) || undefined;
+          return {
+            id,
+            label,
+            init: clampedInit,
+            ...(validRange && hasMin ? { min: minRaw } : {}),
+            ...(validRange && hasMax ? { max: maxRaw } : {}),
+            ...(unit ? { unit } : {}),
+          };
+        })
+        .filter((x): x is ScenarioMeter => !!x);
+      const meterIdByLower = new Map(meters.map((m) => [m.id.toLowerCase(), m.id]));
       const nodes: ScenarioNode[] = (Array.isArray(r.nodes) ? r.nodes : [])
         .slice(0, 20)
         .map((x) => {
@@ -273,14 +469,38 @@ export function parseActive(raw: unknown): ActiveTask | null {
               .map((c) => {
                 const q = (c ?? {}) as Record<string, unknown>;
                 const score = Math.round(Number(q.score ?? 0));
-                return { text: s(q.text, 300), next: s(q.next, 40) || undefined, score: Number.isFinite(score) ? Math.max(0, Math.min(2, score)) : 0, feedback: s(q.feedback, 600) };
+                const effects: Record<string, number> = {};
+                if (q.effects && typeof q.effects === 'object' && !Array.isArray(q.effects)) {
+                  for (const [ek, ev] of Object.entries(q.effects as Record<string, unknown>).slice(0, 6)) {
+                    const key = s(ek, 32);
+                    const delta = Number(String(ev ?? '').replace(',', '.'));
+                    if (!key || !Number.isFinite(delta)) continue;
+                    const canon = meterIdByLower.get(key.toLowerCase()) ?? (meters.length ? undefined : key);
+                    if (canon) effects[canon] = delta;
+                  }
+                }
+                return {
+                  text: s(q.text, 300),
+                  next: s(q.next, 40) || undefined,
+                  score: Number.isFinite(score) ? Math.max(0, Math.min(2, score)) : 0,
+                  feedback: s(q.feedback, 600),
+                  ...(Object.keys(effects).length ? { effects } : {}),
+                };
               })
               .filter((c) => c.text),
           };
         })
         .filter((n) => n.id && n.text);
       const start = s(r.start, 40) || nodes[0]?.id || '';
-      const task: ScenarioTask = { type: 'scenario', prompt: prompt || 'Entscheide dich – jede Wahl hat Folgen.', start, nodes, hints, explain };
+      const task: ScenarioTask = {
+        type: 'scenario',
+        prompt: prompt || 'Entscheide dich – jede Wahl hat Folgen.',
+        start,
+        nodes,
+        ...(meters.length ? { meters } : {}),
+        hints,
+        explain,
+      };
       return scenarioOk(task) ? task : null;
     }
     case 'roleplay': {
@@ -410,23 +630,49 @@ export function parseActive(raw: unknown): ActiveTask | null {
       if (!diagram) return null;
       const parts = diagramClickableParts(diagram);
       if (parts.length < 2) return null;
-      const rawTarget = s(r.targetId ?? r.target ?? r.answer, 80);
       const matchPart = (v: string) => {
         const needle = v.trim().toLowerCase();
         if (!needle) return undefined;
         return parts.find((pt) => pt.id.toLowerCase() === needle || pt.label.toLowerCase() === needle);
       };
+      const rawMode = String(r.mode ?? '').trim().toLowerCase();
+      const mode: 'find' | 'bug' | 'path' | undefined =
+        rawMode === 'bug' || rawMode === 'path' || rawMode === 'find' ? rawMode : undefined;
+      const targetPath = (Array.isArray(r.targetPath ?? r.path) ? ((r.targetPath ?? r.path) as unknown[]) : [])
+        .map((x) => matchPart(s(x, 80))?.id)
+        .filter((x): x is string => !!x)
+        .slice(0, 10);
+      const rawTarget = s(r.targetId ?? r.target ?? r.answer, 80);
       const target = matchPart(rawTarget);
-      if (!target) return null;
+      if (mode === 'path') {
+        if (targetPath.length < 2) return null;
+      } else if (!target) {
+        return null;
+      }
+      const targetId = target?.id ?? targetPath[targetPath.length - 1];
       const acceptIds = (Array.isArray(r.acceptIds ?? r.accept) ? ((r.acceptIds ?? r.accept) as unknown[]) : [])
         .map((x) => matchPart(s(x, 80))?.id)
-        .filter((x): x is string => !!x && x !== target.id);
+        .filter((x): x is string => !!x && x !== targetId);
+      const hideChips = typeof r.hideChips === 'boolean' ? r.hideChips : undefined;
+      const fixes = arr(r.fixes ?? r.reasons ?? r.options, 5, 300);
+      const correctFix = Math.round(Number(r.correctFix ?? r.correct_fix ?? r.correct));
+      const hasFixes = fixes.length >= 2 && Number.isInteger(correctFix) && correctFix >= 0 && correctFix < fixes.length;
       return {
         type: 'hotspot',
-        prompt: prompt || 'Klicke auf den passenden Bereich in der Oberfläche.',
+        prompt:
+          prompt ||
+          (mode === 'bug'
+            ? 'Klicke das fehlerhafte Bauteil in der Grafik an.'
+            : mode === 'path'
+              ? 'Klicke die Stationen in der richtigen Reihenfolge in der Grafik an.'
+              : 'Klicke auf den passenden Bereich in der Oberfläche.'),
         diagram,
-        targetId: target.id,
+        targetId,
         ...(acceptIds.length ? { acceptIds: [...new Set(acceptIds)] } : {}),
+        ...(mode ? { mode } : {}),
+        ...(targetPath.length >= 2 ? { targetPath } : {}),
+        ...(hideChips !== undefined ? { hideChips } : {}),
+        ...(hasFixes ? { fixes, correctFix } : {}),
         hints,
         explain,
       };
@@ -513,6 +759,296 @@ export function parseActive(raw: unknown): ActiveTask | null {
         explain,
       };
     }
+    case 'tune': {
+      const expr = s(r.expr ?? r.formula, 160);
+      if (!expr) return null;
+      const toNum = (v: unknown) => {
+        if (v === undefined || v === null || v === '') return NaN;
+        const x = Number(String(v).replace(',', '.'));
+        return Number.isFinite(x) ? x : NaN;
+      };
+      const varSeen = new Set<string>();
+      const vars: TuneVar[] = (Array.isArray(r.vars) ? r.vars : [])
+        .slice(0, 5)
+        .map((rawV): TuneVar | null => {
+          const v = (rawV ?? {}) as Record<string, unknown>;
+          const name = s(v.name, 12);
+          if (!/^[A-Za-z][A-Za-z0-9_]{0,11}$/.test(name) || TUNE_FN_NAMES.has(name.toLowerCase()) || varSeen.has(name)) return null;
+          const min = toNum(v.min);
+          const max = toNum(v.max);
+          if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return null;
+          varSeen.add(name);
+          const span = max - min;
+          const stepRaw = toNum(v.step);
+          const step = Number.isFinite(stepRaw) && stepRaw > 0 && stepRaw <= span ? stepRaw : niceStep(span);
+          const initRaw = toNum(v.init ?? v.value);
+          const init = Number.isFinite(initRaw) ? Math.min(max, Math.max(min, initRaw)) : (min + max) / 2;
+          const label = s(v.label, 40) || undefined;
+          const unit = s(v.unit, 16) || undefined;
+          return { name, ...(label ? { label } : {}), min, max, step, init, ...(unit ? { unit } : {}) };
+        })
+        .filter((x): x is TuneVar => !!x);
+      if (!vars.length) return null;
+      const initVals = Object.fromEntries(vars.map((v) => [v.name, v.init]));
+      if (evalTune({ expr, vars }, initVals) === null) return null;
+      const resObj = (r.result ?? {}) as Record<string, unknown>;
+      const resUnit = s(resObj.unit ?? r.unit, 16) || undefined;
+      const result = { label: s(resObj.label ?? r.resultLabel, 40) || 'Ergebnis', ...(resUnit ? { unit: resUnit } : {}) };
+      let plot: TuneTask['plot'] | undefined;
+      if (typeof r.plot === 'string') {
+        const xv = s(r.plot, 12);
+        if (vars.some((v) => v.name === xv)) plot = { xVar: xv };
+      } else if (r.plot && typeof r.plot === 'object') {
+        const po = r.plot as Record<string, unknown>;
+        const xv = s(po.xVar ?? po.var ?? po.x, 12);
+        if (vars.some((v) => v.name === xv)) {
+          const pMin = toNum(po.min);
+          const pMax = toNum(po.max);
+          const validBounds = Number.isFinite(pMin) && Number.isFinite(pMax) ? pMax > pMin : true;
+          plot = {
+            xVar: xv,
+            ...(validBounds && Number.isFinite(pMin) ? { min: pMin } : {}),
+            ...(validBounds && Number.isFinite(pMax) ? { max: pMax } : {}),
+          };
+        }
+      }
+      const g = (r.goal ?? {}) as Record<string, unknown>;
+      const gVal = toNum(g.value);
+      if (!Number.isFinite(gVal)) return null;
+      const rawKind = String(g.kind ?? 'target').trim().toLowerCase();
+      const kind: TuneGoal['kind'] =
+        rawKind === 'above' || rawKind === 'gt' || rawKind === 'min'
+          ? 'above'
+          : rawKind === 'below' || rawKind === 'lt' || rawKind === 'max'
+            ? 'below'
+            : 'target';
+      const gTol = toNum(g.tolerance);
+      const tolerance =
+        Number.isFinite(gTol) && gTol > 0
+          ? gTol
+          : kind === 'target'
+            ? Math.max(0.05, Number((Math.abs(gVal) * 0.05).toPrecision(2)))
+            : undefined;
+      const claim = s(g.claim, 240) || undefined;
+      const goal: TuneGoal = { kind, value: gVal, ...(tolerance !== undefined ? { tolerance } : {}), ...(claim ? { claim } : {}) };
+      let predictFirst: TuneTask['predictFirst'] | undefined;
+      if (r.predictFirst && typeof r.predictFirst === 'object') {
+        const pf = r.predictFirst as Record<string, unknown>;
+        const q = s(pf.q ?? pf.question, 300);
+        const options = arr(pf.options, 4, 200);
+        let correct = Number(pf.correct);
+        if (!Number.isInteger(correct) && typeof pf.correct === 'string') correct = options.indexOf(pf.correct.trim());
+        if (q && options.length >= 2 && Number.isInteger(correct) && correct >= 0 && correct < options.length) {
+          predictFirst = { q, options, correct };
+        }
+      }
+      return {
+        type: 'tune',
+        prompt: prompt || 'Stelle die Regler so ein, dass der Zielbereich getroffen wird.',
+        expr,
+        vars,
+        result,
+        ...(plot ? { plot } : {}),
+        goal,
+        ...(predictFirst ? { predictFirst } : {}),
+        hints,
+        explain,
+        ...meta,
+      };
+    }
+    case 'trace': {
+      const code = s(r.code, 4000);
+      if (!code) return null;
+      const lineCount = code.split('\n').length;
+      if (lineCount < 2) return null;
+      const lang = s(r.lang ?? r.language, 24) || undefined;
+      const steps: TraceTaskStep[] = (Array.isArray(r.steps) ? r.steps : [])
+        .slice(0, 30)
+        .map((rawS): TraceTaskStep | null => {
+          const st = (rawS ?? {}) as Record<string, unknown>;
+          const line = Math.round(Number(st.line));
+          if (!Number.isInteger(line) || line < 1 || line > lineCount) return null;
+          const vars: Record<string, string | number | boolean> = {};
+          if (st.vars && typeof st.vars === 'object' && !Array.isArray(st.vars)) {
+            for (const [k, v] of Object.entries(st.vars as Record<string, unknown>).slice(0, 10)) {
+              const vk = s(k, 24);
+              if (!vk) continue;
+              if (typeof v === 'number' && Number.isFinite(v)) vars[vk] = v;
+              else if (typeof v === 'boolean') vars[vk] = v;
+              else if (typeof v === 'string') vars[vk] = v.slice(0, 80);
+              else if (v !== undefined) vars[vk] = (JSON.stringify(v) ?? '').slice(0, 80);
+            }
+          }
+          const output = s(st.output, 400) || undefined;
+          const note = s(st.note, 300) || undefined;
+          return { line, vars, ...(output ? { output } : {}), ...(note ? { note } : {}) };
+        })
+        .filter((x): x is TraceTaskStep => !!x);
+      if (steps.length < 2) return null;
+      const checkpoints: TraceCheckpoint[] = (Array.isArray(r.checkpoints) ? r.checkpoints : [])
+        .slice(0, 8)
+        .map((rawC): TraceCheckpoint | null => {
+          const cp = (rawC ?? {}) as Record<string, unknown>;
+          const stepIndex = Math.round(Number(cp.stepIndex ?? cp.step_index ?? cp.step));
+          if (!Number.isInteger(stepIndex) || stepIndex < 0 || stepIndex >= steps.length) return null;
+          const rawAsk = String(cp.ask ?? '').trim().toLowerCase();
+          const ask: TraceCheckpoint['ask'] =
+            rawAsk === 'nextline' || rawAsk === 'next_line' || rawAsk === 'line' ? 'nextLine' : 'varValue';
+          const stepVars = steps[stepIndex].vars;
+          const varName =
+            ask === 'varValue'
+              ? s(cp.varName ?? cp.var_name ?? cp.var, 30) || Object.keys(stepVars)[0] || undefined
+              : undefined;
+          let expected = s(cp.expected ?? cp.answer, 120);
+          if (!expected) {
+            if (ask === 'nextLine' && steps[stepIndex + 1]) expected = String(steps[stepIndex + 1].line);
+            else if (ask === 'varValue' && varName && varName in stepVars) expected = String(stepVars[varName]);
+          }
+          if (!expected) return null;
+          if (ask === 'varValue' && !varName) return null;
+          let options = arr(cp.options, 6, 120);
+          if (options.length >= 2) {
+            if (!options.some((o) => o.toLowerCase() === expected.toLowerCase())) options = [expected, ...options].slice(0, 6);
+          } else {
+            options = [];
+          }
+          return {
+            stepIndex,
+            ask,
+            ...(varName ? { varName } : {}),
+            expected,
+            ...(options.length >= 2 ? { options } : {}),
+          };
+        })
+        .filter((x): x is TraceCheckpoint => !!x)
+        .sort((a, b) => a.stepIndex - b.stepIndex);
+      if (!checkpoints.length) return null;
+      return {
+        type: 'trace',
+        prompt: prompt || 'Verfolge den Code Schritt für Schritt und sage die Checkpoints voraus.',
+        ...(lang ? { lang } : {}),
+        code,
+        steps,
+        checkpoints,
+        hints,
+        explain,
+        ...meta,
+      };
+    }
+    case 'breakcode':
+    case 'break_code': {
+      const rawLang = String(r.lang ?? r.language ?? 'javascript').trim().toLowerCase();
+      const lang: 'javascript' | 'python' = /^(py|python)/.test(rawLang) ? 'python' : 'javascript';
+      const buggyCode = s(r.buggyCode ?? r.buggy_code ?? r.buggy ?? r.code, 4000);
+      const solutionCode = s(r.solutionCode ?? r.solution_code ?? r.solution, 4000);
+      const callTemplate = s(r.callTemplate ?? r.call_template ?? r.call, 300);
+      if (!buggyCode || !solutionCode || !callTemplate || buggyCode === solutionCode) return null;
+      const inputHint = s(r.inputHint ?? r.input_hint, 200) || undefined;
+      const exampleInput = s(r.exampleInput ?? r.example_input, 200) || undefined;
+      return {
+        type: 'breakCode',
+        prompt: prompt || 'Finde eine Eingabe, bei der die Funktion ein falsches Ergebnis liefert.',
+        lang,
+        buggyCode,
+        solutionCode,
+        callTemplate,
+        ...(inputHint ? { inputHint } : {}),
+        ...(exampleInput ? { exampleInput } : {}),
+        hints,
+        explain,
+        ...meta,
+      };
+    }
+    case 'connect':
+    case 'wiring': {
+      const nodeSeen = new Set<string>();
+      const nodes: ConnectNode[] = (Array.isArray(r.nodes) ? r.nodes : [])
+        .slice(0, 10)
+        .map((rawN): ConnectNode | null => {
+          if (typeof rawN === 'string' || typeof rawN === 'number') {
+            const label = s(rawN, 80);
+            if (!label || nodeSeen.has(label.toLowerCase())) return null;
+            nodeSeen.add(label.toLowerCase());
+            return { id: label, label };
+          }
+          const o = (rawN ?? {}) as Record<string, unknown>;
+          const id = s(o.id ?? o.label, 40);
+          const label = s(o.label ?? o.id, 80);
+          if (!id || !label || nodeSeen.has(id.toLowerCase())) return null;
+          nodeSeen.add(id.toLowerCase());
+          const role = s(o.role, 40) || undefined;
+          return { id, label, ...(role ? { role } : {}) };
+        })
+        .filter((x): x is ConnectNode => !!x);
+      if (nodes.length < 2) return null;
+      const findNodeId = (v: string) => {
+        const needle = v.trim().toLowerCase();
+        if (!needle) return undefined;
+        return nodes.find((n) => n.id.toLowerCase() === needle || n.label.toLowerCase() === needle)?.id;
+      };
+      const kindSeen = new Set<string>();
+      const edgeKinds: ConnectEdgeKind[] = (Array.isArray(r.edgeKinds ?? r.edge_kinds ?? r.kinds) ? ((r.edgeKinds ?? r.edge_kinds ?? r.kinds) as unknown[]) : [])
+        .slice(0, 5)
+        .map((rawK): ConnectEdgeKind | null => {
+          if (typeof rawK === 'string') {
+            const label = s(rawK, 48);
+            if (!label || kindSeen.has(label.toLowerCase())) return null;
+            kindSeen.add(label.toLowerCase());
+            return { id: label, label };
+          }
+          const o = (rawK ?? {}) as Record<string, unknown>;
+          const id = s(o.id ?? o.label, 32);
+          const label = s(o.label ?? o.id, 48);
+          if (!id || !label || kindSeen.has(id.toLowerCase())) return null;
+          kindSeen.add(id.toLowerCase());
+          const tone = s(o.tone, 24) || undefined;
+          return { id, label, ...(tone ? { tone } : {}) };
+        })
+        .filter((x): x is ConnectEdgeKind => !!x);
+      const rawExpected = Array.isArray(r.expected ?? r.edges ?? r.links) ? ((r.expected ?? r.edges ?? r.links) as unknown[]) : [];
+      if (!edgeKinds.length) {
+        for (const rawE of rawExpected) {
+          const o = (rawE ?? {}) as Record<string, unknown>;
+          const k = s(o.kind ?? o.label, 32);
+          if (k && !kindSeen.has(k.toLowerCase()) && edgeKinds.length < 5) {
+            kindSeen.add(k.toLowerCase());
+            edgeKinds.push({ id: k, label: k });
+          }
+        }
+        if (!edgeKinds.length) edgeKinds.push({ id: 'link', label: 'Verbindung' });
+      }
+      const findKindId = (v: string) => {
+        const needle = v.trim().toLowerCase();
+        if (!needle) return edgeKinds.length === 1 ? edgeKinds[0].id : undefined;
+        return edgeKinds.find((k) => k.id.toLowerCase() === needle || k.label.toLowerCase() === needle)?.id ?? (edgeKinds.length === 1 ? edgeKinds[0].id : undefined);
+      };
+      const edgeSeen = new Set<string>();
+      const expected: ConnectEdge[] = rawExpected
+        .slice(0, 15)
+        .map((rawE): ConnectEdge | null => {
+          const o = (rawE ?? {}) as Record<string, unknown>;
+          const from = findNodeId(s(o.from, 80));
+          const to = findNodeId(s(o.to, 80));
+          const kind = findKindId(s(o.kind ?? o.label, 48));
+          if (!from || !to || !kind || from === to) return null;
+          const ek = `${from}|${to}|${kind}`;
+          if (edgeSeen.has(ek)) return null;
+          edgeSeen.add(ek);
+          return { from, to, kind };
+        })
+        .filter((x): x is ConnectEdge => !!x);
+      if (!expected.length) return null;
+      return {
+        type: 'connect',
+        prompt: prompt || 'Verbinde die passenden Elemente mit der richtigen Beziehungsart.',
+        nodes,
+        edgeKinds,
+        expected,
+        hints,
+        explain,
+        ...meta,
+      };
+    }
   }
   return null;
 }
@@ -526,8 +1062,47 @@ export function niceStep(span: number): number {
   return 10 * pow;
 }
 
+// ---------- tune & connect helpers ----------
+const TUNE_FN_NAMES = new Set(['sin', 'cos', 'tan', 'exp', 'ln', 'log', 'sqrt', 'abs', 'pi', 'e', 'min', 'max', 'asin', 'acos', 'atan']);
+
+/** Substitutes TuneTask variables into `expr` (optionally leaving `plotVar` as `(x)`). Pure – tested. */
+export function tuneWith(task: Pick<TuneTask, 'expr' | 'vars'>, values: Record<string, number>, plotVar?: string): string {
+  const known = new Map(task.vars.map((v) => [v.name, v]));
+  return task.expr.replace(/\b[A-Za-z][A-Za-z0-9_]*\b/g, (w) =>
+    !known.has(w) ? w : w === plotVar ? '(x)' : `(${values[w] ?? known.get(w)!.init})`,
+  );
+}
+
+/** Evaluates a TuneTask formula for the given variable values. Pure – tested. */
+export function evalTune(task: Pick<TuneTask, 'expr' | 'vars'>, values: Record<string, number>): number | null {
+  const fn = compileExpr(tuneWith(task, values));
+  const v = fn ? fn(0) : NaN;
+  return Number.isFinite(v) ? v : null;
+}
+
+/** Checks whether the current slider values satisfy the TuneTask goal zone. Pure – tested. */
+export function checkTune(task: TuneTask, values: Record<string, number>): boolean {
+  const v = evalTune(task, values);
+  if (v === null) return false;
+  if (task.goal.kind === 'above') return v >= task.goal.value - 1e-9;
+  if (task.goal.kind === 'below') return v <= task.goal.value + 1e-9;
+  const tol = task.goal.tolerance ?? Math.max(0.05, Math.abs(task.goal.value) * 0.05);
+  return Math.abs(v - task.goal.value) <= tol + 1e-9;
+}
+
+/** Checks ConnectTask edges deterministically against `expected`. Pure – tested. */
+export function checkConnect(task: ConnectTask, given: ConnectEdge[]) {
+  const key = (e: ConnectEdge) => `${e.from}|${e.to}|${e.kind}`;
+  const want = new Set(task.expected.map(key));
+  const got = new Set(given.map(key));
+  const ok = given.filter((e) => want.has(key(e)));
+  const wrong = given.filter((e) => !want.has(key(e)));
+  const missing = task.expected.filter((e) => !got.has(key(e)));
+  return { right: wrong.length === 0 && missing.length === 0 && ok.length === want.size, ok, wrong, missing };
+}
+
 // ---------- hotspot & diagram parts ----------
-/** Extracts clickable parts from interactive diagrams (`workspace`, `preset`, `illustration`). Pure – tested. */
+/** Extracts clickable parts from interactive diagrams (`workspace`, `preset`, `illustration`, `segments`, `memory`, `layers`, `scene`, `callout`, `flow`, `cycle`, `forces`, `model`). Pure – tested. */
 export function diagramClickableParts(d: Diagram): { id: string; label: string; note?: string }[] {
   if (d.type === 'workspace') {
     return d.regions.map((rg) => ({ id: rg.id, label: rg.label, ...(rg.note ? { note: rg.note } : {}) }));
@@ -538,6 +1113,45 @@ export function diagramClickableParts(d: Diagram): { id: string; label: string; 
   }
   if (d.type === 'illustration') {
     return (d.parts ?? []).map((pt) => ({ id: pt.id, label: pt.label, ...(pt.note ? { note: pt.note } : {}) }));
+  }
+  if (d.type === 'segments') {
+    return d.segments.map((sg) => {
+      const note = sg.note ?? (sg.range ? `${sg.range} · ${sg.size}${d.unit ? ` ${d.unit}` : ''}` : undefined);
+      return { id: sg.id, label: sg.label, ...(note ? { note } : {}) };
+    });
+  }
+  if (d.type === 'memory') {
+    return d.cells.map((c, idx) => ({
+      id: c.id,
+      label: c.label ? `${c.label} [${c.index ?? idx}]` : `[${c.index ?? idx}] = ${c.value}`,
+      ...(c.note ? { note: c.note } : {}),
+    }));
+  }
+  if (d.type === 'layers') {
+    const up = upgradeSizedLayers(d);
+    if (up) return diagramClickableParts(up);
+    return d.layers.map((l, idx) => ({ id: `layer-${idx}`, label: l.label, ...(l.note ? { note: l.note } : {}) }));
+  }
+  if (d.type === 'scene') {
+    return d.actors.map((a) => ({ id: a.id, label: a.label, ...(a.sub ? { note: a.sub } : {}) }));
+  }
+  if (d.type === 'callout') {
+    return d.parts.map((pt, idx) => ({ id: `part-${idx}`, label: pt.label, ...(pt.note ? { note: pt.note } : {}) }));
+  }
+  if (d.type === 'flow' || d.type === 'cycle') {
+    return d.steps.map((st, idx) => ({ id: `step-${idx}`, label: st }));
+  }
+  if (d.type === 'forces') {
+    const counts = new Map<string, number>();
+    for (const v of d.vectors) counts.set(v.dir, (counts.get(v.dir) ?? 0) + 1);
+    return d.vectors.map((v, idx) => ({
+      id: (counts.get(v.dir) ?? 0) > 1 ? `${v.dir}-${idx}` : v.dir,
+      label: v.label,
+      ...(v.note ? { note: v.note } : {}),
+    }));
+  }
+  if (d.type === 'model') {
+    return d.nodes.map((node, idx) => ({ id: `node-${idx}`, label: node }));
   }
   return [];
 }
@@ -899,9 +1513,15 @@ function wordCounts(t: string) {
 }
 /** An explanation is graded like a case: the key points are the scheme, the sample explanation the solution. Pure – tested. */
 export function explainAsCase(t: ExplainTask): CaseTask {
+  const twistExtra = [
+    t.forbiddenWords?.length ? `Verbotene Tabu-Wörter (dürfen nicht benutzt werden): ${t.forbiddenWords.join(', ')}.` : '',
+    t.maxWords ? `Maximal ${t.maxWords} Wörter.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return {
     type: 'case',
-    facts: `Die lernende Person soll den Begriff „${t.concept}“ in eigenen Worten erklären${t.audience ? ` – für: ${t.audience}` : ' – so, dass jemand ohne Vorwissen es versteht'}.`,
+    facts: `Die lernende Person soll den Begriff „${t.concept}“ in eigenen Worten erklären${t.audience ? ` – für: ${t.audience}` : ' – so, dass jemand ohne Vorwissen es versteht'}.${twistExtra ? ` ${twistExtra}` : ''}`,
     question: `${t.prompt}
 Bewerte, ob jeder Kernpunkt in eigenen Worten verständlich und richtig erklärt ist. Fachbegriffe allein oder auswendig gelernte Definitionen ohne Erklärung reichen nicht; ein gutes eigenes Beispiel zählt positiv. Sachliche Fehler kosten Punkte.`,
     rubric: t.keyPoints,

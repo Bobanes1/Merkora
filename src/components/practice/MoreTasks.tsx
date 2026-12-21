@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { CardContent, sanitizeDiagramSvg } from '../CardContent';
-import { completeJson, LANG_RULE } from '../../lib/ai';
+import { completeJson, hasKey, LANG_RULE } from '../../lib/ai';
 import { PALETTES, renderDiagram } from '../../lib/diagram';
 import { CODE_LANG_LABEL, detectCodeLang, highlightCode } from '../../lib/javaHighlight';
 import {
@@ -634,6 +634,33 @@ export function ScenarioTaskView({ ctx, task }: { ctx: TaskCtx; task: ScenarioTa
   const last = walk.steps[walk.steps.length - 1];
   const ended = walk.done && shown === null;
   const passed = scenarioPassed(task, walk.score);
+
+  const meterState = useMemo(() => {
+    if (!task.meters?.length) return [];
+    return task.meters.map((m) => {
+      const min = m.min ?? 0;
+      const maxVal = m.max ?? 100;
+      let val = m.init;
+      for (const s of walk.steps) {
+        const eff = s.choice.effects?.[m.id];
+        if (typeof eff === 'number' && Number.isFinite(eff)) {
+          val = Math.max(min, Math.min(maxVal, val + eff));
+        }
+      }
+      const lastEff = last?.choice.effects?.[m.id];
+      const delta = typeof lastEff === 'number' && Number.isFinite(lastEff) ? lastEff : 0;
+      const pct = maxVal > min ? Math.max(0, Math.min(100, ((val - min) / (maxVal - min)) * 100)) : 0;
+      const tone = pct >= 60 ? 'ok' : pct >= 30 ? 'warn' : 'bad';
+      return { ...m, min, max: maxVal, val, delta, pct, tone };
+    });
+  }, [task.meters, walk.steps, last]);
+
+  const jumpTo = (k: number) => {
+    playUi('step');
+    setPicks((cur) => cur.slice(0, k));
+    setShown(null);
+  };
+
   const choose = (k: number) => {
     const next = [...picks, k];
     setPicks(next);
@@ -662,6 +689,35 @@ export function ScenarioTaskView({ ctx, task }: { ctx: TaskCtx; task: ScenarioTa
   return (
     <div className="practice-task scenario">
       <CardContent text={task.prompt} className="practice-problem" />
+      {meterState.length > 0 && (
+        <div className="sc-meters" aria-label="Konsequenz-Anzeigen">
+          {meterState.map((m) => (
+            <div key={m.id} className="sc-meter">
+              <div className="sc-meter-head">
+                <span>{m.label}</span>
+                <span className="sc-meter-val">
+                  <strong>
+                    {num(m.val)}
+                    {m.unit ? ` ${m.unit}` : ''}
+                  </strong>
+                  {m.delta !== 0 && (
+                    <span
+                      key={`${m.id}-${walk.steps.length}`}
+                      className={'sc-meter-delta ' + (m.delta > 0 ? 'pos' : 'neg')}
+                    >
+                      {m.delta > 0 ? `+${num(m.delta)}` : `−${num(Math.abs(m.delta))}`}
+                      {m.unit ? ` ${m.unit}` : ''}
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="sc-meter-bar">
+                <div className={`sc-meter-fill ${m.tone}`} style={{ width: `${m.pct}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {shown !== null && last ? (
         <div className={'scenario-feedback ' + (last.choice.score >= 2 ? 'ok' : last.choice.score === 1 ? 'part' : 'bad')}>
           <p className="muted small">
@@ -675,31 +731,49 @@ export function ScenarioTaskView({ ctx, task }: { ctx: TaskCtx; task: ScenarioTa
       ) : ended ? (
         <div className="scenario-end">
           {walk.here && <CardContent text={walk.here.text} className="scenario-text" />}
-          <p>
-            <b>
-              {walk.score} von {max} Punkten
-            </b>{' '}
-            {passed ? '– gut entschieden!' : '– da geht noch mehr. Probier einen anderen Weg.'}
-          </p>
           <ol className="scenario-path">
             {walk.steps.map((s, k) => (
               <li key={k} className={s.choice.score >= 2 ? 'ok' : s.choice.score === 1 ? 'part' : 'bad'}>
-                {s.choice.text}
+                <button
+                  type="button"
+                  className="scenario-jump-btn"
+                  onClick={() => jumpTo(k)}
+                  title="Ab hier anders entscheiden (1-Klick-Zeitsprung)"
+                >
+                  <span className="grow">{s.choice.text}</span>
+                  <span className="scenario-jump-tag">↺ Ab hier anders entscheiden</span>
+                </button>
               </li>
             ))}
           </ol>
-          <div className="row-gap">
-            {!passed && (
+          {!passed && (
+            <div className="row-gap">
               <button type="button" className="btn outline" onClick={() => (setPicks([]), setShown(null))}>
                 Nochmal von vorn
               </button>
-            )}
-            {(passed || prog.solved) && <CheckButton ctx={ctx} right onCheck={() => undefined} />}
-          </div>
+            </div>
+          )}
         </div>
       ) : (
         walk.here && (
           <div className="scenario-node">
+            {walk.steps.length > 0 && (
+              <ol className="scenario-path scenario-path-live" aria-label="Bisherige Entscheidungen (Zeitsprung möglich)">
+                {walk.steps.map((s, k) => (
+                  <li key={k} className={s.choice.score >= 2 ? 'ok' : s.choice.score === 1 ? 'part' : 'bad'}>
+                    <button
+                      type="button"
+                      className="scenario-jump-btn"
+                      onClick={() => jumpTo(k)}
+                      title="Ab hier anders entscheiden"
+                    >
+                      <span className="grow">{s.choice.text}</span>
+                      <span className="scenario-jump-tag">↺ Ab hier</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
             <CardContent text={walk.here.text} className="scenario-text" />
             <div className="choice-grid">
               {walk.here.choices.map((c, k) => (
@@ -715,6 +789,16 @@ export function ScenarioTaskView({ ctx, task }: { ctx: TaskCtx; task: ScenarioTa
           </div>
         )
       )}
+      <Verdict
+        ok={ended ? passed : null}
+        ctx={ctx}
+        text={
+          ended
+            ? `${walk.score} von ${max} Punkten ${passed ? '– gut entschieden!' : '– da geht noch mehr. Probier einen anderen Weg.'}`
+            : ''
+        }
+        explain={ended && passed ? task.explain : undefined}
+      />
       {hintsOf(ctx, task.hints)}
       <TaskFooter
         noNext={passed && ended}
@@ -778,6 +862,8 @@ export function RoleplayTaskView({ ctx, task }: { ctx: TaskCtx; task: RoleplayTa
     }
   };
   const restart = () => (save([{ me: false, text: task.opening }]), setGrade(null));
+  const passed = !!grade && grade.max > 0 && grade.total / grade.max >= 0.6;
+  const verdictOk: boolean | null = grade ? passed : prog.solved ? true : null;
   return (
     <div className="practice-task roleplay">
       <CardContent text={task.prompt} className="practice-problem" />
@@ -834,13 +920,25 @@ export function RoleplayTaskView({ ctx, task }: { ctx: TaskCtx; task: RoleplayTa
             <button type="button" className="btn outline" onClick={restart}>
               Neues Gespräch
             </button>
-            {(grade.total / grade.max >= 0.6 || prog.solved) && <CheckButton ctx={ctx} right onCheck={() => undefined} />}
           </div>
         </>
       )}
+      <Verdict
+        ok={verdictOk}
+        ctx={ctx}
+        text={
+          grade
+            ? passed
+              ? 'Gespräch erfolgreich gemeistert!'
+              : 'Unter 60 % – starte ein neues Gespräch und baue die fehlenden Punkte ein.'
+            : prog.solved
+              ? 'Rollenspiel bereits gelöst.'
+              : ''
+        }
+      />
       {hintsOf(ctx, task.hints)}
       <TaskFooter
-        noNext={!!grade}
+        noNext={verdictOk === true}
         ctx={ctx}
         canShow={!!grade || prog.tries >= 1}
         solution={task.solution ? <CardContent text={task.solution} className="case-solution" /> : undefined}
@@ -850,10 +948,36 @@ export function RoleplayTaskView({ ctx, task }: { ctx: TaskCtx; task: RoleplayTa
   );
 }
 
-/** „Erklär es mir“: explain a concept in your own words; the AI checks the key points (graded like a case). */
+const TWIST_META: Record<NonNullable<ExplainTask['twist']>, { label: string; tip: string; cls: string }> = {
+  taboo: {
+    label: '🚫 Tabu-Challenge',
+    tip: 'Erkläre den Kern komplett ohne die verbotenen Wörter – umschreibe clever mit eigenen Bildern!',
+    cls: 'twist-taboo',
+  },
+  pitch: {
+    label: '⏱️ 30-Sek.-Pitch',
+    tip: 'Bring das Wichtigste ultrakompakt und glasklar auf den Punkt – jedes Wort zählt!',
+    cls: 'twist-pitch',
+  },
+  devil: {
+    label: '😈 Advocatus Diaboli',
+    tip: 'Stell dir vor, jemand widerspricht dir skeptisch – entkräfte den Einwand überzeugend!',
+    cls: 'twist-devil',
+  },
+  eli5: {
+    label: '💡 Einfach erklärt',
+    tip: 'Erkläre es so anschaulich wie einem neugierigen Zehnjährigen – ohne trockenen Fachjargon.',
+    cls: 'twist-eli5',
+  },
+};
+
+const normTaboo = (s: string) => s.toLowerCase().replace(/ß/g, 'ss');
+
+/** „Erklär es mir“: explain a concept in your own words; AI checks the key points, or offline 0-token self-check checklist. */
 export function ExplainTaskView({ ctx, task }: { ctx: TaskCtx; task: ExplainTask }) {
   const { prog, host, i } = ctx;
   const key = `merkora.explain.${ctx.set.id}.${i}`;
+  const aiOk = hasKey();
   const [answer, setAnswer] = useState(() => {
     try {
       return localStorage.getItem(key) ?? '';
@@ -862,9 +986,41 @@ export function ExplainTaskView({ ctx, task }: { ctx: TaskCtx; task: ExplainTask
     }
   });
   const [grade, setGrade] = useState<CaseGrade | null>(null);
+  const [selfOpen, setSelfOpen] = useState(false);
+  const [checkedPts, setCheckedPts] = useState<boolean[]>(() => task.keyPoints.map(() => false));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const prevHitCountRef = useRef(0);
+  useEffect(() => {
+    setGrade(null);
+    setSelfOpen(false);
+    setCheckedPts(task.keyPoints.map(() => false));
+    setError('');
+    prevHitCountRef.current = 0;
+  }, [ctx.set.id, i, task.keyPoints]);
   const words = answer.trim() ? answer.trim().split(/\s+/).length : 0;
+  const forbidden = task.forbiddenWords ?? [];
+  const hitForbidden = useMemo(() => {
+    if (!forbidden.length || !answer.trim()) return [];
+    const hay = normTaboo(answer);
+    return forbidden.filter((w) => {
+      const needle = normTaboo(w.trim());
+      return needle.length > 0 && hay.includes(needle);
+    });
+  }, [forbidden, answer]);
+
+  useEffect(() => {
+    if (hitForbidden.length > prevHitCountRef.current) {
+      playUi('wrong');
+    }
+    prevHitCountRef.current = hitForbidden.length;
+  }, [hitForbidden.length]);
+
+  const overMaxWords = Boolean(task.maxWords && words > task.maxWords);
+  const nearMaxWords = Boolean(task.maxWords && !overMaxWords && words >= Math.ceil(task.maxWords * 0.85));
+  const minAiWords = task.maxWords ? Math.min(15, Math.max(5, Math.floor(task.maxWords * 0.3))) : 15;
+  const minSelfWords = task.maxWords ? Math.min(5, Math.max(3, Math.floor(task.maxWords * 0.2))) : 5;
+  const twistMeta = task.twist ? TWIST_META[task.twist] : null;
   const write = (v: string) => {
     setAnswer(v);
     try {
@@ -874,6 +1030,7 @@ export function ExplainTaskView({ ctx, task }: { ctx: TaskCtx; task: ExplainTask
     }
   };
   const submit = async () => {
+    if (hitForbidden.length > 0) return;
     setBusy(true);
     setError('');
     try {
@@ -881,6 +1038,7 @@ export function ExplainTaskView({ ctx, task }: { ctx: TaskCtx; task: ExplainTask
       const p = caseGradePrompt(asCase, answer, LANG_RULE);
       const g = parseCaseGrade(asCase, await completeJson(p.system, p.user, 2000));
       setGrade(g);
+      setSelfOpen(false);
       const right = g.total / g.max >= 0.6;
       host.progress(i, { tries: prog.tries + 1, ...(right ? { solved: true } : { last: answer.slice(0, 600) }) });
     } catch (e) {
@@ -889,33 +1047,161 @@ export function ExplainTaskView({ ctx, task }: { ctx: TaskCtx; task: ExplainTask
       setBusy(false);
     }
   };
-  const passed = !!grade && grade.total / grade.max >= 0.6;
+  const selfMax = task.keyPoints.reduce((a, kp) => a + kp.points, 0);
+  const selfTotal = task.keyPoints.reduce((a, kp, idx) => a + (checkedPts[idx] ? kp.points : 0), 0);
+  const selfPct = selfMax > 0 ? Math.round((selfTotal / selfMax) * 100) : 0;
+  const finishSelfCheck = () => {
+    const right = selfMax > 0 && selfTotal / selfMax >= 0.6;
+    const g: CaseGrade = {
+      total: selfTotal,
+      max: selfMax,
+      summary: right
+        ? 'Im Selbstcheck bestanden – stark erklärt!'
+        : 'Noch unter 60 % – ergänze die fehlenden Kernpunkte und prüf nochmal.',
+      criteria: task.keyPoints.map((kp, idx) => ({
+        criterion: kp.criterion,
+        max: kp.points,
+        points: checkedPts[idx] ? kp.points : 0,
+        feedback: checkedPts[idx] ? 'Selbst abgehakt' : 'Fehlt noch',
+      })),
+    };
+    setGrade(g);
+    setSelfOpen(false);
+    host.progress(i, { tries: prog.tries + 1, ...(right ? { solved: true } : { last: answer.slice(0, 600) }) });
+  };
+  const passed = !!grade && grade.max > 0 && grade.total / grade.max >= 0.6;
+  const verdictOk: boolean | null = grade ? passed : prog.solved ? true : null;
   return (
     <div className="practice-task explain-task">
       <div className="explain-head">
         <span className="explain-badge">Erklär es mir</span>
+        {twistMeta && <span className={`explain-twist-badge ${twistMeta.cls}`}>{twistMeta.label}</span>}
         <b className="explain-concept">{task.concept}</b>
       </div>
       <CardContent text={task.prompt} className="practice-problem" />
       <p className="muted small explain-tip">
-        Schreib so, als würdest du es {task.audience ?? 'einem Freund ohne Vorwissen'} erklären – einfache Worte, gern mit eigenem Beispiel.
+        {twistMeta
+          ? twistMeta.tip
+          : `Schreib so, als würdest du es ${task.audience ?? 'einem Freund ohne Vorwissen'} erklären – einfache Worte, gern mit eigenem Beispiel.`}
       </p>
+      {forbidden.length > 0 && (
+        <div className="explain-taboo-bar" role="region" aria-label="Verbotene Tabu-Wörter">
+          <small className="muted">Tabu-Wörter (nicht verwenden):</small>
+          <div className="explain-taboo-chips">
+            {forbidden.map((w) => {
+              const isHit = hitForbidden.includes(w);
+              return (
+                <span key={w} className={'explain-taboo-chip' + (isHit ? ' hit' : '')}>
+                  {isHit ? '🚫 ' : ''}
+                  {w}
+                </span>
+              );
+            })}
+          </div>
+          {hitForbidden.length > 0 && (
+            <p className="explain-taboo-alert" role="alert">
+              Tabu-Alarm! Bitte umschreibe ohne: <b>{hitForbidden.join(', ')}</b>
+            </p>
+          )}
+        </div>
+      )}
       <textarea className="input explain-answer" rows={6} value={answer} onChange={(e) => write(e.target.value)} placeholder="Also, stell dir vor …" aria-label={`Erklärung zu ${task.concept}`} />
-      <div className="row-gap">
-        <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || words < 15 || (passed && prog.solved)}>
-          {busy ? 'Pip liest …' : grade ? (passed ? 'Bestanden' : 'Verbesserte Erklärung prüfen') : 'Prüfen lassen'}
-        </button>
+      <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+        {aiOk ? (
+          <>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => void submit()}
+              disabled={busy || words < minAiWords || hitForbidden.length > 0 || (passed && prog.solved)}
+              title={hitForbidden.length > 0 ? 'Entferne zuerst die rot markierten Tabu-Wörter' : undefined}
+            >
+              {busy ? 'Pip liest …' : grade ? (passed ? 'Bestanden' : 'Verbesserte Erklärung prüfen') : 'Mit KI prüfen lassen'}
+            </button>
+            <button
+              type="button"
+              className="btn outline"
+              onClick={() => setSelfOpen((o) => !o)}
+              disabled={busy || words < minSelfWords || hitForbidden.length > 0}
+              title={
+                hitForbidden.length > 0
+                  ? 'Entferne zuerst die rot markierten Tabu-Wörter'
+                  : 'Musterlösung aufdecken und Kernpunkte selbst abhaken – ganz ohne KI-Tokens'
+              }
+            >
+              {selfOpen ? 'Selbstcheck schließen' : 'Selbstcheck (0 Token)'}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => setSelfOpen((o) => !o)}
+            disabled={words < minSelfWords || hitForbidden.length > 0}
+          >
+            {selfOpen ? 'Selbstcheck schließen' : 'Musterlösung & Selbstcheck starten'}
+          </button>
+        )}
         <span className="muted small">
-          {words} Wörter{words < 15 ? ' – erklär noch etwas mehr' : ''} · {task.keyPoints.length} Kernpunkte
+          {task.maxWords ? (
+            <span className={'explain-word-counter' + (overMaxWords ? ' over' : nearMaxWords ? ' near' : '')}>
+              {words} / {task.maxWords} Wörter{overMaxWords ? ' (etwas kürzer!)' : ''}
+            </span>
+          ) : (
+            <>
+              {words} Wörter{words < (aiOk ? minAiWords : minSelfWords) ? ' – erklär noch etwas mehr' : ''}
+            </>
+          )}{' '}
+          · {task.keyPoints.length} Kernpunkte{!aiOk ? ' · Offline-Selbstcheck' : ''}
         </span>
       </div>
+      {selfOpen && (
+        <div className="self-check-box">
+          <div className="self-check-sol">
+            <b>Musterlösung zum Vergleichen</b>
+            <CardContent text={task.solution} />
+          </div>
+          <div className="self-check-list" role="group" aria-label="Kernpunkte abhaken">
+            <b>Hake ehrlich ab, was in deiner Erklärung vorkommt (ab 60 % gelöst):</b>
+            {task.keyPoints.map((kp, idx) => (
+              <label key={idx} className={`self-check-item${checkedPts[idx] ? ' on' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={!!checkedPts[idx]}
+                  onChange={() => setCheckedPts((cur) => cur.map((v, j) => (j === idx ? !v : v)))}
+                />
+                <span className="grow">
+                  <CardContent text={kp.criterion} className="inline" />
+                </span>
+                <span className="self-check-pts">+{pts(kp.points)} Pkt.</span>
+              </label>
+            ))}
+          </div>
+          <div className="row-gap" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn primary sm" onClick={finishSelfCheck}>
+              Selbstcheck abschließen ({pts(selfTotal)}/{pts(selfMax)} Pkt. · {selfPct} %)
+            </button>
+            <small className="muted">{selfPct >= 60 ? 'Bestanden (≥ 60 %)' : 'Noch unter 60 %'}</small>
+          </div>
+        </div>
+      )}
       {error && <p className="form-error">{error}</p>}
       {grade && <GradeBox grade={grade} />}
-      {grade && !passed && <p className="muted small">Ergänze die fehlenden Punkte direkt im Text oben und lass es nochmal prüfen.</p>}
-      {prog.solved && !grade && <Verdict ok text="Schon gut erklärt." />}
-      {(passed || prog.solved) && <CheckButton ctx={ctx} right onCheck={() => undefined} />}
+      <Verdict
+        ok={verdictOk}
+        ctx={ctx}
+        text={
+          grade
+            ? passed
+              ? 'Stark erklärt – Kernpunkte getroffen!'
+              : 'Ergänze die fehlenden Punkte direkt im Text oben und prüfe sie nochmal.'
+            : prog.solved
+              ? 'Schon gut erklärt.'
+              : ''
+        }
+      />
       {hintsOf(ctx, task.hints)}
-      <TaskFooter ctx={ctx} solution={<CardContent text={task.solution} className="case-solution" />} card={() => [`Erkläre: ${task.concept}`, task.solution]} />
+      <TaskFooter noNext={verdictOk === true} ctx={ctx} solution={<CardContent text={task.solution} className="case-solution" />} card={() => [`Erkläre: ${task.concept}`, task.solution]} />
     </div>
   );
 }
@@ -944,7 +1230,6 @@ export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotError
       }
     } else {
       if (!wrongSteps.includes(idx)) setWrongSteps((w) => [...w, idx]);
-      playUi('wrong');
       host.progress(i, { tries: prog.tries + 1, last: `Schritt ${idx + 1}: ${task.steps[idx]}` });
     }
   };
@@ -956,7 +1241,6 @@ export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotError
       host.progress(i, { tries: prog.tries + 1, solved: true });
     } else {
       if (!wrongFixes.includes(idx)) setWrongFixes((w) => [...w, idx]);
-      playUi('wrong');
       host.progress(i, { tries: prog.tries + 1, last: task.fixes?.[idx] });
     }
   };
@@ -1078,12 +1362,29 @@ export function SpotErrorTaskView({ ctx, task }: { ctx: TaskCtx; task: SpotError
         </div>
       )}
 
-      {prog.solved && <Verdict ok ctx={ctx} text="Fehler gefunden & verstanden!" explain={task.explain} />}
-      {!prog.solved && wrongSteps.length > 0 && !stepFound && (
-        <Verdict ok={false} ctx={ctx} text={`${unitWord} ${wrongSteps[wrongSteps.length - 1] + 1} ist korrekt – schau genau nach dem eigentlichen Fehler.`} />
-      )}
+      <Verdict
+        ok={
+          prog.solved
+            ? true
+            : (!stepFound && wrongSteps.length > 0) || (stepFound && wrongFixes.length > 0)
+              ? false
+              : null
+        }
+        ctx={ctx}
+        text={
+          prog.solved
+            ? 'Fehler gefunden & verstanden!'
+            : !stepFound && wrongSteps.length > 0
+              ? `${unitWord} ${wrongSteps[wrongSteps.length - 1] + 1} ist korrekt – schau genau nach dem eigentlichen Fehler.`
+              : stepFound && wrongFixes.length > 0
+                ? 'Das trifft die Ursache noch nicht ganz – prüf die anderen Optionen.'
+                : ''
+        }
+        explain={prog.solved ? task.explain : undefined}
+      />
       {hintsOf(ctx, task.hints)}
       <TaskFooter
+        noNext
         ctx={ctx}
         solution={
           <div className="practice-steps">

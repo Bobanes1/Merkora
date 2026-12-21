@@ -5,8 +5,18 @@
  * FSRS mastery heatmap per page.
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { explainTerm, hasKey } from '../lib/ai';
+import {
+  aiConfig,
+  complete,
+  explainTerm,
+  hasKey,
+  imagesRejected,
+  LANG_RULE,
+  parseJson,
+  supportsImages,
+} from '../lib/ai';
 import { deckFileBlob, pdfFiles, removeDeckFile } from '../lib/deckFiles';
+import { toBase64 } from '../lib/desktop';
 import { openPdf, type PdfTextSpan } from '../lib/files';
 import { cleanCardText, pageMasteryHeatmap, type PageHeat } from '../lib/interference';
 import {
@@ -18,7 +28,7 @@ import {
   type Deck,
 } from '../lib/store';
 import { notify } from '../lib/undo';
-import { IconBulb, IconCards, IconChevron, IconClose, IconDoc, IconNote, IconPlus, IconSidebar, IconSparkle, IconTrash } from './Icons';
+import { IconBulb, IconCards, IconCheck, IconChevron, IconClose, IconDoc, IconNote, IconPlus, IconSidebar, IconSparkle, IconTrash } from './Icons';
 import { Markdown } from './Markdown';
 import { Modal } from './Modal';
 import { OcclusionEditor } from './OcclusionEditor';
@@ -77,14 +87,25 @@ export function PdfStudio({
     imageUrl?: string;
   } | null>(null);
   const [occlusionImg, setOcclusionImg] = useState<{ id: string; url: string; page: number } | null>(null);
-  const [pipNote, setPipNote] = useState<{ excerpt: string; page: number; text: string; busy: boolean; error: string } | null>(null);
+  const [pipNote, setPipNote] = useState<{
+    excerpt: string;
+    page: number;
+    text: string;
+    busy: boolean;
+    error: string;
+    imageId?: string;
+    imageUrl?: string;
+    savedCard?: boolean;
+    savedNote?: boolean;
+  } | null>(null);
   const [askRemove, setAskRemove] = useState(false);
 
   // Snip drag state scoped to a page
   const snipStart = useRef<{ page: number; x: number; y: number; el: HTMLElement } | null>(null);
   const [snipDraft, setSnipDraft] = useState<{ page: number; rect: Rect } | null>(null);
-  const [snipReady, setSnipReady] = useState<{ img: { id: string; url: string }; rect: Rect; page: number } | null>(null);
+  const [snipReady, setSnipReady] = useState<{ img: { id: string; url: string }; dataUrl: string; rect: Rect; page: number } | null>(null);
   const [snipBusy, setSnipBusy] = useState(false);
+  const [snipAiBusy, setSnipAiBusy] = useState<'explain' | 'card' | null>(null);
 
   // Scroll & render orchestration
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -339,8 +360,9 @@ export function PdfStudio({
     setSnipBusy(true);
     try {
       const blob = await pdf.cropPageRect(draft.page, draft.rect, 1600);
+      const dataUrl = `data:image/jpeg;base64,${toBase64(new Uint8Array(await blob.arrayBuffer()))}`;
       const stored = await storeImage(new File([blob], `folie-${draft.page}.jpg`, { type: 'image/jpeg' }));
-      setSnipReady({ img: stored, rect: draft.rect, page: draft.page });
+      setSnipReady({ img: stored, dataUrl, rect: draft.rect, page: draft.page });
     } finally {
       setSnipBusy(false);
     }
@@ -382,6 +404,7 @@ export function PdfStudio({
   const askPipSelection = async () => {
     if (!selected || !hasKey('chat')) return;
     const { text: excerpt, page: selPage } = selected;
+    setSideOpen(true);
     setPipNote({ excerpt, page: selPage, text: '', busy: true, error: '' });
     try {
       const text = await explainTerm(excerpt.slice(0, 120), `Seite ${selPage} (${file.name})`, deck.name, excerpt);
@@ -389,6 +412,155 @@ export function PdfStudio({
     } catch (e) {
       setPipNote({ excerpt, page: selPage, text: '', busy: false, error: (e as Error).message });
     }
+  };
+
+  const pageTextFor = (p: number) =>
+    (pageSpans[p] ?? [])
+      .map((s) => s.str)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 1800);
+
+  const askPipSnip = async () => {
+    if (!snipReady || !hasKey('chat')) return;
+    const { img, dataUrl, page: snipPage } = snipReady;
+    const vision = supportsImages(aiConfig('chat'));
+    const pText = pageTextFor(snipPage);
+    setSideOpen(true);
+    setSnipAiBusy('explain');
+    setPipNote({
+      excerpt: `Bildausschnitt S. ${snipPage} (${file.name})`,
+      page: snipPage,
+      text: '',
+      busy: true,
+      error: '',
+      imageId: img.id,
+      imageUrl: img.url,
+    });
+    if (!vision) {
+      setSnipAiBusy(null);
+      setPipNote({
+        excerpt: `Bildausschnitt S. ${snipPage} (${file.name})`,
+        page: snipPage,
+        text: '',
+        busy: false,
+        error: 'Das aktuelle Chat-Modell unterstützt keine Bilder. Wechsle auf ein Vision-Modell (z. B. Gemini Flash, Claude oder GPT-4o/4.1).',
+        imageId: img.id,
+        imageUrl: img.url,
+      });
+      return;
+    }
+    try {
+      const prompt = `Erkläre diesen Bildausschnitt (Diagramm, Formel, Grafik oder Tabelle) von Seite ${snipPage} aus „${file.name}“ (Deck „${deck.name}“) klar, strukturiert und prüfungsorientiert in 3–6 kurzen Sätzen bzw. Stichpunkten mit einem Merksatz.${pText ? `\n\nTextkontext dieser Seite:\n${pText}` : ''}`;
+      const text = await complete([{ role: 'user', content: prompt, images: [dataUrl] }], {
+        system: `Du bist Pip, ein anschaulicher, fachkundiger Lerntutor. ${LANG_RULE}`,
+        maxTokens: 900,
+        purpose: 'chat',
+      });
+      setPipNote({
+        excerpt: `Bildausschnitt S. ${snipPage} (${file.name})`,
+        page: snipPage,
+        text,
+        busy: false,
+        error: '',
+        imageId: img.id,
+        imageUrl: img.url,
+      });
+    } catch (e) {
+      const msg = imagesRejected(e)
+        ? 'Dieses KI-Modell lehnt Bildeingaben ab. Wähle ein Vision-Modell (z. B. Gemini Flash, Claude oder GPT-4o/4.1).'
+        : (e as Error).message;
+      setPipNote({
+        excerpt: `Bildausschnitt S. ${snipPage} (${file.name})`,
+        page: snipPage,
+        text: '',
+        busy: false,
+        error: msg,
+        imageId: img.id,
+        imageUrl: img.url,
+      });
+    } finally {
+      setSnipAiBusy(null);
+    }
+  };
+
+  const makeAiCardFromSnip = async () => {
+    if (!snipReady || !hasKey('gen')) return;
+    const { img, dataUrl, page: snipPage } = snipReady;
+    const vision = supportsImages(aiConfig('gen'));
+    if (!vision) {
+      notify('Für KI-Karten aus Bildausschnitten wird ein Vision-Modell benötigt (z. B. Gemini Flash, Claude oder GPT-4o/4.1).');
+      return;
+    }
+    const pText = pageTextFor(snipPage);
+    setSnipAiBusy('card');
+    try {
+      const raw = await complete(
+        [
+          {
+            role: 'user',
+            content: `Erstelle genau EINE präzise, prüfungsorientierte Karteikarte zu diesem Bildausschnitt von Seite ${snipPage} aus „${file.name}“ (Deck „${deck.name}“).
+Vorderseite ("front"): konkrete Frage, die sich auf die Abbildung/Formel/Grafik bezieht.
+Rückseite ("back"): klare, vollständige Antwort (2–4 Sätze oder knappe Stichpunkte, Schlüsselbegriffe **fett**).${pText ? `\n\nTextkontext dieser Seite:\n${pText}` : ''}`,
+            images: [dataUrl],
+          },
+        ],
+        {
+          system: `Du bist ein erfahrener Lerncoach. ${LANG_RULE}\nAntworte ausschließlich als gültiges JSON: {"front":"...","back":"..."}`,
+          maxTokens: 900,
+          json: true,
+          purpose: 'gen',
+        },
+      );
+      const parsed = parseJson<{ front?: string; back?: string }>(raw);
+      const front = String(parsed.front ?? '').trim() || `Erkläre diese Abbildung (S. ${snipPage}):`;
+      const back = String(parsed.back ?? '').trim();
+      setQuickCard({
+        page: snipPage,
+        front,
+        back,
+        excerpt: `Abbildung S. ${snipPage}`,
+        imageId: img.id,
+        imageUrl: img.url,
+      });
+    } catch (e) {
+      const msg = imagesRejected(e)
+        ? 'Dieses Modell unterstützt keine Bildeingaben – wechsle auf ein Vision-Modell (z. B. Gemini Flash, Claude, GPT-4o).'
+        : (e as Error).message;
+      notify(`KI-Karte fehlgeschlagen: ${msg}`);
+    } finally {
+      setSnipAiBusy(null);
+    }
+  };
+
+  const savePipNoteAsCard = () => {
+    if (!pipNote || pipNote.busy || pipNote.error || !pipNote.text.trim()) return;
+    const cleanBack = pipNote.text.replace(/^#+\s*/gm, '').trim();
+    const baseFront = pipNote.imageId
+      ? `Erkläre diese Abbildung (S. ${pipNote.page}):`
+      : `Erkläre (S. ${pipNote.page}): ${pipNote.excerpt.slice(0, 96)}${pipNote.excerpt.length > 96 ? '…' : ''}`;
+    const sRef = sourceRefFor(pipNote.page, pipNote.excerpt);
+    if (pipNote.imageId) {
+      const htmlFront = `${baseFront}<div class="card-img"><img data-media="${pipNote.imageId}"></div>`;
+      addCards(deck.id, [{ front: htmlFront, back: cleanBack, html: true, tags: ['Pip'], sourceRef: sRef }]);
+    } else {
+      addCards(deck.id, [{ front: baseFront, back: cleanBack, tags: ['Pip'], sourceRef: sRef }]);
+    }
+    setPipNote((cur) => (cur ? { ...cur, savedCard: true } : null));
+    notify(`Als Karte zu S. ${pipNote.page} gespeichert`);
+  };
+
+  const savePipNoteToCourseNote = () => {
+    if (!pipNote || pipNote.busy || pipNote.error || !pipNote.text.trim()) return;
+    const baseTitle = file.name.replace(/\.pdf$/i, '');
+    addCourseNote(deck.courseId, {
+      title: `Pip: ${baseTitle} (S. ${pipNote.page})`,
+      mode: 'markdown',
+      body: `### [[${file.name}#p${pipNote.page}]] (Seite ${pipNote.page})\n> ${pipNote.excerpt}\n\n${pipNote.text.trim()}`,
+    });
+    setPipNote((cur) => (cur ? { ...cur, savedNote: true } : null));
+    notify('Erklärung als Kurs-Notiz gespeichert');
   };
 
   const visibleRail = onlyWeak ? heatmap.filter((h) => h.level === 'weak') : heatmap;
@@ -551,28 +723,60 @@ export function PdfStudio({
           <img src={snipReady.img.url} alt="Ausschnitt" className="pdf-snip-thumb" />
           <span className="small">Ausschnitt von Seite {snipReady.page} bereit</span>
           <span className="grow" />
-          <button type="button" className="btn primary sm" onClick={() => setOcclusionImg({ ...snipReady.img, page: snipReady.page })}>
-            Bildverdeckung erstellen
-          </button>
-          <button
-            type="button"
-            className="btn outline sm"
-            onClick={() =>
-              setQuickCard({
-                page: snipReady.page,
-                front: `Beschreibe diese Abbildung (S. ${snipReady.page}):`,
-                back: '',
-                excerpt: `Abbildung S. ${snipReady.page}`,
-                imageId: snipReady.img.id,
-                imageUrl: snipReady.img.url,
-              })
-            }
-          >
-            Als Bild-Karte
-          </button>
-          <button type="button" className="icon-btn sm" aria-label="Ausschnitt verwerfen" onClick={() => setSnipReady(null)}>
-            <IconClose size={13} />
-          </button>
+          <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+            {hasKey('chat') && (
+              <button
+                type="button"
+                className="btn outline sm"
+                disabled={snipAiBusy !== null}
+                title={
+                  supportsImages(aiConfig('chat'))
+                    ? 'Pip erklärt dieses Diagramm oder diese Formel direkt anhand des Bildausschnitts'
+                    : 'Benötigt ein Vision-fähiges KI-Modell'
+                }
+                onClick={() => void askPipSnip()}
+              >
+                <IconBulb size={13} /> {snipAiBusy === 'explain' ? 'Pip schaut …' : 'Pip erklären lassen'}
+              </button>
+            )}
+            {hasKey('gen') && (
+              <button
+                type="button"
+                className="btn primary sm"
+                disabled={snipAiBusy !== null}
+                title={
+                  supportsImages(aiConfig('gen'))
+                    ? 'KI generiert Frage & Antwort automatisch aus dem Bildausschnitt'
+                    : 'Benötigt ein Vision-fähiges KI-Modell'
+                }
+                onClick={() => void makeAiCardFromSnip()}
+              >
+                <IconSparkle size={13} /> {snipAiBusy === 'card' ? 'Erstellt Karte …' : 'KI-Karte aus Ausschnitt'}
+              </button>
+            )}
+            <button type="button" className="btn outline sm" onClick={() => setOcclusionImg({ ...snipReady.img, page: snipReady.page })}>
+              Bildverdeckung
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() =>
+                setQuickCard({
+                  page: snipReady.page,
+                  front: `Beschreibe diese Abbildung (S. ${snipReady.page}):`,
+                  back: '',
+                  excerpt: `Abbildung S. ${snipReady.page}`,
+                  imageId: snipReady.img.id,
+                  imageUrl: snipReady.img.url,
+                })
+              }
+            >
+              Als Bild-Karte
+            </button>
+            <button type="button" className="icon-btn sm" aria-label="Ausschnitt verwerfen" onClick={() => setSnipReady(null)}>
+              <IconClose size={13} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -857,9 +1061,31 @@ export function PdfStudio({
                   ) : pipNote.error ? (
                     <p className="form-error small">{pipNote.error}</p>
                   ) : (
-                    <div className="small">
-                      <Markdown text={pipNote.text} />
-                    </div>
+                    <>
+                      <div className="small">
+                        <Markdown text={pipNote.text} />
+                      </div>
+                      <div className="row-gap pdf-pip-actions" style={{ flexWrap: 'wrap', marginTop: 8 }}>
+                        <button
+                          type="button"
+                          className="btn outline sm"
+                          disabled={!!pipNote.savedCard}
+                          onClick={savePipNoteAsCard}
+                        >
+                          {pipNote.savedCard ? <IconCheck size={12} /> : <IconPlus size={12} />}{' '}
+                          {pipNote.savedCard ? 'Als Karte gespeichert' : 'Als Karte speichern'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          disabled={!!pipNote.savedNote}
+                          onClick={savePipNoteToCourseNote}
+                        >
+                          {pipNote.savedNote ? <IconCheck size={12} /> : <IconNote size={12} />}{' '}
+                          {pipNote.savedNote ? 'In Kurs-Notiz' : 'In Kurs-Notiz'}
+                        </button>
+                      </div>
+                    </>
                   )}
                 </div>
               )}

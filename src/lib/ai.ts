@@ -1,6 +1,7 @@
-import { FORMULA_RULE, LANG_RULE, TERM_RULE, type Prompt } from './aiRules';
-import { localAiEnsureReady, localAiStatus, netFetch } from './desktop';
-export { FORMULA_RULE, LANG_RULE, TERM_RULE, type Prompt };
+import { FORMULA_RULE, LANG_RULE, TERM_RULE, type Prompt as BasePrompt } from './aiRules';
+import { localAiEnsureReady, localAiStatus, netFetch, toBase64 } from './desktop';
+export { FORMULA_RULE, LANG_RULE, TERM_RULE };
+export type Prompt = BasePrompt & { onPartial?: (acc: string) => void };
 import { recordAiUsage } from './aiUsage';
 import { SLIDE_IMAGE_RULE } from './slideImages';
 import { cardBackText, sideText } from './content';
@@ -284,12 +285,47 @@ type Opts = {
   system?: string;
   maxTokens?: number;
   json?: boolean;
+  temperature?: number;
   signal?: AbortSignal;
   purpose?: Purpose;
   onStatus?: (msg: string) => void;
+  /** Optional progressive streaming callback receiving accumulated reply text (~250–300 ms throttled). */
+  onPartial?: (acc: string) => void;
   timeoutMs?: number;
   skipProfile?: boolean;
+  /** True for low-priority background preloads so they do not interrupt themselves via interactive listeners. */
+  background?: boolean;
+  /** Internal retry hint: disable/lower hidden reasoning when an attempt returned empty text. */
+  effortOverride?: ReasoningEffort | 'none';
+  /** Internal retry hint: bypass SSE streaming if a streamed attempt yielded empty content. */
+  noStream?: boolean;
 };
+
+const interactiveAiListeners = new Set<() => void>();
+
+/** Registers a listener fired whenever an interactive (non-background) AI request starts (used to abort local background preloads). */
+export function onInteractiveAiStart(fn: () => void): () => void {
+  interactiveAiListeners.add(fn);
+  return () => interactiveAiListeners.delete(fn);
+}
+
+function notifyInteractiveAiStart() {
+  interactiveAiListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      /* ignore listener errors */
+    }
+  });
+}
+
+/** Calibrated default sampling temperature: 0.3 for structured JSON (sets/verify), 0.65 for freeform explanations/chat. Pure – tested. */
+export function calibratedTemperature(opts: { json?: boolean; temperature?: number }): number {
+  if (typeof opts.temperature === 'number' && Number.isFinite(opts.temperature)) {
+    return Math.max(0, Math.min(2, opts.temperature));
+  }
+  return opts.json ? 0.3 : 0.65;
+}
 
 /** Appends learner profile preferences & active UI default language to system prompts once centrally. */
 function enrichSystemPrompt(system: string | undefined, skipProfile = false): string | undefined {
@@ -366,8 +402,16 @@ export async function completeInfo(messages: ChatMsg[], opts: Opts = {}): Promis
   const cfg = aiConfig(purpose);
   const st = getState().data.settings;
   const system = enrichSystemPrompt(opts.system, opts.skipProfile);
+  let effortOverride = opts.effortOverride;
+  let noStream = opts.noStream;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await completeOnce(messages, { ...opts, system, ...(room ? { maxTokens: room } : {}) });
+    const r = await completeOnce(messages, {
+      ...opts,
+      system,
+      ...(room ? { maxTokens: room } : {}),
+      ...(effortOverride ? { effortOverride } : {}),
+      ...(noStream ? { noStream } : {}),
+    });
     if (opts.signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
     const text = cleanReply(r.text);
     if (text && !looksBroken(text, messages, system)) {
@@ -386,8 +430,12 @@ export async function completeInfo(messages: ChatMsg[], opts: Opts = {}): Promis
     if (opts.signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
     if (attempt === 0) {
       opts.onStatus?.('Antwort war unvollständig – neuer Versuch (2/2) …');
-      // nothing written but stopped at the limit: thinking models used the room for thinking – give them more
-      if (!text && r.cut && room) room = Math.min(64000, room * 2);
+      // Empty reply on attempt 1: disable/lower hidden reasoning and fall back to non-streamed JSON so compact/thinking models answer directly.
+      if (!text) {
+        effortOverride = 'none';
+        noStream = true;
+        if (r.cut && room) room = Math.min(64000, Math.round(room * 1.5));
+      }
       await new Promise((r) => setTimeout(r, 600));
     }
   }
@@ -431,8 +479,14 @@ export function looksLikeSalad(reply: string, input: string): boolean {
   return others >= 3 || latinShare(reply) < 0.3;
 }
 
-/** Removes visible "thinking" some models put into the answer. */
-const cleanReply = (s: string) => s.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+/** Removes visible "thinking" blocks (`<think>…</think>` and Mistral `[THINK]…[/THINK]`, incl. unclosed cut-off blocks). Pure – tested. */
+export const cleanReply = (s: string) =>
+  s
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/\[THINK\][\s\S]*?\[\/THINK\]/gi, '')
+    .replace(/<think>[\s\S]*$/i, '')
+    .replace(/\[THINK\][\s\S]*$/i, '')
+    .trim();
 
 type ApiKind = 'anthropic' | 'gemini' | 'openai';
 const b64Of = (url: string) => url.slice(url.indexOf(',') + 1);
@@ -555,14 +609,18 @@ export const imagesRejected = (e: unknown) =>
   e instanceof AiError && !/API-Key|Zugangsschlüssel|KI-Verbindung|Anfragen|Guthaben/.test(e.message) && /image|vision|multimodal|modalit|bild/i.test(e.message);
 
 export const isSubqModel = (model: string) => /\bsubq\b|savant/i.test(model);
+/** Ultra-small nano/micro models (e.g. mistral-5-nano, gpt-4.1-nano) that often exhaust output tokens if unbounded reasoning is enabled. */
+export const isNanoModel = (model: string) => /(?:^|[-/:._])(nano|micro)(?:[-/:._]|$)/i.test(model);
+/** Compact/fast models that benefit from bounded reasoning & compact structured-diagram prompts. */
+export const isCompactModel = (model: string) => /(?:^|[-/:._])(nano|lite|micro|mini|small)(?:[-/:._]|$)/i.test(model);
 
 /** Models that think before answering: their thinking counts against the answer limit. Pure – tested. */
 export function thinkingModel(provider: string, model: string): boolean {
   const m = model.toLowerCase();
   if (provider === 'gemini') return /gemini-(2\.5|[3-9])/.test(m);
   if (provider === 'openai') return /^(gpt-5|o\d)/.test(m);
-  if (provider === 'openrouter') return /gemini-(2\.5|[3-9])|gpt-5|\/o\d|deepseek-r1|-r1\b|qwq|thinking|reasoner|glm-(4\.[5-9]|[5-9])|kimi-k2|subq|savant/.test(m);
-  if (provider === 'custom') return /subq|savant|deepseek-r1|-r1\b|qwq|thinking|reasoner|gpt-5|^o\d|\/o\d|gemini-(2\.5|[3-9])/.test(m);
+  if (provider === 'openrouter') return /gemini-(2\.5|[3-9])|gpt-5|\/o\d|deepseek-r1|-r1\b|qwq|thinking|reasoner|glm-(4\.[5-9]|[5-9])|kimi-k2|subq|savant|magistral|mistral-5/.test(m);
+  if (provider === 'custom') return /subq|savant|deepseek-r1|-r1\b|qwq|thinking|reasoner|gpt-5|^o\d|\/o\d|gemini-(2\.5|[3-9])|magistral|mistral-5/.test(m);
   return false;
 }
 /** Small tasks (explaining, grading, one graphic): little thinking is enough – cheaper, faster, no empty answers. */
@@ -572,20 +630,20 @@ export const THINKING_ROOM = 2000;
 
 /**
  * Answer limit and thinking settings per provider (the request fields). Thinking models get extra room;
- * for small tasks or lower user effort settings they think less. Pure – tested.
+ * for small tasks, nano/compact models, or lower user effort settings they think less (or skip hidden thinking). Pure – tested.
  */
 export function tokenSettings(
   provider: string,
   model: string,
   maxTokens: number,
-  effort: ReasoningEffort = 'auto',
+  effort: ReasoningEffort | 'none' = 'auto',
 ): Record<string, unknown> {
   const thinks = thinkingModel(provider, model);
   const small = maxTokens <= SMALL_TASK;
   const subq = isSubqModel(model);
   if (provider === 'gemini') {
     const budget =
-      effort === 'low'
+      effort === 'none' || effort === 'low'
         ? 512
         : effort === 'medium'
           ? 2048
@@ -600,13 +658,18 @@ export function tokenSettings(
     };
   }
   if (provider === 'openai') {
-    const eff = effort === 'auto' ? (small ? 'low' : undefined) : effort;
+    const eff = effort === 'none' ? 'low' : effort === 'auto' ? (small ? 'low' : undefined) : effort;
     return {
       max_completion_tokens: thinks ? maxTokens + THINKING_ROOM : maxTokens,
       ...(thinks && eff ? { reasoning_effort: eff } : {}),
     };
   }
   if (provider === 'openrouter') {
+    if (effort === 'none') {
+      return subq
+        ? { max_tokens: maxTokens + THINKING_ROOM, reasoning: { effort: 'low', exclude: true } }
+        : { max_tokens: maxTokens, reasoning: { effort: 'none' } };
+    }
     if (model.endsWith(':free')) {
       return subq
         ? // SubQ rejects reasoning='none' (requires low/high/max), so keep it at 'low'
@@ -617,10 +680,12 @@ export function tokenSettings(
     if (effort === 'low') return { max_tokens: maxTokens + 3000, reasoning: { effort: 'low', exclude: true } };
     if (effort === 'medium') return { max_tokens: maxTokens + 3000, reasoning: { effort: subq ? 'high' : 'medium', exclude: true } };
     if (effort === 'high') return { max_tokens: maxTokens + 4000, reasoning: { effort: 'high', exclude: true } };
-    return subq
-      ? { max_tokens: maxTokens + 3000, reasoning: { effort: 'low', exclude: true } }
-      : // thinking models need room and must not return their thinking instead of the answer
-        { max_tokens: maxTokens + 3000, reasoning: small ? { effort: 'low', exclude: true } : { exclude: true } };
+    if (subq) return { max_tokens: maxTokens + 3000, reasoning: { effort: 'low', exclude: true } };
+    // Nano/micro models (e.g. mistralai/mistral-5-nano) easily burn the entire output budget on hidden thinking if reasoning is left active.
+    if (isNanoModel(model)) return { max_tokens: maxTokens, reasoning: { effort: 'none' } };
+    if (small || isCompactModel(model)) return { max_tokens: maxTokens + 3000, reasoning: { effort: 'low', exclude: true } };
+    // Never send unbounded `{ exclude: true }` without an effort cap – medium keeps large reasoning models fast & complete.
+    return { max_tokens: maxTokens + 3000, reasoning: { effort: 'medium', exclude: true } };
   }
   if (provider === 'custom') {
     if (subq) {
@@ -631,7 +696,7 @@ export function tokenSettings(
       };
     }
     if (thinks) {
-      const eff = effort === 'auto' ? (small ? 'low' : undefined) : effort;
+      const eff = effort === 'none' ? 'low' : effort === 'auto' ? (small || isCompactModel(model) ? 'low' : undefined) : effort;
       return {
         max_tokens: maxTokens + THINKING_ROOM,
         ...(eff ? { reasoning_effort: eff } : {}),
@@ -681,77 +746,110 @@ export function wasCut(kind: ApiKind, j: unknown): boolean {
   return first?.finish_reason === 'length';
 }
 
+type SseLineResult = { delta?: string; cut?: boolean };
+
+function parseOpenAiSseLine(line: string): SseLineResult | null {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) return null;
+  const payload = trimmed.slice(5).trim();
+  if (!payload || payload === '[DONE]') return null;
+  let j: Record<string, unknown> | null;
+  try {
+    j = asRecord(JSON.parse(payload));
+  } catch {
+    return null;
+  }
+  if (!j) return null;
+  if (j.error) {
+    throw new AiError(extractApiErr(j.error, 'KI-Fehler im Stream'));
+  }
+  const ch = asRecord(asArray(j.choices)[0]);
+  const rawDelta = asRecord(ch?.delta)?.content ?? asRecord(ch?.message)?.content;
+  const delta =
+    typeof rawDelta === 'string'
+      ? rawDelta
+      : Array.isArray(rawDelta)
+        ? rawDelta.map((c) => asStr(asRecord(c)?.text) ?? '').join('')
+        : undefined;
+  return { ...(delta ? { delta } : {}), ...(ch?.finish_reason === 'length' ? { cut: true } : {}) };
+}
+
 /** Parses an OpenAI-compatible Server-Sent Events stream into assembled text + length-cut flag. */
 export function parseOpenAiSse(raw: string): { text: string; cut: boolean } {
   const parts: string[] = [];
-  let finishReason = '';
+  let cut = false;
   for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) continue;
-    const payload = trimmed.slice(5).trim();
-    if (!payload || payload === '[DONE]') continue;
-    let j: Record<string, unknown> | null;
-    try {
-      j = asRecord(JSON.parse(payload));
-    } catch {
-      continue;
-    }
-    if (!j) continue;
-    if (j.error) {
-      throw new AiError(extractApiErr(j.error, 'KI-Fehler im Stream'));
-    }
-    const ch = asRecord(asArray(j.choices)[0]);
-    const delta = asRecord(ch?.delta)?.content ?? asRecord(ch?.message)?.content;
-    if (typeof delta === 'string') parts.push(delta);
-    else if (Array.isArray(delta)) parts.push(delta.map((c) => asStr(asRecord(c)?.text) ?? '').join(''));
-    if (ch?.finish_reason) finishReason = String(ch.finish_reason);
+    const r = parseOpenAiSseLine(line);
+    if (!r) continue;
+    if (r.delta) parts.push(r.delta);
+    if (r.cut) cut = true;
   }
-  return { text: parts.join(''), cut: finishReason === 'length' };
+  return { text: parts.join(''), cut };
+}
+
+function parseGeminiSseLine(line: string): SseLineResult | null {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) return null;
+  const payload = trimmed.slice(5).trim();
+  if (!payload || payload === '[DONE]') return null;
+  let j: Record<string, unknown> | null;
+  try {
+    j = asRecord(JSON.parse(payload));
+  } catch {
+    return null;
+  }
+  if (!j) return null;
+  if (j.error) {
+    throw new AiError(extractApiErr(j.error, 'KI-Fehler im Gemini-Stream'));
+  }
+  const cand = asRecord(asArray(j.candidates)[0]);
+  const p = asRecord(cand?.content)?.parts;
+  let delta = '';
+  if (Array.isArray(p)) {
+    for (const item of p) {
+      const txt = asStr(asRecord(item)?.text);
+      if (txt !== undefined) delta += txt;
+    }
+  }
+  return { ...(delta ? { delta } : {}), ...(cand?.finishReason === 'MAX_TOKENS' ? { cut: true } : {}) };
 }
 
 /** Parses a Gemini Server-Sent Events stream (`:streamGenerateContent?alt=sse`) into assembled text + cut flag. */
 export function parseGeminiSse(raw: string): { text: string; cut: boolean } {
   const parts: string[] = [];
-  let finishReason = '';
+  let cut = false;
   for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) continue;
-    const payload = trimmed.slice(5).trim();
-    if (!payload || payload === '[DONE]') continue;
-    let j: Record<string, unknown> | null;
-    try {
-      j = asRecord(JSON.parse(payload));
-    } catch {
-      continue;
-    }
-    if (!j) continue;
-    if (j.error) {
-      throw new AiError(extractApiErr(j.error, 'KI-Fehler im Gemini-Stream'));
-    }
-    const cand = asRecord(asArray(j.candidates)[0]);
-    const p = asRecord(cand?.content)?.parts;
-    if (Array.isArray(p)) {
-      for (const item of p) {
-        const txt = asStr(asRecord(item)?.text);
-        if (txt !== undefined) parts.push(txt);
-      }
-    }
-    if (cand?.finishReason) finishReason = String(cand.finishReason);
+    const r = parseGeminiSseLine(line);
+    if (!r) continue;
+    if (r.delta) parts.push(r.delta);
+    if (r.cut) cut = true;
   }
-  return { text: parts.join(''), cut: finishReason === 'MAX_TOKENS' };
+  return { text: parts.join(''), cut };
 }
 
-async function readGeminiResponse(res: Response): Promise<{ text: string; cut: boolean }> {
-  const raw = await res.text();
-  const ct = (res.headers.get('content-type') || '').toLowerCase();
-  if (ct.includes('text/event-stream') || /^(?::|event:|id:|retry:|data:)/i.test(raw.trimStart())) {
-    return parseGeminiSse(raw);
+function parseAnthropicSseLine(line: string): SseLineResult | null {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) return null;
+  const payload = trimmed.slice(5).trim();
+  if (!payload || payload === '[DONE]') return null;
+  let j: Record<string, unknown> | null;
+  try {
+    j = asRecord(JSON.parse(payload));
+  } catch {
+    return null;
   }
-  const j = asRecord(JSON.parse(raw)) ?? {};
-  if (j.error) throw new AiError(extractApiErr(j.error, 'KI-Fehler'));
-  const cand = asRecord(asArray(j.candidates)[0]);
-  const p = asArray(asRecord(cand?.content)?.parts);
-  return { text: p.map((item) => asStr(asRecord(item)?.text) ?? '').join(''), cut: wasCut('gemini', j) };
+  if (!j) return null;
+  if (j.type === 'error' || j.error) {
+    throw new AiError(extractApiErr(j.error ?? j, 'KI-Fehler im Anthropic-Stream'));
+  }
+  const deltaObj = asRecord(j.delta);
+  if (j.type === 'content_block_delta' && deltaObj?.type === 'text_delta' && typeof deltaObj.text === 'string') {
+    return { delta: deltaObj.text };
+  }
+  if (j.type === 'message_delta' && deltaObj?.stop_reason === 'max_tokens') {
+    return { cut: true };
+  }
+  return null;
 }
 
 /** Parses an Anthropic Messages API SSE stream into assembled text + cut flag. */
@@ -759,53 +857,166 @@ export function parseAnthropicSse(raw: string): { text: string; cut: boolean } {
   const parts: string[] = [];
   let cut = false;
   for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) continue;
-    const payload = trimmed.slice(5).trim();
-    if (!payload || payload === '[DONE]') continue;
-    let j: Record<string, unknown> | null;
-    try {
-      j = asRecord(JSON.parse(payload));
-    } catch {
-      continue;
-    }
-    if (!j) continue;
-    if (j.type === 'error' || j.error) {
-      throw new AiError(extractApiErr(j.error ?? j, 'KI-Fehler im Anthropic-Stream'));
-    }
-    const delta = asRecord(j.delta);
-    if (j.type === 'content_block_delta' && delta?.type === 'text_delta' && typeof delta.text === 'string') {
-      parts.push(delta.text);
-    } else if (j.type === 'message_delta' && delta?.stop_reason === 'max_tokens') {
-      cut = true;
-    }
+    const r = parseAnthropicSseLine(line);
+    if (!r) continue;
+    if (r.delta) parts.push(r.delta);
+    if (r.cut) cut = true;
   }
   return { text: parts.join(''), cut };
 }
 
-async function readAnthropicResponse(res: Response): Promise<{ text: string; cut: boolean }> {
+const STREAM_THROTTLE_MS = 260;
+
+/**
+ * Reads an SSE response progressively via `res.body.getReader()` when `onPartial` is requested and
+ * the response body is streamable. Falls back seamlessly to buffered JSON/SSE parsing otherwise.
+ */
+async function readStreamingSse(
+  res: Response,
+  parseLine: (line: string) => SseLineResult | null,
+  parseNonSseJson: (raw: string) => { text: string; cut: boolean },
+  onPartial?: (acc: string) => void,
+): Promise<{ text: string; cut: boolean } | null> {
+  if (!onPartial || !res.body || typeof res.body.getReader !== 'function') return null;
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('application/json')) return null;
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let isSse: boolean | null = ct.includes('text/event-stream') ? true : null;
+  let buf = '';
+  let rawNonSse = '';
+  const parts: string[] = [];
+  let acc = '';
+  let cut = false;
+  let lastEmitAt = 0;
+  let lastEmitLen = 0;
+
+  const emitPartial = (force = false) => {
+    const cleaned = cleanReply(acc);
+    if (!cleaned || cleaned.length === lastEmitLen) return;
+    const now = Date.now();
+    if (!force && now - lastEmitAt < STREAM_THROTTLE_MS) return;
+    lastEmitAt = now;
+    lastEmitLen = cleaned.length;
+    try {
+      onPartial(cleaned);
+    } catch {
+      /* listener errors must never break the stream */
+    }
+  };
+
+  const handleLine = (line: string) => {
+    const r = parseLine(line);
+    if (!r) return;
+    if (r.delta) {
+      parts.push(r.delta);
+      acc += r.delta;
+      emitPartial(false);
+    }
+    if (r.cut) cut = true;
+  };
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      const chunk = done ? decoder.decode() : decoder.decode(value, { stream: true });
+      if (chunk) {
+        if (isSse === false) {
+          rawNonSse += chunk;
+        } else {
+          buf += chunk;
+          if (isSse === null) {
+            const lead = buf.trimStart();
+            if (lead) {
+              if (/^(?::|event:|id:|retry:|data:)/i.test(lead)) {
+                isSse = true;
+              } else if (lead.startsWith('{') || lead.startsWith('[')) {
+                isSse = false;
+                rawNonSse = buf;
+                buf = '';
+              }
+            }
+          }
+          if (isSse === true) {
+            const lines = buf.split(/\r?\n/);
+            buf = lines.pop() ?? '';
+            for (const line of lines) handleLine(line);
+          }
+        }
+      }
+      if (done) break;
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      /* already released */
+    }
+  }
+
+  if (isSse === false || (isSse === null && buf.trimStart().startsWith('{'))) {
+    return parseNonSseJson(rawNonSse || buf);
+  }
+  if (buf) handleLine(buf);
+  emitPartial(true);
+  return { text: parts.join(''), cut };
+}
+
+function parseGeminiJson(raw: string): { text: string; cut: boolean } {
+  const j = asRecord(JSON.parse(raw)) ?? {};
+  if (j.error) throw new AiError(extractApiErr(j.error, 'KI-Fehler'));
+  const cand = asRecord(asArray(j.candidates)[0]);
+  const p = asArray(asRecord(cand?.content)?.parts);
+  return { text: p.map((item) => asStr(asRecord(item)?.text) ?? '').join(''), cut: wasCut('gemini', j) };
+}
+
+async function readGeminiResponse(res: Response, onPartial?: (acc: string) => void): Promise<{ text: string; cut: boolean }> {
+  const streamed = await readStreamingSse(res, parseGeminiSseLine, parseGeminiJson, onPartial);
+  if (streamed) return streamed;
   const raw = await res.text();
   const ct = (res.headers.get('content-type') || '').toLowerCase();
   if (ct.includes('text/event-stream') || /^(?::|event:|id:|retry:|data:)/i.test(raw.trimStart())) {
-    return parseAnthropicSse(raw);
+    return parseGeminiSse(raw);
   }
+  return parseGeminiJson(raw);
+}
+
+function parseAnthropicJson(raw: string): { text: string; cut: boolean } {
   const j = asRecord(JSON.parse(raw)) ?? {};
   if (j.error) throw new AiError(extractApiErr(j.error, 'KI-Fehler'));
   return { text: asArray(j.content).map((b) => asStr(asRecord(b)?.text) ?? '').join(''), cut: wasCut('anthropic', j) };
 }
 
-async function readOpenAiResponse(res: Response): Promise<{ text: string; cut: boolean }> {
+async function readAnthropicResponse(res: Response, onPartial?: (acc: string) => void): Promise<{ text: string; cut: boolean }> {
+  const streamed = await readStreamingSse(res, parseAnthropicSseLine, parseAnthropicJson, onPartial);
+  if (streamed) return streamed;
   const raw = await res.text();
   const ct = (res.headers.get('content-type') || '').toLowerCase();
   if (ct.includes('text/event-stream') || /^(?::|event:|id:|retry:|data:)/i.test(raw.trimStart())) {
-    return parseOpenAiSse(raw);
+    return parseAnthropicSse(raw);
   }
+  return parseAnthropicJson(raw);
+}
+
+function parseOpenAiJson(raw: string): { text: string; cut: boolean } {
   const j = asRecord(JSON.parse(raw)) ?? {};
   if (j.error) throw new AiError(extractApiErr(j.error, 'KI-Fehler'));
   const first = asRecord(asArray(j.choices)[0]);
   const content = asRecord(first?.message)?.content;
   const text = Array.isArray(content) ? content.map((c) => asStr(asRecord(c)?.text) ?? '').join('') : String(content ?? '');
   return { text, cut: wasCut('openai', j) };
+}
+
+async function readOpenAiResponse(res: Response, onPartial?: (acc: string) => void): Promise<{ text: string; cut: boolean }> {
+  const streamed = await readStreamingSse(res, parseOpenAiSseLine, parseOpenAiJson, onPartial);
+  if (streamed) return streamed;
+  const raw = await res.text();
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/event-stream') || /^(?::|event:|id:|retry:|data:)/i.test(raw.trimStart())) {
+    return parseOpenAiSse(raw);
+  }
+  return parseOpenAiJson(raw);
 }
 
 /** Parses server context-limit errors (llama.cpp, LM Studio, Ollama, OpenAI, vLLM). Pure – tested. */
@@ -872,6 +1083,8 @@ async function postOpenAi(
   signal: AbortSignal,
   timeoutMs: number,
   onContextOverflow?: (info: { requestTokens: number; contextSize: number }) => Record<string, unknown> | null,
+  preferNoStream = false,
+  onPartial?: (acc: string) => void,
 ): Promise<{ text: string; cut: boolean }> {
   const execute = async (payload: Record<string, unknown>): Promise<{ ok: true; res: Response } | { ok: false; status: number; statusText: string; errText: string }> => {
     const send = (stream: boolean) =>
@@ -882,10 +1095,10 @@ async function postOpenAi(
         headers,
         body: JSON.stringify({ ...payload, stream }),
       });
-    let res = await send(true);
+    let res = await send(!preferNoStream);
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      if ((res.status === 400 || res.status === 422) && /stream/i.test(errText)) {
+      if (!preferNoStream && (res.status === 400 || res.status === 422) && /stream/i.test(errText)) {
         res = await send(false);
         if (!res.ok) return { ok: false, status: res.status, statusText: res.statusText, errText: await res.text().catch(() => '') };
         return { ok: true, res };
@@ -895,17 +1108,54 @@ async function postOpenAi(
     return { ok: true, res };
   };
 
-  let out = await execute(bodyObj);
+  let activeBody: Record<string, unknown> = { ...bodyObj };
+  let out = await execute(activeBody);
   if (
     !out.ok &&
     (out.status === 400 || out.status === 422) &&
-    ('reasoning_effort' in bodyObj || 'reasoning' in bodyObj) &&
-    /reasoning|extra_forbidden|unrecognized|unknown.*param/i.test(out.errText)
+    'response_format' in activeBody &&
+    /response_format|json_object|json_schema|extra_forbidden|unrecognized|unknown.*param|unsupported/i.test(out.errText)
   ) {
-    const clean = { ...bodyObj };
-    delete clean.reasoning_effort;
-    delete clean.reasoning;
-    out = await execute(clean);
+    const withoutFormat = { ...activeBody };
+    delete withoutFormat.response_format;
+    activeBody = withoutFormat;
+    out = await execute(activeBody);
+  }
+  if (
+    !out.ok &&
+    (out.status === 400 || out.status === 422) &&
+    ('reasoning_effort' in activeBody || 'reasoning' in activeBody) &&
+    /reasoning|effort|extra_forbidden|unrecognized|unknown.*param|unsupported/i.test(out.errText)
+  ) {
+    // If a reasoning-only model rejected `effort: "none"`, step up to bounded `"low"` first before dropping `reasoning` altogether.
+    const rObj = asRecord(activeBody.reasoning);
+    if (rObj?.effort === 'none') {
+      const lowBody: Record<string, unknown> = {
+        ...activeBody,
+        ...(typeof activeBody.max_tokens === 'number' ? { max_tokens: activeBody.max_tokens + THINKING_ROOM } : {}),
+        reasoning: { effort: 'low', exclude: true },
+      };
+      out = await execute(lowBody);
+      if (out.ok) activeBody = lowBody;
+    }
+    if (!out.ok && (out.status === 400 || out.status === 422)) {
+      const clean = { ...activeBody };
+      delete clean.reasoning_effort;
+      delete clean.reasoning;
+      activeBody = clean;
+      out = await execute(activeBody);
+    }
+  }
+  if (
+    !out.ok &&
+    (out.status === 400 || out.status === 422) &&
+    'temperature' in activeBody &&
+    /temperature|unsupported.*value|does not support/i.test(out.errText)
+  ) {
+    const withoutTemp = { ...activeBody };
+    delete withoutTemp.temperature;
+    activeBody = withoutTemp;
+    out = await execute(activeBody);
   }
   if (!out.ok && (out.status === 400 || out.status === 413 || out.status === 422)) {
     const ctxErr = parseContextLimitError(out.errText);
@@ -930,7 +1180,7 @@ async function postOpenAi(
     }
   }
   if (!out.ok) failBody(out.status, out.statusText, out.errText);
-  return readOpenAiResponse(out.res);
+  return readOpenAiResponse(out.res, onPartial);
 }
 
 function withTimeoutSignal(external?: AbortSignal, timeoutMs = 180_000) {
@@ -954,12 +1204,14 @@ function withTimeoutSignal(external?: AbortSignal, timeoutMs = 180_000) {
 }
 
 async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ text: string; cut: boolean }> {
+  if (!opts.background) notifyInteractiveAiStart();
   const purpose = opts.purpose ?? 'gen';
   const cfg = aiConfig(purpose);
   if (!cfg.key && cfg.provider !== 'custom' && cfg.provider !== 'local')
     throw new AiError('Es ist noch keine KI-Verbindung eingerichtet. Du kannst sie in den Einstellungen aktivieren – oder einfach offline weiterlernen.');
   const maxTokens = opts.maxTokens ?? 4000;
-  const effort = getState().data.settings.reasoningEffort ?? 'auto';
+  const temp = calibratedTemperature(opts);
+  const effort: ReasoningEffort | 'none' = opts.effortOverride ?? getState().data.settings.reasoningEffort ?? 'auto';
   // Resolve/load local GGUF engine before starting the generation timeout timer
   const localReady = cfg.provider === 'local' ? await localAiEnsureReady(cfg.model) : null;
   if (opts.signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
@@ -979,7 +1231,7 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
           ...providerMessages('openai', msgs),
         ],
         max_tokens: limit,
-        temperature: opts.json ? 0.3 : 0.6,
+        temperature: temp,
         ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
       });
       return await postOpenAi(
@@ -997,6 +1249,8 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
           opts.onStatus?.(`Kontextfenster (${info.contextSize} Tokens) erreicht – kürze Anfrage automatisch …`);
           return buildLocalBody(shrunk.system, shrunk.messages, shrunk.maxTokens);
         },
+        Boolean(opts.noStream),
+        opts.onPartial,
       );
     }
     if (cfg.provider === 'anthropic') {
@@ -1009,6 +1263,7 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
       const antBaseBody = {
         model: cfg.model,
         max_tokens: maxTokens,
+        temperature: temp,
         system: systemFor('anthropic', cfg.model, opts.system),
         messages: providerMessages('anthropic', messages),
       };
@@ -1030,18 +1285,22 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
             body: JSON.stringify(antBaseBody),
           });
           if (!res.ok) await fail(res);
-          return readAnthropicResponse(res);
+          return readAnthropicResponse(res, opts.onPartial);
         }
         failBody(res.status, res.statusText, errText);
       }
-      return readAnthropicResponse(res);
+      return readAnthropicResponse(res, opts.onPartial);
     }
     if (cfg.provider === 'gemini') {
       const gemHeaders = { 'content-type': 'application/json', 'x-goog-api-key': cfg.key };
       const gemBody = JSON.stringify({
         systemInstruction: opts.system ? { parts: [{ text: opts.system }] } : undefined,
         contents: providerMessages('gemini', messages),
-        generationConfig: { ...(tokenSettings('gemini', cfg.model, maxTokens, effort) as object), ...(opts.json ? { responseMimeType: 'application/json' } : {}) },
+        generationConfig: {
+          ...(tokenSettings('gemini', cfg.model, maxTokens, effort) as object),
+          temperature: temp,
+          ...(opts.json ? { responseMimeType: 'application/json' } : {}),
+        },
       });
       let res = await netFetch(`${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`, {
         method: 'POST',
@@ -1061,11 +1320,11 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
             body: gemBody,
           });
           if (!res.ok) await fail(res);
-          return readGeminiResponse(res);
+          return readGeminiResponse(res, opts.onPartial);
         }
         failBody(res.status, res.statusText, errText);
       }
-      return readGeminiResponse(res);
+      return readGeminiResponse(res, opts.onPartial);
     }
     // OpenAI and OpenAI-compatible servers (streamed to prevent proxy idle drops on long generations)
     const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -1077,6 +1336,9 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
         if (typeof ts.max_tokens === 'number') ts.max_tokens = Math.min(ts.max_tokens, limit);
         if (typeof ts.max_completion_tokens === 'number') ts.max_completion_tokens = Math.min(ts.max_completion_tokens, limit);
       }
+      const skipTemp = cfg.provider === 'openai' && thinkingModel('openai', cfg.model);
+      const wantJsonFormat =
+        Boolean(opts.json) && (cfg.provider === 'openai' || cfg.provider === 'openrouter' || cfg.provider === 'custom');
       return {
         model: cfg.model,
         messages: [
@@ -1084,7 +1346,8 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
           ...providerMessages('openai', msgs),
         ],
         ...ts,
-        ...(opts.json && cfg.provider === 'openai' ? { response_format: { type: 'json_object' } } : {}),
+        ...(skipTemp ? {} : { temperature: temp }),
+        ...(wantJsonFormat ? { response_format: { type: 'json_object' } } : {}),
       };
     };
     return await postOpenAi(
@@ -1099,6 +1362,8 @@ async function completeOnce(messages: ChatMsg[], opts: Opts = {}): Promise<{ tex
         opts.onStatus?.(`Kontextfenster (${info.contextSize} Tokens) erreicht – kürze Anfrage automatisch …`);
         return buildOpenAiBody(shrunk.system, shrunk.messages, shrunk.maxTokens, true);
       },
+      Boolean(opts.noStream),
+      opts.onPartial,
     );
   } catch (e) {
     if (tSig.isTimedOut()) {
@@ -1137,12 +1402,21 @@ export function parseJsonInfo<T>(text: string, key?: string): { value: T; cut: b
   throw new AiFormatError('Die Antwort der KI war nicht im erwarteten Format. Bitte versuche es noch einmal.');
 }
 
+export type CompleteJsonExtra = {
+  signal?: AbortSignal;
+  onStatus?: (msg: string) => void;
+  onPartial?: (acc: string) => void;
+  background?: boolean;
+  temperature?: number;
+  effortOverride?: ReasoningEffort | 'none';
+};
+
 export async function completeJsonInfo<T>(
   system: string,
   user: string,
   maxTokens = 6000,
   purpose: Purpose = 'gen',
-  extra?: { signal?: AbortSignal; onStatus?: (msg: string) => void },
+  extra?: CompleteJsonExtra,
 ): Promise<{ value: T; cut: boolean }> {
   const ask = (tokens: number, suffix = '') =>
     completeInfo([{ role: 'user', content: user }], {
@@ -1152,6 +1426,10 @@ export async function completeJsonInfo<T>(
       maxTokens: tokens,
       signal: extra?.signal,
       onStatus: extra?.onStatus,
+      onPartial: extra?.onPartial,
+      background: extra?.background,
+      temperature: extra?.temperature,
+      effortOverride: extra?.effortOverride,
     });
   try {
     const reply = await ask(maxTokens);
@@ -1175,7 +1453,7 @@ export async function completeJson<T>(
   user: string,
   maxTokens = 6000,
   purpose: Purpose = 'gen',
-  extra?: { signal?: AbortSignal; onStatus?: (msg: string) => void },
+  extra?: CompleteJsonExtra,
 ): Promise<T> {
   return (await completeJsonInfo<T>(system, user, maxTokens, purpose, extra)).value;
 }
@@ -1211,7 +1489,7 @@ export function materialFrom(
 
 /** Like runPrompt, and tells whether the answer stopped at the length limit. */
 export async function runPromptInfo(p: Prompt, signal?: AbortSignal) {
-  return completeInfo([{ role: 'user', content: p.user }], { system: p.system, maxTokens: p.maxTokens, json: p.json, signal });
+  return completeInfo([{ role: 'user', content: p.user }], { system: p.system, maxTokens: p.maxTokens, json: p.json, signal, onPartial: p.onPartial });
 }
 
 /** Material up to this size is summarized in one go; longer material first section by section. */
@@ -1452,7 +1730,7 @@ export function parseQuiz(text: string) {
  * (`onImagesDropped` tells the caller, so the person learns why).
  */
 export async function runPrompt(p: Prompt, signal?: AbortSignal, onImagesDropped?: () => void) {
-  const opts = { system: p.system, maxTokens: p.maxTokens, json: p.json, signal };
+  const opts = { system: p.system, maxTokens: p.maxTokens, json: p.json, signal, onPartial: p.onPartial };
   if (!p.images?.length) return complete([{ role: 'user', content: p.user }], opts);
   try {
     return await complete([{ role: 'user', content: p.user, images: p.images }], opts);
@@ -1684,8 +1962,9 @@ export async function tutorReply(deckName: string, material: string, history: Ch
 }
 
 /**
- * Streams a chat reply word-by-word via SSE (`fetch`), automatically falling back to `complete`
- * (`purpose: 'chat'`) when the provider, local daemon, or Tauri sandbox does not stream directly.
+ * Streams a chat reply word-by-word via SSE (`fetch`), including Anthropic Messages SSE and
+ * Merkora Local (llama.cpp OpenAI-compatible SSE), automatically falling back to `complete`
+ * (`purpose: 'chat'`) when direct streaming is blocked or returns empty content.
  */
 export async function streamSystemChat(
   system: string,
@@ -1694,19 +1973,63 @@ export async function streamSystemChat(
   signal?: AbortSignal,
   maxTokens = 2000,
 ): Promise<string> {
+  notifyInteractiveAiStart();
   const cfg = aiConfig('chat');
   const enrichedSystem = enrichSystemPrompt(system) ?? system;
   const msgs = chatWindow(history);
-  const canTryStream =
-    typeof fetch !== 'undefined' &&
-    typeof ReadableStream !== 'undefined' &&
-    cfg.provider !== 'anthropic' &&
-    cfg.provider !== 'local';
+  const effort: ReasoningEffort = getState().data.settings.reasoningEffort ?? 'auto';
+  const canTryStream = typeof fetch !== 'undefined' && typeof ReadableStream !== 'undefined';
 
   if (canTryStream) {
     try {
       let res: Response;
-      if (cfg.provider === 'gemini') {
+      let streamKind: 'gemini' | 'anthropic' | 'openai' = 'openai';
+      let usedModel = cfg.model;
+
+      if (cfg.provider === 'local') {
+        const localReady = await localAiEnsureReady(cfg.model);
+        if (signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+        const fitted = fitMessagesToContext(enrichedSystem, msgs, maxTokens, localReady.ctxSize ?? 16384);
+        usedModel = localReady.modelId;
+        res = await fetch(`${localReady.baseUrl}/chat/completions`, {
+          method: 'POST',
+          signal,
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${localReady.token}`,
+          },
+          body: JSON.stringify({
+            model: localReady.modelId,
+            stream: true,
+            max_tokens: fitted.maxTokens,
+            temperature: 0.65,
+            messages: [
+              ...(fitted.system ? [{ role: 'system', content: systemFor('openai', localReady.modelId, fitted.system) }] : []),
+              ...providerMessages('openai', fitted.messages),
+            ],
+          }),
+        });
+      } else if (cfg.provider === 'anthropic') {
+        streamKind = 'anthropic';
+        res = await fetch(`${cfg.baseUrl}/messages`, {
+          method: 'POST',
+          signal,
+          headers: {
+            'content-type': 'application/json',
+            'x-api-key': cfg.key,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true',
+          },
+          body: JSON.stringify({
+            model: cfg.model,
+            max_tokens: maxTokens,
+            stream: true,
+            system: systemFor('anthropic', cfg.model, enrichedSystem),
+            messages: providerMessages('anthropic', msgs),
+          }),
+        });
+      } else if (cfg.provider === 'gemini') {
+        streamKind = 'gemini';
         res = await fetch(`${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`, {
           method: 'POST',
           signal,
@@ -1714,7 +2037,7 @@ export async function streamSystemChat(
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: enrichedSystem }] },
             contents: providerMessages('gemini', msgs),
-            generationConfig: tokenSettings('gemini', cfg.model, maxTokens),
+            generationConfig: tokenSettings('gemini', cfg.model, maxTokens, effort),
           }),
         });
       } else {
@@ -1732,7 +2055,7 @@ export async function streamSystemChat(
               { role: 'system', content: systemFor(cfg.provider === 'openrouter' ? 'openrouter' : 'openai', cfg.model, enrichedSystem) },
               ...providerMessages('openai', msgs),
             ],
-            ...tokenSettings(cfg.provider, cfg.model, maxTokens),
+            ...tokenSettings(cfg.provider, cfg.model, maxTokens, effort),
           }),
         });
       }
@@ -1756,12 +2079,19 @@ export async function streamSystemChat(
             try {
               const j = JSON.parse(payload) as Record<string, unknown>;
               let delta = '';
-              if (cfg.provider === 'gemini') {
+              if (streamKind === 'anthropic') {
+                const d = asRecord(j.delta);
+                if (j.type === 'content_block_delta' && d?.type === 'text_delta' && typeof d.text === 'string') {
+                  delta = d.text;
+                }
+              } else if (streamKind === 'gemini') {
                 const cands = (j.candidates as { content?: { parts?: { text?: string }[] } }[] | undefined) ?? [];
                 delta = (cands[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
               } else {
-                const choices = (j.choices as { delta?: { content?: string } }[] | undefined) ?? [];
-                delta = choices[0]?.delta?.content ?? '';
+                const ch = asRecord(asArray(j.choices)[0]);
+                const rawDelta = asRecord(ch?.delta)?.content;
+                if (typeof rawDelta === 'string') delta = rawDelta;
+                else if (Array.isArray(rawDelta)) delta = rawDelta.map((c) => asStr(asRecord(c)?.text) ?? '').join('');
               }
               if (delta) {
                 acc += delta;
@@ -1779,7 +2109,7 @@ export async function streamSystemChat(
           recordAiUsage({
             purpose: 'chat',
             provider: cfg.provider,
-            model: cfg.model,
+            model: usedModel,
             inTokens: Math.ceil(inChars / 3.8),
             outTokens: Math.ceil(cleaned.length / 3.8),
             priceIn: st.priceIn,
@@ -1789,7 +2119,7 @@ export async function streamSystemChat(
         }
       }
     } catch (e) {
-      if ((e as Error).name === 'AbortError') throw e;
+      if ((e as Error).name === 'AbortError' || signal?.aborted) throw e;
       /* fallback cleanly to buffered netFetch below */
     }
   }
@@ -1797,6 +2127,12 @@ export async function streamSystemChat(
   onDelta(full);
   return full;
 }
+
+export type TutorFocus = {
+  label: string;
+  context: string;
+  noSpoiler?: boolean;
+};
 
 /**
  * Streams Tutor Pip's reply for a flashcard deck, automatically falling back to `tutorReply`.
@@ -1807,24 +2143,172 @@ export async function streamTutorReply(
   history: ChatMsg[],
   onDelta: (partial: string) => void,
   signal?: AbortSignal,
+  focus?: TutorFocus,
 ): Promise<string> {
-  const system = `Du bist „Pip“, ein freundlicher KI-Lerntutor. Der Lernende arbeitet am Deck „${deckName}“. Nutze das folgende Material als Grundlage, sag ehrlich, wenn etwas nicht darin steht. Antworte kurz und hilfreich, Markdown erlaubt. ${LANG_RULE}\n\n${material}`;
+  const focusBlock = focus?.context?.trim()
+    ? `\n\n[AKTUELLER FOKUS IM DECK: ${focus.label}]\n${focus.context.trim()}${
+        focus.noSpoiler
+          ? '\nWICHTIG: Der Lernende hat die Lösung/Antwort noch NICHT aufgedeckt. Gib hilfreiche Denkanstöße, Erklärungen oder Hinweise, ohne die fertige Lösung sofort zu verraten – außer der Lernende fragt ausdrücklich danach.'
+          : ''
+      }`
+    : '';
+  const system = `Du bist „Pip“, ein freundlicher KI-Lerntutor. Der Lernende arbeitet am Deck „${deckName}“. Nutze das folgende Material als Grundlage, sag ehrlich, wenn etwas nicht darin steht. Antworte kurz und hilfreich, Markdown erlaubt. ${LANG_RULE}${focusBlock}\n\n${material}`;
   return streamSystemChat(system, history, onDelta, signal, 2000);
 }
 
-/** Transcribes a lecture audio file using the OpenAI Whisper `/audio/transcriptions` endpoint. */
-export async function transcribeAudio(file: Blob, fileName: string): Promise<string> {
+const AUDIO_TRANSCRIBE_PROMPT =
+  'Transkribiere diese Audioaufnahme vollständig, wortgetreu und in der tatsächlich gesprochenen Originalsprache (automatische Spracherkennung – NICHT übersetzen). Gliedere längere Abschnitte sinnvoll in lesbare Absätze. Antworte ausschließlich mit dem reinen Transkript, ohne Einleitung oder Kommentar.';
+
+function normalizeAudioMime(blob: Blob, fileName: string): { mime: string; format: string } {
+  const rawMime = (blob.type || '').split(';')[0].trim().toLowerCase();
+  const ext = (fileName.toLowerCase().match(/\.([a-z0-9]+)$/) ?? [])[1] ?? '';
+  if (rawMime === 'audio/mpeg' || ext === 'mp3') return { mime: 'audio/mp3', format: 'mp3' };
+  if (rawMime === 'audio/wav' || rawMime === 'audio/x-wav' || ext === 'wav') return { mime: 'audio/wav', format: 'wav' };
+  if (rawMime === 'audio/ogg' || rawMime === 'audio/opus' || ext === 'ogg' || ext === 'oga' || ext === 'opus') return { mime: 'audio/ogg', format: 'ogg' };
+  if (rawMime === 'audio/flac' || ext === 'flac') return { mime: 'audio/flac', format: 'flac' };
+  if (rawMime === 'audio/mp4' || rawMime === 'audio/m4a' || rawMime === 'audio/x-m4a' || ext === 'm4a' || ext === 'mp4') return { mime: 'audio/mp4', format: 'm4a' };
+  if (rawMime === 'audio/aac' || ext === 'aac') return { mime: 'audio/aac', format: 'aac' };
+  if (rawMime === 'audio/webm' || ext === 'webm') return { mime: 'audio/webm', format: 'webm' };
+  return { mime: rawMime && rawMime.startsWith('audio/') ? rawMime : 'audio/webm', format: ext || 'webm' };
+}
+
+/** Default audio-capable OpenRouter model when the active text model does not accept audio inputs. */
+const OPENROUTER_AUDIO_FALLBACK = 'google/gemini-2.5-flash';
+
+function openRouterAudioModel(configuredModel: string, override?: string): string {
+  if (override?.trim()) return override.trim();
+  const m = configuredModel.trim();
+  if (/gemini|gpt-4o.*audio|voxtral|audio/i.test(m)) return m;
+  return OPENROUTER_AUDIO_FALLBACK;
+}
+
+/** Tells UI components whether & how audio transcription works with the currently configured AI provider. */
+export function audioTranscribeInfo(cfg = aiConfig('gen')): { supported: boolean; label: string; model?: string } {
+  if (cfg.provider === 'openai') return { supported: !!cfg.key, label: 'Per OpenAI Whisper transkribieren', model: 'whisper-1' };
+  if (cfg.provider === 'custom') return { supported: true, label: 'Per Sprachserver (Whisper) transkribieren', model: 'whisper-1' };
+  if (cfg.provider === 'gemini') return { supported: !!cfg.key, label: `Per Gemini transkribieren`, model: cfg.model };
+  if (cfg.provider === 'openrouter') {
+    const model = openRouterAudioModel(cfg.model);
+    return { supported: !!cfg.key, label: 'Per OpenRouter transkribieren', model };
+  }
+  return { supported: false, label: 'KI-Transkript (OpenAI, Gemini oder OpenRouter)' };
+}
+
+/**
+ * Transcribes a lecture audio file using the active AI provider with automatic language detection:
+ * - OpenAI / Custom: Whisper `/audio/transcriptions` (auto language detection)
+ * - Gemini: native inline audio part via `:generateContent`
+ * - OpenRouter: `input_audio` part via `/chat/completions` (uses current audio-capable model or Gemini Flash)
+ */
+export async function transcribeAudio(file: Blob, fileName: string, opts?: { model?: string }): Promise<string> {
   const cfg = aiConfig('gen');
+  const st = getState().data.settings;
   if (!cfg.key && cfg.provider !== 'custom') {
-    throw new AiError('Für die automatische Audio-Abschrift wird eine OpenAI-Verbindung oder ein eigener Sprachserver benötigt.');
+    throw new AiError('Für die automatische Audio-Abschrift wird ein KI-Schlüssel (OpenAI, Gemini, OpenRouter) oder ein eigener Sprachserver benötigt.');
   }
-  if (cfg.provider === 'gemini' || cfg.provider === 'anthropic' || cfg.provider === 'openrouter' || cfg.provider === 'local') {
-    throw new AiError('Direkte Whisper-Transkription wird über OpenAI oder einen lokalen Whisper-Server („Eigener Server“) unterstützt. Nutze sonst das kostenlose Live-Diktat.');
+
+  if (cfg.provider === 'anthropic' || cfg.provider === 'local') {
+    throw new AiError(
+      'Audio-Transkription wird über OpenAI (Whisper), Google Gemini, OpenRouter oder einen lokalen Whisper-Server („Eigener Server“) unterstützt. Wechsle kurz dein KI-Preset oder nutze das kostenlose Browser-Live-Diktat.',
+    );
   }
+
+  if (cfg.provider === 'gemini') {
+    if (file.size > 20 * 1024 * 1024) {
+      throw new AiError('Diese Audiodatei ist größer als 20 MB (Gemini Inline-Limit). Kürze die Aufnahme oder wähle ein kleineres Audioformat.');
+    }
+    const { mime } = normalizeAudioMime(file, fileName);
+    const b64 = toBase64(new Uint8Array(await file.arrayBuffer()));
+    const model = opts?.model?.trim() || cfg.model;
+    const res = await netFetch(`${cfg.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      timeoutMs: 360_000,
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [{ inline_data: { mime_type: mime, data: b64 } }, { text: AUDIO_TRANSCRIBE_PROMPT }],
+          },
+        ],
+        generationConfig: { maxOutputTokens: 8192 },
+      }),
+    });
+    if (!res.ok) await fail(res);
+    const parsed = await readGeminiResponse(res);
+    const text = cleanReply(parsed.text);
+    if (text) {
+      recordAiUsage({
+        purpose: 'gen',
+        provider: cfg.provider,
+        model,
+        inTokens: Math.max(400, Math.round(file.size / 600)),
+        outTokens: Math.ceil(text.length / 3.8),
+        priceIn: st.priceIn,
+        priceOut: st.priceOut,
+      });
+    }
+    return text;
+  }
+
+  if (cfg.provider === 'openrouter') {
+    if (file.size > 20 * 1024 * 1024) {
+      throw new AiError('Diese Audiodatei ist größer als 20 MB. Kürze die Aufnahme oder wähle ein komprimiertes Format (.mp3 / .m4a / .webm).');
+    }
+    const { format } = normalizeAudioMime(file, fileName);
+    const b64 = toBase64(new Uint8Array(await file.arrayBuffer()));
+    const model = openRouterAudioModel(cfg.model, opts?.model);
+    const res = await netFetch(`${cfg.baseUrl}/chat/completions`, {
+      method: 'POST',
+      timeoutMs: 360_000,
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${cfg.key}`,
+        'X-Title': 'Merkora',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 8192,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: AUDIO_TRANSCRIBE_PROMPT },
+              { type: 'input_audio', input_audio: { data: b64, format } },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      if (res.status === 400 || res.status === 404 || /audio|modalit|unsupported/i.test(errText)) {
+        throw new AiError(
+          `OpenRouter konnte diese Audio-Datei mit „${model}“ nicht transkribieren. Nutze z. B. ein Gemini-Modell (google/gemini-2.5-flash) oder OpenAI Whisper.`,
+        );
+      }
+      failBody(res.status, res.statusText, errText);
+    }
+    const parsed = await readOpenAiResponse(res);
+    const text = cleanReply(parsed.text);
+    if (text) {
+      recordAiUsage({
+        purpose: 'gen',
+        provider: cfg.provider,
+        model,
+        inTokens: Math.max(400, Math.round(file.size / 600)),
+        outTokens: Math.ceil(text.length / 3.8),
+        priceIn: st.priceIn,
+        priceOut: st.priceOut,
+      });
+    }
+    return text;
+  }
+
+  // OpenAI & OpenAI-compatible custom Whisper servers (automatic language detection – no forced `language`)
   const form = new FormData();
   form.append('file', file, fileName || 'vorlesung.webm');
-  form.append('model', 'whisper-1');
-  form.append('language', 'de');
+  form.append('model', opts?.model?.trim() || 'whisper-1');
   const headers: Record<string, string> = {};
   if (cfg.key) headers.authorization = `Bearer ${cfg.key}`;
   const res = await fetch(`${cfg.baseUrl}/audio/transcriptions`, { method: 'POST', headers, body: form });

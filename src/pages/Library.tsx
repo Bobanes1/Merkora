@@ -126,7 +126,7 @@ type Dialog =
   | { kind: 'del-deck'; id: string; name: string }
   | { kind: 'del-folder'; course: Course; folder: Folder }
   | { kind: 'recap'; course: Course; viewOnly?: boolean }
-  | { kind: 'exam' }
+  | { kind: 'exam'; courseId?: string }
   | null;
 
 type LibFilter = 'all' | 'due' | 'hw' | 'exam' | 'leech' | 'pinned' | 'archived';
@@ -230,7 +230,7 @@ export default function Library() {
       if (libFilter === 'pinned' && !c.pinned && !cDecks.some((d) => d.pinned)) return false;
       if (libFilter === 'due' && cDecks.reduce((n, d) => n + dueCards(d).length, 0) === 0) return false;
       if (libFilter === 'hw' && !hwDocs.some((h) => h.courseId === c.id && h.status !== 'done')) return false;
-      if (libFilter === 'exam' && !exams.some((e) => cDecks.some((d) => examCovers(e, d)))) return false;
+      if (libFilter === 'exam' && !exams.some((e) => e.courseIds?.includes(c.id) || cDecks.some((d) => examCovers(e, d)))) return false;
       if (libFilter === 'leech' && !cDecks.some((d) => d.cards.some(isLeech))) return false;
       if (qLower) {
         const hitCourse = c.name.toLowerCase().includes(qLower);
@@ -553,7 +553,7 @@ export default function Library() {
       {dialog?.kind === 'del-deck' && (
         <ConfirmModal title="Deck löschen?" text={`„${dialog.name}“ mit allen Karten wird gelöscht.`} onClose={() => setDialog(null)} onConfirm={() => deleteDeck(dialog.id)} />
       )}
-      {dialog?.kind === 'exam' && <ExamDialog onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'exam' && <ExamDialog presetCourseId={dialog.courseId} onClose={() => setDialog(null)} />}
       {lectureRec !== null && <LectureRecorderModal courseId={lectureRec || undefined} onClose={() => setLectureRec(null)} />}
       {webImportCourse !== null && (
         <Suspense fallback={null}>
@@ -618,7 +618,7 @@ function CourseCard({ course, ws, setDialog }: { course: Course; ws: Workspace; 
   const due = sum.due;
   const openHw = hwDocs.filter((h) => h.courseId === course.id && h.status !== 'done').length;
   const skillCount = (data.skills ?? []).filter((s) => s.courseId === course.id).length;
-  const exam = upcomingExams(data).find((e) => decks.some((d) => examCovers(e, d)));
+  const exam = upcomingExams(data).find((e) => e.courseIds?.includes(course.id) || decks.some((d) => examCovers(e, d)));
   const baseUrl = `/library/${ws.slug}/${course.slug}`;
   const cStyle = courseStyleOf(course);
   return (
@@ -833,7 +833,7 @@ function CourseList({ courses, ws, setDialog }: { courses: Course[]; ws: Workspa
         const decks = data.decks.filter((d) => d.courseId === c.id);
         const folders = (c.folders ?? []).filter((f) => decks.some((d) => d.folderId === f.id));
         const loose = decks.filter((d) => !d.folderId || !(c.folders ?? []).some((f) => f.id === d.folderId));
-        const exam = exams.find((e) => decks.some((d) => examCovers(e, d)));
+        const exam = exams.find((e) => e.courseIds?.includes(c.id) || decks.some((d) => examCovers(e, d)));
         const openHw = hwDocs.filter((h) => h.courseId === c.id && h.status !== 'done').length;
         const skillCount = (data.skills ?? []).filter((s) => s.courseId === c.id).length;
         const isOpen = open.has(c.id);
@@ -1012,7 +1012,7 @@ function CourseView({
   const pct = masteryPercent(cards);
   const due = activeCourseDecks.reduce((a, d) => a + dueCards(d).length, 0);
   const dueEst = formatEstMinutes(estimateStudyMinutes(due, data.reviews));
-  const exam = upcomingExams(data).find((e) => activeCourseDecks.some((d) => examCovers(e, d)));
+  const exam = upcomingExams(data).find((e) => e.courseIds?.includes(course.id) || activeCourseDecks.some((d) => examCovers(e, d)));
   const folders = course.folders ?? [];
   const names = shortNames(decks);
   const loose = decks.filter((d) => !d.folderId || !folders.some((f) => f.id === d.folderId));
@@ -1303,7 +1303,7 @@ function CourseView({
                     {course.pinned ? <IconStar size={15} /> : <IconStarLine size={15} />}
                     {course.pinned ? l('Nicht mehr anheften', 'Unpin course', 'Désépingler') : l('Anheften', 'Pin course', 'Épingler')}
                   </button>
-                  <button type="button" role="menuitem" onClick={() => (setCourseMenu(false), setDialog({ kind: 'exam' }))}>
+                  <button type="button" role="menuitem" onClick={() => (setCourseMenu(false), setDialog({ kind: 'exam', courseId: course.id }))}>
                     <IconCalendar size={15} /> {l('Prüfung festlegen', 'Set exam date', 'Définir examen')}
                   </button>
                   <div className="cards-menu-sep" />
@@ -1360,7 +1360,7 @@ function CourseView({
                 <IconCalendar size={13} /> {exam.title} · {countdownText(exam)}
               </Link>
             ) : (
-              <button type="button" className="course-meta-btn accent" onClick={() => setDialog({ kind: 'exam' })}>
+              <button type="button" className="course-meta-btn accent" onClick={() => setDialog({ kind: 'exam', courseId: course.id })}>
                 <IconPlus size={12} /> {l('Prüfung festlegen', 'Set exam date', 'Définir examen')}
               </button>
             )}

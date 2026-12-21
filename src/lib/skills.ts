@@ -5,7 +5,7 @@
  * Pure – tested in scripts/test-srs.mts. Running the AI requests: lib/skillRun.ts.
  */
 import { FORMULA_RULE, LANG_RULE, type Prompt } from './aiRules';
-import { cleanSolve, figureRuleFor, LESSON_FORMAT_META, problemCount, setFrame, settledCount, solvedCount, taskList, toDomain, type Domain, type LessonFormat, type LessonStyle, type PracticeSet, type ProblemProgress, type SetFrameOpts, type SkillDepth, type Task } from './practice';
+import { cleanSolve, DOMAIN_TASKS, figureRuleFor, LESSON_FORMAT_META, problemCount, setFrame, settledCount, solvedCount, taskList, toDomain, type Domain, type LessonFormat, type LessonStyle, type PracticeSet, type ProblemProgress, type SetFrameOpts, type SkillDepth, type Task } from './practice';
 import { DAY, dayKey, startOfDay } from './util';
 import { spreadClip } from './sample';
 import type { DeckFile } from './store';
@@ -38,6 +38,10 @@ export type Lesson = {
   minutes?: number;
   /** When it was mastered for the first time (for when a review is due). */
   doneAt?: number;
+  /** When this lesson was last reviewed/refreshed (for spaced-review decay). */
+  lastReviewedAt?: number;
+  /** Spaced-review stage: 0 → 3 days, 1 → 7 days, 2+ → 21 days. */
+  reviewStage?: number;
   /** Personal lesson notes / scratchpad stored with the lesson. */
   note?: string;
 };
@@ -54,6 +58,18 @@ export type StageProject = {
   grade?: CaseGrade;
   done?: boolean;
 };
+export type ChallengeQuestion = {
+  prompt: string;
+  options?: string[];
+  correct?: number;
+  /** Expected free-text or numeric answer when `options` is omitted. */
+  answer?: string;
+  /** Allowed numeric tolerance when `answer` is numeric (default 0.05). */
+  tolerance?: number;
+  /** Optional unit label displayed next to numeric input (e.g. "kJ", "m/s"). */
+  unit?: string;
+  explain: string;
+};
 export type StageChallenge = {
   id: string;
   tool: 'code' | 'logic' | 'trading' | 'math';
@@ -61,6 +77,12 @@ export type StageChallenge = {
   goal: string;
   instructions: string;
   linkTab: string;
+  /** 'tool' (legacy inline lab) or 'mission' (data-driven domain questions + practice checklist). */
+  mode?: 'tool' | 'mission';
+  domain?: string;
+  tasks?: Task[];
+  questions?: ChallengeQuestion[];
+  checklist?: string[];
 };
 export type Stage = {
   id: string;
@@ -153,6 +175,8 @@ export type Skill = {
   starterVersion?: number;
   /** Pinned to the top of the Skills overview. */
   pinned?: boolean;
+  /** Automatically sync extracted flashcards from finished lessons to the linked deck. */
+  autoSyncCards?: boolean;
   /** Suggestions for what to learn next (made once, near the end of the skill). */
   nextIdeas?: NextIdea[];
   plan: {
@@ -695,6 +719,112 @@ export function renameLesson(stages: Stage[], lessonId: string, title: string): 
   }));
 }
 
+/**
+ * Inserts 1–N custom lessons into a stage right after `afterLessonId` (or at the first open slot when `afterLessonId`
+ * is `null`), preserving all existing lessons and progress. Pure – tested.
+ */
+export function insertLessonsAt(
+  skill: Skill,
+  stageId: string,
+  afterLessonId: string | null,
+  lessons: { title: string; goal: string; minutes?: number }[],
+): { skill: Skill; insertedIds: string[] } {
+  const clean = lessons
+    .map((l) => ({
+      title: (l.title ?? '').trim().slice(0, 100),
+      goal: (l.goal ?? '').trim().slice(0, 300),
+      ...(typeof l.minutes === 'number' && Number.isFinite(l.minutes) && l.minutes > 0 ? { minutes: Math.round(l.minutes) } : {}),
+    }))
+    .filter((l) => l.title.length > 0);
+  if (!clean.length || !skill.stages.some((st) => st.id === stageId)) {
+    return { skill, insertedIds: [] };
+  }
+  const insertedIds: string[] = [];
+  const stages = skill.stages.map((st) => {
+    if (st.id !== stageId) return st;
+    const created: Lesson[] = clean.map((item) => {
+      const id = newId();
+      insertedIds.push(id);
+      return { id, title: item.title, goal: item.goal, ...(item.minutes ? { minutes: item.minutes } : {}) };
+    });
+    let insertIdx: number;
+    if (afterLessonId === null) {
+      const firstOpen = st.lessons.findIndex((l) => !lessonDone(l));
+      insertIdx = firstOpen >= 0 ? firstOpen : st.lessons.length;
+    } else {
+      const idx = st.lessons.findIndex((l) => l.id === afterLessonId);
+      insertIdx = idx >= 0 ? idx + 1 : st.lessons.length;
+    }
+    const nextLessons = [...st.lessons.slice(0, insertIdx), ...created, ...st.lessons.slice(insertIdx)];
+    return { ...st, lessons: nextLessons };
+  });
+  return { skill: { ...skill, stages, updatedAt: Date.now() }, insertedIds };
+}
+
+/**
+ * Moves an open lesson forward to the next open slot within its stage without touching completed or known lessons.
+ * Pure – tested.
+ */
+export function prioritizeLesson(skill: Skill, lessonId: string): Skill {
+  let changed = false;
+  const stages = skill.stages.map((st) => {
+    const idx = st.lessons.findIndex((l) => l.id === lessonId);
+    if (idx < 0) return st;
+    const target = st.lessons[idx];
+    if (lessonDone(target)) return st;
+    const firstOpen = st.lessons.findIndex((l) => !lessonDone(l));
+    if (firstOpen < 0 || idx <= firstOpen) return st;
+    const nextLessons = [...st.lessons];
+    nextLessons.splice(idx, 1);
+    nextLessons.splice(firstOpen, 0, target);
+    changed = true;
+    return { ...st, lessons: nextLessons };
+  });
+  return changed ? { ...skill, stages, updatedAt: Date.now() } : skill;
+}
+
+/** Compact JSON prompt that generates 1–3 tailored focus lessons to weave into a live stage. Pure – tested. */
+export function insertTopicPrompt(
+  skill: Skill,
+  stageTitle: string,
+  topic: string,
+  materialExcerpt?: string,
+): Prompt {
+  const existing = skill.stages
+    .flatMap((st) => st.lessons.map((l) => l.title.trim()))
+    .filter(Boolean)
+    .slice(0, 40);
+  const excerpt = materialExcerpt?.trim() ? spreadClip(materialExcerpt.trim(), 6000) : '';
+  return {
+    system: `Du ergänzt einen laufenden Lernpfad um 1–3 kompakte, maßgeschneiderte Fokus-Lektionen (learning by doing) zu einem konkreten Wunschthema oder neuen Unterlagen. ${LANG_RULE}
+- Liefere je nach Themenumfang genau 1, 2 oder 3 klar abgegrenzte Lektionen, die nahtlos zur Stufe „${stageTitle}“ passen und keine vorhandenen Lektionen doppeln.
+- Jede Lektion hat "title" (prägnant, max. 80 Zeichen), "goal" (konkretes Lernziel in 1 Satz) und "minutes" (realistische Dauer 8–20).
+Format: {"lessons":[{"title":"…","goal":"…","minutes":12}]}
+${JSON_ONLY}`,
+    user: `Skill: ${skill.title || skill.topic} (${skill.domain})\nBildungsniveau: ${skill.level || 'unbekannt'}\nAktuelle Stufe: ${stageTitle}\nWunschthema / Fokus: ${topic.trim()}${existing.length ? `\nBereits vorhandene Lektionen (nicht doppeln): ${existing.join(' | ')}` : ''}${excerpt ? `\n\nNEUES MATERIAL (Auszug):\n${excerpt}` : ''}`,
+    maxTokens: 900,
+    json: true,
+  };
+}
+
+/** Parses 1–3 generated focus lessons from `insertTopicPrompt`. Pure – tested. */
+export function parseInsertedLessons(raw: unknown): { title: string; goal: string; minutes?: number }[] {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const list = Array.isArray(r.lessons) ? r.lessons : Array.isArray(raw) ? raw : [];
+  return list
+    .map((item) => {
+      const o = (item ?? {}) as Record<string, unknown>;
+      const title = s(o.title, 100);
+      if (!title) return null;
+      const goal = s(o.goal, 300);
+      const rawMin = Number(o.minutes);
+      const minutes = Number.isFinite(rawMin) && rawMin >= 3 && rawMin <= 90 ? Math.round(rawMin) : undefined;
+      return { title, goal, ...(minutes ? { minutes } : {}) };
+    })
+    .filter((x): x is { title: string; goal: string; minutes?: number } => Boolean(x))
+    .slice(0, 3);
+}
+
 /** Summarizes lesson selection counts and estimated study time for the proposal view. Pure – tested. */
 export function proposalSummary(stages: Stage[], minutesEach = 10) {
   let total = 0;
@@ -839,17 +969,17 @@ export function suggestsPlacement(skill: Pick<Skill, 'plan'>): boolean {
 
 /** Skill lessons explain in structured, memorable bites with varied mini-checks (concise, zero contradictions). */
 export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (Brilliant-Stil: klar, bildhaft, keine Textwand):
-- Optionales Einstiegsrätsel "hook" (nur im "classic"-Stil, vor Häppchen 1): {"title":"Erst mal tippen","text":"Alltagssituation oder kleine Knobelfrage OHNE unerklärten Fachbegriff","check":{…}}.
-- Feld "bites": 3–4 klare Häppchen (je ca. 55–95 Wörter; bei Fortgeschrittenen 70–110 Wörter – genug Platz, damit jeder Befehl mit Wirkung + kurzem Beispiel erklärt wird):
-  [{"title":"themenspezifischer Titel","text":"Markdown, ein klarer Gedanke","analogy":"(optional, 1 Satz) Alltagsbild","takeaway":"(empfohlen, 1 Satz) Merksatz","pitfall":"(optional, 1 Satz) typische Falle","figure":0,"check":{…}}]
-  Bogen: 1. Grundidee + "analogy"/"takeaway" → 2. Mechanismus mit Grafik ("figure": 0) → 3. Vertiefung/Grenzfälle/Falle ("pitfall", gern "figure": 1) → optional 4. Kurz-Überblick ohne "check".
-- Mindestens ein Häppchen zeigt eine bildhafte Grafik ("figure": 0/1). Keine Doppelung zwischen "text" und "analogy"/"takeaway"/"pitfall". "intro" ist nur EIN Satz Zusammenfassung; "theory" weglassen.
-- Verzahnung ("afterBite"): Den ersten 1–2 schnellen Einstiegsaufgaben optional "afterBite": 0 oder 1 geben (nur mit bis dort erklärten Inhalten; KEIN "afterBite" bei Reihenfolge- ("order"), Fall- ("case") oder Erklär-Aufgaben ("explain")).
-- Mini-Checks: Höchstens 1 Häppchen pro Lektion bekommt einen "check" (kein "check" in Häppchen 1 bei vorhandenem "hook", kein "check" vor "afterBite", kein "type":"tf" auf Theorie-Häppchen; höchstens 1× "choice"):
+- Pflicht-"hook" im "classic"-Stil (vor Häppchen 1 – erst Bauchgefühl-Alltagsfrage, dann Fachbegriff!): {"title":"Erst mal tippen","text":"Alltagsfrage OHNE unerklärten Fachbegriff","check":{…}} (im "sprint"-Stil weglassen).
+- Feld "bites": 3–4 klare Häppchen (55–95 Wörter; Fortgeschrittene 70–110 Wörter):
+  [{"title":"Titel","text":"Markdown, ein Gedanke","analogy":"(opt.) Alltagsbild","takeaway":"(empf.) Merksatz","pitfall":"(opt.) Falle","contrast":{"myth":"Irrtum","reality":"Wirklichkeit","why":"1 Satz"},"figure":0,"labIndex":0,"check":{…}}]
+  Bogen: 1. Grundidee + "analogy"/"takeaway" → 2. Kernmechanismus mit "figure": 0 (und ausdrücklich "labIndex": 0 sobald "labs" im Set vorkommt!) → 3. Grenzfälle/Falle ("pitfall" + opt. "contrast", gern "figure": 1) → opt. 4. Überblick ohne "check".
+- Mindestens ein Häppchen zeigt eine Grafik ("figure": 0/1); keine Doppelung zwischen "text" und "analogy"/"takeaway"/"pitfall". "intro": 1 Satz; "theory" weglassen.
+- Verzahnung ("afterBite"): Den ersten 1–2 schnellen Aufgaben optional "afterBite": 0/1 geben (nur bisher Erklärtes; KEIN "afterBite" bei Reihenfolge- ("order"), Fall- ("case") oder Erklär-Aufgaben ("explain")).
+- Mini-Checks: Höchstens 1 Häppchen pro Lektion bekommt einen "check" (kein "check" in Häppchen 1 bei "hook", kein "check" vor "afterBite", kein "type":"tf" auf Theorie-Häppchen; höchstens 1× "choice"):
   • "gap": {"type":"gap","prompt":"Merksatz mit ___","answer":["Wort","Synonym"],"options":["Wort","Ablenker 1","Ablenker 2"],"why":"1 Satz"}
-  • "reveal": {"type":"reveal","q":"Denkfrage","answer":"Antwort in 1–2 Sätzen","why":"optional"}
+  • "reveal": {"type":"reveal","q":"Denkfrage","answer":"1–2 Sätze","why":"opt."}
   • "estimate" (nur bei erklärter Größenordnung): {"type":"estimate","q":"Schätzfrage","min":0,"max":100,"answer":37,"tolerance":5,"unit":"%","why":"1 Satz"}
-  • "choice" (höchstens 1×): {"type":"choice","q":"leichte Frage","options":["…","…","…"],"correct":1,"why":"1 Satz"}`;
+  • "choice" (höchstens 1×): {"type":"choice","q":"Frage","options":["…","…","…"],"correct":1,"why":"1 Satz"}`;
 
 const BITE_DOMAIN_HINT: Record<Domain, string> = {
   math: 'Häppchen-Checks für Mathe: bevorzugt "gap", "reveal" und "estimate" (nur bei eingeordneter Größenordnung).',
@@ -865,7 +995,7 @@ const OPENERS: Record<Domain, string[]> = {
   math: ['calc', 'spotError', 'order', 'label', 'cloze', 'sheet', 'estimate'],
   java: ['code', 'spotError', 'cloze', 'order', 'calc'],
   law: ['scenario', 'spotError', 'order', 'cloze', 'case', 'multi'],
-  music: ['music', 'order', 'label', 'cloze'],
+  music: ['music', 'music', 'label', 'order'],
   language: ['lang', 'spotError', 'cloze', 'roleplay', 'scenario'],
   software: ['hotspot', 'shortcut', 'terminal', 'spotError', 'order', 'scenario'],
   general: ['order', 'spotError', 'cloze', 'scenario', 'label', 'calc', 'case', 'roleplay', 'sheet'],
@@ -875,7 +1005,7 @@ const TOPIC_FIT_HINT: Record<Domain, string> = {
   math: 'Mathe-Mix: verbinde Rechnen ("calc"), Fehlersuche im Rechenweg ("spotError"), Rechenwege ordnen ("order"), Formeltabellen ("sheet"), Grafik beschriften ("label") und Schätzen ("estimate", nur wenn vorher eingeordnet).',
   java: 'Programmier-Mix: Schwerpunkt auf eigenem "code", ergänzt durch Bug-/Fehlersuche ("spotError"), Code-Lücken ("cloze"), Programmablauf ordnen ("order") und Ausgabe vorhersagen ("calc").',
   law: 'Rechts-Mix: echte Fallarbeit ("case"), fehlerhafte Gutachten prüfen ("spotError"), Entscheidungs-Szenarien ("scenario"), Prüfungsschemata ("order"), Tatbestands-Lücken ("cloze") und Beratungs-Rollenspiel ("roleplay") sowie einen Begriff in eigenen Worten erklären ("explain").',
-  music: 'Musik-Mix: Schwerpunkt auf interaktiven "music"-Aufgaben (Hören, Klavier, Rhythmus, Noten), ergänzt durch "order", "label" und "cloze".',
+  music: 'Musik-Mix: Schwerpunkt auf interaktiven "music"-Aufgaben mit digitalem Klavier ("play-notes", "build-chord", "build-scale"), Notenblatt ("name-note"), Gehör ("interval-ear", "chord-ear") und Rhythmus ("rhythm"), höchstens 1–2 ergänzende "order"/"label"/"cloze"-Aufgaben.',
   language: 'Sprach-Mix: KEIN "calc"! Nutze vor allem aktive "lang"-Aufgaben in verschiedenen Modi ("sentence" Wortbank, "listen" Hörverstehen, "speak" Nachsprechen, "conjugate" Grammatik im Satz, "dialog" Mini-Gespräch) plus "spotError" (Falscher Freund / Satzfehler) und "roleplay".',
   software: 'Software-Mix: Zeige die Programmoberfläche mit "workspace"-Diagramm und prüfe Panels direkt per Klick ("hotspot"), trainiere Tasten/Befehle ("shortcut" Keys & Command Palette), nutze für CLI/Git das echte "terminal", prüfe Abläufe ("order") und Fehlersuche ("spotError"/"scenario").',
   general: 'Themen-Mix: wähle die Typen passend zum konkreten Thema – Fehlersuche/Fehlannahmen → "spotError"; Zahlen/Wirtschaft/Tabellen → "sheet", "calc"; Abläufe/Praxis/Erste Hilfe/Kochen → "order", "scenario", "label"; Kommunikation/Psychologie/Verhandeln → "roleplay", "scenario", "case"; Naturwissenschaft/Technik/Geschichte → "label", "order", "cloze"; Theorie-Begriffe → einmal "explain" (in eigenen Worten erklären).',
@@ -890,6 +1020,11 @@ const LANGUAGE_PEDAGOGY_RULE = `SPRACHLERN-KONZEPT (PPP: Alltagskontext → Must
 - Jede Lektion spielt in EINER konkreten Alltagssituation (Café, Bahnhof, Meeting, Wohnungssuche) — keine trockene Grammatik-Vorlesung!
 - Setze "targetLang" ("es"|"fr"|"en"|"it"|"de") und "vocab" (5–8 Schlüsselwörter/Phrasen der Lektion mit "term", "translation", "example", "note").
 - Kombiniere in den Aufgaben mehrere "lang"-Modi: mindestens 1× "sentence" (Wortbank mit 1–2 "distractors"), 1× "listen" (Hörverstehen), 1× "conjugate" oder "speak" (Nachsprechen) und 1× "dialog" (Mini-Dialog am Ende) – mit "glossary" für einzelne Wörter im Satz!`;
+
+const MUSIC_PEDAGOGY_RULE = `MUSIK-PRAXIS (Notenblatt + Digitales Klavier + Gehör im Mittelpunkt!):
+- PFLICHT-NOTENBLATT: Gib in JEDER Musik-Lektion das Feld "score" an (4–12 Noten/Akkorde passend zum Thema mit "clef", "key", "time", "items" und "caption"), damit man das Thema sofort als echtes Notenblatt sieht und anhören kann!
+- KLAVIER & PRAXIS-PFLICHT: Mindestens 2–3 der Aufgaben MÜSSEN "type": "music" sein – davon mindestens 1 aktive KLAVIER-Aufgabe ("play-notes" Noten vom Blatt spielen, "build-chord" Akkord am Klavier bauen oder "build-scale" Tonleiter spielen) sowie z. B. "name-note" (Notenlesen), "interval-ear"/"chord-ear" (Gehör) oder "rhythm".
+- WICHTIG: Verschiedene "music"-Modi (z. B. "name-note" → "play-notes" → "interval-ear" → "build-chord") zählen als VERSCHIEDENE Formate und DÜRFEN direkt aufeinander folgen!`;
 
 /**
  * Chooses a lesson flow (`classic` or `sprint`) – always theory first, never a blind question before
@@ -916,6 +1051,15 @@ const CREATIVE_ARC_NAMES = ['Detektiv-Mix', 'Werkstatt-Fokus', 'Entscheidungs-La
 
 function arcFlowFor(domain: Domain, idx: number): { name: string; flow: string } {
   const name = CREATIVE_ARC_NAMES[Math.abs(idx) % CREATIVE_ARC_NAMES.length];
+  if (domain === 'music') {
+    const flows = [
+      'Erst am Notenblatt lesen ("music": name-note), dann am digitalen Klavier selbst spielen ("music": play-notes), per Gehör erkennen ("music": interval-ear/chord-ear) und im Finale einen Akkord oder eine Tonleiter spielen ("music": build-chord/build-scale).',
+      'Direkt am digitalen Klavier starten ("music": play-notes), danach hören & erkennen ("music": interval-ear/chord-ear), Ablauf oder Struktur festigen ("order"/"cloze") und am Klavier abschließen ("music": build-chord/build-scale).',
+      'Erst hören ("music": interval-ear/chord-ear), dann am Notenblatt prüfen ("music": name-note), am Klavier vom Blatt nachspielen ("music": play-notes) und im Finale kombinieren ("music": build-chord/rhythm).',
+      'Am Notenblatt & Klavier üben ("music": play-notes & build-scale/build-chord), Rhythmus oder Gehör testen ("music": rhythm/interval-ear) und als Finale eine kleine Praxis-Passage spielen ("music": play-notes).',
+    ];
+    return { name, flow: flows[Math.abs(idx) % flows.length] };
+  }
   if (domain === 'java') {
     const flows = [
       'Erst einen Bug im Code aufspüren ("spotError"), dann Ablauf/Syntax festigen ("order"/"cloze"), dann selbst programmieren ("code") und Ausgaben vorhersagen ("calc").',
@@ -955,6 +1099,8 @@ export type LessonVariety = {
   arcName: string;
   recentSettings: string[];
   preferredOpeners: string[];
+  /** Concrete 4–5 target task types deterministically selected for this lesson (shrinks system prompt). */
+  selectedTypes: Task['type'][];
   overused: string[];
   avoidClassify: boolean;
   styleRule: string;
@@ -1011,6 +1157,35 @@ export function lessonVariety(skill: Skill, stageIndex: number, lessonIndex: num
     .filter(([t, n]) => n >= 2 && t !== 'code' && t !== 'music')
     .map(([t]) => t);
 
+  // Deterministically pick 4–5 concrete task types for this lesson so taskRules() only emits needed schemas
+  const plainNonNumeric = skill.domain === 'general' && !numericTopic(skill);
+  const domainPool = DOMAIN_TASKS[skill.domain].filter(
+    (t) => !(plainNonNumeric && t === 'sheet') && !(avoidClassify && t === 'classify'),
+  ) as Task['type'][];
+  const targetTypeCount = domainPool.length <= 6 ? 4 : 5;
+  const domainAnchors: Record<Domain, Task['type'][]> = {
+    math: ['calc', 'spotError'],
+    java: ['code', 'spotError', 'cloze'],
+    law: ['case', 'spotError'],
+    music: ['music'],
+    language: ['lang', 'spotError'],
+    software: ['hotspot', 'shortcut'],
+    general: plainNonNumeric ? ['cloze', 'spotError'] : ['sheet', 'calc', 'cloze'],
+  };
+  const selectedTypes: Task['type'][] = [];
+  const pushType = (t: string) => {
+    if (selectedTypes.length >= targetTypeCount) return;
+    const typed = t as Task['type'];
+    if (domainPool.includes(typed) && !selectedTypes.includes(typed)) selectedTypes.push(typed);
+  };
+  for (const t of domainAnchors[skill.domain]) pushType(t);
+  for (const t of preferredOpeners) pushType(t);
+  const nonOverused = domainPool.filter((t) => !overused.includes(t));
+  const rotStart = nonOverused.length ? Math.abs(lessonIndex * 3) % nonOverused.length : 0;
+  const rotFresh = [...nonOverused.slice(rotStart), ...nonOverused.slice(0, rotStart)];
+  for (const t of rotFresh) pushType(t);
+  for (const t of domainPool) pushType(t);
+
   const styleRule =
     style === 'sprint'
       ? skill.mini
@@ -1051,6 +1226,7 @@ export function lessonVariety(skill: Skill, stageIndex: number, lessonIndex: num
     arcName: arc.name,
     recentSettings,
     preferredOpeners,
+    selectedTypes,
     overused,
     avoidClassify,
     styleRule,
@@ -1110,14 +1286,16 @@ export function lessonPrompt(
       ? `\n${LANGUAGE_PEDAGOGY_RULE}`
       : skill.domain === 'software'
         ? `\n${SOFTWARE_PEDAGOGY_RULE}`
-        : '';
+        : skill.domain === 'music'
+          ? `\n${MUSIC_PEDAGOGY_RULE}`
+          : '';
   const system = [
     `## 1. Rolle, Niveau & Rahmen\nDu bist ein geduldiger Tutor und erstellst eine Lektion: klare, bildhafte Theorie, dann ein konkretes Beispiel, dann ${count} Aufgaben (${taskArc}).\n${skill.mini ? miniLessonRule(variety.style) : depthLessonRule(skill, stageIndex, Math.max(0, i))}`,
     `## 2. Erklärung in Häppchen (bites) & Roter Faden\n${BITE_RULE}\n${BITE_DOMAIN_HINT[skill.domain]}${domainExtra}\n${variety.formatRule}\n${variety.styleRule}`,
     `## 3. Grafiken (figures)\n${figureRuleFor(skill.domain, { compact: opts?.compact })}\n${presetPromptHint(skill.domain, `${skill.title} ${stage.name} ${lesson.title} ${lesson.goal}`)}`,
-    `## 4. Fach-Regeln & Aufgaben (problems)\n${kindRule(skill, depth, { forBites: true, omitRamp: true })}\n${variety.taskRule}\nBOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} für die letzte Aufgabe ("level": 3), die genau "mission.goal" abschließt.`,
+    `## 4. Fach-Regeln & Aufgaben (problems)\n${kindRule(skill, depth, { forBites: true, omitRamp: true, onlyTypes: variety.selectedTypes })}\n${variety.taskRule}\nBOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} für die letzte Aufgabe ("level": 3), die genau "mission.goal" abschließt.`,
     `## 5. Harte Qualitätsregeln (Pflicht!)\n- NUR ERKLÄRTES ABFRAGEN & KEIN NAME-DROPPING (100%-Abdeckungspflicht): Jede Aufgabe – inkl. Musterlösung ("solution") UND Hinweisen ("hints") – darf AUSSCHLIESSLICH Begriffe, Befehle, Bibliotheksfunktionen, Konstanten, Imports und Regeln nutzen, die vorher in "bites" oder "example" mit Wirkung + kurzem Beispiel erklärt wurden (oder aus einer früheren Lektion bekannt sind). Eine beiläufige Erwähnung im Halbsatz (z. B. „Math.abs(n) % 10 tut es immer“, ohne zu erklären, was Math.abs macht) zählt NICHT als Erklärung – entweder richtig erklären oder nicht verwenden!\n- Keine ungenutzten/kontextlosen Variablen in Code-Beispielen oder Aufgaben.\n- Jeder "bites[].check" und jede "afterBite"-Aufgabe nutzt nur Inhalte bis einschließlich dieses Häppchens.`,
-    `## 6. JSON-Ausgabe\nReihenfolge im JSON: zuerst "figures", dann "bites" (die vollständige Erklärung) mit "figure": 0/1, "example", und ERST DANACH "problems":\n{"kind":"${skill.domain}","topic":"…","style":"${variety.style}","format":"${variety.format}","mission":{"title":"…","role":"…","setting":"…","goal":"…"},"bossIndex":${Math.max(0, count - 1)},"intro":"1 Satz Zusammenfassung","figures":[…],"bites":[…],"example":{"problem":"…","steps":["…"],"answer":"…"${skill.domain === 'java' ? ',"code":"…"' : ''}},${skill.domain === 'java' ? '"program":{…},"commands":[…],' : skill.domain === 'software' ? '"commands":[…],' : ''}"problems":[…],"labs":[…]}\n${JSON_ONLY}`,
+    `## 6. JSON-Ausgabe\nReihenfolge im JSON: zuerst "figures", dann ${variety.style !== 'sprint' ? '"hook" (Pflicht im classic-Stil: erst Bauchgefühl-Alltagsfrage, dann Fachbegriff), ' : ''}"bites" (die vollständige Erklärung) mit "figure": 0/1${skill.domain === 'math' || skill.domain === 'general' || skill.domain === 'java' || skill.domain === 'software' ? ' und "labIndex": 0 sobald "labs" vorhanden' : ''}, "example" (optional mit "whatIf":{"question":"Was wäre, wenn …?","answer":"1 Satz"}), "glossary" (3–6 Schlüsselbegriffe/Symbole der Lektion), und ERST DANACH "problems":\n{"kind":"${skill.domain}","topic":"…","style":"${variety.style}","format":"${variety.format}","mission":{"title":"…","role":"…","setting":"…","goal":"…"},"bossIndex":${Math.max(0, count - 1)},"intro":"1 Satz Zusammenfassung","glossary":[{"term":"Begriff/Symbol","def":"1 Satz"}],"figures":[…],${variety.style !== 'sprint' ? '"hook":{"title":"Erst mal tippen","text":"Bauchgefühl-Alltagsfrage ohne Fachbegriff","check":{…}},' : ''}"bites":[…],"example":{"problem":"…","steps":["…"],"answer":"…"${skill.domain === 'java' ? ',"code":"…"' : ''},"whatIf":{"question":"…","answer":"…"}},${skill.domain === 'java' ? '"program":{…},"commands":[…],' : skill.domain === 'software' ? '"commands":[…],' : skill.domain === 'music' ? '"score":{"clef":"treble","key":"C-Dur","time":"4/4","items":[{"notes":["C4"],"dur":1,"label":"C"}],"caption":"…"},' : ''}"problems":[…],"labs":[…]}\n${JSON_ONLY}`,
   ].join('\n\n');
   return {
     system,
@@ -1365,19 +1543,52 @@ export function skillToday(skill: Skill, now = Date.now()) {
   const done = skill.activity?.[dayKey(now)] ?? 0;
   return { done, goal, reached: done >= goal };
 }
-/** Days in a row with the daily goal reached; today counts once it is reached, before that the streak runs from yesterday. */
-export function skillStreak(skill: Skill, now = Date.now()) {
+/**
+ * Days in a row with the daily goal reached, with fair streak protection (Serienschutz):
+ * tolerates at most 1 rest day per 7-day week whenever at least 2 consecutive goal days
+ * were earned right before that rest day. Today counts once reached; before that the streak runs from yesterday.
+ * Pure – tested.
+ */
+export function skillStreakInfo(skill: Skill, now = Date.now()): { streak: number; graceUsed: boolean } {
   const goal = goalOf(skill);
   const has = (t: number) => (skill.activity?.[dayKey(t)] ?? 0) >= goal;
   const prev = (t: number) => startOfDay(t - DAY / 2);
-  let day = startOfDay(now);
-  if (!has(day)) day = prev(day);
-  let n = 0;
-  while (has(day)) {
-    n++;
-    day = prev(day);
+  const dayCache: number[] = [startOfDay(now)];
+  const dayAt = (offset: number) => {
+    while (dayCache.length <= offset) {
+      dayCache.push(prev(dayCache[dayCache.length - 1]));
+    }
+    return dayCache[offset];
+  };
+
+  let offset = has(dayAt(0)) ? 0 : 1;
+  let streak = 0;
+  let graceUsed = false;
+  let lastGraceOffset = -999;
+
+  while (offset < 4000) {
+    if (has(dayAt(offset))) {
+      streak++;
+      offset++;
+      continue;
+    }
+    // Fair rest day (Serienschutz): max 1 gap of 1 day per 7-day window, earned by >= 2 consecutive days before it
+    const canGrace = offset - lastGraceOffset >= 7 && has(dayAt(offset + 1)) && has(dayAt(offset + 2));
+    if (canGrace) {
+      if (offset <= 6) graceUsed = true;
+      lastGraceOffset = offset;
+      offset++;
+      continue;
+    }
+    break;
   }
-  return n;
+
+  return { streak, graceUsed };
+}
+
+/** Days in a row with the daily goal reached (includes fair 1-day-per-week streak protection). Pure – tested. */
+export function skillStreak(skill: Skill, now = Date.now()): number {
+  return skillStreakInfo(skill, now).streak;
 }
 export const bestStreakAll = (skills: Skill[], now = Date.now()) => skills.reduce((m, sk) => Math.max(m, skillStreak(sk, now)), 0);
 /** Solved skill tasks per day over the last n days (all skills together, oldest first). */
@@ -1492,16 +1703,17 @@ export function pageTopics(pool: readonly string[], n: number, seed: number, pag
 /** Mini skills: engaging, curious, with real depth and aha moments – 3 lessons with 4 tasks. */
 export const MINI_RULE = 'MINI-SKILL: Ein kompaktes Thema zum Horizont-Erweitern. Locker und neugierig machend, aber mit echter inhaltlicher Tiefe, Aha-Momenten und einem überraschenden Fakt. Kein Vorwissen nötig, nichts Trockenes, aber auch nichts Oberflächliches.';
 
-/** One call: a mini skill with one stage of 3 short lessons – no questions, no placement test. */
-export function miniPrompt(topic: string, level = ''): Prompt {
+/** One call: a mini skill with one stage of 3 short lessons – no questions, no placement test. Supports optional lecture/note material. */
+export function miniPrompt(topic: string, level = '', material?: string): Prompt {
+  const mat = material?.trim();
   return {
     system: `Du planst einen Mini-Skill: etwas Kleines, das man in etwa 20 Minuten durch eigenes Tun lernt – zum Spaß und um den Horizont zu erweitern. ${LANG_RULE}
 ${MINI_RULE}
-"domain": math | java | law | music | language | general (Programmieren = java).
+${mat ? 'MATERIAL-BEZUG: Leite die 3 kompakten Lektionen direkt aus den Kernkonzepten des mitgegebenen Materials (Vorlesung/Notizen) ab, sodass man die Vorlesung in ~20 Minuten aktiv durchdringt.\n' : ''}"domain": math | java | law | music | language | software | general (Programmieren = java; konkrete Programme/Tools = software).
 Format: {"title":"kurzer, einladender Name","domain":"…","approach":"2 Sätze: was man in 20 Minuten lernt und warum es Spaß macht","stages":[{"name":"Mini-Skill","goal":"was man danach kann","lessons":[{"title":"…","goal":"Lernziel in einem Satz"}]}]}
 Genau 1 Stufe mit genau 3 Lektionen, vom Einfachsten zum kleinen Höhepunkt.
 ${JSON_ONLY}`,
-    user: `Thema: ${topic}${level ? `\nBildungsniveau: ${level}` : ''}`,
+    user: `Thema: ${topic}${level ? `\nBildungsniveau: ${level}` : ''}${mat ? `\n\nMATERIAL (Vorlesung / Notiz):\n${spreadClip(mat, 14000)}` : ''}`,
     maxTokens: 1500,
     json: true,
   };
@@ -1532,9 +1744,57 @@ export function parseNextIdeas(raw: unknown): NextIdea[] {
     .slice(0, 3);
 }
 
+/** Spaced-review intervals (days) for completed lessons: 3 → 7 → 21 days. */
+export const LESSON_REVIEW_DAYS = [3, 7, 21] as const;
+
+export type LessonFreshnessState = 'none' | 'fresh' | 'fading' | 'due';
+export type LessonFreshness = {
+  state: LessonFreshnessState;
+  due: boolean;
+  daysSince: number;
+  intervalDays: number;
+  label: string;
+};
+
+/**
+ * Computes spaced-review freshness of a completed lesson (intervals 3 → 7 → 21 days).
+ * Pure – tested.
+ */
+export function lessonFreshness(lesson: Lesson, now = Date.now()): LessonFreshness {
+  const stage = Math.max(0, Math.min(LESSON_REVIEW_DAYS.length - 1, lesson.reviewStage ?? 0));
+  const intervalDays = LESSON_REVIEW_DAYS[stage];
+  if (lesson.known || !lessonDone(lesson)) {
+    return { state: 'none', due: false, daysSince: 0, intervalDays, label: '' };
+  }
+  const anchor = lesson.lastReviewedAt ?? lesson.doneAt;
+  if (!anchor) {
+    return { state: 'fresh', due: false, daysSince: 0, intervalDays, label: 'Frisch' };
+  }
+  const daysSince = Math.max(0, Math.floor((now - anchor) / DAY));
+  if (daysSince >= intervalDays) {
+    return { state: 'due', due: true, daysSince, intervalDays, label: 'Auffrischen' };
+  }
+  if (daysSince >= Math.max(1, Math.ceil(intervalDays * 0.65))) {
+    return { state: 'fading', due: false, daysSince, intervalDays, label: 'Bald auffrischen' };
+  }
+  return { state: 'fresh', due: false, daysSince, intervalDays, label: 'Frisch' };
+}
+
+/** Updates a lesson's spaced-review metadata after a refresh/review session. Pure. */
+export function markLessonReviewed(lesson: Lesson, now = Date.now()): Lesson {
+  if (lesson.known || !lessonDone(lesson)) return lesson;
+  const fr = lessonFreshness(lesson, now);
+  const nextStage = fr.state === 'due' || fr.state === 'fading' ? Math.min(LESSON_REVIEW_DAYS.length - 1, (lesson.reviewStage ?? 0) + 1) : (lesson.reviewStage ?? 0);
+  return {
+    ...lesson,
+    lastReviewedAt: now,
+    reviewStage: nextStage,
+  };
+}
+
 export type NextStep =
   | { kind: 'lesson'; stage: Stage; lesson: Lesson }
-  | { kind: 'review'; reason: string }
+  | { kind: 'review'; reason: string; focusIds?: string[] }
   | { kind: 'weak'; lesson: Lesson; reason: string }
   | { kind: 'test'; stage: Stage; reason: string }
   | { kind: 'project'; stage: Stage; reason: string };
@@ -1542,6 +1802,7 @@ export type NextStep =
 /**
  * The smart „Weiter“: what is best now. A short mixed review after every two new lessons (at most once a day),
  * a weak spot (below 50 %) that was not trained for two days, a pending mini project or ready stage test,
+ * an offline freshness refresh when completed lessons fade past their 3→7→21 day interval,
  * otherwise the next new lesson. Pure – tested.
  */
 export function nextStep(skill: Skill, now = Date.now()): NextStep | null {
@@ -1561,6 +1822,24 @@ export function nextStep(skill: Skill, now = Date.now()): NextStep | null {
   // a stage whose lessons are all done: prompt the stage test
   const readyTest = skill.mini ? undefined : skill.stages.find((st) => stageReady(st) && !st.passed);
   if (readyTest) return { kind: 'test', stage: readyTest, reason: 'schließe diese Stufe mit der Prüfung ab' };
+  // forgetting-curve offline refresh: completed lessons past their 3 → 7 → 21 day interval
+  if (!skill.mini && now - (skill.lastReviewAt ?? 0) > 3 * DAY) {
+    const dueLessons = learned
+      .map((l) => ({ lesson: l, fr: lessonFreshness(l, now) }))
+      .filter((x) => x.fr.due)
+      .sort((a, b) => b.fr.daysSince - a.fr.daysSince);
+    if (dueLessons.length > 0) {
+      const top = dueLessons.slice(0, 3);
+      return {
+        kind: 'review',
+        reason:
+          top.length === 1
+            ? `Auffrischung fällig: „${top[0].lesson.title}“ (vor ${top[0].fr.daysSince} Tagen)`
+            : `Auffrischung fällig (${dueLessons.length} Lektionen gegen das Vergessen)`,
+        focusIds: top.map((x) => x.lesson.id),
+      };
+    }
+  }
   const next = nextLesson(skill);
   return next ? { kind: 'lesson', ...next } : null;
 }
@@ -1887,13 +2166,24 @@ export type SkillHandbookEntry = {
   lessonTitle: string;
   summary?: string;
   takeaways: string[];
+  pitfalls: string[];
+  analogies: string[];
+  vocab: { term: string; meaning: string }[];
   note?: string;
   sheet?: string;
 };
 
+export type WeakTaskSource = {
+  stageId: string;
+  lessonId: string;
+  lessonTitle: string;
+  taskIndex: number;
+};
+
 /** Collects tasks across all stages where the learner struggled, needed hints, guessed, or hasn't solved yet after trying. Pure – tested. */
-export function collectWeakSkillTasks(skill: Skill): { tasks: Task[]; lessonTitles: string[] } {
+export function collectWeakSkillTasks(skill: Skill): { tasks: Task[]; lessonTitles: string[]; sources: WeakTaskSource[] } {
   const tasks: Task[] = [];
+  const sources: WeakTaskSource[] = [];
   const lessonSet = new Set<string>();
   for (const st of skill.stages) {
     for (const l of st.lessons) {
@@ -1911,15 +2201,129 @@ export function collectWeakSkillTasks(skill: Skill): { tasks: Task[]; lessonTitl
           (!p.solved && (p.tries ?? 0) > 0);
         if (struggled) {
           tasks.push(task);
+          sources.push({ stageId: st.id, lessonId: l.id, lessonTitle: l.title, taskIndex: idx });
           lessonSet.add(l.title);
         }
       });
     }
   }
-  return { tasks, lessonTitles: [...lessonSet] };
+  return { tasks, lessonTitles: [...lessonSet], sources };
 }
 
-/** Collects unlocked takeaways, lesson summaries, personal notes, and stage cheat sheets across a skill. Pure – tested. */
+export type SkillDueSummary = {
+  dueRefresh: number;
+  weakCount: number;
+  openCount: number;
+  daysUntilExam: number | null;
+  lessonsPerDay: number | null;
+  nextLessonTitle?: string;
+  dueLessonIds: string[];
+};
+
+/**
+ * Summarizes what needs attention in a skill right now: due spaced-review lessons, weak tasks,
+ * remaining open lessons, and daily pace toward a linked exam or target date. Zero AI calls. Pure – tested.
+ */
+export function skillDueSummary(
+  skill: Skill,
+  now = Date.now(),
+  exams: { id: string; date: string }[] = [],
+): SkillDueSummary {
+  const dueEntries: { id: string; daysSince: number }[] = [];
+  for (const st of skill.stages) {
+    for (const l of st.lessons) {
+      if (l.known || !lessonDone(l)) continue;
+      const fr = lessonFreshness(l, now);
+      if (fr.due) dueEntries.push({ id: l.id, daysSince: fr.daysSince });
+    }
+  }
+  dueEntries.sort((a, b) => b.daysSince - a.daysSince);
+  const dueLessonIds = dueEntries.map((d) => d.id);
+  const weakCount = collectWeakSkillTasks(skill).tasks.length;
+  const openCount = openLessons(skill).length;
+  const next = nextLesson(skill);
+
+  let daysUntilExam: number | null = null;
+  const td = effectiveTargetDate(skill, exams);
+  if (td && /^\d{4}-\d{2}-\d{2}$/.test(td)) {
+    const targetMs = new Date(`${td}T12:00:00`).getTime();
+    const todayMs = new Date(`${dayKey(now)}T12:00:00`).getTime();
+    if (Number.isFinite(targetMs) && Number.isFinite(todayMs)) {
+      daysUntilExam = Math.round((targetMs - todayMs) / DAY);
+    }
+  }
+
+  let lessonsPerDay: number | null = null;
+  if (daysUntilExam !== null && openCount > 0) {
+    lessonsPerDay = daysUntilExam <= 0 ? openCount : Math.round((openCount / Math.max(1, daysUntilExam)) * 10) / 10;
+  }
+
+  return {
+    dueRefresh: dueLessonIds.length,
+    weakCount,
+    openCount,
+    daysUntilExam,
+    lessonsPerDay,
+    ...(next ? { nextLessonTitle: next.lesson.title } : {}),
+    dueLessonIds,
+  };
+}
+
+/**
+ * Picks up to `max` (default 2) quick warmup tasks from due or fading completed lessons
+ * (excluding the lesson about to be opened) via `lessonFreshness` + `buildOfflineReviewSet`.
+ * Zero AI tokens. Pure – tested.
+ */
+export function buildWarmupTasks(
+  skill: Skill,
+  excludeLessonId: string,
+  max = 2,
+  now = Date.now(),
+): { tasks: Task[]; sourceLessonIds: string[]; sourceTitles: string[] } {
+  const limit = Math.max(1, Math.min(4, Math.round(max)));
+  const candidates: { lesson: Lesson; rank: number; daysSince: number }[] = [];
+  for (const st of skill.stages) {
+    for (const l of st.lessons) {
+      if (l.id === excludeLessonId || l.known || !l.set || !lessonDone(l)) continue;
+      if (!taskList(l.set).length) continue;
+      const fr = lessonFreshness(l, now);
+      if (fr.state === 'due' || fr.state === 'fading') {
+        candidates.push({ lesson: l, rank: fr.state === 'due' ? 2 : 1, daysSince: fr.daysSince });
+      }
+    }
+  }
+  if (!candidates.length) {
+    return { tasks: [], sourceLessonIds: [], sourceTitles: [] };
+  }
+  candidates.sort((a, b) => b.rank - a.rank || b.daysSince - a.daysSince);
+  const focusLessons = candidates.slice(0, Math.max(limit * 2, 4)).map((c) => c.lesson);
+  const focusIds = focusLessons.map((l) => l.id);
+  const built = buildOfflineReviewSet(skill, { focusIds, count: limit, now });
+  if (!built) {
+    return { tasks: [], sourceLessonIds: [], sourceTitles: [] };
+  }
+  const pickedTasks = taskList(built.set).slice(0, limit);
+  const sourceLessonIds: string[] = [];
+  const sourceTitles: string[] = [];
+  const seenIds = new Set<string>();
+  for (const t of pickedTasks) {
+    const owner = focusLessons.find((l) => l.set && taskList(l.set).includes(t));
+    if (owner && !seenIds.has(owner.id)) {
+      seenIds.add(owner.id);
+      sourceLessonIds.push(owner.id);
+      sourceTitles.push(owner.title);
+    }
+  }
+  if (!sourceLessonIds.length) {
+    for (const l of focusLessons.slice(0, pickedTasks.length)) {
+      sourceLessonIds.push(l.id);
+      sourceTitles.push(l.title);
+    }
+  }
+  return { tasks: pickedTasks, sourceLessonIds, sourceTitles };
+}
+
+/** Collects unlocked takeaways, pitfalls, analogies, vocab, lesson summaries, personal notes, and stage cheat sheets across a skill. Pure – tested. */
 export function collectSkillHandbook(skill: Skill): SkillHandbookEntry[] {
   const out: SkillHandbookEntry[] = [];
   for (const st of skill.stages) {
@@ -1929,14 +2333,33 @@ export function collectSkillHandbook(skill: Skill): SkillHandbookEntry[] {
         stageName: st.name,
         lessonTitle: `${st.name} · Spickzettel`,
         takeaways: [],
+        pitfalls: [],
+        analogies: [],
+        vocab: [],
         sheet: st.sheet.trim(),
       });
     }
     for (const l of st.lessons) {
-      const takeaways = (l.set?.bites ?? []).map((b) => b.takeaway).filter((x): x is string => Boolean(x && x.trim()));
+      const bites = l.set?.bites ?? [];
+      const takeaways = bites.map((b) => b.takeaway).filter((x): x is string => Boolean(x && x.trim()));
+      const pitfalls = bites.map((b) => b.pitfall).filter((x): x is string => Boolean(x && x.trim()));
+      const analogies = bites.map((b) => b.analogy).filter((x): x is string => Boolean(x && x.trim()));
+      const vocabSeen = new Set<string>();
+      const vocab: { term: string; meaning: string }[] = [];
+      const addVocab = (term?: string, meaning?: string) => {
+        const t = term?.trim();
+        const m = meaning?.trim();
+        if (!t || !m) return;
+        const k = t.toLowerCase();
+        if (vocabSeen.has(k)) return;
+        vocabSeen.add(k);
+        vocab.push({ term: t, meaning: m });
+      };
+      for (const v of l.set?.vocab ?? []) addVocab(v.term, v.translation);
+      for (const g of l.set?.glossary ?? []) addVocab(g.term, g.def);
       const summary = l.set?.intro?.trim() || undefined;
       const note = l.note?.trim() || undefined;
-      if (!takeaways.length && !note && !summary) continue;
+      if (!takeaways.length && !pitfalls.length && !analogies.length && !vocab.length && !note && !summary) continue;
       out.push({
         stageId: st.id,
         stageName: st.name,
@@ -1944,6 +2367,9 @@ export function collectSkillHandbook(skill: Skill): SkillHandbookEntry[] {
         lessonTitle: l.title,
         ...(summary ? { summary } : {}),
         takeaways,
+        pitfalls,
+        analogies,
+        vocab,
         ...(note ? { note } : {}),
       });
     }

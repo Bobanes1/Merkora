@@ -8,7 +8,8 @@ import { DIAGRAM_RULE, parseDiagram, type Diagram } from './diagram';
 import { ILLUSTRATION_NAMES } from './illustrations';
 import { ACTIVE_TYPES, gapRight, niceStep, parseActive, type ActiveTask } from './tasks';
 import { CODE_LANG_LABEL, FORMULA_RULE, LANG_RULE, toLang, type CodeLang, type Prompt } from './aiRules';
-import { parseFormulaLab, parseProgram, parseScore, parseSketch, parseSyntax, parseTables, type FormulaLab, type Program, type Score, type Sentence, type Sketch, type Table } from './visuals';
+import { parseFormulaLab, parseProgram, parseScore, parseSketch, parseSyntax, parseTables, type FormulaLab, type Program, type Score, type ScoreItem, type Sentence, type Sketch, type Table } from './visuals';
+import { chordNotes, findInterval, noteName, parseNote, scaleNotes, staffStep, transpose } from './music';
 import { repairMath } from './emphasis';
 import type { ChatMsg } from './store';
 import { findModel3D, matchModel3DForTopic, MODEL3D_PROMPT_HINT, MODELS_3D } from './models3d';
@@ -87,6 +88,12 @@ export type BiteReveal = { type: 'reveal'; q: string; answer: string; why?: stri
 export type BiteEstimate = { type: 'estimate'; q: string; min: number; max: number; step: number; unit: string; answer: number; tolerance: number; why?: string };
 export type BiteCheck = BiteChoice | BiteTf | BiteGap | BiteReveal | BiteEstimate;
 
+export type BiteContrast = {
+  myth: string;
+  reality: string;
+  why?: string;
+};
+
 /** One bite of an explanation: a short text, maybe a picture (index in figures) and a quick interactive check. */
 export type Bite = {
   title: string;
@@ -97,6 +104,8 @@ export type Bite = {
   takeaway?: string;
   /** Typical misconception or trap („Typische Falle“). */
   pitfall?: string;
+  /** Structured misconception-vs-reality aha contrast („Irrtum vs. Wirklichkeit“). */
+  contrast?: BiteContrast;
   /** Cached on-demand simpler explanation for this bite. */
   simpler?: string;
   figure?: number;
@@ -162,13 +171,44 @@ export type LessonMission = {
   goal: string;
 };
 
+export type ExampleCheckpoint = {
+  afterStep: number;
+  question: string;
+  options: string[];
+  correct: number;
+  explain?: string;
+};
+
+export type ExampleWhatIf = {
+  question: string;
+  answer: string;
+};
+
+export type WorkedExample = {
+  problem: string;
+  steps: string[];
+  answer?: string;
+  code?: string;
+  figure?: PracticeFigure;
+  checkpoint?: ExampleCheckpoint;
+  whatIf?: ExampleWhatIf;
+};
+
+export type PracticeGlossaryItem = {
+  term: string;
+  def: string;
+  example?: string;
+};
+
 export type PracticeSet = {
   id: string;
   createdAt: number;
   kind: Domain;
   topic: string;
   intro: string;
-  example?: { problem: string; steps: string[]; answer?: string; code?: string; figure?: PracticeFigure };
+  example?: WorkedExample;
+  /** Lesson-specific key terms & symbols for inline hover/tap tooltips. */
+  glossary?: PracticeGlossaryItem[];
   /** Pictures for the explanation (Merkora draws them from a description, like card graphics). */
   figures?: PracticeFigure[];
   /** Music: a sheet of music to look at and listen to. */
@@ -214,6 +254,10 @@ export type PracticeSet = {
   chat?: ChatMsg[];
   /** All tasks (new sets). */
   tasks?: Task[];
+  /** True while Phase 2 (tasks + verification) is still generating in the background. */
+  tasksPending?: boolean;
+  /** True while Phase 1 theory bites are still streaming in progressively. */
+  streamingPartial?: boolean;
   /** Only in sets from v0.9.5 (see taskList). */
   math?: MathProblem[];
   java?: JavaProblem[];
@@ -459,8 +503,69 @@ function repairTexts(v: unknown, depth = 0): unknown {
   return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, repairTexts(x, depth + 1)]));
 }
 
+/** Builds a playable reference Notenblatt when the AI omitted `score` on a music lesson. */
+function fallbackMusicScore(tasks: Task[], topic: string): Score | null {
+  const items: ScoreItem[] = [];
+  let clef: 'treble' | 'bass' = 'treble';
+  const noteStr = (n: ReturnType<typeof parseNote>) => (n ? `${noteName(n)}${n.octave}` : '');
+  const pushNotes = (notes: string[], dur: number, label?: string) => {
+    const valid = notes.filter((x) => {
+      const n = parseNote(x);
+      return !!n && staffStep(n, clef) >= -6 && staffStep(n, clef) <= 14;
+    });
+    if (valid.length && items.length < 12) {
+      items.push({ notes: valid.slice(0, 4), dur, ...(label ? { label: label.slice(0, 18) } : {}) });
+    }
+  };
+  for (const tk of tasks) {
+    if (tk.type !== 'music') continue;
+    const m = tk.music;
+    if (m.mode === 'play-notes') {
+      clef = m.clef;
+      for (const x of m.notes) {
+        const n = parseNote(x);
+        if (n) pushNotes([x], 1, noteName(n));
+      }
+      if (items.length >= 3) break;
+    } else if (m.mode === 'build-scale') {
+      const rn = parseNote(m.root);
+      if (rn) {
+        for (const n of scaleNotes(rn, m.scale).slice(0, 8)) pushNotes([noteStr(n)], 1, noteName(n));
+        if (items.length >= 4) break;
+      }
+    } else if (m.mode === 'build-chord' || m.mode === 'chord-ear') {
+      const rn = parseNote(m.root);
+      if (rn) {
+        const cn = chordNotes(rn, m.chord).map(noteStr).filter(Boolean);
+        for (const x of cn) {
+          const n = parseNote(x);
+          if (n) pushNotes([x], 1, noteName(n));
+        }
+        if (cn.length >= 2) pushNotes(cn, 2, `${noteName(rn)}`);
+        if (items.length >= 4) break;
+      }
+    } else if (m.mode === 'interval-ear') {
+      const rn = parseNote(m.root);
+      const iv = findInterval(m.interval);
+      if (rn && iv) {
+        const hi = transpose(rn, iv[1], iv[2]);
+        pushNotes([noteStr(rn)], 1, noteName(rn));
+        pushNotes([noteStr(hi)], 1, noteName(hi));
+        if (items.length >= 4) break;
+      }
+    }
+  }
+  if (!items.length) return null;
+  return { clef, time: '4/4', items, caption: `Hör- & Notenbeispiel: ${topic}` };
+}
+
 /** Reads a practice set. Tasks that are not usable are left out. */
-export function parsePractice(json: unknown, id: string, now: number): PracticeSet | null {
+export function parsePractice(
+  json: unknown,
+  id: string,
+  now: number,
+  opts?: { allowNoTasks?: boolean; partial?: boolean },
+): PracticeSet | null {
   const r = (repairTexts(json) ?? {}) as Record<string, unknown>;
   const kind = toDomain(r.kind ?? r.domain);
   const topic = s(r.topic, 80) || 'Übung';
@@ -469,8 +574,9 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
   const exFigRaw = ex?.figure ? parseSingleFigure(ex.figure) : null;
   const labs = (Array.isArray(r.labs) ? r.labs : []).map(parseLab).filter((l): l is LabSpec => !!l).slice(0, 4);
   const tasks = (Array.isArray(r.problems ?? r.tasks) ? ((r.problems ?? r.tasks) as unknown[]) : []).map(parseTask).filter((t): t is Task => !!t).slice(0, 15);
-  if (!tasks.length) return null;
-  const score = parseScore(r.score);
+  if (!tasks.length && !opts?.allowNoTasks) return null;
+  const parsedScore = parseScore(r.score);
+  const score = parsedScore ?? (kind === 'music' ? fallbackMusicScore(tasks, topic) : null);
   const program = parseProgram(r.program);
   const sketch = parseSketch(r.sketch);
   const syntax = parseSyntax(r.syntax);
@@ -491,13 +597,18 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
   const bites = rawBites.map((b) => (b.figure === undefined ? b : { ...b, figure: remapFig(b.figure) }));
   const hook = rawHook ? (rawHook.figure === undefined ? rawHook : { ...rawHook, figure: remapFig(rawHook.figure) }) : undefined;
   const exFig = exFigRaw && (exFigRaw.diagram.type !== 'preset' || isPresetPlausibleForContext(exFigRaw.diagram.preset, kind, lessonContext)) ? exFigRaw : null;
-  const example = ex
+  const exSteps = ex ? arr(ex.steps ?? ex.explain, 10) : [];
+  const exCheckpoint = parseExampleCheckpoint(ex?.checkpoint, exSteps.length);
+  const exWhatIf = parseExampleWhatIf(ex?.whatIf ?? ex?.what_if ?? ex?.wasWaereWenn);
+  const example: WorkedExample | undefined = ex
     ? {
         problem: s(ex.problem),
-        steps: arr(ex.steps ?? ex.explain, 10),
+        steps: exSteps,
         answer: s(ex.answer) || undefined,
         code: s(ex.code, 6000) || undefined,
         ...(exFig ? { figure: exFig } : {}),
+        ...(exCheckpoint ? { checkpoint: exCheckpoint } : {}),
+        ...(exWhatIf ? { whatIf: exWhatIf } : {}),
       }
     : undefined;
   const style: LessonStyle | undefined = r.style === 'discovery' || r.style === 'sprint' || r.style === 'classic' ? r.style : undefined;
@@ -545,9 +656,24 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
     })
     .filter((c): c is CommandItem => !!c)
     .slice(0, 16);
-  const visuals = { ...(targetLang ? { targetLang } : {}), ...(score ? { score } : {}), ...(program ? { program } : {}), ...(sketch ? { sketch } : {}), ...(syntax.length ? { syntax } : {}), ...(tables.length ? { tables } : {}), ...(vocab.length ? { vocab } : {}), ...(commands.length ? { commands } : {}) };
+  const glossarySeen = new Set<string>();
+  const glossary: PracticeGlossaryItem[] = (Array.isArray(r.glossary) ? r.glossary : [])
+    .map((g) => {
+      const o = (g ?? {}) as Record<string, unknown>;
+      const term = s(o.term ?? o.word ?? o.symbol ?? o.begriff, 80);
+      const def = s(o.def ?? o.definition ?? o.meaning ?? o.erklaerung, 260);
+      if (!term || !def) return null;
+      const key = term.toLowerCase();
+      if (glossarySeen.has(key)) return null;
+      glossarySeen.add(key);
+      const exampleText = s(o.example ?? o.beispiel, 180) || undefined;
+      return { term, def, ...(exampleText ? { example: exampleText } : {}) } satisfies PracticeGlossaryItem;
+    })
+    .filter((g): g is PracticeGlossaryItem => !!g)
+    .slice(0, 16);
+  const visuals = { ...(targetLang ? { targetLang } : {}), ...(score ? { score } : {}), ...(program ? { program } : {}), ...(sketch ? { sketch } : {}), ...(syntax.length ? { syntax } : {}), ...(tables.length ? { tables } : {}), ...(vocab.length ? { vocab } : {}), ...(commands.length ? { commands } : {}), ...(glossary.length ? { glossary } : {}) };
   // Auto-Fallback: attach a matching animated Studyflix preset ONLY when the lesson genuinely matches it
-  if (figures.length === 0) {
+  if (!opts?.partial && figures.length === 0) {
     const presetHit = matchVisualPresetForTopic(kind, `${topic} ${bites.map((b) => b.title).join(' ')}`);
     if (presetHit) {
       figures.push({
@@ -570,7 +696,7 @@ export function parsePractice(json: unknown, id: string, now: number): PracticeS
       }
     }
   }
-  if (labs.length < 4 && !labs.some((l) => l.type === 'model3d')) {
+  if (!opts?.partial && labs.length < 4 && !labs.some((l) => l.type === 'model3d')) {
     const matched = matchModel3DForTopic(topic, kind);
     if (matched) {
       labs.unshift({
@@ -690,6 +816,43 @@ function parseHook(raw: unknown, figures: FigureRefMapper): Bite | undefined {
   return { title: s(r.title, 90) || 'Erst mal schätzen & probieren', text, ...(figIdx !== undefined ? { figure: figIdx } : {}), check };
 }
 
+function parseBiteContrast(raw: unknown): BiteContrast | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const c = raw as Record<string, unknown>;
+  const myth = s(c.myth ?? c.irrtum ?? c.wrong ?? c.falsch, 280);
+  const reality = s(c.reality ?? c.wahrheit ?? c.realitaet ?? c.richtig ?? c.fact, 320);
+  if (!myth || !reality) return undefined;
+  const why = s(c.why ?? c.warum ?? c.reason ?? c.explain, 260) || undefined;
+  return { myth, reality, ...(why ? { why } : {}) };
+}
+
+function parseExampleCheckpoint(raw: unknown, stepCount: number): ExampleCheckpoint | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const c = raw as Record<string, unknown>;
+  const question = s(c.question ?? c.q ?? c.prompt, 300);
+  const options = arr(c.options ?? c.choices, 4).map((o) => o.slice(0, 200));
+  if (!question || options.length < 2) return undefined;
+  let correct = Number(c.correct);
+  if (!Number.isInteger(correct) && typeof c.correct === 'string') correct = options.indexOf(c.correct.trim());
+  if (!Number.isInteger(correct) || correct < 0 || correct >= options.length) return undefined;
+  const rawAfter = Number(c.afterStep ?? c.after_step ?? c.step);
+  const maxStep = Math.max(0, stepCount - 1);
+  const afterStep = Number.isInteger(rawAfter)
+    ? clamp(rawAfter, 0, maxStep)
+    : Math.max(0, Math.floor(stepCount / 2) - 1);
+  const explain = s(c.explain ?? c.why, 320) || undefined;
+  return { afterStep, question, options, correct, ...(explain ? { explain } : {}) };
+}
+
+function parseExampleWhatIf(raw: unknown): ExampleWhatIf | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const w = raw as Record<string, unknown>;
+  const question = s(w.question ?? w.q ?? w.prompt, 300);
+  const answer = s(w.answer ?? w.a ?? w.result ?? w.explain, 400);
+  if (!question || !answer) return undefined;
+  return { question, answer };
+}
+
 /** The bites of an explanation, with safe values: valid checks (choice, tf, gap, reveal, estimate), a picture only if it exists. Pure – tested. */
 export function parseBites(raw: unknown, figures: FigureRefMapper): Bite[] {
   if (!Array.isArray(raw)) return [];
@@ -703,6 +866,7 @@ export function parseBites(raw: unknown, figures: FigureRefMapper): Bite[] {
     const analogy = s(r.analogy ?? r.alltagsbild ?? r.vergleich, 320);
     const takeaway = s(r.takeaway ?? r.merksatz ?? r.merkregel, 260);
     const pitfall = s(r.pitfall ?? r.falle ?? r.achtung, 280);
+    const contrast = parseBiteContrast(r.contrast);
     const simpler = s(r.simpler, 1200);
     const labRaw = r.labIndex === undefined || r.labIndex === null || r.labIndex === '' ? NaN : Number(r.labIndex);
     const labIndex = Number.isInteger(labRaw) && labRaw >= 0 && labRaw < 4 ? labRaw : undefined;
@@ -712,6 +876,7 @@ export function parseBites(raw: unknown, figures: FigureRefMapper): Bite[] {
       ...(analogy ? { analogy } : {}),
       ...(takeaway ? { takeaway } : {}),
       ...(pitfall ? { pitfall } : {}),
+      ...(contrast ? { contrast } : {}),
       ...(simpler ? { simpler } : {}),
       ...(figIdx !== undefined ? { figure: figIdx } : {}),
       ...(labIndex !== undefined ? { labIndex } : {}),
@@ -842,33 +1007,48 @@ const TASK_TYPES = {
   multi: `{"type":"multi","prompt":"…","options":["…","…","…","…"],"correct":[0,2],"explain":"…"} – mehrere richtige Antworten`,
   order: `{"type":"order","prompt":"Bringe … in die richtige Reihenfolge","items":["Schritt 1","Schritt 2","Schritt 3"],"explain":"…"} – items MÜSSEN in EXAKT RICHTIGER Reihenfolge stehen (nicht selbst mischen, Merkora mischt automatisch)`,
   classify: `{"type":"classify","prompt":"Ordne zu","groups":["Kategorie A","Kategorie B","Kategorie C"],"items":[{"text":"…","group":0},{"text":"…","group":1},{"text":"…","group":2}],"explain":"…"} – 2–4 Kategorien (gerne 3–4 statt immer nur 2), 4–10 Elemente`,
-  cloze: `{"type":"cloze","prompt":"…","text":"Ein {{1}} ist … und {{2}} …","gaps":[["Antwort","Synonym"],["…"]],"distractors":["falsches Wort","noch eins"],"explain":"…"} – die Person zieht die Wörter aus einer Wortleiste in die Lücken: "distractors" = 1–3 plausible falsche Wörter, die in KEINE Lücke passen; – Lücken {{1}}, {{2}} … mit erlaubten Antworten. Jede Lücke muss EINDEUTIG sein (der Satz lässt nur diesen Begriff offen); "gaps" enthält je Lücke ALLE richtigen Varianten (Synonyme, Ein-/Mehrzahl, genauere Fachbegriffe, ß/ss) – lieber eine klarere Lücke wählen als eine mehrdeutige. Bei Code-Lücken: jede eingeführte Variable muss im Snippet sichtbar weiterverwendet werden (keine ungenutzten Variablen ohne Kontext).`,
+  cloze: `{"type":"cloze","prompt":"…","text":"Ein {{1}} ist … und {{2}} …","gaps":[["Antwort","Synonym"],["…"]],"distractors":["falsch1","falsch2"],"explain":"…"} – Wortleiste mit 1–3 plausiblen "distractors"; jede Lücke EINDEUTIG, "gaps" enthält ALLE richtigen Varianten (Synonyme, Ein-/Mehrzahl, ß/ss). Bei Code-Lücken: keine ungenutzten Variablen.`,
   case: `{"type":"case","law":"Schweizer Recht","facts":"Sachverhalt (realistisch, 6–14 Sätze)","question":"Aufgabe (z. B. Hat A gegen B einen Anspruch auf …? Prüfe im Gutachtenstil.)","norms":["Art. 641 ZGB – Eigentum: was der Artikel regelt, in einem Satz"],"rubric":[{"criterion":"Anspruchsgrundlage richtig benannt (Art. …)","points":2},{"criterion":"…","points":3}],"solution":"vollständige Musterlösung"} – Fallaufgabe, die man selbst ausformuliert. Der Sachverhalt enthält ALLE Angaben, die die Lösung braucht (wer, wann, Beträge, was vereinbart oder gesagt wurde, Beziehungen, Reihenfolge) – nichts, was man für die Lösung wissen muss, darf fehlen. Die Frage sagt genau, was zu prüfen ist (welcher Anspruch, wer gegen wen, Umfang). "law" = Rechtsordnung. "norms" = die einschlägigen Normen zum Nachschlagen (2–6, wie ein offenes Gesetzbuch in der Prüfung). Die Musterlösung erfüllt JEDES Kriterium des Schemas ausdrücklich und in dessen Reihenfolge; das Schema verlangt nichts, was nicht in der Musterlösung steht.`,
   code: `{"type":"code","lang":"java|javascript|python|sql","title":"…","task":"…","starter":"…","tests":[{"call":"…","expected":"…"}],"hints":["…"],"solution":"…"} – Programmieren; "lang" passend zum Thema (Standard java). Java: Klasse "Solution" ohne "public", statische Methoden, keine main, starter "class Solution {\\n    static int f(int[] a) {\\n        // dein Code\\n        return 0;\\n    }\\n}", call "Solution.f(new int[]{1,2})", expected wie String.valueOf / Arrays.toString ("[1, 2]"). JavaScript: Funktionen ("function f(a) { … }"), call "f([1,2])", expected wie JSON.stringify, Text ohne Anführungszeichen. Python: Funktionen ("def f(a):\\n    # dein Code\\n    pass"), call "f([1, 2])", expected wie repr() ("[1, 2]", Text ohne Anführungszeichen, True/False). tests 3–6 Aufrufe. SQL: statt tests "schema" (CREATE TABLE … ; INSERT … mit 5–15 Zeilen Beispieldaten, SQLite) und "solution" (die richtige Abfrage), starter "SELECT "; Merkora vergleicht die Ergebniszeilen`,
   music: `{"type":"music","prompt":"…","music":{"mode":"interval-ear","root":"C4","interval":"reine Quinte"}} – modes: "interval-ear" (Intervall hören: Prime … Oktave, z. B. "kleine Terz"), "chord-ear" (Akkord hören, "chord": Dur|Moll|vermindert|übermäßig|Dominantseptakkord|großer Septakkord|Moll-Septakkord|halbvermindert|verminderter Septakkord), "build-chord" (Akkord auf dem Klavier spielen, "root","chord"), "build-scale" (Tonleiter spielen, "scale": Dur|natürliches Moll|harmonisches Moll|melodisches Moll|dorisch|phrygisch|lydisch|mixolydisch|lokrisch|Dur-Pentatonik|Moll-Pentatonik), "name-note" (Note im Notensystem benennen, "note":"Fis4","clef":"treble|bass"), "rhythm" (Rhythmus klopfen, "beats":[1,0.5,0.5,1,1] in Vierteln, "tempo":80), "play-notes" (Noten vom Blatt spielen: "notes":["C4","E4","G4"] 1–6 Noten, "clef":"treble|bass"; Violinschlüssel C4–H5, Bassschlüssel C2–H3, alle innerhalb von zwei Oktaven). Deutsche Notennamen (H, B = H♭, Fis, Es …)`,
   estimate: `{"type":"estimate","prompt":"Schätze …","min":0,"max":100,"answer":37,"tolerance":3,"unit":"%","explain":"…"} – einen Wert per Schieberegler schätzen (NUR wenn die Größenordnung oder Berechnung vorher in der Erklärung eingeordnet wurde – NIEMALS blindes Fakten- oder Zahlenraten zu nicht erklärten Begriffen!); tolerance = Abweichung, die noch als richtig gilt`,
   label: `{"type":"label","prompt":"Beschrifte …","diagram":{"type":"flow","title":"…","steps":["…","…","…"]},"hide":[0,1,2]} – eine Grafik, deren Beschriftungen verdeckt und nummeriert werden; die Person ordnet die Begriffe zu. "hide": Nummern der Beschriftungen in Zeichenreihenfolge (ab 0), 3–5 Stück. Grafik-Formen wie bei "figures"`,
   sheet: `{"type":"sheet","prompt":"…","rows":[["Artikel","Menge","Preis","Summe"],["Äpfel","3","0,50",""],["Brot","1","2,40",""],["","","Gesamt",""]],"expect":{"D2":"=B2*C2","D3":"=B3*C3","D4":"=SUMME(D2:D3)"},"explain":"…"} – kleine Tabelle (höchstens 10 Zeilen × 6 Spalten); die Zellen aus "expect" füllt die Person mit Zahl oder Formel (=, Zellbezüge wie A1, + - * / ^, SUMME, MITTELWERT, MIN, MAX, ANZAHL mit Bereichen A1:A5, Argumente mit ;); Merkora vergleicht die berechneten Werte`,
-  scenario: `{"type":"scenario","prompt":"…","start":"a","nodes":[{"id":"a","text":"Ausgangslage …","choices":[{"text":"…","next":"b","score":2,"feedback":"warum gut"},{"text":"…","next":"c","score":0,"feedback":"warum ungünstig"}]},{"id":"b","text":"…","choices":[{"text":"…","next":"ende1","score":2,"feedback":"…"}]},{"id":"ende1","text":"Ausgang …","choices":[]}]} – Entscheidungsgeschichte mit Folgen: 2–4 Entscheidungen tief, 2–3 Möglichkeiten je Knoten, score 0–2 pro Wahl, Enden ohne choices, keine Schleifen; realistisch, mit nachvollziehbarem Feedback`,
+  scenario: `{"type":"scenario","prompt":"…","start":"a","meters":[{"id":"budget","label":"Budget","init":100,"min":0,"max":150,"unit":"%"}],"nodes":[{"id":"a","text":"Ausgangslage …","choices":[{"text":"…","next":"b","score":2,"feedback":"warum gut","effects":{"budget":10}},{"text":"…","next":"c","score":0,"feedback":"warum ungünstig","effects":{"budget":-25}}]},{"id":"b","text":"…","choices":[{"text":"…","next":"ende1","score":2,"feedback":"…"}]},{"id":"ende1","text":"Ausgang …","choices":[]}]} – Entscheidungsgeschichte mit Folgen: 2–4 Entscheidungen tief, 2–3 Möglichkeiten je Knoten, score 0–2, Enden ohne choices, keine Schleifen; optional "meters" + "effects" für Live-Konsequenzbalken`,
   roleplay: `{"type":"roleplay","prompt":"…","scenario":"Situation in 2–4 Sätzen","persona":"wer das Gegenüber ist und wie es sich verhält","goal":"was die Person im Gespräch erreichen soll","opening":"erster Satz des Gegenübers","turns":5,"rubric":[{"criterion":"…","points":2},{"criterion":"…","points":2}],"solution":"kurzes Beispiel für ein gutes Gespräch"} – Rollenspiel-Gespräch (Merkora spielt das Gegenüber), am Ende Bewertung nach Schema; für Gesprächsführung, Verhandeln, Beraten, Fremdsprache`,
-  explain: `{"type":"explain","prompt":"Erkläre einem Freund ohne Vorwissen, was … ist und warum es wichtig ist.","concept":"Begriff","audience":"ein Freund ohne Vorwissen","keyPoints":[{"criterion":"Kernpunkt 1 (was es ist)","points":2},{"criterion":"Kernpunkt 2 (wozu/warum)","points":2},{"criterion":"ein passendes Beispiel","points":1}],"solution":"Mustererklärung in 3–6 einfachen Sätzen","hints":["…"]} – „Erklär es mir“: die Person erklärt einen zentralen Begriff der Lektion in eigenen Worten (Feynman-Methode); 2–4 Kernpunkte, die eine gute Erklärung enthalten muss; höchstens EINE solche Aufgabe pro Lektion, am besten gegen Ende`,
-  spotError: `{"type":"spotError","prompt":"Finde den Fehler in diesem Lösungsweg / Code","context":"optionaler kurzer Kontext","steps":["Schritt 1 …","Schritt 2 (enthält den Fehler) …","Schritt 3 …"],"errorIndex":1,"fixes":["Korrekte Korrektur/Begründung","Plausible falsche Option 1","Plausible falsche Option 2"],"correctFix":0,"explain":"…"} – Error Analysis: 3–6 Schritte oder Codezeilen; genau EIN Schritt (errorIndex ab 0) enthält einen klaren fachlichen Fehler; optional 2–4 Begründungen ("fixes" + "correctFix")`,
+  explain: `{"type":"explain","prompt":"Erkläre einem Freund ohne Vorwissen, was … ist und warum es wichtig ist.","concept":"Begriff","audience":"ein Freund ohne Vorwissen","twist":"taboo|pitch|devil|eli5","forbiddenWords":["Fachwort1","Fachwort2"],"maxWords":60,"keyPoints":[{"criterion":"Kernpunkt 1 (was es ist)","points":2},{"criterion":"Kernpunkt 2 (wozu/warum)","points":2},{"criterion":"ein passendes Beispiel","points":1}],"solution":"Mustererklärung in 3–6 einfachen Sätzen","hints":["…"]} – „Erklär es mir“ (Feynman-Methode, 2–4 Kernpunkte, höchstens 1× pro Lektion); optional mit "twist", "forbiddenWords" (Tabu-Challenge) oder "maxWords"`,
+  spotError: `{"type":"spotError","prompt":"Finde den Fehler","context":"optional","steps":["Schritt 1","Schritt 2 (Fehler)","Schritt 3"],"errorIndex":1,"fixes":["Korrektur","Ablenker 1","Ablenker 2"],"correctFix":0,"explain":"…"} – 3–6 Schritte/Codezeilen, genau EIN Fehler (ab 0); optional "fixes"+"correctFix"`,
   lang: `{"type":"lang","mode":"sentence|listen|speak|conjugate|dialog","lang":"es|fr|en|it|de","prompt":"…","sentence":"…","translation":"…","words":["…"],"distractors":["…"],"cloze":"… ___ …","options":["…"],"accept":["…"],"grammarNote":"…","turns":[{"speaker":"Kellner","line":"…","translation":"…","options":["…"],"correct":0,"replyHint":"…"}],"glossary":{"Wort":"Übersetzung"},"explain":"…"} – Sprach-Aufgabe mit Audio & Wortbank: "sentence" (Wort-Chips ordnen + 1–2 distractors), "listen" (Satz hören & bauen/schreiben), "speak" (laut nachsprechen mit Fallback), "conjugate" (Verb/Artikel/Präposition im Satz mit ___), "dialog" (2–3 Runden Mini-Gespräch mit Optionen oder freier Antwort).`,
-  hotspot: `{"type":"hotspot","prompt":"Klicke im Fenster auf den Bereich, in dem …","diagram":{"type":"workspace","app":"VS Code","regions":[{"id":"explorer","area":"left","label":"Explorer","items":["src/","app.ts"]},{"id":"editor","area":"main","label":"Editor","items":["const x = 1;"]},{"id":"terminal","area":"bottom","label":"Terminal","items":["$ npm test"]}]},"targetId":"terminal","explain":"…"} – Interaktive Klick-Aufgabe direkt auf einem "workspace"-Fenster (oder "preset"/"illustration"); "targetId" ist die id eines Bereichs in "diagram"`,
+  hotspot: `{"type":"hotspot","prompt":"Klicke im Schaubild auf …","mode":"find|bug|path","diagram":{…},"targetId":"id","targetPath":["id1","id2"],"hideChips":true,"fixes":["Fix","Falsch"],"correctFix":0,"explain":"…"} – Direktklick auf Grafik (workspace/preset/illustration/segments/memory/layers/scene/callout/flow/cycle/forces/model); optional bug/path`,
   shortcut: `{"type":"shortcut","mode":"keys","prompt":"Welches Kürzel öffnet …?","keys":["Ctrl","Shift","P"],"macKeys":["Cmd","Shift","P"],"context":"VS Code","explain":"…"} ODER Command Palette {"type":"shortcut","mode":"palette","prompt":"Wähle den passenden Befehl","command":"Format Document","paletteOptions":["Format Document","Toggle Word Wrap","Change Language Mode","Open Settings"],"explain":"…"} – Tastenkürzel direkt drücken (Windows/Mac) oder Befehl aus der Command Palette wählen`,
   terminal: `{"type":"terminal","prompt":"Lege den Branch feature/login an und committe index.ts.","cwd":"/home/learner/repo","files":{"index.ts":"console.log('hi');",".git/HEAD":"main"},"checks":[{"kind":"commandRan","pattern":"git add","label":"Datei gestaged"},{"kind":"commandRan","pattern":"git commit","label":"Commit erstellt"}],"solution":"git add . && git commit -m 'init'","explain":"…"} – Echtes Offline-Terminal (Linux-Befehle & git init/status/add/commit/branch/switch/checkout/log); check kinds: fileExists, dirExists, fileContains, cwdIs, commandRan, outputContains`,
+  tune: `{"type":"tune","prompt":"…","expr":"a*x+b","vars":[{"name":"a","label":"…","min":-5,"max":5,"step":0.5,"init":1,"unit":""}],"result":{"label":"…","unit":""},"plot":{"xVar":"a"},"goal":{"kind":"target|above|below","value":10,"tolerance":0.5,"claim":"optional"},"predictFirst":{"q":"…","options":["…","…"],"correct":0},"explain":"…"} – Regler-Mission bis Zielzone`,
+  trace: `{"type":"trace","prompt":"…","lang":"java|javascript|python","code":"…","steps":[{"line":1,"vars":{"i":0},"output":"","note":"…"}],"checkpoints":[{"stepIndex":1,"ask":"nextLine|varValue","varName":"i","expected":"1","options":["0","1","2"]}],"explain":"…"} – Variablen-Orakel (Zeile/Wert vorhersagen)`,
+  breakCode: `{"type":"breakCode","prompt":"Finde eine Eingabe, die den Bug auslöst","lang":"javascript|python","buggyCode":"function f(n){return n>0;}","solutionCode":"function f(n){return n>=0;}","callTemplate":"f({{input}})","inputHint":"…","exampleInput":"0","explain":"…"} – Bug-Jäger (Gegenbeispiel-Eingabe)`,
+  connect: `{"type":"connect","prompt":"Verbinde die Begriffe","nodes":[{"id":"a","label":"…","role":"…"},{"id":"b","label":"…"}],"edgeKinds":[{"id":"causes","label":"verursacht","tone":"teal"}],"expected":[{"from":"a","to":"b","kind":"causes"}],"explain":"…"} – Steckbrett mit typisierten Pfeilen`,
 };
-const LABS_RULE = `"labs" (0–2, nur wenn sie zum Thema passen): {"type":"coin","p":0.5} · {"type":"dice","dice":2} · {"type":"binomial","n":10,"p":0.3} · {"type":"normal","mu":100,"sigma":15,"a":85,"b":115} · {"type":"tree","pA":0.3,"pBA":0.8,"pBnA":0.1,"a":"krank","b":"positiv"} · {"type":"bayes","prevalence":0.01,"sensitivity":0.95,"specificity":0.9} · {"type":"urn","N":10,"K":3,"n":4} · {"type":"function","expr":"a*x^2+b","params":{"a":1,"b":0},"min":-5,"max":5} · {"type":"vectors","matrix":[[1,1],[0,1]]} · {"type":"physics","tab":"projectile|pendulum|waves|optics|formulas"} · {"type":"chemistry","tab":"balance|molar|stoich|titration","equation":"…","formula":"…"} · {"type":"timeline","mode":"view|quiz","title":"…","events":[{"year":1789,"title":"…"}]} · {"type":"terminal","title":"…","cwd":"/home/learner/repo","files":{"README.md":"…"},"starter":"git status"}; jeweils mit "ask": eine Frage zum Ausprobieren.`;
+const LABS_RULE = `"labs" (0–2, wenn passend – per "labIndex": 0 im Häppchen einbetten): {"type":"formula","title":"…","expr":"a*x+b","vars":[{"name":"a","label":"…","min":0,"max":10,"step":1,"value":2,"unit":""}],"result":{"label":"…","unit":""},"plot":"a"} · {"type":"coin","p":0.5} · {"type":"dice","dice":2} · {"type":"binomial","n":10,"p":0.3} · {"type":"normal","mu":100,"sigma":15,"a":85,"b":115} · {"type":"tree","pA":0.3,"pBA":0.8,"pBnA":0.1,"a":"krank","b":"positiv"} · {"type":"bayes","prevalence":0.01,"sensitivity":0.95,"specificity":0.9} · {"type":"urn","N":10,"K":3,"n":4} · {"type":"function","expr":"a*x^2+b","params":{"a":1,"b":0},"min":-5,"max":5} · {"type":"vectors","matrix":[[1,1],[0,1]]} · {"type":"physics","tab":"projectile|pendulum|waves|optics|formulas"} · {"type":"chemistry","tab":"balance|molar|stoich|titration","equation":"…","formula":"…"} · {"type":"timeline","mode":"view|quiz","title":"…","events":[{"year":1789,"title":"…"}]} · {"type":"terminal","title":"…","cwd":"/home/learner/repo","files":{"README.md":"…"},"starter":"git status"}; je mit "ask".`;
+const LABS_RULE_GENERAL = `"labs" (0–2, wenn passend – mit "labIndex": 0 einbetten): {"type":"formula",…} · {"type":"physics","tab":"projectile|pendulum|waves|optics|formulas"} · {"type":"chemistry","tab":"balance|molar|stoich|titration","equation":"…","formula":"…"} · {"type":"timeline","mode":"view|quiz","title":"…","events":[{"year":1789,"title":"…"}]}; je mit "ask".`;
+const LABS_RULE_SOFTWARE = `"labs" (0–1, mit "labIndex": 0 einbetten): {"type":"terminal","title":"…","cwd":"/home/learner/repo","files":{"README.md":"…"},"starter":"git status","ask":"…"} oder {"type":"formula",…,"ask":"…"}.`;
+const LABS_RULE_JAVA = `"labs" (0–1, mit "labIndex": 0 einbetten): {"type":"formula","title":"…","expr":"…","vars":[…],"result":{"label":"…"},"ask":"…"} oder {"type":"terminal","cwd":"/home/learner/repo","files":{…},"starter":"…","ask":"…"}.`;
+
+export function labsRuleFor(kind: PracticeKind): string {
+  if (kind === 'math' || kind === 'auto') return LABS_RULE;
+  if (kind === 'general') return LABS_RULE_GENERAL;
+  if (kind === 'software') return LABS_RULE_SOFTWARE;
+  if (kind === 'java') return LABS_RULE_JAVA;
+  return '';
+}
 
 /** Which task types fit which subject (most active ones first; classify last so it is not the default opener). */
 export const DOMAIN_TASKS: Record<Domain, (keyof typeof TASK_TYPES)[]> = {
-  math: ['calc', 'spotError', 'order', 'sheet', 'label', 'cloze', 'estimate', 'explain', 'multi', 'classify'],
-  java: ['code', 'spotError', 'cloze', 'order', 'calc', 'multi'],
-  law: ['case', 'spotError', 'scenario', 'order', 'cloze', 'explain', 'roleplay', 'multi', 'classify'],
-  music: ['music', 'order', 'label', 'cloze', 'calc', 'multi', 'classify'],
-  language: ['lang', 'spotError', 'roleplay', 'cloze', 'order', 'scenario'],
+  math: ['calc', 'tune', 'spotError', 'order', 'sheet', 'label', 'hotspot', 'connect', 'cloze', 'estimate', 'explain', 'multi', 'classify'],
+  java: ['code', 'trace', 'breakCode', 'spotError', 'tune', 'hotspot', 'cloze', 'order', 'calc', 'multi'],
+  law: ['case', 'connect', 'spotError', 'scenario', 'hotspot', 'order', 'cloze', 'explain', 'roleplay', 'multi', 'classify'],
+  music: ['music', 'order', 'label', 'cloze', 'multi', 'classify'],
+  language: ['lang', 'spotError', 'connect', 'roleplay', 'cloze', 'order', 'scenario'],
   software: ['hotspot', 'shortcut', 'terminal', 'spotError', 'order', 'scenario', 'cloze', 'explain', 'multi'],
-  general: ['scenario', 'spotError', 'order', 'cloze', 'label', 'calc', 'case', 'explain', 'roleplay', 'sheet', 'multi', 'estimate', 'classify'],
+  general: ['scenario', 'connect', 'tune', 'spotError', 'hotspot', 'order', 'cloze', 'label', 'calc', 'case', 'explain', 'roleplay', 'sheet', 'multi', 'estimate', 'classify'],
 };
 
 /** Detects a single concrete programming language from a skill/topic hint so the code schema only includes that language. */
@@ -899,11 +1079,34 @@ function codeTaskRule(topicHint?: string): string {
   return `{"type":"code","lang":"${langTag}","title":"…","task":"…","starter":"…","tests":[{"call":"…","expected":"…"}],"hints":["…"],"solution":"…"} – Programmieren. ${spec}`;
 }
 
-/** The task rules for one subject (or all for "auto"). */
-export function taskRules(kind: PracticeKind, exclude: string[] = [], topicHint?: string): string {
-  const types = (kind === 'auto' ? (Object.keys(TASK_TYPES) as (keyof typeof TASK_TYPES)[]) : DOMAIN_TASKS[kind]).filter((t) => !exclude.includes(t));
-  const lines = types.map((t) => '- ' + (t === 'code' ? codeTaskRule(topicHint) : TASK_TYPES[t]));
-  return `Erlaubte Aufgabentypen (nie denselben Typ zweimal direkt hintereinander; aktiv anwenden statt reiner Wissensfragen):\n${lines.join('\n')}${kind === 'math' || kind === 'auto' ? '\n' + LABS_RULE : ''}`;
+export type TaskRulesOpts = {
+  exclude?: string[];
+  topicHint?: string;
+  onlyTypes?: Task['type'][];
+};
+
+/** The task rules for one subject (or all for "auto"), optionally narrowed to `onlyTypes` to save prompt tokens. */
+export function taskRules(
+  kind: PracticeKind,
+  excludeOrOpts: string[] | TaskRulesOpts = [],
+  topicHint?: string,
+): string {
+  const opts: TaskRulesOpts = Array.isArray(excludeOrOpts)
+    ? { exclude: excludeOrOpts, topicHint }
+    : { exclude: excludeOrOpts.exclude ?? [], topicHint: excludeOrOpts.topicHint ?? topicHint, onlyTypes: excludeOrOpts.onlyTypes };
+  const exclude = opts.exclude ?? [];
+  const baseTypes = (kind === 'auto' ? (Object.keys(TASK_TYPES) as (keyof typeof TASK_TYPES)[]) : DOMAIN_TASKS[kind]).filter(
+    (t) => !exclude.includes(t),
+  );
+  let types = baseTypes;
+  if (opts.onlyTypes?.length) {
+    const onlySet = new Set<string>(opts.onlyTypes);
+    const narrowed = baseTypes.filter((t) => onlySet.has(t));
+    if (narrowed.length > 0) types = narrowed;
+  }
+  const lines = types.map((t) => '- ' + (t === 'code' ? codeTaskRule(opts.topicHint) : TASK_TYPES[t]));
+  const labLine = labsRuleFor(kind);
+  return `Erlaubte Aufgabentypen (nie denselben Typ zweimal direkt hintereinander; aktiv anwenden statt reiner Wissensfragen):\n${lines.join('\n')}${labLine ? '\n' + labLine : ''}`;
 }
 
 export type SkillDepth = 'beginner' | 'intermediate' | 'advanced';
@@ -929,7 +1132,6 @@ export const VISUAL_RULES: Record<Domain, string> = {
   music: `Notenblatt: Feld "score":{"clef":"treble|bass","key":"G-Dur","time":"4/4","items":[{"notes":["G4"],"dur":1,"label":"G"},{"notes":["C4","E4","G4"],"dur":2,"label":"C-Dur"}],"caption":"…"} (dur in Vierteln: 0.25–4; mehrere notes = Akkord; Violinschlüssel C4–C6, Bassschlüssel C2–E4; deutsche Notennamen).`,
   java: `Beispielprogramm & Befehle:
 - Feld "program":{"lang":"java|javascript|python|sql","code":"…","output":"genaue Ausgabe","trace":[{"line":3,"vars":{"i":"0"},"note":"was passiert"}]} (5–20 Zeilen, Java: class Main mit main; SQL: + "schema"; trace: 4–10 Schritte ab Zeile 1).
-- Code-Snippets im Text immer in Markdown-Codeblöcken (\`\`\`java … \`\`\`). Keine ungenutzten Variablen in Beispielen oder Aufgaben.
 - Sammle neu eingeführte Methoden/Funktionen/Operatoren in "commands": [{"cmd":"Math.abs(x)","desc":"Betrag – entfernt Minuszeichen, z. B. Math.abs(-37) → 37"}].`,
   law: `Fallskizze: Feld "sketch":{"parties":[{"id":"k","name":"K","role":"Käufer"},{"id":"v","name":"V","role":"Verkäufer"}],"links":[{"from":"k","to":"v","label":"Kaufvertrag § 433","kind":"vertrag"},{"from":"v","to":"k","label":"Zahlung 300 €?","kind":"anspruch"}],"question":"…"} (kind: vertrag|anspruch|uebereignung|sonstiges; 2–5 Personen). Prüfungsschema als "figures" (flow).`,
   language: `Sprache hör- & sichtbar machen: "targetLang":"es|fr|en|it|de", "vocab":[{"term":"…","translation":"…","example":"…","note":"…"}], "syntax":[{"sentence":"…","parts":[{"text":"Der Hund","role":"subjekt"},{"text":"beißt","role":"praedikat"}],"translation":"…"}] (role: subjekt|praedikat|akkobjekt|datobjekt|adverbial|attribut|konjunktion|sonstiges) und "tables":[{"title":"…","head":["Person","Form"],"rows":[["ich","geh[[e]]"]]}] (Endungen in [[…]] farbig).`,
@@ -954,6 +1156,8 @@ export type SetFrameOpts = {
   topicHint?: string;
   /** Omit rampRule when the caller already emits a dedicated depth/arc section. */
   omitRamp?: boolean;
+  /** Optional subset of task types to emit schemas for (shrinks system prompt significantly). */
+  onlyTypes?: Task['type'][];
 };
 
 export function setFrame(kind: PracticeKind, exclude: string[] = [], depth: SkillDepth = 'beginner', opts?: SetFrameOpts) {
@@ -976,7 +1180,7 @@ export function setFrame(kind: PracticeKind, exclude: string[] = [], depth: Skil
     ? ''
     : `\nFormat: {"kind":"${kind === 'auto' ? 'math|java|law|music|language|software|general' : kind}","topic":"…","intro":"- Stichpunkt 1\\n- Stichpunkt 2 …","example":{"problem":"…","steps":["Schritt 1 …"],"answer":"…"${kind === 'java' || kind === 'auto' ? ',"code":"…"' : ''}},"problems":[…],"labs":[…]}`;
   const vis = kind === 'auto' ? '' : `\n${VISUAL_RULES[kind]}`;
-  return `${toneRule}${introBullet}\n${CREATIVE_TASK_RULE}${vis}${formatLine}\n${taskRules(kind, exclude, opts?.topicHint)}${rampRule}`;
+  return `${toneRule}${introBullet}\n${CREATIVE_TASK_RULE}${vis}${formatLine}\n${taskRules(kind, { exclude, topicHint: opts?.topicHint, onlyTypes: opts?.onlyTypes })}${rampRule}`;
 }
 
 /** „Einfacher erklären“: the explanation of a set once more, even simpler, with another everyday example. */
@@ -1020,6 +1224,29 @@ Format: {"simple":"…"} – ausschließlich gültiges JSON.`,
 export function parseSimplerBite(raw: unknown): string | null {
   const r = (raw ?? {}) as Record<string, unknown>;
   return s(r.simple ?? r.text ?? r.intro, 1200) || null;
+}
+
+/** Explanation perspective switcher („Einfacher“, „Aus meinem Alltag“, „Mini-Beispiel“) for one bite. Pure – tested. */
+export function explainPerspectivePrompt(
+  bite: { title: string; body: string; takeaway?: string },
+  mode: 'simple' | 'analogy' | 'example',
+  interests?: string,
+): Prompt {
+  const modeSpec =
+    mode === 'analogy'
+      ? `Erkläre den Abschnitt über EINE frische, lebendige Alltags-Analogie${interests?.trim() ? ` – gerne passend zu diesen Interessen: ${interests.trim().slice(0, 200)}` : ''} („Stell dir vor …“). 3–4 kurze Sätze + 1 Satz, wie das Bild auf den Fachbegriff zurückführt.`
+      : mode === 'example'
+        ? 'Erkläre den Abschnitt anhand EINES super konkreten Mini-Zahlen- oder Praxisbeispiels (kleine, greifbare Zahlen oder eine konkrete Alltagssituation, Schritt für Schritt in 3–5 kurzen Zeilen + kurzes Fazit).'
+        : 'Erkläre den Abschnitt NOCH EINMAL VIEL EINFACHER in 3–4 kurzen, glasklaren Sätzen ohne unnötigen Fachjargon – so, dass es sofort Klick macht, plus 1 knapper Merksatz am Ende.';
+  return {
+    system: `Du bist ein geduldiger Tutor und zeigst EIN Theorie-Häppchen aus einer neuen Perspektive. ${LANG_RULE}
+${PLAIN_RULE}
+${modeSpec}
+Markdown erlaubt (Fettdruck/Listen), keine Überschrift. Format: {"text":"…"} – ausschließlich gültiges JSON.`,
+    user: `ABSCHNITT: ${bite.title || 'Erklärung'}\n\nTEXT:\n${bite.body.slice(0, 2000)}${bite.takeaway ? `\nMERKSATZ: ${bite.takeaway.slice(0, 300)}` : ''}`,
+    maxTokens: 900,
+    json: true,
+  };
 }
 
 /** The instruction for a practice set from deck material. */
@@ -1192,8 +1419,26 @@ export const FIGURE_RULE = `Bilder: Gib der Erklärung ein Feld "figures" mit 1�
 Format: "figures":[{"caption":"ein Satz, was die Grafik zeigt","narration":["(optional bei flow/cycle/layers/zoom) Schritt 1 …","Schritt 2 …"],"diagram":{"type":"…","title":"…",…}}]. Beschriftungen: Stichworte, höchstens 6 Wörter. ${DIAGRAM_RULE.slice(DIAGRAM_RULE.indexOf('Formen:'))}`;
 
 // ---------- „Warum falsch?“ ----------
-/** Pip explains a wrong answer simply and makes a similar, slightly easier task. */
-export function mistakePrompt(set: PracticeSet, task: Task, answer: string, level = '', dunno = false): Prompt {
+/** Pip explains a wrong answer simply (optionally referencing read lesson bites) and makes a similar, slightly easier task. */
+export function mistakePrompt(
+  set: PracticeSet,
+  task: Task,
+  answer: string,
+  level = '',
+  dunno = false,
+  bites?: { title: string; takeaway?: string; analogy?: string }[],
+): Prompt {
+  const biteLines = (bites ?? [])
+    .map((b) => {
+      const bits = [b.takeaway ? `Merksatz: ${b.takeaway}` : '', b.analogy ? `Bild: ${b.analogy}` : ''].filter(Boolean).join(' · ');
+      return bits ? `- ${b.title || 'Abschnitt'}: ${bits}` : '';
+    })
+    .filter(Boolean)
+    .slice(0, 6);
+  const biteHint = biteLines.length
+    ? '\nBeziehe dich beim Erklären wenn passend kurz auf einen bereits gelesenen Merksatz oder ein Alltagsbild aus der Lektion („Erinnere dich an …“).'
+    : '';
+  const biteBlock = biteLines.length ? `\n\nGELESENE MERKSÄTZE & BILDER AUS DER LEKTION:\n${biteLines.join('\n')}` : '';
   const first = dunno
     ? `Jemand weiß bei einer Übungsaufgabe nicht weiter${level ? ` (Niveau: ${level})` : ''} und hat „Weiß nicht“ gedrückt. ${LANG_RULE}
 ${PLAIN_RULE}
@@ -1202,12 +1447,29 @@ ${PLAIN_RULE}
 ${PLAIN_RULE}
 1. "explain": Erkläre in 2–5 kurzen Sätzen (Markdown), wo genau der Denkfehler in der Antwort liegt, was richtig wäre und warum – freundlich, ohne Vorwurf. Zeig den richtigen Weg, nicht nur das Ergebnis.`;
   return {
-    system: `Du bist ein geduldiger Tutor. ${first}
+    system: `Du bist ein geduldiger Tutor. ${first}${biteHint}
 2. "similar": Eine etwas leichtere Übungsaufgabe zum SELBEN Punkt – aber in anderer Form, damit es nicht eintönig wird: anderes Beispiel oder anderer Kontext, andere Zahlen oder ein anderer Fall, und wenn es passt ein anderer Aufgabentyp aus der Liste (z. B. ordnen oder Lückentext statt rechnen). NICHT dieselbe Aufgabe mit neuen Zahlen.
 ${taskRules(set.kind)}
 Format: {"explain":"…","similar":{…Aufgabe…}}. Antworte ausschließlich mit gültigem JSON.`,
-    user: `THEMA: ${set.topic}\n\nAUFGABE (JSON):\n${JSON.stringify(task).slice(0, 6000)}\n\nANTWORT DER PERSON:\n${dunno ? '(Die Person weiß es nicht und hat keine Antwort gegeben.)' : answer.slice(0, 4000)}`,
+    user: `THEMA: ${set.topic}\n\nAUFGABE (JSON):\n${JSON.stringify(task).slice(0, 6000)}\n\nANTWORT DER PERSON:\n${dunno ? '(Die Person weiß es nicht und hat keine Antwort gegeben.)' : answer.slice(0, 4000)}${biteBlock}`,
     maxTokens: 2500,
+    json: true,
+  };
+}
+
+/** One-click visual mistake sketch („Dein Weg vs. richtiger Weg“), parseable via `parseSingleFigure`. Pure – tested. */
+export function mistakeFigurePrompt(
+  taskPrompt: string,
+  wrongAnswer: string,
+  correctHint?: string,
+): Prompt {
+  return {
+    system: `Du erstellst EINE kompakte, sofort verständliche Vergleichs- oder Fehler-Skizze („Dein Weg vs. richtiger Weg“) im Studyflix-Stil. ${LANG_RULE}
+Wähle die klarste Diagrammform: bevorzugt "compare" (2 Spalten: "Dein Weg" vs. "Richtiger Weg" mit "icon"), "flow" (korrekter Ablauf mit Markierung der kritischen Stelle), "memory"/"segments" (bei Daten/Bits) oder "scene" (Akteure & Pfeile).
+${DIAGRAM_RULE}
+Beschriftungen super kurz (max. 6 Wörter). Antworte ausschließlich mit EINEM JSON-Objekt: {"caption":"1 kurzer Satz, was der Unterschied ist","narration":["Dein Weg: …","Richtiger Weg: …"],"diagram":{…}}.`,
+    user: `AUFGABE:\n${taskPrompt.slice(0, 1200)}\n\nANTWORT DER PERSON:\n${wrongAnswer.slice(0, 800) || '(keine Angabe)'}${correctHint ? `\n\nHINWEIS / RICHTIGER WEG:\n${correctHint.slice(0, 1200)}` : ''}`,
+    maxTokens: 1400,
     json: true,
   };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { addCards, addCourseNote, addExam, addQuickLink, addStudyBlock, addTodo, useStore } from '../lib/store';
-import { detectClipboardSuggestion, dueText, parseQuickEvent, parseQuickTodo } from '../lib/todos';
+import { detectClipboardSuggestion, dueText, parseQuickEvent, parseQuickTodo, type TodoPriority, type TodoRepeat } from '../lib/todos';
 import { normalizeQuickLinkUrl } from '../lib/quickLinks';
 import { fmtMin } from '../lib/timetable';
 import { dayKey } from '../lib/util';
@@ -10,6 +11,9 @@ import { Modal } from './Modal';
 export type CaptureKind = 'todo' | 'event' | 'card' | 'note';
 
 const SCRATCH_KEY = 'merkora.scratchpad.v1';
+const CAPTURE_KINDS: readonly CaptureKind[] = ['todo', 'event', 'card', 'note'];
+const PRIORITY_LABEL: Record<TodoPriority, string> = { high: 'Priorität: Hoch', mid: 'Priorität: Mittel', low: 'Priorität: Niedrig' };
+const REPEAT_LABEL: Record<TodoRepeat, string> = { daily: 'Täglich', weekdays: 'Werktags', weekly: 'Wöchentlich', monthly: 'Monatlich' };
 
 /**
  * Raycast-style global Quick-Capture modal (Ctrl+Shift+N):
@@ -24,19 +28,67 @@ export function QuickCaptureModal({
   initialKind?: CaptureKind;
 }) {
   const data = useStore((s) => s.data);
-  const decks = data.decks.filter((d) => !d.archived);
-  const courses = data.courses.filter((c) => !c.archived);
+  const location = useLocation();
+  const decks = useMemo(() => data.decks.filter((d) => !d.archived), [data.decks]);
+  const courses = useMemo(() => data.courses.filter((c) => !c.archived), [data.courses]);
+
+  // Detect currently open course / deck from the URL so cards & notes default to the right context
+  const routeContext = useMemo(() => {
+    const parts = location.pathname.split('/').filter(Boolean).map((p) => {
+      try {
+        return decodeURIComponent(p);
+      } catch {
+        return p;
+      }
+    });
+    let matchedCourseId = '';
+    let matchedDeckId = '';
+    if (parts[0] === 'library' && parts.length >= 3) {
+      const ws = data.workspaces.find((w) => w.slug === parts[1]);
+      const course = ws
+        ? courses.find((c) => c.workspaceId === ws.id && c.slug === parts[2])
+        : courses.find((c) => c.slug === parts[2]);
+      if (course) {
+        matchedCourseId = course.id;
+        if (parts[3]) {
+          const deck = decks.find((d) => d.courseId === course.id && d.slug === parts[3]);
+          if (deck) matchedDeckId = deck.id;
+        }
+        if (!matchedDeckId) {
+          matchedDeckId = decks.find((d) => d.courseId === course.id)?.id ?? '';
+        }
+      }
+    }
+    if (!matchedCourseId || !matchedDeckId) {
+      const params = new URLSearchParams(location.search);
+      const qDeck = params.get('deckId');
+      const qCourse = params.get('courseId') ?? params.get('course');
+      if (!matchedDeckId && qDeck && decks.some((d) => d.id === qDeck)) {
+        matchedDeckId = qDeck;
+        const d = decks.find((x) => x.id === qDeck);
+        if (d && !matchedCourseId) matchedCourseId = d.courseId;
+      }
+      if (!matchedCourseId && qCourse && courses.some((c) => c.id === qCourse)) {
+        matchedCourseId = qCourse;
+        if (!matchedDeckId) matchedDeckId = decks.find((d) => d.courseId === qCourse)?.id ?? '';
+      }
+    }
+    return {
+      courseId: matchedCourseId,
+      deckId: matchedDeckId || decks[0]?.id || '',
+    };
+  }, [location.pathname, location.search, data.workspaces, courses, decks]);
 
   const [kind, setKind] = useState<CaptureKind>(initialKind);
   const [todoText, setTodoText] = useState('');
   const [eventText, setEventText] = useState('');
   const [eventAsExam, setEventAsExam] = useState(false);
-  const [deckId, setDeckId] = useState(() => decks[0]?.id ?? '');
+  const [deckId, setDeckId] = useState(() => routeContext.deckId);
   const [front, setFront] = useState('');
   const [back, setBack] = useState('');
   const [noteTitle, setNoteTitle] = useState('');
   const [noteBody, setNoteBody] = useState('');
-  const [noteCourseId, setNoteCourseId] = useState('');
+  const [noteCourseId, setNoteCourseId] = useState(() => routeContext.courseId);
   const [clipLink, setClipLink] = useState<{ url: string; title: string } | null>(null);
   const [savedMsg, setSavedMsg] = useState('');
 
@@ -46,6 +98,28 @@ export function QuickCaptureModal({
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [kind]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < CAPTURE_KINDS.length) {
+          e.preventDefault();
+          setKind(CAPTURE_KINDS[idx]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const parsedTodo = useMemo(() => (todoText.trim() ? parseQuickTodo(todoText, data.decks) : null), [todoText, data.decks]);
+  const parsedTodoDeckName = useMemo(
+    () => (parsedTodo?.deckId ? data.decks.find((d) => d.id === parsedTodo.deckId)?.name : undefined),
+    [parsedTodo?.deckId, data.decks],
+  );
+  const hasTodoPreview = Boolean(
+    parsedTodo && (parsedTodo.due || parsedTodo.time || parsedTodo.priority || parsedTodo.minutes || parsedTodo.repeat || parsedTodoDeckName),
+  );
   const parsedEvent = useMemo(() => (eventText.trim() ? parseQuickEvent(eventText, data.decks) : null), [eventText, data.decks]);
 
   const flashSaved = (msg: string) => {
@@ -53,7 +127,7 @@ export function QuickCaptureModal({
     window.setTimeout(() => setSavedMsg(''), 2200);
   };
 
-  const saveTodo = () => {
+  const saveTodo = (closeAfter = false) => {
     const raw = todoText.trim();
     if (!raw) return;
     const parsed = parseQuickTodo(raw, data.decks, Date.now());
@@ -67,10 +141,14 @@ export function QuickCaptureModal({
       ...(parsed.deckId ? { deckId: parsed.deckId } : {}),
     });
     setTodoText('');
+    if (closeAfter) {
+      onClose();
+      return;
+    }
     flashSaved('To-do gespeichert!');
   };
 
-  const saveEvent = () => {
+  const saveEvent = (closeAfter = false) => {
     if (!parsedEvent || !parsedEvent.title) return;
     const asExam = eventAsExam || parsedEvent.isExamHint;
     if (asExam) {
@@ -80,7 +158,7 @@ export function QuickCaptureModal({
         time: parsedEvent.allDay ? undefined : fmtMin(parsedEvent.startMin),
         deckIds: parsedEvent.deckId ? [parsedEvent.deckId] : [],
       });
-      flashSaved(`Prüfung „${parsedEvent.title}“ eingetragen!`);
+      if (!closeAfter) flashSaved(`Prüfung „${parsedEvent.title}“ eingetragen!`);
     } else {
       addStudyBlock({
         title: parsedEvent.title,
@@ -90,23 +168,28 @@ export function QuickCaptureModal({
         kind: parsedEvent.deckId ? 'deck' : 'custom',
         ...(parsedEvent.deckId ? { deckId: parsedEvent.deckId } : {}),
       });
-      flashSaved(`Termin „${parsedEvent.title}“ im Kalender gespeichert!`);
+      if (!closeAfter) flashSaved(`Termin „${parsedEvent.title}“ im Kalender gespeichert!`);
     }
     setEventText('');
     setEventAsExam(false);
+    if (closeAfter) onClose();
   };
 
-  const saveCard = () => {
+  const saveCard = (closeAfter = false) => {
     const target = deckId || decks[0]?.id;
     if (!target || !front.trim() || !back.trim()) return;
     addCards(target, [{ front: front.trim(), back: back.trim() }]);
     const dName = decks.find((d) => d.id === target)?.name ?? 'Deck';
     setFront('');
     setBack('');
+    if (closeAfter) {
+      onClose();
+      return;
+    }
     flashSaved(`Karte in „${dName}“ gespeichert!`);
   };
 
-  const saveNote = () => {
+  const saveNote = (closeAfter = false) => {
     if (!noteBody.trim()) return;
     if (noteCourseId) {
       const cName = courses.find((c) => c.id === noteCourseId)?.name ?? 'Kurs';
@@ -116,6 +199,10 @@ export function QuickCaptureModal({
       });
       setNoteTitle('');
       setNoteBody('');
+      if (closeAfter) {
+        onClose();
+        return;
+      }
       flashSaved(`In Kurs-Notizen (${cName}) gespeichert!`);
       return;
     }
@@ -134,6 +221,10 @@ export function QuickCaptureModal({
     }
     setNoteTitle('');
     setNoteBody('');
+    if (closeAfter) {
+      onClose();
+      return;
+    }
     flashSaved('Im Notizblock gespeichert!');
   };
 
@@ -181,16 +272,16 @@ export function QuickCaptureModal({
       <div className="qc-modal">
         <div className="qc-top-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
           <div className="seg compact" role="tablist" aria-label="Erfassungs-Typ">
-            <button type="button" role="tab" aria-selected={kind === 'todo'} className={kind === 'todo' ? 'on' : ''} onClick={() => setKind('todo')}>
+            <button type="button" role="tab" aria-selected={kind === 'todo'} title="To-do (Alt+1)" className={kind === 'todo' ? 'on' : ''} onClick={() => setKind('todo')}>
               <IconChecklist size={13} /> To-do
             </button>
-            <button type="button" role="tab" aria-selected={kind === 'event'} className={kind === 'event' ? 'on' : ''} onClick={() => setKind('event')}>
+            <button type="button" role="tab" aria-selected={kind === 'event'} title="Termin (Alt+2)" className={kind === 'event' ? 'on' : ''} onClick={() => setKind('event')}>
               <IconCalendar size={13} /> Termin
             </button>
-            <button type="button" role="tab" aria-selected={kind === 'card'} className={kind === 'card' ? 'on' : ''} onClick={() => setKind('card')}>
+            <button type="button" role="tab" aria-selected={kind === 'card'} title="Karte (Alt+3)" className={kind === 'card' ? 'on' : ''} onClick={() => setKind('card')}>
               <IconCards size={13} /> Karte
             </button>
-            <button type="button" role="tab" aria-selected={kind === 'note'} className={kind === 'note' ? 'on' : ''} onClick={() => setKind('note')}>
+            <button type="button" role="tab" aria-selected={kind === 'note'} title="Notiz (Alt+4)" className={kind === 'note' ? 'on' : ''} onClick={() => setKind('note')}>
               <IconNote size={13} /> Notiz
             </button>
           </div>
@@ -242,7 +333,7 @@ export function QuickCaptureModal({
             className="qc-form"
             onSubmit={(e) => {
               e.preventDefault();
-              saveTodo();
+              saveTodo(false);
             }}
           >
             <input
@@ -250,14 +341,39 @@ export function QuickCaptureModal({
               className="input"
               value={todoText}
               onChange={(e) => setTodoText(e.target.value)}
-              placeholder="z. B. Kapitel 4 zusammenfassen morgen 15:00 !hoch 30min"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.shiftKey && todoText.trim()) {
+                  e.preventDefault();
+                  saveTodo(true);
+                }
+              }}
+              placeholder="z. B. Kapitel 4 zusammenfassen morgen 15:00 !hoch 30min #Bio"
               aria-label="Neues To-do"
             />
+            {hasTodoPreview && parsedTodo && (
+              <div className="qc-preview-chips" aria-live="polite">
+                {parsedTodo.due && <span className="pill">{dueText(parsedTodo.due)}</span>}
+                {parsedTodo.time && <span className="pill">{parsedTodo.time} Uhr</span>}
+                {parsedTodo.priority && (
+                  <span className={`pill${parsedTodo.priority === 'high' ? ' on' : ''}`}>
+                    {PRIORITY_LABEL[parsedTodo.priority]}
+                  </span>
+                )}
+                {parsedTodo.minutes && <span className="pill">{parsedTodo.minutes} Min.</span>}
+                {parsedTodo.repeat && <span className="pill">{REPEAT_LABEL[parsedTodo.repeat]}</span>}
+                {parsedTodoDeckName && <span className="pill on">#{parsedTodoDeckName}</span>}
+              </div>
+            )}
             <div className="qc-foot">
-              <small className="muted">Enter speichert sofort · Datum, !hoch &amp; 30min werden automatisch erkannt.</small>
-              <button type="submit" className="btn primary sm" disabled={!todoText.trim()}>
-                Speichern
-              </button>
+              <small className="muted">Enter speichert · Shift+Enter schließt · Alt+1–4 wechselt Tab</small>
+              <div className="qc-foot-acts">
+                <button type="button" className="btn outline sm" disabled={!todoText.trim()} onClick={() => saveTodo(true)}>
+                  Speichern &amp; schließen
+                </button>
+                <button type="submit" className="btn primary sm" disabled={!todoText.trim()}>
+                  Speichern
+                </button>
+              </div>
             </div>
           </form>
         )}
@@ -267,7 +383,7 @@ export function QuickCaptureModal({
             className="qc-form"
             onSubmit={(e) => {
               e.preventDefault();
-              saveEvent();
+              saveEvent(false);
             }}
           >
             <input
@@ -275,6 +391,12 @@ export function QuickCaptureModal({
               className="input"
               value={eventText}
               onChange={(e) => setEventText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.shiftKey && eventText.trim()) {
+                  e.preventDefault();
+                  saveEvent(true);
+                }
+              }}
               placeholder="z. B. Mathe-Lerngruppe morgen 14:00-15:30 oder Klausur Fr 09:00"
               aria-label="Neuer Termin oder Prüfung"
             />
@@ -295,10 +417,15 @@ export function QuickCaptureModal({
               </div>
             )}
             <div className="qc-foot">
-              <small className="muted">Datum, Zeitspanne (14:00-15:30) &amp; „Klausur“ werden erkannt.</small>
-              <button type="submit" className="btn primary sm" disabled={!eventText.trim()}>
-                Im Kalender speichern
-              </button>
+              <small className="muted">Datum, Zeitspanne &amp; „Klausur“ erkannt · Alt+1–4 wechselt Tab</small>
+              <div className="qc-foot-acts">
+                <button type="button" className="btn outline sm" disabled={!eventText.trim()} onClick={() => saveEvent(true)}>
+                  Speichern &amp; schließen
+                </button>
+                <button type="submit" className="btn primary sm" disabled={!eventText.trim()}>
+                  Im Kalender speichern
+                </button>
+              </div>
             </div>
           </form>
         )}
@@ -308,7 +435,7 @@ export function QuickCaptureModal({
             className="qc-form"
             onSubmit={(e) => {
               e.preventDefault();
-              saveCard();
+              saveCard(false);
             }}
           >
             {decks.length > 0 ? (
@@ -333,16 +460,21 @@ export function QuickCaptureModal({
                   onKeyDown={(e) => {
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                       e.preventDefault();
-                      saveCard();
+                      saveCard(e.shiftKey);
                     }
                   }}
                   placeholder="Rückseite (Antwort / Erklärung, auch mit $LaTeX$) …"
                 />
                 <div className="qc-foot">
-                  <small className="muted">Strg+Enter speichert sofort</small>
-                  <button type="submit" className="btn primary sm" disabled={!front.trim() || !back.trim()}>
-                    Karte anlegen
-                  </button>
+                  <small className="muted">Strg+Enter speichert · Alt+1–4 wechselt Tab</small>
+                  <div className="qc-foot-acts">
+                    <button type="button" className="btn outline sm" disabled={!front.trim() || !back.trim()} onClick={() => saveCard(true)}>
+                      Speichern &amp; schließen
+                    </button>
+                    <button type="submit" className="btn primary sm" disabled={!front.trim() || !back.trim()}>
+                      Karte anlegen
+                    </button>
+                  </div>
                 </div>
               </>
             ) : (
@@ -356,7 +488,7 @@ export function QuickCaptureModal({
             className="qc-form"
             onSubmit={(e) => {
               e.preventDefault();
-              saveNote();
+              saveNote(false);
             }}
           >
             {courses.length > 0 && (
@@ -389,7 +521,7 @@ export function QuickCaptureModal({
               onKeyDown={(e) => {
                 if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                   e.preventDefault();
-                  saveNote();
+                  saveNote(e.shiftKey);
                 }
               }}
               placeholder="Gedanke, Formel oder Stichpunkt …"
@@ -398,9 +530,14 @@ export function QuickCaptureModal({
               <small className="muted">
                 {noteCourseId ? 'Landet direkt im Kurs-Notizbuch' : 'Landet direkt im Merkora Notizblock'}
               </small>
-              <button type="submit" className="btn primary sm" disabled={!noteBody.trim()}>
-                Notiz speichern
-              </button>
+              <div className="qc-foot-acts">
+                <button type="button" className="btn outline sm" disabled={!noteBody.trim()} onClick={() => saveNote(true)}>
+                  Speichern &amp; schließen
+                </button>
+                <button type="submit" className="btn primary sm" disabled={!noteBody.trim()}>
+                  Notiz speichern
+                </button>
+              </div>
             </div>
           </form>
         )}

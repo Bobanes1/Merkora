@@ -15,6 +15,10 @@ export type PlanInputTask = {
   size: TaskSize;
   important?: boolean;
   deckId?: string;
+  skillId?: string;
+  homeworkId?: string;
+  examId?: string;
+  courseId?: string;
   /** Taken from the to-do list: handing the plan over updates this to-do instead of making a new one. */
   todoId?: string;
 };
@@ -28,6 +32,10 @@ export type PlanTaskStep = {
   motivation: Motivation;
   reason: string;
   deckId?: string;
+  skillId?: string;
+  homeworkId?: string;
+  examId?: string;
+  courseId?: string;
   /** Part n of m when a long task is split. */
   part?: number;
   parts?: number;
@@ -36,6 +44,18 @@ export type PlanTaskStep = {
   from?: string;
   to?: string;
 };
+
+/** Derives the matching StudyBlock kind from a planned task's linked entity IDs. */
+export function studyBlockKindForTask(
+  t: Pick<PlanInputTask, 'deckId' | 'skillId' | 'homeworkId' | 'examId' | 'todoId'>,
+): 'exam' | 'deck' | 'skill' | 'homework' | 'todo' | 'custom' {
+  if (t.examId) return 'exam';
+  if (t.deckId) return 'deck';
+  if (t.skillId) return 'skill';
+  if (t.homeworkId) return 'homework';
+  if (t.todoId) return 'todo';
+  return 'custom';
+}
 
 export type PlanBreakStep = {
   kind: 'break';
@@ -319,7 +339,11 @@ export function buildWorkPlan(rawTasks: PlanInputTask[], rawMinutes: number, wit
         minutes: m,
         motivation: o.task.motivation,
         reason: k === 0 ? o.reason : 'Weiter am selben Thema – nach der Pause geht es leichter.',
-        deckId: o.task.deckId,
+        ...(o.task.deckId ? { deckId: o.task.deckId } : {}),
+        ...(o.task.skillId ? { skillId: o.task.skillId } : {}),
+        ...(o.task.homeworkId ? { homeworkId: o.task.homeworkId } : {}),
+        ...(o.task.examId ? { examId: o.task.examId } : {}),
+        ...(o.task.courseId ? { courseId: o.task.courseId } : {}),
         ...(parts.length > 1 ? { part: k + 1, parts: parts.length } : {}),
         taskMinutes: durations[idx],
       }),

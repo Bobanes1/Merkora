@@ -10,6 +10,7 @@ import { pythonLoaded, runJs, runPython, runSql } from '../../lib/codeRun';
 import { runJavaLocal } from '../../lib/javaRun';
 import { diagramBoxCount, PALETTES, renderDiagram, upgradeSizedLayers, type Diagram } from '../../lib/diagram';
 import { resolveVisualPreset } from '../../lib/visualPresets';
+import { playUi } from '../../lib/uiSound';
 import { useResolvedTheme } from '../../lib/theme';
 import { CODE_LANG_LABEL } from '../../lib/practice';
 import {
@@ -584,16 +585,19 @@ function BitExplorer({ initial = -5 }: { initial?: number }) {
     : '0 = 0';
 
   const toggleBit = (idx: number) => {
+    playUi('tick');
     setOverflowFlash(false);
     setBits((prev) => prev.map((b, i) => (i === idx ? (b ? 0 : 1) : b)));
   };
   const stepValue = (delta: number) => {
+    playUi('tick');
     const nextUnsigned = (unsigned + delta + 256) % 256;
     const wrapped = (signed === 127 && delta > 0) || (signed === -128 && delta < 0);
     setOverflowFlash(wrapped);
     setBits(byteToBits(nextUnsigned));
   };
   const pickPreset = (v: number) => {
+    playUi('tick');
     setOverflowFlash(false);
     setBits(byteToBits(v));
   };
@@ -669,55 +673,55 @@ function BitExplorer({ initial = -5 }: { initial?: number }) {
 }
 
 // ---------- a picture of the explanation ----------
-/** A Studyflix-style animated graphic of the explanation (with replay, state switches, interactive clickable parts + guided tour on `preset`/`illustration`/`segments`/`memory`/`layers`, and step-by-step narration mode). */
-export function BuildFigure({
-  diagram,
-  caption,
-  narration,
-  onSaveCard,
-  inLightbox = false,
-}: {
-  diagram: Diagram;
-  caption?: string;
-  narration?: string[];
-  onSaveCard?: () => string | void;
-  inLightbox?: boolean;
-}) {
-  const theme = useResolvedTheme();
-  const [figRef, seen] = useInView<HTMLElement>();
-  const preset = useMemo(() => (diagram.type === 'preset' ? resolveVisualPreset(diagram.preset) : undefined), [diagram]);
-  const upgradedLayers = useMemo(() => (diagram.type === 'layers' ? upgradeSizedLayers(diagram) : null), [diagram]);
-  const parts: { id: string; label: string; note?: string }[] = useMemo(() => {
-    if (preset?.parts.length) return preset.parts;
-    if (diagram.type === 'illustration' && diagram.parts?.length) return diagram.parts;
-    if (diagram.type === 'workspace') return diagram.regions.map((rg) => ({ id: rg.id, label: rg.label, note: rg.note }));
-    if (diagram.type === 'segments') {
-      return diagram.segments.map((sg) => ({
-        id: sg.id,
-        label: sg.label,
-        note: sg.note ?? (sg.range ? `${sg.range} · ${sg.size}${diagram.unit ? ` ${diagram.unit}` : ''}` : undefined),
-      }));
-    }
-    if (upgradedLayers) {
-      return upgradedLayers.segments.map((sg) => ({
-        id: sg.id,
-        label: sg.label,
-        note: sg.note ?? (sg.range ? `${sg.range} · ${sg.size}${upgradedLayers.unit ? ` ${upgradedLayers.unit}` : ''}` : undefined),
-      }));
-    }
-    if (diagram.type === 'layers' && diagram.layers.some((l) => l.note)) {
-      return diagram.layers.map((l, idx) => ({ id: `layer-${idx}`, label: l.label, note: l.note }));
-    }
-    if (diagram.type === 'memory') {
-      return diagram.cells.map((c) => ({
-        id: c.id,
-        label: c.label ? `${c.label} [${c.index ?? ''}]` : `[${c.index ?? ''}] = ${c.value}`,
-        note: c.note ?? `Speicherzelle [${c.index ?? ''}] enthält den Wert ${c.value}.`,
-      }));
-    }
-    return [];
-  }, [preset, diagram, upgradedLayers]);
-  const states: { name: string; note?: string }[] | undefined =
+export type FigurePartMeta = { id: string; label: string; note?: string };
+export type FigureStateMeta = { name: string; note?: string };
+
+export const normPartKey = (v: string) =>
+  v.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9_-]/g, '');
+
+/** Extracts interactive parts, states and step-by-step narration metadata for any Diagram (pure, 0 AI tokens). */
+export function extractFigureMeta(
+  diagram: Diagram,
+  narration?: string[],
+): {
+  preset: ReturnType<typeof resolveVisualPreset>;
+  parts: FigurePartMeta[];
+  states?: FigureStateMeta[];
+  boxTotal: number;
+  storySteps?: string[];
+} {
+  const preset = diagram.type === 'preset' ? resolveVisualPreset(diagram.preset) : null;
+  const upgradedLayers = diagram.type === 'layers' ? upgradeSizedLayers(diagram) : null;
+  let parts: FigurePartMeta[] = [];
+  if (preset?.parts.length) {
+    parts = preset.parts;
+  } else if (diagram.type === 'illustration' && diagram.parts?.length) {
+    parts = diagram.parts;
+  } else if (diagram.type === 'workspace') {
+    parts = diagram.regions.map((rg) => ({ id: rg.id, label: rg.label, note: rg.note }));
+  } else if (diagram.type === 'segments') {
+    parts = diagram.segments.map((sg) => ({
+      id: sg.id,
+      label: sg.label,
+      note: sg.note ?? (sg.range ? `${sg.range} · ${sg.size}${diagram.unit ? ` ${diagram.unit}` : ''}` : undefined),
+    }));
+  } else if (upgradedLayers) {
+    parts = upgradedLayers.segments.map((sg) => ({
+      id: sg.id,
+      label: sg.label,
+      note: sg.note ?? (sg.range ? `${sg.range} · ${sg.size}${upgradedLayers.unit ? ` ${upgradedLayers.unit}` : ''}` : undefined),
+    }));
+  } else if (diagram.type === 'layers' && diagram.layers.length > 0) {
+    parts = diagram.layers.map((l, idx) => ({ id: `layer-${idx}`, label: l.label, note: l.note }));
+  } else if (diagram.type === 'memory') {
+    parts = diagram.cells.map((c) => ({
+      id: c.id,
+      label: c.label ? `${c.label} [${c.index ?? ''}]` : `[${c.index ?? ''}] = ${c.value}`,
+      note: c.note ?? `Speicherzelle [${c.index ?? ''}] enthält den Wert ${c.value}.`,
+    }));
+  }
+
+  const states: FigureStateMeta[] | undefined =
     diagram.type === 'forces' && diagram.states?.length
       ? diagram.states
       : diagram.type === 'balance' && diagram.states?.length
@@ -729,13 +733,47 @@ export function BuildFigure({
             : preset?.states?.length
               ? preset.states
               : undefined;
+
+  const boxTotal = narration && narration.length >= 2 ? diagramBoxCount(diagram) : 0;
+  const storySteps = narration && narration.length >= 2 && boxTotal >= 2 ? narration : undefined;
+  return { preset, parts, states, boxTotal, storySteps };
+}
+
+/** A Studyflix-style animated graphic of the explanation (with replay, state switches, interactive clickable parts + guided tour on `preset`/`illustration`/`segments`/`memory`/`layers`, step-by-step narration mode, and optional external sync props for synchronized speech/text highlighting). */
+export function BuildFigure({
+  diagram,
+  caption,
+  narration,
+  onSaveCard,
+  inLightbox = false,
+  externalFocus,
+  externalState,
+  externalStoryStep,
+  syncLabel,
+  onFocusChange,
+}: {
+  diagram: Diagram;
+  caption?: string;
+  narration?: string[];
+  onSaveCard?: () => string | void;
+  inLightbox?: boolean;
+  externalFocus?: string | null;
+  externalState?: number | null;
+  externalStoryStep?: number | null;
+  syncLabel?: string | null;
+  onFocusChange?: (partId: string | undefined) => void;
+}) {
+  const theme = useResolvedTheme();
+  const [figRef, seen] = useInView<HTMLElement>();
+  const { preset, parts, states, boxTotal, storySteps } = useMemo(
+    () => extractFigureMeta(diagram, narration),
+    [diagram, narration],
+  );
   const showBitExplorer = useMemo(() => {
     if (preset?.id === 'twos_complement') return true;
     const hay = `${diagram.title ?? ''} ${caption ?? ''}`.toLowerCase();
     return /zweierkomplement|two'?s\s*complement/.test(hay) || (/\bbyte\b/.test(hay) && /\b(bit|bits|vorzeichen|gewichte)\b/.test(hay));
   }, [preset, diagram.title, caption]);
-  const boxTotal = useMemo(() => (narration && narration.length >= 2 ? diagramBoxCount(diagram) : 0), [diagram, narration]);
-  const storySteps = narration && narration.length >= 2 && boxTotal >= 2 ? narration : undefined;
 
   const [stateIdx, setStateIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -756,12 +794,24 @@ export function BuildFigure({
   const [zoomed, setZoomed] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [speakingPart, setSpeakingPart] = useState(false);
+  const [spotlightPulse, setSpotlightPulse] = useState(false);
+  const speakingPartRef = useRef(false);
+  speakingPartRef.current = speakingPart;
+  const appliedExtFocusRef = useRef<string | null>(null);
+  const appliedExtStoryRef = useRef<number | null>(null);
   const canSpeak = useCanSpeak();
 
-  useEffect(() => () => stopSpeaking(), []);
+  useEffect(
+    () => () => {
+      if (speakingPartRef.current) stopSpeaking();
+    },
+    [],
+  );
   useEffect(() => {
-    setSpeakingPart(false);
-    stopSpeaking();
+    if (speakingPartRef.current) {
+      setSpeakingPart(false);
+      stopSpeaking();
+    }
   }, [focus]);
 
   useEffect(() => {
@@ -773,9 +823,62 @@ export function BuildFigure({
     setStoryStep(null);
     setStoryPlaying(false);
     setSavedMsg('');
-    setSpeakingPart(false);
-    stopSpeaking();
+    setSpotlightPulse(false);
+    appliedExtFocusRef.current = null;
+    appliedExtStoryRef.current = null;
+    if (speakingPartRef.current) {
+      setSpeakingPart(false);
+      stopSpeaking();
+    }
   }, [diagram, initialFocus]);
+
+  // Synchronized external spotlight focus (does not block manual clicks)
+  useEffect(() => {
+    if (externalFocus === undefined) return;
+    if (externalFocus === null || externalFocus === '') {
+      if (appliedExtFocusRef.current !== null) {
+        appliedExtFocusRef.current = null;
+        setFocus(undefined);
+      }
+      return;
+    }
+    const fk = normPartKey(externalFocus);
+    const matched = parts.find((pt) => normPartKey(pt.id) === fk || normPartKey(pt.label) === fk);
+    const nextId = matched?.id ?? externalFocus;
+    appliedExtFocusRef.current = nextId;
+    setTouring(false);
+    setSkipIntro(true);
+    setFocus(nextId);
+    setSpotlightPulse(true);
+    const tmr = window.setTimeout(() => setSpotlightPulse(false), 950);
+    return () => window.clearTimeout(tmr);
+  }, [externalFocus, parts]);
+
+  // Synchronized external diagram state switch
+  useEffect(() => {
+    if (externalState === undefined || externalState === null || !states?.length) return;
+    const clamped = Math.max(0, Math.min(states.length - 1, Math.floor(externalState)));
+    setPlaying(false);
+    if (diagram.type !== 'forces') setSkipIntro(true);
+    setStateIdx(clamped);
+  }, [externalState, states, diagram.type]);
+
+  // Synchronized external story-narration step
+  useEffect(() => {
+    if (externalStoryStep === undefined || !storySteps?.length) return;
+    if (externalStoryStep === null) {
+      if (appliedExtStoryRef.current !== null) {
+        appliedExtStoryRef.current = null;
+        setStoryPlaying(false);
+        setStoryStep(null);
+      }
+      return;
+    }
+    const clamped = Math.max(0, Math.min(storySteps.length - 1, Math.floor(externalStoryStep)));
+    appliedExtStoryRef.current = clamped;
+    setStoryPlaying(false);
+    setStoryStep(clamped);
+  }, [externalStoryStep, storySteps]);
 
   useEffect(() => {
     if (!zoomed) return;
@@ -842,22 +945,25 @@ export function BuildFigure({
   const stateNote = states && active !== undefined ? states[active]?.note : undefined;
   const activePart = useMemo(() => {
     if (!parts.length || !focus) return undefined;
-    const norm = (v: string) =>
-      v.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9_-]/g, '');
-    const fk = norm(focus);
-    return parts.find((pt) => norm(pt.id) === fk || norm(pt.label) === fk);
+    const fk = normPartKey(focus);
+    return parts.find((pt) => normPartKey(pt.id) === fk || normPartKey(pt.label) === fk);
   }, [parts, focus]);
   const activeIdx = activePart ? parts.findIndex((pt) => pt.id === activePart.id) : -1;
   const focusNote = activePart
     ? (diagram.type === 'preset' ? (diagram.notes?.[activePart.id] ?? diagram.notes?.[activePart.label]) : undefined) ?? activePart.note
     : undefined;
+  const applyManualFocus = (next: string | undefined) => {
+    setFocus(next);
+    onFocusChange?.(next);
+  };
   const stepPart = (delta: number) => {
     if (!parts.length) return;
+    playUi('tick');
     setTouring(false);
     setSkipIntro(true);
     const cur = activeIdx >= 0 ? activeIdx : 0;
     const nextIdx = (cur + delta + parts.length) % parts.length;
-    setFocus(parts[nextIdx].id);
+    applyManualFocus(parts[nextIdx].id);
   };
   const toggleSpeakPart = () => {
     if (!activePart || !focusNote) return;
@@ -873,9 +979,11 @@ export function BuildFigure({
     if (!parts.length) return;
     const hit = (e.target as Element | null)?.closest?.('[data-part]')?.getAttribute('data-part');
     if (!hit) return;
+    playUi('tick');
     setTouring(false);
     setSkipIntro(true);
-    setFocus((cur) => (cur === hit ? undefined : hit));
+    const next = focus === hit ? undefined : hit;
+    applyManualFocus(next);
   };
   const toggleTour = () => {
     if (touring) {
@@ -904,9 +1012,28 @@ export function BuildFigure({
     setPlayKey((x) => x + 1);
   };
   const mountKey = `${seen ? 1 : 0}-${diagram.type === 'forces' ? (active ?? 0) : 0}-${playKey}`;
+  const isSynced = Boolean(
+    syncLabel ||
+      (externalFocus !== undefined && externalFocus !== null && externalFocus !== '') ||
+      (externalState !== undefined && externalState !== null) ||
+      (externalStoryStep !== undefined && externalStoryStep !== null),
+  );
   return (
-    <figure ref={figRef} className="practice-figure build-figure">
+    <figure
+      ref={figRef}
+      className={
+        'practice-figure build-figure' +
+        (isSynced ? ' is-synced' : '') +
+        (spotlightPulse ? ' is-spotlight-pulse' : '')
+      }
+    >
       <div className="figure-bar">
+        {syncLabel && (
+          <span className="br-sync-pill" role="status" aria-live="polite">
+            <span className="br-sync-dot" aria-hidden="true" />
+            {syncLabel}
+          </span>
+        )}
         {states && (
           <div className="figure-states" role="tablist" aria-label="Zustand umschalten">
             {states.map((st, idx) => (
@@ -999,7 +1126,12 @@ export function BuildFigure({
                 type="button"
                 className={'figure-part-chip' + (on ? ' active' : '')}
                 aria-pressed={on}
-                onClick={() => (setTouring(false), setSkipIntro(true), setFocus((cur) => (cur === pt.id ? undefined : pt.id)))}
+                onClick={() => (
+                  playUi('tick'),
+                  setTouring(false),
+                  setSkipIntro(true),
+                  applyManualFocus(focus === pt.id ? undefined : pt.id)
+                )}
               >
                 {pt.label}
               </button>
@@ -1095,7 +1227,7 @@ export function BuildFigure({
                 className="btn ghost sm"
                 aria-label="Auswahl schließen"
                 title="Schließen"
-                onClick={() => (setTouring(false), setSkipIntro(true), setFocus(undefined))}
+                onClick={() => (setTouring(false), setSkipIntro(true), applyManualFocus(undefined))}
               >
                 <IconClose size={13} />
               </button>

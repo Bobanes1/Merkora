@@ -2429,6 +2429,8 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface-2) 72%, var(--surface));
   padding: 10px 16px;
+  max-height: 36vh;
+  overflow-y: auto;
 }
 .br-why-drawer-inner {
   max-width: 720px;
@@ -2841,7 +2843,19 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
 }
 @media (max-width: 560px) {
   .br-dock-status {
-    display: none;
+    font-size: 11.5px;
+    padding: 3px 8px;
+    max-width: 44vw;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .br-dock-inner {
+    gap: 6px;
+  }
+  .br-dock-left,
+  .br-dock-right {
+    gap: 5px;
   }
   .br-done-stats {
     gap: 6px;
@@ -3088,4 +3102,1179 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- SKILL-01: Lesson freshness pills (forgetting curve) ---------- */
+.sk-fresh-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sk-fresh-pill.fresh {
+  background: color-mix(in srgb, var(--ok) 14%, var(--surface));
+  color: var(--ok-ink);
+}
+.sk-fresh-pill.fading {
+  background: var(--surface-2);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.sk-fresh-pill.due {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  border: 1px solid color-mix(in srgb, var(--warn, #f59e0b) 45%, transparent);
+}
+.path-node-wrap.is-due .path-node.done {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn, #f59e0b) 42%, transparent);
+}
+
+/* ---------- SKILL-03: Create mode switch & PDF scan warning ---------- */
+.sk-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.sk-mode-btn {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.sk-mode-btn:hover {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
+}
+.sk-mode-btn.on {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.sk-mode-btn b {
+  font-size: 13.5px;
+  line-height: 1.25;
+}
+.sk-mode-btn small {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+@media (max-width: 560px) {
+  .sk-mode-switch {
+    grid-template-columns: 1fr;
+  }
+}
+.sk-char-total {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sk-file-chars {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.sk-file-chars.warn {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  font-weight: 700;
+}
+.skill-file-list li.is-low-text {
+  border-color: color-mix(in srgb, var(--warn, #f59e0b) 55%, var(--line));
+}
+.sk-scan-warn {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  border: 1px solid color-mix(in srgb, var(--warn, #f59e0b) 45%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+/* ---------- SKILL-04: Lesson end pace feedback ---------- */
+.lesson-pace-feedback {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.lesson-pace-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lesson-pace-note {
+  color: var(--primary);
+  font-size: 12px;
+}
+
+/* ---------- SKILL-05: MusicTask polish (live staff, note pad, rhythm strip) ---------- */
+.staff-cursor {
+  fill: color-mix(in srgb, var(--primary) 16%, transparent);
+  stroke: var(--primary);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 2;
+}
+.staff-note.is-active,
+.staff-acc.is-active {
+  fill: var(--primary);
+}
+.staff-note.is-ok,
+.staff-acc.is-ok {
+  fill: #16a34a;
+}
+.staff-note.is-bad,
+.staff-acc.is-bad {
+  fill: #dc2626;
+}
+.staff-mark {
+  font-size: 13px;
+  font-weight: 800;
+}
+.staff-mark.ok {
+  fill: #16a34a;
+}
+.staff-mark.bad {
+  fill: #dc2626;
+}
+.played-note-chip.static {
+  cursor: default;
+}
+.played-note-chip.static.ok {
+  color: var(--ok-ink);
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+.played-note-chip.static.bad {
+  color: var(--bad-ink);
+  background: var(--bad-soft);
+  border-color: color-mix(in srgb, var(--bad, #ef4444) 45%, transparent);
+}
+.note-pad {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.note-pad-letters,
+.note-pad-accs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.note-pad-btn {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+.note-pad-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.note-pad-btn.on {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+.note-pad-btn.acc {
+  background: var(--surface-2);
+  font-size: 17px;
+}
+.note-pad-btn.acc.on {
+  background: var(--primary);
+  color: #fff;
+}
+.note-pad-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.rhythm-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rhythm-beat {
+  flex: 1 1 58px;
+  min-width: 54px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: var(--r-md);
+  border: 1.5px solid var(--line);
+  background: var(--surface-2);
+  text-align: center;
+  transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
+}
+.rhythm-beat.is-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  transform: translateY(-1px);
+}
+.rhythm-beat.is-tapped {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
+}
+.rhythm-beat.is-ok {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok-ink);
+}
+.rhythm-beat.is-early,
+.rhythm-beat.is-late {
+  border-color: var(--bad, #ef4444);
+  background: var(--bad-soft);
+  color: var(--bad-ink);
+}
+.rhythm-glyph {
+  font-size: 22px;
+  line-height: 1.1;
+}
+.rhythm-name {
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+.rhythm-num {
+  font-size: 11px;
+  font-weight: 700;
+}
+.rhythm-kbd {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 11px;
+  font-weight: 600;
+}
+.rhythm-feedback {
+  margin: 0;
+  color: var(--bad-ink);
+  font-weight: 600;
+}
+
+/* ---------- SKILL-06: Offline 0-token self-check checklist ---------- */
+.self-check-box {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--line));
+  background: var(--surface-2);
+}
+.self-check-sol {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.self-check-list {
+  display: grid;
+  gap: 6px;
+}
+.self-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.self-check-item:hover {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--line));
+}
+.self-check-item.on {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 10%, var(--surface));
+}
+.self-check-item input[type='checkbox'] {
+  margin-top: 3px;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ok);
+}
+.self-check-pts {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* =====================================================================
+   Welle 3: 2-Phasen-Pipeline, Meilenstein-Welt, Blitz-Rückblick,
+   Formbarer Pfad, Vitrine, Tages-Kompass & Datengetriebene Missionen
+   ===================================================================== */
+
+/* ---------- 1) Background Phase-2 Status Pill (.sk-bg-pill) ---------- */
+.sk-bg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 10px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--line));
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface));
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  box-shadow: 0 4px 14px -10px rgba(0, 0, 0, 0.25);
+}
+.sk-bg-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 24%, transparent);
+}
+@keyframes w3-pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.48; transform: scale(0.84); }
+}
+
+/* ---------- 2) Mastery Bar & Rank (.sk-mastery-bar / .sk-mastery-rank) ---------- */
+.sk-mastery-bar {
+  display: grid;
+  gap: 10px;
+  padding: 13px 16px;
+  border-radius: var(--r-lg, 16px);
+  border: 1px solid var(--line);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--mode, var(--primary)) 8%, var(--surface)) 0%,
+    var(--surface) 65%
+  );
+  margin-bottom: 14px;
+}
+.sk-mastery-rank {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sk-mastery-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  background: color-mix(in srgb, var(--mode, var(--primary)) 15%, var(--surface-2));
+  color: var(--mode-ink, var(--primary-ink, var(--primary)));
+  border: 1px solid color-mix(in srgb, var(--mode, var(--primary)) 32%, transparent);
+}
+.sk-mastery-rank-copy {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.sk-mastery-rank-copy strong,
+.sk-mastery-rank-copy b {
+  color: var(--ink);
+}
+.sk-mastery-rank-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.sk-mastery-pip {
+  width: 22px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+.sk-mastery-pip.done {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+.sk-mastery-pip.cur {
+  width: 28px;
+  background: color-mix(in srgb, var(--mode, var(--primary)) 35%, var(--surface));
+  border-color: var(--mode, var(--primary));
+}
+
+/* ---------- 3) StageLevelUpModal & LessonEnd Next-Teaser ---------- */
+.sk-levelup-modal {
+  display: grid;
+  gap: 16px;
+}
+.sk-levelup-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 16px 14px;
+  border-radius: var(--r-lg, 16px);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--ok) 14%, var(--surface-2)) 0%,
+    color-mix(in srgb, var(--c4, #f59e0b) 10%, var(--surface)) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--ok) 34%, var(--line));
+}
+.sk-levelup-hero h2,
+.sk-levelup-hero h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  color: var(--ink);
+}
+.sk-levelup-xp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  background: color-mix(in srgb, var(--c4, #f59e0b) 20%, var(--surface));
+  color: color-mix(in srgb, var(--c4, #b45309) 85%, var(--ink));
+  border: 1px solid color-mix(in srgb, var(--c4, #f59e0b) 42%, transparent);
+}
+.sk-levelup-delta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-md, 12px);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.sk-levelup-before,
+.sk-levelup-after {
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.sk-levelup-before {
+  color: var(--muted);
+}
+.sk-levelup-after {
+  color: var(--ink);
+  font-weight: 600;
+}
+.sk-levelup-arrow {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ok) 18%, var(--surface));
+  color: var(--ok-ink);
+  font-weight: 800;
+  font-size: 14px;
+}
+.sk-levelup-unlocks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sk-levelup-unlocks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm, 9px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.lesson-next-teaser {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--r-md, 12px);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink);
+}
+.lesson-next-teaser.is-stage-test {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--c4, #f59e0b) 14%, var(--surface-2)),
+    var(--surface-2)
+  );
+  border-color: color-mix(in srgb, var(--c4, #f59e0b) 44%, var(--line));
+}
+
+/* ---------- 4) Path Challenge Node, Quick Actions & Malleable Path (.sk-insert-bar) ---------- */
+.path-node.challenge {
+  border-color: color-mix(in srgb, var(--c4, #f59e0b) 55%, var(--line));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--c4, #f59e0b) 18%, var(--surface)),
+    var(--surface)
+  );
+  color: color-mix(in srgb, var(--c4, #b45309) 85%, var(--ink));
+}
+.path-node.challenge.done {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 18%, var(--surface));
+  color: var(--ok-ink);
+}
+.sk-node-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.sk-node-skip-btn,
+.sk-prio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+.sk-node-skip-btn:hover,
+.sk-prio-btn:hover {
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--line));
+  color: var(--ink);
+  background: var(--surface-2);
+}
+.sk-prio-btn {
+  color: var(--primary-ink, var(--primary));
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+.sk-insert-bar {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.sk-insert-trigger {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--primary) 42%, var(--line));
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.sk-insert-trigger:hover {
+  color: var(--primary-ink, var(--primary));
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+.sk-insert-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md, 12px);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--line));
+  background: var(--surface-2);
+}
+.sk-insert-form input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.sk-insert-err {
+  width: 100%;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--bad-ink, var(--danger));
+}
+
+/* ---------- 5) 45-Sekunden-Blitz-Rückblick (.sk-warmup-card) ---------- */
+.sk-warmup-card {
+  display: grid;
+  gap: 14px;
+  max-width: 740px;
+  margin: 0 auto 16px;
+  padding: clamp(16px, 3vw, 24px);
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--c4, #f59e0b) 36%, var(--line));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--c4, #f59e0b) 9%, var(--surface)) 0%,
+    var(--surface) 58%
+  );
+  box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.22);
+}
+.sk-warmup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sk-warmup-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--c4, #f59e0b) 18%, var(--surface-2));
+  color: color-mix(in srgb, var(--c4, #b45309) 88%, var(--ink));
+}
+.sk-warmup-meta {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.sk-warmup-body {
+  display: grid;
+  gap: 12px;
+}
+.sk-warmup-done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--r-md, 12px);
+  background: color-mix(in srgb, var(--ok) 12%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--ok) 36%, var(--line));
+  color: var(--ok-ink);
+  font-weight: 600;
+}
+
+/* ---------- 6) Meisterstücke-Vitrine (.sk-trophy-showcase) ---------- */
+.sk-trophy-showcase {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 16px 18px;
+  border-radius: var(--r-lg, 16px);
+  border: 1px solid color-mix(in srgb, var(--c4, #f59e0b) 32%, var(--line));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--c4, #f59e0b) 7%, var(--surface)) 0%,
+    var(--surface) 70%
+  );
+}
+.sk-trophy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sk-trophy-head h3,
+.sk-trophy-head b {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: var(--ink);
+}
+.sk-trophy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+.sk-trophy-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 12px 14px;
+  border-radius: var(--r-md, 12px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.sk-trophy-card:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--c4, #f59e0b) 48%, var(--line));
+  box-shadow: 0 10px 22px -16px rgba(0, 0, 0, 0.35);
+}
+.sk-trophy-card.challenge {
+  border-left: 3px solid var(--c4, #f59e0b);
+}
+.sk-trophy-card.project {
+  border-left: 3px solid var(--c3, #7445d6);
+}
+.sk-trophy-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.sk-trophy-card.challenge .sk-trophy-kind {
+  background: color-mix(in srgb, var(--c4, #f59e0b) 16%, var(--surface-2));
+  color: color-mix(in srgb, var(--c4, #b45309) 85%, var(--ink));
+}
+.sk-trophy-card.project .sk-trophy-kind {
+  background: color-mix(in srgb, var(--c3, #7445d6) 16%, var(--surface-2));
+  color: var(--c3-ink, var(--ink));
+}
+.sk-trophy-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------- 7) Tages-Kompass & Frische-Badge (.skills-compass / .sk-tile-due) ---------- */
+.skills-compass {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  border-radius: var(--r-lg, 16px);
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--line));
+  background: linear-gradient(
+    140deg,
+    color-mix(in srgb, var(--primary) 8%, var(--surface)) 0%,
+    var(--surface) 64%
+  );
+}
+.skills-compass-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.skills-compass-head h2,
+.skills-compass-head h3,
+.skills-compass-head b {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: var(--ink);
+}
+.skills-compass-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.skills-compass-item {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 11px 13px;
+  border-radius: var(--r-md, 12px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.skills-compass-item.due {
+  border-color: color-mix(in srgb, var(--c4, #f59e0b) 38%, var(--line));
+}
+.skills-compass-item.weak {
+  border-color: color-mix(in srgb, var(--c1, #d63d4a) 34%, var(--line));
+}
+.skills-compass-item.pace {
+  border-color: color-mix(in srgb, var(--c2, #1d68b6) 36%, var(--line));
+}
+.skills-compass-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.skills-compass-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease;
+}
+.skills-compass-chip:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink, var(--primary));
+  transform: translateY(-1px);
+}
+.sk-tile-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--c4, #f59e0b) 16%, var(--surface-2));
+  color: color-mix(in srgb, var(--c4, #b45309) 88%, var(--ink));
+  border: 1px solid color-mix(in srgb, var(--c4, #f59e0b) 34%, transparent);
+}
+
+/* ---------- 8) Datengetriebene SkillChallengeRunner-Missionen (.sk-mission*) ---------- */
+.sk-mission {
+  display: grid;
+  gap: 14px;
+}
+.sk-mission-q {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-md, 12px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.sk-mission-opts {
+  display: grid;
+  gap: 8px;
+}
+.sk-mission-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 13px;
+  border-radius: var(--r-sm, 9px);
+  border: 1.5px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.sk-mission-opt:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
+}
+.sk-mission-opt.is-selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink, var(--ink));
+  font-weight: 600;
+}
+.sk-mission-opt.is-ok {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, var(--surface));
+  color: var(--ok-ink);
+  font-weight: 600;
+}
+.sk-mission-opt.is-bad {
+  border-color: var(--danger, #e24b4a);
+  background: var(--bad-soft, rgba(226, 75, 74, 0.12));
+  color: var(--bad-ink, var(--danger));
+}
+.sk-mission-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sk-mission-input-row input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.sk-mission-explain {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--r-sm, 9px);
+  background: var(--surface-2);
+  border-left: 3px solid var(--primary);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.sk-mission-checklist {
+  display: grid;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: var(--r-md, 12px);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.sk-mission-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm, 9px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.sk-mission-check-item input[type='checkbox'] {
+  margin-top: 2px;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ok);
+}
+.sk-mission-check-item.is-done {
+  border-color: color-mix(in srgb, var(--ok) 55%, var(--line));
+  background: color-mix(in srgb, var(--ok) 10%, var(--surface));
+  color: var(--ok-ink);
+}
+
+/* ---------- 9) ProjectView Checkliste & Offline-Rubrik (.project-*) ---------- */
+.project-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 280px);
+  gap: 14px;
+  align-items: start;
+}
+.project-checklist {
+  display: grid;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: var(--r-md, 12px);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.project-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm, 9px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.project-check-item input[type='checkbox'] {
+  margin-top: 2px;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ok);
+}
+.project-check-item.is-done {
+  border-color: color-mix(in srgb, var(--ok) 55%, var(--line));
+  background: color-mix(in srgb, var(--ok) 10%, var(--surface));
+  color: var(--ok-ink);
+}
+.project-selfcheck {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-md, 12px);
+  border: 1.5px solid color-mix(in srgb, var(--primary) 34%, var(--line));
+  background: var(--surface-2);
+}
+.project-selfcheck-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-radius: var(--r-sm, 9px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13.5px;
+}
+.project-selfcheck-picks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.project-solution-reveal {
+  padding: 12px 14px;
+  border-radius: var(--r-sm, 9px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* ---------- 10) SkillMaterial Weave Banner, StartSkillModal Toggle & Serienschutz ---------- */
+.sk-mat-weave-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin-top: 10px;
+  border-radius: var(--r-md, 12px);
+  border: 1px solid color-mix(in srgb, var(--primary) 38%, var(--line));
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface-2));
+}
+.ssm-mode-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--r-md, 12px);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.ssm-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 12px;
+  border-radius: var(--r-sm, 9px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ssm-mode-btn:hover {
+  color: var(--ink);
+}
+.ssm-mode-btn.active {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--line));
+  color: var(--ink);
+  box-shadow: 0 4px 12px -8px rgba(0, 0, 0, 0.28);
+}
+.sg-grace {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--c5, #0b7d56) 15%, var(--surface-2));
+  color: var(--c5-ink, var(--ok-ink));
+  border: 1px solid color-mix(in srgb, var(--c5, #0b7d56) 32%, transparent);
+}
+
+/* ---------- Wave 3 Dark-Mode Contrast Refinements ---------- */
+:root[data-theme='dark'] .sk-levelup-xp,
+:root[data-theme='dark'] .sk-warmup-badge,
+:root[data-theme='dark'] .sk-tile-due,
+:root[data-theme='dark'] .sk-trophy-card.challenge .sk-trophy-kind {
+  color: #fbbf24;
+}
+:root[data-theme='dark'] .path-node.challenge {
+  color: #fcd34d;
+}
+
+/* ---------- Wave 3 Motion & Reduced-Motion Guards ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.no-anim) body:not(.no-anim) .sk-bg-dot {
+    animation: w3-pulse-dot 1.5s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-bg-dot,
+  .br-seg.is-pending,
+  .br-tasks-pending-bar span {
+    animation: none !important;
+  }
+  .sk-mastery-pip,
+  .sk-trophy-card,
+  .skills-compass-chip {
+    transition: none !important;
+  }
+}
+:root.no-anim .sk-bg-dot,
+body.no-anim .sk-bg-dot,
+:root.no-anim .br-seg.is-pending,
+body.no-anim .br-seg.is-pending,
+:root.no-anim .br-tasks-pending-bar span,
+body.no-anim .br-tasks-pending-bar span {
+  animation: none !important;
+}
+
+/* ---------- Wave 3 Responsive ---------- */
+@media (max-width: 760px) {
+  .project-workspace {
+    grid-template-columns: 1fr;
+  }
+  .sk-levelup-delta {
+    grid-template-columns: 1fr;
+  }
+  .sk-levelup-arrow {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
+}
+@media (max-width: 560px) {
+  .ssm-mode-toggle {
+    grid-template-columns: 1fr;
+  }
+  .sk-mastery-rank {
+    align-items: flex-start;
+  }
+  .sk-trophy-grid {
+    grid-template-columns: 1fr;
+  }
+  .skills-compass-grid {
+    grid-template-columns: 1fr;
+  }
 }

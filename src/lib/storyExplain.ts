@@ -16,6 +16,12 @@ export type StoryCallout = {
   text: string;
 };
 
+export type StoryContrast = {
+  myth: string;
+  reality: string;
+  why?: string;
+};
+
 export type StorySlide = {
   title: string;
   kind: StoryKind;
@@ -26,6 +32,8 @@ export type StorySlide = {
   steps: string[];
   /** Colored Studyflix callout boxes on this slide. */
   callouts: StoryCallout[];
+  /** Optional detected misconception vs. reality contrast block. */
+  contrast?: StoryContrast;
   /** Clean speech text for Piper Auto-Play. */
   speech: string;
 };
@@ -174,6 +182,60 @@ export function consumeCalloutAt(
   return { callout: { ...head, text }, nextIndex: j };
 }
 
+function cleanContrastFragment(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^[„"‚'«»*\s:–—-]+/, '')
+    .replace(/[“"’'«»*\s]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const CONTRAST_PATTERNS: RegExp[] = [
+  // „Viele denken/glauben/meinen X – tatsächlich/in Wirklichkeit Y“
+  /(?:viele|manche|häufig|oft)\s+(?:denken|glauben|meinen|vermuten|nehmen\s+an)(?:,\s*(?:dass\s+)?|\s+(?:dass\s+)?)(.{6,240}?)\s*(?:[–—-]|,\s*(?:aber|doch|jedoch)|\.\s*)\s*(?:tatsächlich|in\s+wirklichkeit|richtig\s+ist(?:\s+aber)?(?:,?\s*dass)?|in\s+wahrheit|gilt\s+(?:aber\s+|jedoch\s+)?(?:tatsächlich\s+)?|passiert\s+(?:aber\s+)?tatsächlich|greift\s+(?:hier\s+)?(?:aber\s+)?)\s*[:–-]?\s*(.{6,300})/i,
+  // „Oft wird gedacht/geglaubt/angenommen, dass X – tatsächlich Y“
+  /(?:oft|häufig)\s+wird\s+(?:gedacht|geglaubt|angenommen|vermutet)(?:,\s*(?:dass\s+)?|\s+(?:dass\s+)?)(.{6,240}?)\s*(?:[–—-]|,\s*(?:aber|doch|jedoch)|\.\s*)\s*(?:tatsächlich|in\s+wirklichkeit|richtig\s+ist(?:,?\s*dass)?|gilt\s+(?:aber\s+)?)\s*[:–-]?\s*(.{6,300})/i,
+  // „Intuitiv X – tatsächlich Y“
+  /\bintuitiv(?:\s+(?:denkt|glaubt|meint|vermutet)\s+man)?\s*[:–-]?\s*(.{6,220}?)\s*(?:[–—-]|,\s*(?:aber|doch|jedoch)|\.\s*)\s*(?:tatsächlich|in\s+wirklichkeit|richtig\s+ist(?:,?\s*dass)?)\s*[:–-]?\s*(.{6,300})/i,
+  // „Irrtum / Mythos: X – Wahrheit / Realität / Tatsächlich: Y“
+  /(?:\*\*)?(?:irrtum|mythos|fehlannahme)(?:\*\*)?\s*[:–-]\s*(.{6,240}?)\s*(?:[–—-]|→|\||\/|\.\s*)\s*(?:\*\*)?(?:wahrheit|realität|fakt|richtig|tatsächlich)(?:\*\*)?\s*[:–-]\s*(.{6,300})/i,
+];
+
+/**
+ * Automatically extracts a structured misconception-vs-reality contrast from German explanation text
+ * (e.g. „Viele denken X – tatsächlich gilt Y, weil …“). Pure – tested.
+ */
+export function extractContrast(text: string): StoryContrast | null {
+  if (!text || text.length < 18) return null;
+  const candidates = text
+    .split(/\n+/)
+    .map((l) => l.trim().replace(/^(?:>\s*|[-*•]\s*)/, ''))
+    .filter((l) => l.length >= 18);
+  for (const line of candidates) {
+    for (const re of CONTRAST_PATTERNS) {
+      const m = re.exec(line);
+      if (!m) continue;
+      const myth = cleanContrastFragment(m[1]).replace(/[.,;:]+$/, '').trim();
+      const realityRaw = cleanContrastFragment(m[2]);
+      const whyMatch = /^(.{8,}?)(?:,\s*|\s+)(weil|da|denn)\s+(.{6,})$/i.exec(realityRaw);
+      let reality = realityRaw;
+      let why: string | undefined;
+      if (whyMatch) {
+        reality = cleanContrastFragment(whyMatch[1]).replace(/[,;:]+$/, '').trim();
+        const reasonBody = cleanContrastFragment(whyMatch[3]);
+        if (reasonBody.length >= 6) {
+          why = `${whyMatch[2][0].toUpperCase()}${whyMatch[2].slice(1).toLowerCase()} ${reasonBody}`;
+        }
+      }
+      if (myth.length >= 6 && reality.length >= 6) {
+        return { myth, reality, ...(why ? { why } : {}) };
+      }
+    }
+  }
+  return null;
+}
+
 function classifySlide(title: string, idx: number, total: number, callouts: StoryCallout[]): { kind: StoryKind; badge: string } {
   const t = title.toLowerCase();
   if (/wichtigste|zusammenfassung|überblick|fazit|recap/.test(t)) return { kind: 'recap', badge: '✨ Auf einen Blick' };
@@ -304,6 +366,9 @@ export function markdownToStoryDeck(markdown: string, fallbackTitle = 'Erklärun
       }
 
       const body = bodyLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      const contrast =
+        extractContrast(body) ??
+        callouts.map((c) => extractContrast(c.text)).find((c): c is StoryContrast => !!c);
       const { kind, badge } = classifySlide(sec.title, idx, total, callouts);
       const speechParts = [
         sec.title,
@@ -319,6 +384,7 @@ export function markdownToStoryDeck(markdown: string, fallbackTitle = 'Erklärun
         body,
         steps,
         callouts,
+        ...(contrast ? { contrast } : {}),
         speech: speechParts.join('. '),
       };
     })

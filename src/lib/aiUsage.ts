@@ -1,8 +1,9 @@
 /**
  * Local AI token & cost log (stored only in localStorage, last 90 days / max 500 entries).
- * Helps students keep an eye on monthly API usage and estimated costs.
+ * Helps students keep an eye on monthly API usage, estimated Euro costs, and optional monthly budget.
  * Pure – tested in scripts/test-srs.mts.
  */
+import { priceFor } from './costs';
 import type { Provider } from './store';
 
 export type AiUsageEntry = {
@@ -16,12 +17,45 @@ export type AiUsageEntry = {
 };
 
 const KEY = 'merkora.ai.usage.v1';
+const BUDGET_KEY = 'merkora.ai.monthlyBudgetEur.v1';
 const MAX_ENTRIES = 500;
 const RETENTION_MS = 90 * 86_400_000;
 
-/** Approximate USD price per 1M tokens [input, output] as sensible defaults when exact pricing isn't configured. */
+/** Approximate USD → EUR conversion factor for realistic student-friendly Euro estimates. */
+export const USD_TO_EUR = 0.92;
+export const usdToEur = (usd: number): number => Math.max(0, usd) * USD_TO_EUR;
+
+/** Formats an estimated Euro amount clearly in Cent (< 1 €) or Euro (>= 1 €). */
+export function formatEurCost(eur: number): string {
+  if (eur <= 0) return '0 €';
+  if (eur < 0.001) return '< 0,1 ct';
+  if (eur < 0.1) return `${(eur * 100).toFixed(1).replace('.', ',')} ct`;
+  if (eur < 1) return `${Math.round(eur * 100)} ct`;
+  return `${eur.toFixed(2).replace('.', ',')} €`;
+}
+
+/** Formats an estimated Euro cost range ("0,4–1,2 ct" or "0,02–0,05 €"). */
+export function formatEurRange(lowEur: number, highEur?: number): string {
+  if (highEur === undefined) return formatEurCost(lowEur);
+  const a = formatEurCost(lowEur);
+  const b = formatEurCost(highEur);
+  if (a === b) return a;
+  if (lowEur <= 0) return `bis ${b}`;
+  if (a.endsWith(' ct') && b.endsWith(' ct')) return `${a.slice(0, -3)}–${b}`;
+  if (a.endsWith(' €') && b.endsWith(' €')) return `${a.slice(0, -2)}–${b}`;
+  return `${a}–${b}`;
+}
+
+/** Formats a monthly budget or spend summary cleanly in Euro (e.g. "0,42 €", "5,00 €"). */
+export function formatEurAmount(eur: number): string {
+  return `${Math.max(0, eur).toFixed(2).replace('.', ',')} €`;
+}
+
+/** Approximate USD price per 1M tokens [input, output] using `priceFor()` first, with sensible fallbacks. */
 export function approxPricePer1M(provider: string, model: string): [number, number] {
   if (provider === 'custom' || provider === 'local' || /:free$/i.test(model) || model.trim().toLowerCase() === 'openrouter/free') return [0, 0];
+  const known = priceFor(model);
+  if (known) return [known.in, known.out];
   const m = model.toLowerCase();
   if (/fable/.test(m)) return [8, 40];
   if (/haiku/.test(m)) return [0.1, 0.5];
@@ -51,6 +85,35 @@ export function saveAiUsage(list: AiUsageEntry[], storage?: Storage) {
   if (!s) return;
   try {
     s.setItem(KEY, JSON.stringify(list));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Reads the user's optional monthly AI budget limit in Euro (null = no limit configured). */
+export function getMonthlyBudgetEur(storage?: Storage): number | null {
+  const s = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+  if (!s) return null;
+  try {
+    const raw = s.getItem(BUDGET_KEY);
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sets or clears (`null`) the optional monthly AI budget limit in Euro. */
+export function setMonthlyBudgetEur(eur: number | null, storage?: Storage): void {
+  const s = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+  if (!s) return;
+  try {
+    if (eur === null || !Number.isFinite(eur) || eur <= 0) {
+      s.removeItem(BUDGET_KEY);
+    } else {
+      s.setItem(BUDGET_KEY, String(Math.round(eur * 100) / 100));
+    }
   } catch {
     /* ignore */
   }
@@ -95,11 +158,12 @@ export function monthlyAiUsage(now = Date.now(), storage?: Storage): {
   inTokens: number;
   outTokens: number;
   estCostUsd: number;
+  estCostEur: number;
 } {
   const d = new Date(now);
   const monthStart = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
   const list = loadAiUsage(storage).filter((e) => e.at >= monthStart && e.at <= now);
-  return list.reduce(
+  const totals = list.reduce(
     (acc, e) => ({
       requests: acc.requests + 1,
       inTokens: acc.inTokens + e.inTokens,
@@ -108,6 +172,7 @@ export function monthlyAiUsage(now = Date.now(), storage?: Storage): {
     }),
     { requests: 0, inTokens: 0, outTokens: 0, estCostUsd: 0 },
   );
+  return { ...totals, estCostEur: usdToEur(totals.estCostUsd) };
 }
 
 export function clearAiUsage(storage?: Storage) {

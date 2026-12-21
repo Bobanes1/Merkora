@@ -790,6 +790,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   title={statusTitle}
+                  aria-label={statusTitle}
                   aria-expanded={presetMenu}
                   aria-haspopup="menu"
                   className={`ai-status switchable${connected ? ' ok' : ''}`}
@@ -875,6 +876,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           onNewDeck={() => setNewDeck(true)}
           onQuickCapture={() => setCapture('todo')}
           onToggleSidebar={toggleCollapsed}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
         />
       )}
       {capture && <QuickCaptureModal initialKind={capture} onClose={() => setCapture(null)} />}

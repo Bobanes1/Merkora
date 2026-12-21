@@ -16,7 +16,9 @@ import {
   symbolPresentInText,
   unexplainedBiteCheck,
 } from './biteCheck';
-import { parseTask, taskList, type PracticeSet, type ProblemProgress, type Task } from './practice';
+import { parseNumber, parseTask, taskList, type PracticeSet, type ProblemProgress, type Task } from './practice';
+import { compileExpr } from './plotExpr';
+import { checkTune, diagramClickableParts, evalTune, scenarioOk, type TuneTask } from './tasks';
 
 export {
   biteTextOf,
@@ -69,6 +71,42 @@ export function taskTexts(t: Task): string[] {
       return [t.prompt, ...(t.keys ?? []), ...(t.macKeys ?? []), t.command ?? '', ...(t.paletteOptions ?? []), t.context ?? ''];
     case 'terminal':
       return [t.prompt, t.solution, ...t.checks.map((c) => c.label ?? '')];
+    case 'tune':
+      return [
+        t.prompt,
+        t.expr,
+        ...t.vars.map((v) => v.label ?? v.name),
+        t.result.label,
+        t.goal.claim ?? '',
+        t.predictFirst?.q ?? '',
+        ...(t.predictFirst?.options ?? []),
+        ...(t.hints ?? []),
+      ];
+    case 'trace':
+      return [
+        t.prompt,
+        t.code,
+        ...t.steps.map((st) => st.note ?? ''),
+        ...t.checkpoints.flatMap((c) => [c.varName ?? '', c.expected, ...(c.options ?? [])]),
+        ...(t.hints ?? []),
+      ];
+    case 'breakCode':
+      return [
+        t.prompt,
+        t.buggyCode,
+        t.solutionCode,
+        t.callTemplate,
+        t.inputHint ?? '',
+        t.exampleInput ?? '',
+        ...(t.hints ?? []),
+      ];
+    case 'connect':
+      return [
+        t.prompt,
+        ...t.nodes.flatMap((n) => [n.label, n.role ?? '']),
+        ...t.edgeKinds.map((k) => k.label),
+        ...(t.hints ?? []),
+      ];
   }
 }
 
@@ -103,11 +141,93 @@ export function explanationUpToBite(set: PracticeSet, maxBiteIndex: number): str
   return parts.join('\n');
 }
 
+function hasDuplicateStrings(list: string[]): boolean {
+  const seen = new Set<string>();
+  for (const item of list) {
+    const k = item.trim().toLowerCase();
+    if (seen.has(k)) return true;
+    seen.add(k);
+  }
+  return false;
+}
+
+/** Deterministic sampling of a TuneTask variable space to verify the goal zone is actually reachable. */
+function isTuneGoalReachable(t: TuneTask): boolean {
+  if (!t.vars.length) return false;
+  const initVals = Object.fromEntries(t.vars.map((v) => [v.name, v.init]));
+  if (checkTune(t, initVals)) return true;
+
+  const sampleAxis = (v: TuneTask['vars'][number], count: number): number[] => {
+    const step = v.step && v.step > 0 ? v.step : (v.max - v.min) / Math.max(1, count - 1);
+    const pts = new Set<number>([v.min, v.max, v.init]);
+    for (let i = 0; i < count; i++) {
+      const raw = v.min + ((v.max - v.min) * i) / Math.max(1, count - 1);
+      const snapped = v.min + Math.round((raw - v.min) / step) * step;
+      pts.add(Math.min(v.max, Math.max(v.min, Number(snapped.toPrecision(10)))));
+      pts.add(raw);
+    }
+    return [...pts];
+  };
+
+  if (t.vars.length === 1) {
+    const v = t.vars[0];
+    return sampleAxis(v, 41).some((val) => checkTune(t, { [v.name]: val }));
+  }
+
+  if (t.vars.length === 2) {
+    const [a, b] = t.vars;
+    const ax = sampleAxis(a, 11);
+    const bx = sampleAxis(b, 11);
+    for (const va of ax) {
+      for (const vb of bx) {
+        if (checkTune(t, { [a.name]: va, [b.name]: vb })) return true;
+      }
+    }
+    return false;
+  }
+
+  // 3+ vars: full corner + midpoint + 5-point grid on first 3 vars plus deterministic Halton samples across all vars
+  const axes = t.vars.map((v) => [v.min, (v.min + v.max) / 2, v.max, v.init]);
+  const totalCombos = Math.min(256, axes.reduce((acc, a) => acc * a.length, 1));
+  for (let idx = 0; idx < totalCombos; idx++) {
+    let rem = idx;
+    const vals: Record<string, number> = {};
+    for (let k = 0; k < t.vars.length; k++) {
+      const ax = axes[k];
+      vals[t.vars[k].name] = ax[rem % ax.length];
+      rem = Math.floor(rem / ax.length);
+    }
+    if (checkTune(t, vals)) return true;
+  }
+  const primes = [2, 3, 5, 7, 11];
+  const halton = (i: number, base: number) => {
+    let f = 1;
+    let r = 0;
+    let n = i;
+    while (n > 0) {
+      f /= base;
+      r += f * (n % base);
+      n = Math.floor(n / base);
+    }
+    return r;
+  };
+  for (let i = 1; i <= 120; i++) {
+    const vals: Record<string, number> = {};
+    t.vars.forEach((v, k) => {
+      const u = halton(i, primes[k % primes.length]);
+      vals[v.name] = v.min + u * (v.max - v.min);
+    });
+    if (checkTune(t, vals)) return true;
+  }
+  return false;
+}
+
 /** Obvious mistakes a task can have, found without AI (null = nothing noticed). Pure – tested. */
 export function plausibility(t: Task): string | null {
   switch (t.type) {
     case 'order': {
       if (t.items.length < 3) return 'Es braucht mindestens 3 Schritte zum Ordnen.';
+      if (hasDuplicateStrings(t.items)) return 'Die Reihenfolge-Aufgabe enthält doppelte Schritte.';
       // 1) Detect explicit leading step numbers out of order (e.g. "2. ..." before "1. ...")
       const nums = t.items.map((it) => {
         const m = /^\s*(?:Schritt\s+)?(\d+)[.):]\s+/i.exec(it);
@@ -161,41 +281,280 @@ export function plausibility(t: Task): string | null {
       return null;
     }
     case 'estimate':
+      if (!(t.min < t.max)) return `Ungültiger Bereich beim Schieberegler (${t.min}–${t.max}).`;
       if (!(t.answer >= t.min && t.answer <= t.max)) return `Die Lösung ${t.answer} liegt außerhalb des Schiebereglers (${t.min}–${t.max}).`;
       return null;
-    case 'calc':
-      if (t.answer.type === 'choice' && t.answer.options?.length && !t.answer.options.some((o) => o.trim().toLowerCase() === t.answer.value.trim().toLowerCase()))
-        return 'Die richtige Antwort steht nicht unter den Auswahlmöglichkeiten.';
+    case 'calc': {
+      if (t.answer.type === 'choice') {
+        const opts = t.answer.options ?? [];
+        if (opts.length < 2) return 'Eine Auswahl-Aufgabe braucht mindestens 2 Optionen.';
+        if (hasDuplicateStrings(opts)) return 'Die Auswahl-Aufgabe enthält doppelte Antwortoptionen.';
+        const val = t.answer.value.trim();
+        const isIdx = /^\d+$/.test(val);
+        const ok = isIdx
+          ? Number(val) >= 0 && Number(val) < opts.length
+          : opts.some((o) => o.trim().toLowerCase() === val.toLowerCase());
+        if (!ok) return 'Die richtige Antwort steht nicht unter den Auswahlmöglichkeiten.';
+      } else if (t.answer.type === 'expr') {
+        const fn = compileExpr(t.answer.value);
+        if (!fn) return `Der Formel-Ausdruck „${t.answer.value}“ ist syntaktisch ungültig.`;
+        const samples = [-2, -0.5, 0, 0.5, 1, 2, 3.5];
+        if (!samples.some((x) => Number.isFinite(fn(x)))) return `Der Formel-Ausdruck „${t.answer.value}“ liefert keinen endlichen Wert.`;
+      } else if (t.answer.type === 'number' || t.answer.type === 'fraction') {
+        const parsed = parseNumber(t.answer.value);
+        if (parsed === null) {
+          const fn = compileExpr(t.answer.value);
+          if (!fn || !Number.isFinite(fn(0))) return `Die Zahlenlösung „${t.answer.value}“ ist keine gültige Zahl.`;
+        }
+      }
       return null;
+    }
+    case 'multi': {
+      if (t.options.length < 2) return 'Die Mehrfachauswahl braucht mindestens 2 Optionen.';
+      if (hasDuplicateStrings(t.options)) return 'Die Mehrfachauswahl enthält doppelte Antwortoptionen.';
+      if (!t.correct.length) return 'Die Mehrfachauswahl hat keine richtige Antwort in "correct".';
+      if (t.correct.some((idx) => !Number.isInteger(idx) || idx < 0 || idx >= t.options.length)) {
+        return 'Mindestens ein Index in "correct" liegt außerhalb der Optionen.';
+      }
+      return null;
+    }
+    case 'cloze': {
+      const marks = [...t.text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+      if (!t.gaps.length || marks.length !== t.gaps.length) {
+        return `Anzahl der {{k}}-Lücken im Text (${marks.length}) stimmt nicht mit "gaps" (${t.gaps.length}) überein.`;
+      }
+      if (t.gaps.some((g) => !g.length || !g.some((a) => a.trim()))) {
+        return 'Mindestens eine Lücke in "gaps" hat keine gültige Antwort.';
+      }
+      if (new Set(marks).size !== marks.length) {
+        return 'Doppelte Lücken-Nummern {{k}} im Lückentext.';
+      }
+      return null;
+    }
+    case 'hotspot': {
+      const parts = diagramClickableParts(t.diagram);
+      if (parts.length < 2) return 'Die Hotspot-Grafik hat weniger als 2 anklickbare Elemente.';
+      const validIds = new Set(parts.map((p) => p.id.toLowerCase()));
+      if (t.mode === 'path') {
+        if (!t.targetPath || t.targetPath.length < 2) return 'Eine Pfad-Hotspot-Aufgabe braucht mindestens 2 Stationen in "targetPath".';
+        const missing = t.targetPath.filter((id) => !validIds.has(id.toLowerCase()));
+        if (missing.length) return `Unbekannte targetPath-ID(s) im Diagramm: ${missing.join(', ')}.`;
+      } else if (!validIds.has(t.targetId.toLowerCase())) {
+        return `targetId „${t.targetId}“ existiert nicht in den anklickbaren Teilen der Grafik.`;
+      }
+      if (t.acceptIds?.some((id) => !validIds.has(id.toLowerCase()))) {
+        return 'Mindestens eine acceptIds-Angabe existiert nicht in der Grafik.';
+      }
+      if (t.fixes?.length) {
+        if (hasDuplicateStrings(t.fixes)) return 'Die Hotspot-Korrekturoptionen enthalten Dopplungen.';
+        if (!Number.isInteger(t.correctFix) || (t.correctFix ?? -1) < 0 || (t.correctFix ?? 0) >= t.fixes.length) {
+          return 'correctFix liegt außerhalb von "fixes".';
+        }
+      }
+      return null;
+    }
+    case 'tune': {
+      if (!t.vars.length) return 'Die Regler-Aufgabe braucht mindestens eine Variable.';
+      const initVals = Object.fromEntries(t.vars.map((v) => [v.name, v.init]));
+      if (evalTune(t, initVals) === null) return `Die Formel „${t.expr}“ lässt sich mit den Variablen nicht berechnen.`;
+      if (t.predictFirst) {
+        if (t.predictFirst.options.length < 2 || hasDuplicateStrings(t.predictFirst.options)) {
+          return 'predictFirst enthält zu wenige oder doppelte Optionen.';
+        }
+        if (!Number.isInteger(t.predictFirst.correct) || t.predictFirst.correct < 0 || t.predictFirst.correct >= t.predictFirst.options.length) {
+          return 'predictFirst.correct liegt außerhalb der Optionen.';
+        }
+      }
+      if (!isTuneGoalReachable(t)) {
+        return `Das Ziel der Regler-Aufgabe (${t.goal.kind} ${t.goal.value}) ist im gegebenen Variablen-Bereich per Stichprobe nicht erreichbar – prüfe Formel, Grenzen oder Zielwert.`;
+      }
+      return null;
+    }
+    case 'connect': {
+      if (t.nodes.length < 2) return 'Die Verbindungs-Aufgabe braucht mindestens 2 Knoten.';
+      if (!t.edgeKinds.length) return 'Es fehlt mindestens eine Beziehungsart in "edgeKinds".';
+      if (!t.expected.length) return 'Es fehlt mindestens eine erwartete Verbindung in "expected".';
+      const nodeIds = new Set(t.nodes.map((n) => n.id));
+      const kindIds = new Set(t.edgeKinds.map((k) => k.id));
+      for (const e of t.expected) {
+        if (!nodeIds.has(e.from) || !nodeIds.has(e.to)) {
+          return `Verbindung (${e.from} → ${e.to}) verweist auf eine unbekannte Knoten-ID.`;
+        }
+        if (e.from === e.to) return `Selbstschleife (${e.from} → ${e.to}) ist nicht erlaubt.`;
+        if (!kindIds.has(e.kind)) return `Verbindungsart „${e.kind}“ existiert nicht in "edgeKinds".`;
+      }
+      return null;
+    }
+    case 'trace': {
+      if (!t.code.trim()) return 'Der Code der Trace-Aufgabe fehlt.';
+      if (t.steps.length < 2) return 'Die Trace-Aufgabe braucht mindestens 2 Ausführungsschritte.';
+      if (!t.checkpoints.length) return 'Die Trace-Aufgabe braucht mindestens einen Checkpoint.';
+      const lineCount = t.code.split('\n').length;
+      if (t.steps.some((st) => !Number.isInteger(st.line) || st.line < 1 || st.line > lineCount)) {
+        return `Mindestens ein Schritt in "steps" verweist auf eine ungültige Codezeile (1–${lineCount}).`;
+      }
+      for (const cp of t.checkpoints) {
+        if (!Number.isInteger(cp.stepIndex) || cp.stepIndex < 0 || cp.stepIndex >= t.steps.length) {
+          return `Checkpoint stepIndex (${cp.stepIndex}) liegt außerhalb von "steps" (0–${t.steps.length - 1}).`;
+        }
+        if (cp.ask === 'varValue' && !cp.varName?.trim()) return 'Checkpoint "varValue" ohne "varName".';
+        if (!cp.expected.trim()) return 'Checkpoint ohne "expected"-Wert.';
+        if (cp.options?.length) {
+          if (hasDuplicateStrings(cp.options)) return 'Checkpoint-Optionen enthalten Dopplungen.';
+          if (!cp.options.some((o) => o.trim().toLowerCase() === cp.expected.trim().toLowerCase())) {
+            return 'Der erwartete Checkpoint-Wert fehlt in "options".';
+          }
+        }
+      }
+      return null;
+    }
+    case 'breakCode': {
+      if (!t.buggyCode.trim() || !t.solutionCode.trim()) return 'buggyCode oder solutionCode fehlt.';
+      if (t.buggyCode.trim() === t.solutionCode.trim()) return 'buggyCode und solutionCode sind identisch – es gibt keinen Bug.';
+      if (!t.callTemplate.trim() || !t.callTemplate.includes('{{input}}')) {
+        return 'callTemplate muss den Platzhalter "{{input}}" enthalten.';
+      }
+      return null;
+    }
     case 'case':
+      if (!t.facts.trim() || !t.question.trim()) return 'Sachverhalt oder Fallfrage fehlt.';
       if (!t.solution.trim()) return 'Die Musterlösung fehlt.';
+      if (t.rubric.length < 2) return 'Das Bewertungsschema braucht mindestens 2 Kriterien.';
       return null;
     case 'explain':
+      if (!t.concept.trim()) return 'Der zu erklärende Begriff fehlt.';
       if (!t.solution.trim()) return 'Die Mustererklärung fehlt.';
       if (t.keyPoints.length < 2) return 'Es gibt zu wenige Kernpunkte.';
       return null;
     case 'spotError':
       if (t.steps.length < 3) return 'Es braucht mindestens 3 Schritte für die Fehlersuche.';
       if (!Number.isInteger(t.errorIndex) || t.errorIndex < 0 || t.errorIndex >= t.steps.length) return 'Der fehlerhafte Schritt (errorIndex) liegt außerhalb der Schritte.';
-      if (t.fixes?.length && (!Number.isInteger(t.correctFix) || (t.correctFix ?? -1) < 0 || (t.correctFix ?? 0) >= t.fixes.length))
-        return 'Die richtige Korrektur (correctFix) liegt außerhalb der Optionen.';
+      if (t.fixes?.length) {
+        if (hasDuplicateStrings(t.fixes)) return 'Die Korrektur-Optionen enthalten Dopplungen.';
+        if (!Number.isInteger(t.correctFix) || (t.correctFix ?? -1) < 0 || (t.correctFix ?? 0) >= t.fixes.length)
+          return 'Die richtige Korrektur (correctFix) liegt außerhalb der Optionen.';
+      }
       return null;
     case 'code':
       if (!t.solution.trim()) return 'Die Musterlösung fehlt.';
+      if (t.lang === 'sql' && !t.schema?.trim()) return 'Bei SQL-Aufgaben fehlt das Beispieldatenbank-Schema ("schema").';
       if (t.lang !== 'sql' && !t.tests.length) return 'Es gibt keine Tests.';
       return null;
-    default:
+    case 'classify':
+      if (t.groups.length < 2) return 'Es braucht mindestens 2 Kategorien.';
+      if (hasDuplicateStrings(t.groups)) return 'Die Kategorien enthalten Dopplungen.';
+      if (t.items.length < 3) return 'Es braucht mindestens 3 Elemente zum Zuordnen.';
+      if (t.items.some((it) => !Number.isInteger(it.group) || it.group < 0 || it.group >= t.groups.length)) {
+        return 'Mindestens ein Element verweist auf eine ungültige Kategorie.';
+      }
       return null;
+    case 'label':
+      if (t.hide.length < 2 || t.hide.length !== t.labels.length) return 'Beschriftungs-Aufgabe: "hide" und "labels" stimmen nicht überein.';
+      return null;
+    case 'sheet':
+      if (!t.rows.length || !Object.keys(t.expect).length) return 'Tabellen-Aufgabe ohne Zeilen oder Zielzellen.';
+      return null;
+    case 'scenario':
+      if (!scenarioOk(t)) return 'Das Entscheidungs-Szenario hat ungültige Sprungziele, Schleifen oder zu wenige Entscheidungen.';
+      return null;
+    case 'roleplay':
+      if (!t.scenario.trim() || !t.persona.trim() || !t.goal.trim() || !t.opening.trim() || t.rubric.length < 2) {
+        return 'Rollenspiel unvollständig (Szenario, Rolle, Ziel, Einstieg oder Schema fehlt).';
+      }
+      return null;
+    case 'lang':
+      if (t.mode === 'dialog') {
+        if (!t.turns?.length) return 'Sprach-Dialog hat keine Runden.';
+        for (const tr of t.turns) {
+          if (tr.options?.length) {
+            if (hasDuplicateStrings(tr.options)) return 'Dialog-Optionen enthalten Dopplungen.';
+            if (tr.correct !== undefined && (tr.correct < 0 || tr.correct >= tr.options.length)) {
+              return 'Dialog-Option: "correct"-Index liegt außerhalb der Optionen.';
+            }
+          }
+        }
+      } else if (t.mode === 'conjugate') {
+        if (!t.cloze?.trim() || (!t.accept?.length && (t.options?.length ?? 0) < 2)) {
+          return 'Konjugations-Aufgabe ohne Lückensatz oder Lösung.';
+        }
+        if (t.options?.length && hasDuplicateStrings(t.options)) return 'Konjugations-Optionen enthalten Dopplungen.';
+      } else if (!t.sentence?.trim() && !(t.mode === 'sentence' && (t.words?.length ?? 0) >= 2)) {
+        return 'Sprach-Aufgabe ohne Zielsatz.';
+      }
+      return null;
+    case 'shortcut':
+      if (t.mode === 'palette') {
+        if (!t.command?.trim() || (t.paletteOptions?.length ?? 0) < 2) return 'Command-Palette-Aufgabe ohne Befehl oder Optionen.';
+        if (hasDuplicateStrings(t.paletteOptions ?? [])) return 'Command-Palette-Optionen enthalten Dopplungen.';
+        if (!(t.paletteOptions ?? []).some((o) => o.trim().toLowerCase() === t.command!.trim().toLowerCase())) {
+          return 'Der gesuchte Befehl fehlt in "paletteOptions".';
+        }
+      } else if (!t.keys?.length) {
+        return 'Tastenkürzel-Aufgabe ohne "keys".';
+      }
+      return null;
+    case 'terminal':
+      if (!t.solution.trim() || !t.checks.length) return 'Terminal-Aufgabe ohne Musterbefehl oder Checks.';
+      return null;
+    case 'music':
+      return t.music ? null : 'Musik-Aufgabe ohne Musik-Spezifikation.';
   }
 }
 
-/** Runs the AI's own solution of a JavaScript or SQL task: does it pass its own tests? Null = fine or not checkable. */
+async function runPythonWithBudget(code: string, calls: string[], budgetMs = 12_000) {
+  if (typeof Worker === 'undefined') return null;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  const { runPython } = await import('./codeRun');
+  return Promise.race([
+    runPython(code, calls),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetMs)),
+  ]);
+}
+
+/** Runs the AI's own solution in the real sandbox (JavaScript, SQL, local Java JDK, Python/Pyodide, and `breakCode`). Null = fine or sandbox unavailable. */
 export async function codeSelfCheck(t: Task): Promise<string | null> {
+  if (t.type === 'breakCode') {
+    try {
+      const probeCall = t.exampleInput !== undefined ? [t.callTemplate.replace(/\{\{input\}\}/g, t.exampleInput)] : [];
+      if (t.lang === 'javascript') {
+        if (typeof Worker === 'undefined') return null;
+        const { runJs } = await import('./codeRun');
+        const [bugRun, solRun] = await Promise.all([runJs(t.buggyCode, probeCall), runJs(t.solutionCode, probeCall)]);
+        if (bugRun.compileError) return `breakCode (JavaScript) buggyCode hat einen Syntaxfehler: ${bugRun.compileError}`;
+        if (solRun.compileError) return `breakCode (JavaScript) solutionCode hat einen Syntaxfehler: ${solRun.compileError}`;
+        if (solRun.timedOut) return 'breakCode (JavaScript) solutionCode läuft in ein Timeout.';
+        if (probeCall.length && solRun.results[0] && !solRun.results[0].ok) {
+          return `breakCode (JavaScript) solutionCode wirft bei exampleInput einen Fehler: ${solRun.results[0].error}`;
+        }
+        return null;
+      }
+      if (t.lang === 'python') {
+        const [bugRun, solRun] = await Promise.all([
+          runPythonWithBudget(t.buggyCode, probeCall),
+          runPythonWithBudget(t.solutionCode, probeCall),
+        ]);
+        if (!bugRun || !solRun) return null;
+        if (bugRun.compileError) return `breakCode (Python) buggyCode hat einen Syntaxfehler: ${bugRun.compileError}`;
+        if (solRun.compileError) return `breakCode (Python) solutionCode hat einen Syntaxfehler: ${solRun.compileError}`;
+        if (solRun.timedOut) return 'breakCode (Python) solutionCode läuft in ein Timeout.';
+        if (probeCall.length && solRun.results[0] && !solRun.results[0].ok) {
+          return `breakCode (Python) solutionCode wirft bei exampleInput einen Fehler: ${solRun.results[0].error}`;
+        }
+        return null;
+      }
+    } catch {
+      // sandbox not available: skip quietly
+    }
+    return null;
+  }
+
   if (t.type !== 'code') return null;
   try {
     if (t.lang === 'javascript') {
+      if (typeof Worker === 'undefined') return null;
       const { runJs, testResults } = await import('./codeRun');
       const run = await runJs(t.solution, t.tests.map((x) => x.call));
+      if (run.timedOut) return 'Die Musterlösung (JavaScript) läuft in ein Zeitlimit (Endlosschleife?).';
       if (run.compileError) return `Die Musterlösung lässt sich nicht ausführen: ${run.compileError}`;
       const bad = testResults(t.tests, run).filter((r) => !r.ok);
       if (bad.length) return `Die Musterlösung besteht ${bad.length} von ${t.tests.length} eigenen Tests nicht (z. B. Test ${bad[0].n}: erwartet ${t.tests[bad[0].n - 1].expected}, bekommen ${'got' in bad[0] ? bad[0].got : bad[0].error}).`;
@@ -208,8 +567,38 @@ export async function codeSelfCheck(t: Task): Promise<string | null> {
       if (!r.rows.length) return 'Die Musterlösung (SQL) liefert keine einzige Zeile – die Beispieldaten passen vermutlich nicht.';
       return null;
     }
+    if (!t.lang || t.lang === 'java') {
+      const { buildHarness, harnessOffset, localJava, mapErrors, parseResults, runJavaLocal } = await import('./javaRun');
+      const jdk = await localJava().catch(() => null);
+      if (!jdk) return null;
+      const run = await runJavaLocal(buildHarness(t.solution, t.tests));
+      if (run === 'no-java') return null;
+      if (run.timedOut) return 'Die Musterlösung (Java) bricht wegen Zeitüberschreitung ab (Endlosschleife?).';
+      if (run.compileError) {
+        const mapped = mapErrors(run.stderr, harnessOffset(t.tests)) || run.stderr.slice(0, 300);
+        return `Die Musterlösung (Java) kompiliert nicht: ${mapped}`;
+      }
+      const parsed = parseResults(run.stdout, t.tests);
+      const bad = parsed.results.filter((r) => !r.ok);
+      if (bad.length) {
+        return `Die Musterlösung (Java) besteht ${bad.length} von ${t.tests.length} eigenen Tests nicht (z. B. Test ${bad[0].n}: erwartet ${t.tests[bad[0].n - 1].expected}, bekommen ${bad[0].got ?? bad[0].error}).`;
+      }
+      return null;
+    }
+    if (t.lang === 'python') {
+      const run = await runPythonWithBudget(t.solution, t.tests.map((x) => x.call));
+      if (!run) return null;
+      if (run.timedOut) return 'Die Musterlösung (Python) läuft in ein Zeitlimit (Endlosschleife?).';
+      if (run.compileError) return `Die Musterlösung (Python) lässt sich nicht ausführen: ${run.compileError}`;
+      const { testResults } = await import('./codeRun');
+      const bad = testResults(t.tests, run).filter((r) => !r.ok);
+      if (bad.length) {
+        return `Die Musterlösung (Python) besteht ${bad.length} von ${t.tests.length} eigenen Tests nicht (z. B. Test ${bad[0].n}: erwartet ${t.tests[bad[0].n - 1].expected}, bekommen ${'got' in bad[0] ? bad[0].got : bad[0].error}).`;
+      }
+      return null;
+    }
   } catch {
-    // the check itself failed (e.g. no worker): say nothing
+    // the check itself failed (e.g. no worker, no JDK, offline Pyodide): say nothing
   }
   return null;
 }
@@ -288,6 +677,7 @@ export function unexplainedTaskTerms(task: Task, set: PracticeSet): string | nul
 export function verifyPrompt(set: PracticeSet, notes: Record<number, string> = {}, extraRule = ''): Prompt {
   const tasks = taskList(set);
   const explained = explanationOf(set);
+  const hasNotes = Object.keys(notes).length > 0;
   const list = tasks.map((t, k) => `AUFGABE ${k + 1}${notes[k + 1] ? ` – BEFUND: ${notes[k + 1]}` : ''}:\n${JSON.stringify(t).slice(0, 4000)}`).join('\n\n');
   return {
     system: `Du prüfst Übungsaufgaben, bevor Lernende sie lösen – wie ein sorgfältiger Tutor. ${LANG_RULE}
@@ -303,7 +693,7 @@ Liste NUR Aufgaben mit einem echten Fehler. Korrigiere sie so wenig wie nötig (
 Format: {"fixes":[{"task":3,"why":"kurzer Grund","fixed":{…vollständige Aufgabe…}}],"drop":[5]} – ist alles in Ordnung: {"fixes":[],"drop":[]}.
 Antworte ausschließlich mit gültigem JSON.`,
     user: `THEMA: ${set.topic}${explained ? `\n\nERKLÄRUNG DER LEKTION (nur das wurde erklärt):\n${explained}` : ''}\n\n${list}`,
-    maxTokens: 6000,
+    maxTokens: hasNotes ? 6000 : 2200,
     json: true,
   };
 }
