@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { DatePicker, formatPickerDate } from '../components/DatePicker';
 import { SkillCelebration, SkillGoal } from '../components/SkillSchedule';
@@ -8,6 +8,7 @@ import { playUi } from '../lib/uiSound';
 import { ProjectView, SheetView } from '../components/SkillStageExtras';
 import { SkillMaterial } from '../components/SkillMaterial';
 import { ScreenshotHotspotModal } from '../components/ScreenshotHotspotModal';
+const CheatSheetModal = lazy(() => import('../components/CheatSheetModal').then((m) => ({ default: m.CheatSheetModal })));
 import { buildSkillBundle } from '../lib/shareBundles';
 import { printSkillHandbook } from '../lib/skillPrint';
 import { notify, undoable } from '../lib/undo';
@@ -517,11 +518,20 @@ function Planner({ skill }: { skill: Skill }) {
     }
   }, [aiOk, skill.id, skill.status, questions.length, q.busy, q.error]);
 
+  const backToLibrary = Boolean(canGoBack && previousPath && previousPath.startsWith('/library/'));
+  const handleBackToOverview = () => {
+    if (backToLibrary || (canGoBack && previousPath === '/skills')) {
+      goBack();
+    } else {
+      navigate('/skills');
+    }
+  };
+
   return (
     <>
       <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        <button type="button" className="btn ghost sm" onClick={goBack}>
-          ‹ {!canGoBack || previousPath === '/skills' ? 'Skills' : 'Zurück'}
+        <button type="button" className="btn ghost sm" onClick={handleBackToOverview}>
+          ‹ {backToLibrary ? 'Zurück' : 'Skills'}
         </button>
         {linkedCourse && linkedWs && (
           <nav className="crumbs" aria-label="Pfad" style={{ margin: 0 }}>
@@ -1646,12 +1656,13 @@ function Path({ skill }: { skill: Skill }) {
   })();
   const setView = useCallback(
     (next: View) => {
+      const inSubView = searchParams.has('v') || searchParams.has('view');
       if (next === null) {
-        if (!searchParams.has('v') && !searchParams.has('view')) return;
+        if (!inSubView) return;
         if (canGoBackNow() && previousPathNow() === `/skills/${skill.id}`) {
           navigate(-1);
         } else {
-          setSearchParams({}, { replace: false });
+          setSearchParams({}, { replace: true });
         }
         return;
       }
@@ -1666,7 +1677,7 @@ function Path({ skill }: { skill: Skill }) {
         p.set('stage', next.stageId);
       }
       if (p.toString() === searchParams.toString()) return;
-      setSearchParams(p);
+      setSearchParams(p, { replace: inSubView });
     },
     [searchParams, setSearchParams, navigate, skill.id],
   );
@@ -1712,6 +1723,7 @@ function Path({ skill }: { skill: Skill }) {
   const [hideSkipped, setHideSkipped] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [hotspotOpen, setHotspotOpen] = useState(false);
+  const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const emblem = resolveSkillEmblem(skill);
@@ -1865,7 +1877,22 @@ function Path({ skill }: { skill: Skill }) {
     );
   if (view?.kind === 'review') return <ReviewView skill={skill} plan={view.plan} onBack={() => setView(null)} />;
   if (view?.kind === 'weakness') return <WeaknessView skill={skill} onBack={() => setView(null)} />;
-  if (view?.kind === 'handbook') return <HandbookView skill={skill} onBack={() => setView(null)} onExportCards={() => exportFlashcardsFromSkill(skill)} />;
+  if (view?.kind === 'handbook')
+    return (
+      <>
+        <HandbookView
+          skill={skill}
+          onBack={() => setView(null)}
+          onExportCards={() => exportFlashcardsFromSkill(skill)}
+          onOpenCheatSheet={() => setCheatSheetOpen(true)}
+        />
+        {cheatSheetOpen && (
+          <Suspense fallback={null}>
+            <CheatSheetModal initialSkillId={skill.id} onClose={() => setCheatSheetOpen(false)} />
+          </Suspense>
+        )}
+      </>
+    );
   if (view?.kind === 'project') return <ProjectView skill={skill} stageId={view.stageId} onBack={() => setView(null)} />;
   if (view?.kind === 'challenge') return <ChallengeView skill={skill} stageId={view.stageId} onBack={() => setView(null)} />;
   if (view?.kind === 'sheet') return <SheetView skill={skill} stageId={view.stageId} onBack={() => setView(null)} />;
@@ -1877,11 +1904,20 @@ function Path({ skill }: { skill: Skill }) {
   const doneAll = skillComplete(skill, aiOk);
   const cp = skillCompletionProgress(skill, aiOk);
 
+  const backToLibrary = Boolean(canGoBack && previousPath && previousPath.startsWith('/library/'));
+  const handleBackToOverview = () => {
+    if (backToLibrary || (canGoBack && previousPath === '/skills')) {
+      goBack();
+    } else {
+      navigate('/skills');
+    }
+  };
+
   return (
     <>
       <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        <button type="button" className="btn ghost sm" onClick={goBack}>
-          ‹ {!canGoBack || previousPath === '/skills' ? 'Skills' : 'Zurück'}
+        <button type="button" className="btn ghost sm" onClick={handleBackToOverview}>
+          ‹ {backToLibrary ? 'Zurück' : 'Skills'}
         </button>
         {linkedCourse && linkedWs && (
           <nav className="crumbs" aria-label="Pfad" style={{ margin: 0 }}>
@@ -2050,6 +2086,14 @@ function Path({ skill }: { skill: Skill }) {
               <IconNote size={14} /> {l('Gesamt-Spickzettel', 'Full cheat sheet', 'Mémo complet')}
             </button>
           )}
+          <button
+            type="button"
+            className="btn ghost sm"
+            title={l('Kompakten A4-Spickzettel aus diesem Skill zusammenstellen & drucken', 'Compile & print a compact A4 cheat sheet from this skill', 'Composer une fiche A4')}
+            onClick={() => setCheatSheetOpen(true)}
+          >
+            <IconDoc size={14} /> {l('A4-Spickzettel', 'A4 Cheat Sheet', 'Fiche A4')}
+          </button>
           {(skill.domain === 'software' || (skill.uiHotspots?.length ?? 0) > 0) && (
             <button type="button" className="btn ghost sm" onClick={() => setHotspotOpen(true)}>
               <IconImage size={14} /> {l('Screenshot-Hotspots', 'Screenshot hotspots', 'Zones capture')}
@@ -2173,6 +2217,14 @@ function Path({ skill }: { skill: Skill }) {
                   onClick={() => (printSkillHandbook(skill), setMoreOpen(false))}
                 >
                   <IconDoc size={14} /> Handbuch / PDF drucken
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sk-more-item"
+                  onClick={() => (setCheatSheetOpen(true), setMoreOpen(false))}
+                >
+                  <IconDoc size={14} /> A4-Spickzettel
                 </button>
                 <button
                   type="button"
@@ -2691,6 +2743,11 @@ function Path({ skill }: { skill: Skill }) {
           initialMode={(skill.uiHotspots?.length ?? 0) > 0 ? 'play' : 'edit'}
           onClose={() => setHotspotOpen(false)}
         />
+      )}
+      {cheatSheetOpen && (
+        <Suspense fallback={null}>
+          <CheatSheetModal initialSkillId={skill.id} onClose={() => setCheatSheetOpen(false)} />
+        </Suspense>
       )}
       {confirm && (
         <ConfirmModal
@@ -4050,7 +4107,17 @@ const IS_MAC_HB = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(na
 
 type HandbookCat = 'all' | 'takeaways' | 'pitfalls' | 'analogies' | 'vocab' | 'sheet';
 
-function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: () => void; onExportCards: () => void }) {
+function HandbookView({
+  skill,
+  onBack,
+  onExportCards,
+  onOpenCheatSheet,
+}: {
+  skill: Skill;
+  onBack: () => void;
+  onExportCards: () => void;
+  onOpenCheatSheet: () => void;
+}) {
   const { l } = useT();
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<HandbookCat>('all');
@@ -4161,9 +4228,14 @@ function HandbookView({ skill, onBack, onExportCards }: { skill: Skill; onBack: 
         <button type="button" className="btn ghost sm" onClick={onBack}>
           ‹ {skill.title}
         </button>
-        <button type="button" className="btn outline sm" onClick={onExportCards}>
-          <IconCards size={14} /> {l('Als Karteikarten übernehmen', 'Save as flashcards', 'Convertir en cartes')}
-        </button>
+        <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+          <button type="button" className="btn outline sm" onClick={onOpenCheatSheet}>
+            <IconDoc size={14} /> {l('A4-Spickzettel', 'A4 Cheat Sheet', 'Fiche A4')}
+          </button>
+          <button type="button" className="btn outline sm" onClick={onExportCards}>
+            <IconCards size={14} /> {l('Als Karteikarten übernehmen', 'Save as flashcards', 'Convertir en cartes')}
+          </button>
+        </div>
       </div>
       <section className="panel sk-handbook-panel">
         <div className="panel-head" style={{ gap: 12, flexWrap: 'wrap' }}>

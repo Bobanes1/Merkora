@@ -343,7 +343,10 @@ const CODE_FORMAT_RULE = 'Programmcode als Markdown-Codeblock mit Sprache (z. B.
 const kindRule = (skill: Skill, depth: SkillDepth = skillDepth(skill), opts?: SetFrameOpts) => {
   const plain = skill.domain === 'general' && !numericTopic(skill);
   const fmt = skill.domain === 'math' || skill.domain === 'general' ? FORMULA_RULE : skill.domain === 'java' || skill.domain === 'software' ? CODE_FORMAT_RULE : '';
-  const frame = setFrame(skill.domain, plain ? ['sheet'] : [], depth, { ...opts, topicHint: `${skill.title} ${skill.topic}` });
+  const frame = setFrame(skill.domain, plain ? ['sheet'] : [], depth, {
+    ...opts,
+    topicHint: opts?.topicHint ?? `${skill.title} ${skill.topic}`,
+  });
   return [LANG_RULE, fmt, frame, plain ? NO_NUMBERS_RULE : ''].filter(Boolean).join('\n');
 };
 const JSON_ONLY = 'Antworte ausschließlich mit gültigem JSON, ohne Erklärtext und ohne Markdown-Codeblock.';
@@ -969,13 +972,13 @@ export function suggestsPlacement(skill: Pick<Skill, 'plan'>): boolean {
 
 /** Skill lessons explain in structured, memorable bites with varied mini-checks (concise, zero contradictions). */
 export const BITE_RULE = `ERKLÄRUNG IN HÄPPCHEN (Brilliant-Stil: klar, bildhaft, keine Textwand):
-- Pflicht-"hook" im "classic"-Stil (vor Häppchen 1 – erst Bauchgefühl-Alltagsfrage, dann Fachbegriff!): {"title":"Erst mal tippen","text":"Alltagsfrage OHNE unerklärten Fachbegriff","check":{…}} (im "sprint"-Stil weglassen).
+- IMMER ZUERST THEORIE (KEIN "hook", kein „Erst mal tippen“ vorab): Starte direkt mit dem ersten klaren Theorie-Häppchen in "bites".
 - Feld "bites": 3–4 klare Häppchen (55–95 Wörter; Fortgeschrittene 70–110 Wörter):
   [{"title":"Titel","text":"Markdown, ein Gedanke","analogy":"(opt.) Alltagsbild","takeaway":"(empf.) Merksatz","pitfall":"(opt.) Falle","contrast":{"myth":"Irrtum","reality":"Wirklichkeit","why":"1 Satz"},"figure":0,"labIndex":0,"check":{…}}]
   Bogen: 1. Grundidee + "analogy"/"takeaway" → 2. Kernmechanismus mit "figure": 0 (und ausdrücklich "labIndex": 0 sobald "labs" im Set vorkommt!) → 3. Grenzfälle/Falle ("pitfall" + opt. "contrast", gern "figure": 1) → opt. 4. Überblick ohne "check".
 - Mindestens ein Häppchen zeigt eine Grafik ("figure": 0/1); keine Doppelung zwischen "text" und "analogy"/"takeaway"/"pitfall". "intro": 1 Satz; "theory" weglassen.
 - Verzahnung ("afterBite"): Den ersten 1–2 schnellen Aufgaben optional "afterBite": 0/1 geben (nur bisher Erklärtes; KEIN "afterBite" bei Reihenfolge- ("order"), Fall- ("case") oder Erklär-Aufgaben ("explain")).
-- Mini-Checks: Höchstens 1 Häppchen pro Lektion bekommt einen "check" (kein "check" in Häppchen 1 bei "hook", kein "check" vor "afterBite", kein "type":"tf" auf Theorie-Häppchen; höchstens 1× "choice"):
+- Mini-Checks: Höchstens 1 Häppchen pro Lektion bekommt einen "check" (kein "check" vor "afterBite", kein "type":"tf" auf Theorie-Häppchen; höchstens 1× "choice"):
   • "gap": {"type":"gap","prompt":"Merksatz mit ___","answer":["Wort","Synonym"],"options":["Wort","Ablenker 1","Ablenker 2"],"why":"1 Satz"}
   • "reveal": {"type":"reveal","q":"Denkfrage","answer":"1–2 Sätze","why":"opt."}
   • "estimate" (nur bei erklärter Größenordnung): {"type":"estimate","q":"Schätzfrage","min":0,"max":100,"answer":37,"tolerance":5,"unit":"%","why":"1 Satz"}
@@ -1021,8 +1024,9 @@ const LANGUAGE_PEDAGOGY_RULE = `SPRACHLERN-KONZEPT (PPP: Alltagskontext → Must
 - Setze "targetLang" ("es"|"fr"|"en"|"it"|"de") und "vocab" (5–8 Schlüsselwörter/Phrasen der Lektion mit "term", "translation", "example", "note").
 - Kombiniere in den Aufgaben mehrere "lang"-Modi: mindestens 1× "sentence" (Wortbank mit 1–2 "distractors"), 1× "listen" (Hörverstehen), 1× "conjugate" oder "speak" (Nachsprechen) und 1× "dialog" (Mini-Dialog am Ende) – mit "glossary" für einzelne Wörter im Satz!`;
 
-const MUSIC_PEDAGOGY_RULE = `MUSIK-PRAXIS (Notenblatt + Digitales Klavier + Gehör im Mittelpunkt!):
+const MUSIC_PEDAGOGY_RULE = `MUSIK-PRAXIS (Notenblatt + Grafische Klaviatur + Digitales Klavier im Mittelpunkt!):
 - PFLICHT-NOTENBLATT: Gib in JEDER Musik-Lektion das Feld "score" an (4–12 Noten/Akkorde passend zum Thema mit "clef", "key", "time", "items" und "caption"), damit man das Thema sofort als echtes Notenblatt sieht und anhören kann!
+- KLAVIATUR-GRAFIK: Sobald es um Tasten, Töne, Halbtöne, Intervalle, Akkorde oder Tonleitern geht, nutze in "figures" IMMER "type": "piano" (echte spielbare Klaviatur mit markierten Tasten, optional "groups" & "states") — NIEMALS Text-Flussdiagramme ("flow") für die Klaviatur!
 - KLAVIER & PRAXIS-PFLICHT: Mindestens 2–3 der Aufgaben MÜSSEN "type": "music" sein – davon mindestens 1 aktive KLAVIER-Aufgabe ("play-notes" Noten vom Blatt spielen, "build-chord" Akkord am Klavier bauen oder "build-scale" Tonleiter spielen) sowie z. B. "name-note" (Notenlesen), "interval-ear"/"chord-ear" (Gehör) oder "rhythm".
 - WICHTIG: Verschiedene "music"-Modi (z. B. "name-note" → "play-notes" → "interval-ear" → "build-chord") zählen als VERSCHIEDENE Formate und DÜRFEN direkt aufeinander folgen!`;
 
@@ -1196,8 +1200,8 @@ export function lessonVariety(skill: Skill, stageIndex: number, lessonIndex: num
 - Gib "style": "sprint" an (KEIN "hook").
 - Feld "bites": genau 3 klare, vollständige Theorie-Abschnitte OHNE "check" (je ~60–90 Wörter, mit mindestens einer Studyflix-Grafik), die JEDEN neuen Begriff und Zusammenhang der Lektion sauber erklären, bevor die Aufgaben beginnen. Ein konkretes "example" rundet die Theorie ab.`
       : skill.mini
-        ? `LEKTIONS-STIL: "style": "classic" (kurzes Alltags-"hook" → 3–4 bildhafte Theorie-Häppchen direkt verzahnt mit kleinen Übungen ("afterBite": 0/1) → Beispiel → Transfer-Aufgaben).`
-        : `LEKTIONS-STIL: "style": "classic" (kurzes Alltags-"hook" → 3–4 kompakte Theorie-Häppchen direkt verzahnt mit Übungen ("afterBite": 0/1) → Beispiel → Transfer).`;
+        ? `LEKTIONS-STIL: "style": "classic" (immer zuerst Theorie, KEIN "hook" → 3–4 bildhafte Theorie-Häppchen direkt verzahnt mit kleinen Übungen ("afterBite": 0/1) → Beispiel → Transfer-Aufgaben).`
+        : `LEKTIONS-STIL: "style": "classic" (immer zuerst Theorie, KEIN "hook" → 3–4 kompakte Theorie-Häppchen direkt verzahnt mit Übungen ("afterBite": 0/1) → Beispiel → Transfer).`;
 
   const parts = [
     `ABWECHSLUNG & KREATIVITÄT BEI DEN AUFGABEN (${skill.domain} · Bogen „${arc.name}“):`,
@@ -1293,9 +1297,9 @@ export function lessonPrompt(
     `## 1. Rolle, Niveau & Rahmen\nDu bist ein geduldiger Tutor und erstellst eine Lektion: klare, bildhafte Theorie, dann ein konkretes Beispiel, dann ${count} Aufgaben (${taskArc}).\n${skill.mini ? miniLessonRule(variety.style) : depthLessonRule(skill, stageIndex, Math.max(0, i))}`,
     `## 2. Erklärung in Häppchen (bites) & Roter Faden\n${BITE_RULE}\n${BITE_DOMAIN_HINT[skill.domain]}${domainExtra}\n${variety.formatRule}\n${variety.styleRule}`,
     `## 3. Grafiken (figures)\n${figureRuleFor(skill.domain, { compact: opts?.compact })}\n${presetPromptHint(skill.domain, `${skill.title} ${stage.name} ${lesson.title} ${lesson.goal}`)}`,
-    `## 4. Fach-Regeln & Aufgaben (problems)\n${kindRule(skill, depth, { forBites: true, omitRamp: true, onlyTypes: variety.selectedTypes })}\n${variety.taskRule}\nBOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} für die letzte Aufgabe ("level": 3), die genau "mission.goal" abschließt.`,
+    `## 4. Fach-Regeln & Aufgaben (problems)\n${kindRule(skill, depth, { forBites: true, omitRamp: true, onlyTypes: variety.selectedTypes, topicHint: `${skill.title} ${skill.topic} ${stage.name} ${lesson.title} ${lesson.goal}` })}\n${variety.taskRule}\nBOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} für die letzte Aufgabe ("level": 3), die genau "mission.goal" abschließt.`,
     `## 5. Harte Qualitätsregeln (Pflicht!)\n- NUR ERKLÄRTES ABFRAGEN & KEIN NAME-DROPPING (100%-Abdeckungspflicht): Jede Aufgabe – inkl. Musterlösung ("solution") UND Hinweisen ("hints") – darf AUSSCHLIESSLICH Begriffe, Befehle, Bibliotheksfunktionen, Konstanten, Imports und Regeln nutzen, die vorher in "bites" oder "example" mit Wirkung + kurzem Beispiel erklärt wurden (oder aus einer früheren Lektion bekannt sind). Eine beiläufige Erwähnung im Halbsatz (z. B. „Math.abs(n) % 10 tut es immer“, ohne zu erklären, was Math.abs macht) zählt NICHT als Erklärung – entweder richtig erklären oder nicht verwenden!\n- Keine ungenutzten/kontextlosen Variablen in Code-Beispielen oder Aufgaben.\n- Jeder "bites[].check" und jede "afterBite"-Aufgabe nutzt nur Inhalte bis einschließlich dieses Häppchens.`,
-    `## 6. JSON-Ausgabe\nReihenfolge im JSON: zuerst "figures", dann ${variety.style !== 'sprint' ? '"hook" (Pflicht im classic-Stil: erst Bauchgefühl-Alltagsfrage, dann Fachbegriff), ' : ''}"bites" (die vollständige Erklärung) mit "figure": 0/1${skill.domain === 'math' || skill.domain === 'general' || skill.domain === 'java' || skill.domain === 'software' ? ' und "labIndex": 0 sobald "labs" vorhanden' : ''}, "example" (optional mit "whatIf":{"question":"Was wäre, wenn …?","answer":"1 Satz"}), "glossary" (3–6 Schlüsselbegriffe/Symbole der Lektion), und ERST DANACH "problems":\n{"kind":"${skill.domain}","topic":"…","style":"${variety.style}","format":"${variety.format}","mission":{"title":"…","role":"…","setting":"…","goal":"…"},"bossIndex":${Math.max(0, count - 1)},"intro":"1 Satz Zusammenfassung","glossary":[{"term":"Begriff/Symbol","def":"1 Satz"}],"figures":[…],${variety.style !== 'sprint' ? '"hook":{"title":"Erst mal tippen","text":"Bauchgefühl-Alltagsfrage ohne Fachbegriff","check":{…}},' : ''}"bites":[…],"example":{"problem":"…","steps":["…"],"answer":"…"${skill.domain === 'java' ? ',"code":"…"' : ''},"whatIf":{"question":"…","answer":"…"}},${skill.domain === 'java' ? '"program":{…},"commands":[…],' : skill.domain === 'software' ? '"commands":[…],' : skill.domain === 'music' ? '"score":{"clef":"treble","key":"C-Dur","time":"4/4","items":[{"notes":["C4"],"dur":1,"label":"C"}],"caption":"…"},' : ''}"problems":[…],"labs":[…]}\n${JSON_ONLY}`,
+    `## 6. JSON-Ausgabe\nReihenfolge im JSON: zuerst "figures", dann direkt "bites" (die vollständige Erklärung) – KEIN "hook" – mit "figure": 0/1${skill.domain === 'math' || skill.domain === 'general' || skill.domain === 'java' || skill.domain === 'software' ? ' und "labIndex": 0 sobald "labs" vorhanden' : ''}, "example" (optional mit "whatIf":{"question":"Was wäre, wenn …?","answer":"1 Satz"}), "glossary" (3–6 Schlüsselbegriffe/Symbole der Lektion), und ERST DANACH "problems":\n{"kind":"${skill.domain}","topic":"…","style":"${variety.style}","format":"${variety.format}","mission":{"title":"…","role":"…","setting":"…","goal":"…"},"bossIndex":${Math.max(0, count - 1)},"intro":"1 Satz Zusammenfassung","glossary":[{"term":"Begriff/Symbol","def":"1 Satz"}],"figures":[…],"bites":[…],"example":{"problem":"…","steps":["…"],"answer":"…"${skill.domain === 'java' ? ',"code":"…"' : ''},"whatIf":{"question":"…","answer":"…"}},${skill.domain === 'java' ? '"program":{…},"commands":[…],' : skill.domain === 'software' ? '"commands":[…],' : skill.domain === 'music' ? '"score":{"clef":"treble","key":"C-Dur","time":"4/4","items":[{"notes":["C4"],"dur":1,"label":"C"}],"caption":"…"},' : ''}"problems":[…],"labs":[…]}\n${JSON_ONLY}`,
   ].join('\n\n');
   return {
     system,

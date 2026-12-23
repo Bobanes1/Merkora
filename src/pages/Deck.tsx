@@ -6,7 +6,8 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ExamDialog } from '../components/ExamDialog';
 import { countdownText, daysUntil, nextExamForDeck } from '../lib/exams';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
-import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconChevronDown, IconDoc, IconFlame, IconHeadphones, IconMatch, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget } from '../components/Icons';
+import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconChevronDown, IconDoc, IconFlame, IconGrid, IconHeadphones, IconMatch, IconMic, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget } from '../components/Icons';
+import { Modal } from '../components/Modal';
 import { hasKey, type TutorFocus } from '../lib/ai';
 import { deckUrl, dueCards, findPath, setSettings, useData } from '../lib/store';
 import { shortName } from '../lib/deckNames';
@@ -22,6 +23,9 @@ import CardsTab from './tabs/CardsTab';
 import LearnTab from './tabs/LearnTab';
 
 const BossRushModal = lazy(() => import('../components/BossRushModal').then((m) => ({ default: m.BossRushModal })));
+const CheatSheetModal = lazy(() => import('../components/CheatSheetModal').then((m) => ({ default: m.CheatSheetModal })));
+const ConfusionMatrixModal = lazy(() => import('../components/ConfusionMatrixModal').then((m) => ({ default: m.ConfusionMatrixModal })));
+const PresentationCoachTool = lazy(() => import('../components/tools/PresentationCoachTool').then((m) => ({ default: m.PresentationCoachTool })));
 const ChatPanel = lazy(() => import('../components/ChatPanel').then((m) => ({ default: m.ChatPanel })));
 const MatchTab = lazy(() => import('./tabs/MatchTab'));
 const PathTab = lazy(() => import('./tabs/PathTab'));
@@ -100,6 +104,7 @@ export default function DeckPage() {
   const [coverDialog, setCoverDialog] = useState(false);
   const [deckSettings, setDeckSettings] = useState(false);
   const [bossOpen, setBossOpen] = useState(false);
+  const [deckTool, setDeckTool] = useState<'cheatsheet' | 'confusion' | 'presentation' | null>(null);
   const [customRound, setCustomRound] = useState<{ ids: string[]; label: string } | null>(null);
   const [chatFocus, setChatFocus] = useState<TutorFocus | undefined>(undefined);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -351,6 +356,28 @@ export default function DeckPage() {
                   <button
                     type="button"
                     role="menuitem"
+                    onClick={() => (setDeckMenu(false), setDeckTool('cheatsheet'))}
+                  >
+                    <IconDoc size={15} /> {l('A4-Spickzettel', 'A4 Cheat Sheet', 'Fiche A4')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => (setDeckMenu(false), setDeckTool('confusion'))}
+                  >
+                    <IconGrid size={15} /> {l('Verwechslungs-Matrix', 'Confusion Matrix', 'Matrice de confusion')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => (setDeckMenu(false), setDeckTool('presentation'))}
+                  >
+                    <IconMic size={15} /> {l('Vortrags-Coach', 'Presentation Coach', 'Coach exposé')}
+                  </button>
+                  <div className="tab-menu-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => (setDeckMenu(false), setDeckSettings(true))}
                   >
                     <IconSettings size={15} /> {l('Deck-Einstellungen', 'Deck settings', 'Paramètres')}
@@ -500,6 +527,50 @@ export default function DeckPage() {
                         </button>
                       </>
                     )}
+                    {grp.key === 'understand' && (
+                      <>
+                        <div className="tab-menu-sep" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => (setOpenGroup(null), setDeckTool('cheatsheet'))}
+                        >
+                          <span className="tab-menu-ico">
+                            <IconDoc size={15} />
+                          </span>
+                          <span className="tab-menu-copy">
+                            <b>{l('A4-Spickzettel', 'A4 Cheat Sheet', 'Fiche A4')}</b>
+                            <small>{l('Kompakt zusammenstellen & drucken', 'Compile & print on A4', 'Composer et imprimer en A4')}</small>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => (setOpenGroup(null), setDeckTool('confusion'))}
+                        >
+                          <span className="tab-menu-ico">
+                            <IconGrid size={15} />
+                          </span>
+                          <span className="tab-menu-copy">
+                            <b>{l('Verwechslungs-Matrix', 'Confusion Matrix', 'Matrice de confusion')}</b>
+                            <small>{l('Ähnliche Begriffe direkt abgrenzen', 'Compare easily confused terms', 'Distinguer les notions proches')}</small>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => (setOpenGroup(null), setDeckTool('presentation'))}
+                        >
+                          <span className="tab-menu-ico">
+                            <IconMic size={15} />
+                          </span>
+                          <span className="tab-menu-copy">
+                            <b>{l('Vortrags-Coach', 'Presentation Coach', 'Coach exposé')}</b>
+                            <small>{l('Referat proben & Prüfungsfragen', 'Rehearse talk & examiner Q&A', 'Répéter exposé & questions')}</small>
+                          </span>
+                        </button>
+                      </>
+                    )}
                   </PortalMenu>
                 )}
               </div>
@@ -594,6 +665,15 @@ export default function DeckPage() {
                 <IconFlame size={20} /> Prüfungs-Bosskampf
               </button>
             )}
+            <button type="button" onClick={() => (setMenu(false), setDeckTool('cheatsheet'))}>
+              <IconDoc size={20} /> A4-Spickzettel
+            </button>
+            <button type="button" onClick={() => (setMenu(false), setDeckTool('confusion'))}>
+              <IconGrid size={20} /> Verwechslungs-Matrix
+            </button>
+            <button type="button" onClick={() => (setMenu(false), setDeckTool('presentation'))}>
+              <IconMic size={20} /> Vortrags-Coach
+            </button>
             <button type="button" onClick={() => (setMenu(false), setDeckSettings(true))}>
               <IconSettings size={20} /> Deck-Einstellungen
             </button>
@@ -628,6 +708,23 @@ export default function DeckPage() {
             onReviewMissed={(ids) => launchCustom(ids, 'Bosskampf-Lücken')}
           />
         </Suspense>
+      )}
+      {deckTool === 'cheatsheet' && (
+        <Suspense fallback={null}>
+          <CheatSheetModal initialDeckId={deck.id} onClose={() => setDeckTool(null)} />
+        </Suspense>
+      )}
+      {deckTool === 'confusion' && (
+        <Suspense fallback={null}>
+          <ConfusionMatrixModal deckId={deck.id} initialTitle={deck.name} onClose={() => setDeckTool(null)} />
+        </Suspense>
+      )}
+      {deckTool === 'presentation' && (
+        <Modal title={`${l('Vortrags-Coach', 'Presentation Coach', 'Coach exposé')} · ${deck.name}`} wide onClose={() => setDeckTool(null)}>
+          <Suspense fallback={<div className="tool-skeleton" aria-busy="true" />}>
+            <PresentationCoachTool deckId={deck.id} />
+          </Suspense>
+        </Modal>
       )}
     </div>
   );

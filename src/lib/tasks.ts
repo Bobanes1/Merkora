@@ -11,6 +11,7 @@ import { cellPos, evalSheet, isErr, type CellValue } from './sheet';
 import type { SpeechLang } from './speechLang';
 import { resolveVisualPreset } from './visualPresets';
 import type { TerminalCheck } from './linuxSim';
+import { parseAnnotateMarkup, type AnnotateMode, type AnnotateTag } from './annotateTask';
 
 export type OrderTask = { type: 'order'; prompt: string; items: string[]; hints: string[]; explain?: string };
 export type ClassifyTask = { type: 'classify'; prompt: string; groups: string[]; items: { text: string; group: number }[]; hints: string[]; explain?: string };
@@ -208,6 +209,19 @@ export type ConnectTask = {
   difficulty?: 'easy' | 'medium' | 'hard';
   afterBite?: number;
 };
+/** Text-Sezierer & Stil-Werkstatt: inline `[[passage|tagId]]` markup without brittle char indices. */
+export type AnnotateTask = {
+  type: 'annotate';
+  mode: AnnotateMode;
+  prompt: string;
+  sourceTitle?: string;
+  markup: string;
+  tags: AnnotateTag[];
+  hints: string[];
+  explain?: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
+  afterBite?: number;
+};
 export type ActiveTask =
   | OrderTask
   | ClassifyTask
@@ -229,7 +243,8 @@ export type ActiveTask =
   | TuneTask
   | TraceTask
   | BreakCodeTask
-  | ConnectTask;
+  | ConnectTask
+  | AnnotateTask;
 export const ACTIVE_TYPES = [
   'order',
   'classify',
@@ -254,6 +269,9 @@ export const ACTIVE_TYPES = [
   'breakcode',
   'breakCode',
   'connect',
+  'annotate',
+  'highlight',
+  'markup',
 ];
 
 const s = (v: unknown, max = 4000) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
@@ -1049,6 +1067,51 @@ export function parseActive(raw: unknown): ActiveTask | null {
         ...meta,
       };
     }
+    case 'annotate':
+    case 'highlight':
+    case 'markup': {
+      const rawMode = String(r.mode ?? 'mark').trim().toLowerCase();
+      const mode: AnnotateMode = rawMode === 'rewrite' || rawMode === 'style' || rawMode === 'stil' ? 'rewrite' : 'mark';
+      const markup = s(r.markup ?? r.text ?? r.passage, 5000);
+      if (!markup) return null;
+      const sourceTitle = s(r.sourceTitle ?? r.source_title ?? r.source, 120) || undefined;
+      const tagSeen = new Set<string>();
+      const tags: AnnotateTag[] = (Array.isArray(r.tags) ? r.tags : [])
+        .slice(0, 8)
+        .map((rawT): AnnotateTag | null => {
+          if (typeof rawT === 'string') {
+            const id = s(rawT, 40);
+            if (!id || tagSeen.has(id.toLowerCase())) return null;
+            tagSeen.add(id.toLowerCase());
+            return { id, label: id };
+          }
+          const o = (rawT ?? {}) as Record<string, unknown>;
+          const id = s(o.id ?? o.tag ?? o.label, 40);
+          const label = s(o.label ?? o.name ?? o.id, 60);
+          if (!id || !label || tagSeen.has(id.toLowerCase())) return null;
+          tagSeen.add(id.toLowerCase());
+          const color = s(o.color, 20) || undefined;
+          return { id, label, ...(color ? { color } : {}) };
+        })
+        .filter((x): x is AnnotateTag => !!x);
+      const parsed = parseAnnotateMarkup(markup, tags, mode);
+      if (parsed.spans.length < 1) return null;
+      return {
+        type: 'annotate',
+        mode,
+        prompt:
+          prompt ||
+          (mode === 'rewrite'
+            ? 'Verbessere die markierten Textstellen stilistisch.'
+            : 'Markiere die passenden Textstellen mit den richtigen Kategorien.'),
+        ...(sourceTitle ? { sourceTitle } : {}),
+        markup,
+        tags: parsed.tags,
+        hints,
+        explain,
+        ...meta,
+      };
+    }
   }
   return null;
 }
@@ -1126,6 +1189,21 @@ export function diagramClickableParts(d: Diagram): { id: string; label: string; 
       label: c.label ? `${c.label} [${c.index ?? idx}]` : `[${c.index ?? idx}] = ${c.value}`,
       ...(c.note ? { note: c.note } : {}),
     }));
+  }
+  if (d.type === 'piano') {
+    const seen = new Set<string>();
+    const all = [...d.highlight, ...(d.states?.flatMap((st) => st.highlight) ?? [])];
+    return all
+      .filter((h) => {
+        if (seen.has(h.note)) return false;
+        seen.add(h.note);
+        return true;
+      })
+      .map((h) => ({
+        id: h.note,
+        label: h.label ? `${h.label} (${h.note})` : h.note,
+        ...(h.noteText ? { note: h.noteText } : {}),
+      }));
   }
   if (d.type === 'layers') {
     const up = upgradeSizedLayers(d);

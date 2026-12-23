@@ -92,8 +92,7 @@ export function buildSkillHandbookHtml(skill: Skill): string {
 </html>`;
 }
 
-export function printSkillHandbook(skill: Skill) {
-  const html = buildSkillHandbookHtml(skill);
+export function openPrintDocument(html: string, fallbackSlug: string) {
   const w = window.open('', '_blank', 'noopener,width=900,height=700');
   if (w) {
     w.document.open();
@@ -103,6 +102,11 @@ export function printSkillHandbook(skill: Skill) {
     return;
   }
   // Tauri / popup-blocked fallback: download printable HTML file
-  const slug = skill.title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 50) || 'skill-handbuch';
-  download(`${slug}-handbuch.html`, html, 'text/html');
+  const slug = fallbackSlug.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 50) || 'merkora-druck';
+  download(`${slug}.html`, html, 'text/html');
+}
+
+export function printSkillHandbook(skill: Skill) {
+  const html = buildSkillHandbookHtml(skill);
+  openPrintDocument(html, `${skill.title || 'skill'}-handbuch`);
 }

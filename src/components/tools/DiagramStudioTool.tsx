@@ -1,28 +1,43 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { IconCards, IconDownload } from '../Icons';
+import { IconCards, IconDownload, IconNote } from '../Icons';
 import { mediaPutMany } from '../../lib/db';
 import { DIAGRAM_TEMPLATES, detectDiagramKind, renderDiagramSvg, type DiagramKind } from '../../lib/diagramStudio';
-import { addCards, useData } from '../../lib/store';
+import { addCards, addCourseNote, setScratchNotes, useStore } from '../../lib/store';
 import { notify } from '../../lib/undo';
 import { download } from '../../lib/util';
 
 let mermaidSeq = 0;
 
+const SCRATCHPAD_VALUE = '__scratchpad__';
+
+export type DiagramStudioToolProps = {
+  compact?: boolean;
+  initialCode?: string;
+};
+
 /**
  * Interactive Diagram Studio powered by lazy-loaded Mermaid.js (Flowchart, UML Class, Sequence, ER, State, Gantt, Mindmap)
- * with instant dark/light sync, SVG + PNG export, and 1-click Save-as-Flashcard.
+ * with instant dark/light sync, SVG + PNG export, 1-click Save-as-Course-Note, and 1-click Save-as-Flashcard.
  */
-export function DiagramStudioTool() {
-  const data = useData();
+export function DiagramStudioTool({ compact = false, initialCode }: DiagramStudioToolProps = {}) {
+  const data = useStore((s) => s.data);
   const decks = data.decks.filter((d) => !d.archived);
+  const courses = data.courses.filter((c) => !c.archived);
   const dark = data.settings.theme === 'dark';
 
-  const [code, setCode] = useState(DIAGRAM_TEMPLATES.flowchart.code);
+  const [code, setCode] = useState(() => (initialCode?.trim() ? initialCode : DIAGRAM_TEMPLATES.flowchart.code));
   const [zoom, setZoom] = useState(100);
   const [saveOpen, setSaveOpen] = useState(false);
+  const [noteSaveOpen, setNoteSaveOpen] = useState(false);
   const [targetDeckId, setTargetDeckId] = useState(() => decks[0]?.id ?? '');
+  const [targetCourseId, setTargetCourseId] = useState(() => courses[0]?.id ?? SCRATCHPAD_VALUE);
+  const [noteTitle, setNoteTitle] = useState('');
   const [cardFront, setCardFront] = useState('Beschreibe dieses Diagramm:');
   const [diagramSide, setDiagramSide] = useState<'front' | 'back'>('back');
+
+  useEffect(() => {
+    if (initialCode?.trim()) setCode(initialCode);
+  }, [initialCode]);
 
   const kind = useMemo(() => detectDiagramKind(code), [code]);
   const fallback = useMemo(() => renderDiagramSvg(code, dark ? 'dark' : 'light'), [code, dark]);
@@ -131,15 +146,42 @@ export function DiagramStudioTool() {
     notify('Diagramm als Bild-Lernkarte ins Deck gespeichert.');
   };
 
-  return (
-    <section className="panel diag-tool">
+  const saveAsCourseNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = DIAGRAM_TEMPLATES[kind].label;
+    const title = noteTitle.trim() || `Diagramm: ${label}`;
+    const body = `## ${title}\n\n\`\`\`mermaid\n${code.trim()}\n\`\`\``;
+    const picked = targetCourseId && courses.some((c) => c.id === targetCourseId) ? targetCourseId : courses.length && targetCourseId !== SCRATCHPAD_VALUE ? courses[0].id : SCRATCHPAD_VALUE;
+    if (picked === SCRATCHPAD_VALUE) {
+      setScratchNotes((prev) => [
+        { id: `diag_${Date.now().toString(36)}`, title, body, updatedAt: Date.now() },
+        ...prev,
+      ]);
+      notify(`Diagramm als Notiz „${title}“ im Notizblock gespeichert.`);
+    } else {
+      const course = courses.find((c) => c.id === picked);
+      addCourseNote(picked, {
+        title,
+        mode: 'markdown',
+        body,
+        tags: ['diagramm', kind],
+      });
+      notify(`Diagramm als Kurs-Notiz in „${course?.name ?? 'Kurs'}“ gespeichert.`);
+    }
+    setNoteSaveOpen(false);
+  };
+
+  const inner = (
+    <>
       <div className="panel-head">
-        <div>
-          <h2>Diagramm-Studio {engineReady && <span className="badge">Mermaid.js</span>}</h2>
-          <p className="muted small">
-            Flowchart, UML, Sequenz, ER, State, Gantt &amp; Mindmap mit Live-Vorschau, SVG/PNG-Export und 1-Klick-Karteikarte.
-          </p>
-        </div>
+        {!compact && (
+          <div>
+            <h2>Diagramm-Studio {engineReady && <span className="badge">Mermaid.js</span>}</h2>
+            <p className="muted small">
+              Flowchart, UML, Sequenz, ER, State, Gantt &amp; Mindmap mit Live-Vorschau, SVG/PNG-Export, Kurs-Notiz und 1-Klick-Karteikarte.
+            </p>
+          </div>
+        )}
         <div className="row-gap" style={{ flexWrap: 'wrap' }}>
           <button type="button" className="btn outline sm" onClick={downloadSvg}>
             <IconDownload size={14} /> SVG
@@ -147,8 +189,26 @@ export function DiagramStudioTool() {
           <button type="button" className="btn outline sm" onClick={downloadPng}>
             <IconDownload size={14} /> PNG
           </button>
+          <button
+            type="button"
+            className="btn outline sm"
+            onClick={() => {
+              setSaveOpen(false);
+              setNoteTitle((t) => t || `Diagramm: ${DIAGRAM_TEMPLATES[kind].label}`);
+              setNoteSaveOpen((v) => !v);
+            }}
+          >
+            <IconNote size={14} /> Als Kurs-Notiz speichern
+          </button>
           {decks.length > 0 && (
-            <button type="button" className="btn outline sm" onClick={() => setSaveOpen((v) => !v)}>
+            <button
+              type="button"
+              className="btn outline sm"
+              onClick={() => {
+                setNoteSaveOpen(false);
+                setSaveOpen((v) => !v);
+              }}
+            >
               <IconCards size={14} /> Als Karte speichern
             </button>
           )}
@@ -167,6 +227,33 @@ export function DiagramStudioTool() {
           </button>
         ))}
       </div>
+
+      {noteSaveOpen && (
+        <form className="diag-save-bar" onSubmit={saveAsCourseNote}>
+          <select
+            className="input sm"
+            value={targetCourseId}
+            onChange={(e) => setTargetCourseId(e.target.value)}
+            aria-label="Ziel-Kurs oder Notizblock"
+          >
+            {courses.map((c) => (
+              <option key={c.id} value={c.id}>
+                Kurs: {c.name}
+              </option>
+            ))}
+            <option value={SCRATCHPAD_VALUE}>Notizblock (Schmierzettel)</option>
+          </select>
+          <input
+            className="input sm grow"
+            value={noteTitle}
+            onChange={(e) => setNoteTitle(e.target.value)}
+            placeholder={`Titel (z. B. Diagramm: ${DIAGRAM_TEMPLATES[kind].label})`}
+          />
+          <button type="submit" className="btn primary sm">
+            Speichern
+          </button>
+        </form>
+      )}
 
       {saveOpen && (
         <form className="diag-save-bar" onSubmit={(e) => void saveAsCard(e)}>
@@ -193,7 +280,7 @@ export function DiagramStudioTool() {
         <div className="diag-editor">
           <textarea
             className="input diag-code"
-            rows={15}
+            rows={compact ? 10 : 15}
             spellCheck={false}
             value={code}
             onChange={(e) => setCode(e.target.value)}
@@ -221,6 +308,8 @@ export function DiagramStudioTool() {
           </div>
         </div>
       </div>
-    </section>
+    </>
   );
+
+  return compact ? <div className="diag-tool embedded">{inner}</div> : <section className="panel diag-tool">{inner}</section>;
 }

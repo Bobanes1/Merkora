@@ -70,6 +70,9 @@ const KnowledgeGraphView = lazy(() => import('../components/KnowledgeGraphView')
 const CourseNotesPanel = lazy(() => import('../components/CourseNotesPanel').then((m) => ({ default: m.CourseNotesPanel })));
 const WebImportModal = lazy(() => import('../components/WebImportModal').then((m) => ({ default: m.WebImportModal })));
 const PhotoScannerModal = lazy(() => import('../components/PhotoScannerModal').then((m) => ({ default: m.PhotoScannerModal })));
+const CheatSheetModal = lazy(() => import('../components/CheatSheetModal').then((m) => ({ default: m.CheatSheetModal })));
+const CitationStudioTool = lazy(() => import('../components/tools/CitationStudioTool').then((m) => ({ default: m.CitationStudioTool })));
+const PresentationCoachTool = lazy(() => import('../components/tools/PresentationCoachTool').then((m) => ({ default: m.PresentationCoachTool })));
 const CardsTab = lazy(() => import('./tabs/CardsTab'));
 import { useHomeworkDocs } from '../lib/useHomework';
 import { exportCourseBundle, importCourseBundleMedia, materializeCourseBundle } from '../lib/shareBundles';
@@ -954,6 +957,7 @@ function CourseView({
   const [newMenu, setNewMenu] = useState(false);
   const [courseMenu, setCourseMenu] = useState(false);
   const [startSkillOpen, setStartSkillOpen] = useState(false);
+  const [courseTool, setCourseTool] = useState<'cheatsheet' | 'citations' | 'presentation' | null>(null);
 
   const rawTab = searchParams.get('tab');
   const tab: CourseTab = COURSE_TABS.includes(rawTab as CourseTab) ? (rawTab as CourseTab) : 'overview';
@@ -1307,6 +1311,16 @@ function CourseView({
                     <IconCalendar size={15} /> {l('Prüfung festlegen', 'Set exam date', 'Définir examen')}
                   </button>
                   <div className="cards-menu-sep" />
+                  <button type="button" role="menuitem" onClick={() => (setCourseMenu(false), setCourseTool('cheatsheet'))}>
+                    <IconDoc size={15} /> {l('A4-Spickzettel', 'A4 Cheat Sheet', 'Fiche A4')}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => (setCourseMenu(false), setCourseTool('citations'))}>
+                    <IconNote size={15} /> {l('Zitier-Studio', 'Citation Studio', 'Studio citations')}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => (setCourseMenu(false), setCourseTool('presentation'))}>
+                    <IconMic size={15} /> {l('Vortrags-Coach', 'Presentation Coach', 'Coach exposé')}
+                  </button>
+                  <div className="cards-menu-sep" />
                   <button
                     type="button"
                     role="menuitem"
@@ -1364,6 +1378,32 @@ function CourseView({
                 <IconPlus size={12} /> {l('Prüfung festlegen', 'Set exam date', 'Définir examen')}
               </button>
             )}
+          </div>
+          <div className="row-gap" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <button
+              type="button"
+              className="course-meta-btn"
+              title={l('Kompakten A4-Spickzettel für dieses Fach erstellen & drucken', 'Build & print a compact A4 cheat sheet for this course', 'Créer une fiche A4 pour ce cours')}
+              onClick={() => setCourseTool('cheatsheet')}
+            >
+              <IconDoc size={12} /> {l('A4-Spickzettel', 'A4 Cheat Sheet', 'Fiche A4')}
+            </button>
+            <button
+              type="button"
+              className="course-meta-btn"
+              title={l('Quellen, APA/MLA/Chicago-Zitate & Literaturverzeichnis verwalten', 'Manage sources, citations & bibliography', 'Gérer sources et citations')}
+              onClick={() => setCourseTool('citations')}
+            >
+              <IconNote size={12} /> {l('Zitier-Studio', 'Citation Studio', 'Citations')}
+            </button>
+            <button
+              type="button"
+              className="course-meta-btn"
+              title={l('Vortrag planen, mit Timer proben & Prüfungsfragen trainieren', 'Plan talks, rehearse with timer & practice examiner Q&A', 'Préparer un exposé & questions')}
+              onClick={() => setCourseTool('presentation')}
+            >
+              <IconMic size={12} /> {l('Vortrags-Coach', 'Presentation Coach', 'Exposé')}
+            </button>
           </div>
         </div>
 
@@ -1675,6 +1715,25 @@ function CourseView({
           courseId={course.id}
           onClose={() => setStartSkillOpen(false)}
         />
+      )}
+      {courseTool === 'cheatsheet' && (
+        <Suspense fallback={null}>
+          <CheatSheetModal initialCourseId={course.id} onClose={() => setCourseTool(null)} />
+        </Suspense>
+      )}
+      {courseTool === 'citations' && (
+        <Modal title={`${l('Zitier-Studio', 'Citation Studio', 'Studio citations')} · ${course.name}`} wide onClose={() => setCourseTool(null)}>
+          <Suspense fallback={<PanelSkeleton lines={4} label="Zitier-Studio wird geladen" />}>
+            <CitationStudioTool courseId={course.id} />
+          </Suspense>
+        </Modal>
+      )}
+      {courseTool === 'presentation' && (
+        <Modal title={`${l('Vortrags-Coach', 'Presentation Coach', 'Coach exposé')} · ${course.name}`} wide onClose={() => setCourseTool(null)}>
+          <Suspense fallback={<PanelSkeleton lines={4} label="Vortrags-Coach wird geladen" />}>
+            <PresentationCoachTool courseId={course.id} />
+          </Suspense>
+        </Modal>
       )}
     </div>
   );

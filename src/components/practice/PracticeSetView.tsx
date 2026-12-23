@@ -28,13 +28,16 @@ import { matchModel3DForTopic } from '../../lib/models3d';
 import { matchPhysicsLabForTopic } from '../../lib/physicsSim';
 import { matchTimelineLabForTopic } from '../../lib/timelines';
 import { completeJson, gradeAnswer, hasKey } from '../../lib/ai';
-import { gapCheckPrompt, parseGapCheck } from '../../lib/tasks';
+import { parseAnnotateMarkup } from '../../lib/annotateTask';
+import { gapCheckPrompt, parseGapCheck, type AnnotateTask } from '../../lib/tasks';
 import { buildHarness, harnessOffset, localJava, mapErrors, parseResults, runJavaLocal, runJavaOnline, type RunResult, type TestResult } from '../../lib/javaRun';
 import { bitesFrom, checkAnswer, checkBiteGap, isFigurePlausibleForSet, isSettled, nextOpen, pickNext, settledCount, parseSimpler, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeSet, type ProblemProgress } from '../../lib/practice';
 import { setSettings, useStore } from '../../lib/store';
+import { Modal } from '../Modal';
 import { CheckButton, Figures, Hints, TaskFooter, Verdict, type SetHost, type TaskCtx } from './TaskPrimitives';
 export { CheckButton, Hints, TaskFooter, Verdict, type SetHost, type TaskCtx } from './TaskPrimitives';
 import { CaseTaskView, ClassifyTaskView, ClozeTaskView, MultiTaskView, OrderTaskView } from './ActiveTasks';
+import { AnnotateTaskView } from './AnnotateTaskView';
 import { LanguageTaskView } from './LanguageTask';
 import { MusicTaskView } from './MusicTask';
 import { WebCodeTask } from './WebCodeTask';
@@ -45,6 +48,9 @@ import { BreakCodeTaskView, ConnectTaskView, TraceTaskView, TuneTaskView } from 
 import { BrilliantLessonView } from './BrilliantLessonView';
 
 const LazyLabMissionRunner = lazy(() => import('../LabMissionRunner').then((m) => ({ default: m.LabMissionRunner })));
+const LazyLanguageStudioTool = lazy(() =>
+  import('../tools/LanguageStudioTool').then((m) => ({ default: m.LanguageStudioTool })),
+);
 
 type TaskArchetypeMeta = { badge: string; hint: string; colorVar: string };
 const TASK_ARCHETYPE: Record<string, TaskArchetypeMeta> = {
@@ -71,6 +77,7 @@ const TASK_ARCHETYPE: Record<string, TaskArchetypeMeta> = {
   trace: { badge: 'Variablen-Orakel', hint: 'Verfolge den Ablauf und sage den nächsten Schritt voraus', colorVar: 'var(--c5)' },
   breakCode: { badge: 'Bug-Jäger', hint: 'Finde eine Eingabe, die den versteckten Fehler entlarvt', colorVar: 'var(--c4)' },
   connect: { badge: 'Steckbrett', hint: 'Verbinde Ursachen, Wirkungen und Beziehungen direkt im Netz', colorVar: 'var(--c6)' },
+  annotate: { badge: 'Text-Sezierer', hint: 'Markiere Textstellen oder verfeinere Formulierungen direkt im Text', colorVar: 'var(--c1)' },
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -185,8 +192,19 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
   const [focusOn, setFocus] = useLearnFocus(g || (!guided && !!focus));
   const [sheet, setSheet] = useState(false);
   const [vocabSavedNote, setVocabSavedNote] = useState('');
+  const [langDrillOpen, setLangDrillOpen] = useState(false);
   const [missionOpen, setMissionOpen] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
+  const canOpenLangDrill = set.kind === 'language' && (set.vocab?.length ?? 0) > 0;
+  const studioVocab = useMemo(
+    () =>
+      (set.vocab ?? []).map((v) => ({
+        term: v.term,
+        meaning: v.translation,
+        ...(v.example ? { example: v.example } : {}),
+      })),
+    [set.vocab],
+  );
   const matchedMission = matchLabMissionForTopic(set.topic, set.kind);
   const t = tasks[i];
   const arch = t
@@ -224,6 +242,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
     setXpPop(null);
     setBurstIdx(null);
     setVocabSavedNote('');
+    setLangDrillOpen(false);
   }, [set.id]);
   useEffect(() => {
     if (!xpPop) return;
@@ -329,6 +348,8 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         return <BreakCodeTaskView key={key} ctx={taskCtx} task={task} />;
       case 'connect':
         return <ConnectTaskView key={key} ctx={taskCtx} task={task} />;
+      case 'annotate':
+        return <AnnotateTaskStage key={key} ctx={taskCtx} task={task} />;
     }
   };
 
@@ -494,6 +515,19 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
     </>
   );
 
+  const langDrillModal = langDrillOpen && canOpenLangDrill && (
+    <Modal title={`Vokabel-Drill · ${set.topic}`} wide onClose={() => setLangDrillOpen(false)}>
+      <Suspense fallback={<p className="muted small">Sprachen-Studio wird geladen …</p>}>
+        <LazyLanguageStudioTool
+          compact
+          sourceVocab={studioVocab}
+          initialLang={set.targetLang}
+          sourceTitle={set.topic}
+        />
+      </Suspense>
+    </Modal>
+  );
+
   if (!g) {
     const hasChat = (set.chat?.length ?? 0) > 0;
     const activeTask = tasks[i];
@@ -540,7 +574,14 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
           {head}
           <div className="row-gap" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <span className={'badge ' + set.kind}>{DOMAIN_LABEL[set.kind] ?? 'Übung'}</span>
-            {!guided && tutorBtn}
+            <div className="row-gap" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              {canOpenLangDrill && (
+                <button type="button" className="btn outline sm" onClick={() => setLangDrillOpen(true)}>
+                  <IconSparkle size={14} /> Vokabel-Drill im Sprachen-Studio
+                </button>
+              )}
+              {!guided && tutorBtn}
+            </div>
           </div>
           <h2>{set.topic}</h2>
           <Explanation set={set} host={host} extraGlossary={lessonGlossary} />
@@ -557,6 +598,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
           onLessonNote={onLessonNote}
           focus={classicFocus}
         />
+        {langDrillModal}
       </>
     );
   }
@@ -654,6 +696,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         onBack={onBack}
         backLabel={backLabel}
         onOpenCompanion={showCompanionBtn ? openLessonCompanion : undefined}
+        onOpenLangDrill={canOpenLangDrill ? () => setLangDrillOpen(true) : undefined}
         lessonTitle={lessonTitle}
         lessonNote={lessonNote}
         onLessonNote={onLessonNote}
@@ -715,9 +758,23 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
               <div className="cheat-vocab">
                 <div className="cheat-vocab-head">
                   <span className="bite-callout-head">Vokabeln &amp; Phrasen</span>
-                  <button type="button" className="btn outline sm" disabled={!!vocabSavedNote} onClick={saveAllVocab}>
-                    <IconPlus size={13} /> {vocabSavedNote || `Alle ${set.vocab.length} als Karten`}
-                  </button>
+                  <div className="row-gap" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    {canOpenLangDrill && (
+                      <button
+                        type="button"
+                        className="btn outline sm"
+                        onClick={() => {
+                          setSheet(false);
+                          setLangDrillOpen(true);
+                        }}
+                      >
+                        <IconSparkle size={13} /> Vokabel-Drill im Sprachen-Studio
+                      </button>
+                    )}
+                    <button type="button" className="btn outline sm" disabled={!!vocabSavedNote} onClick={saveAllVocab}>
+                      <IconPlus size={13} /> {vocabSavedNote || `Alle ${set.vocab.length} als Karten`}
+                    </button>
+                  </div>
                 </div>
                 <ul className="cheat-vocab-list">
                   {set.vocab.map((v, k) => {
@@ -809,7 +866,65 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         </div>,
           document.body,
         )}
+      {langDrillModal}
     </>
+  );
+}
+
+function AnnotateTaskStage({ ctx, task }: { ctx: TaskCtx; task: AnnotateTask }) {
+  const { prog, host, i } = ctx;
+  const parsed = useMemo(
+    () => parseAnnotateMarkup(task.markup, task.tags, task.mode),
+    [task.markup, task.tags, task.mode],
+  );
+  return (
+    <div className="practice-task">
+      <AnnotateTaskView
+        task={task}
+        solved={!!prog.solved}
+        deckHint={ctx.set.topic}
+        onSolved={() => host.progress(i, { tries: prog.tries + 1, solved: true })}
+        onWrong={() => host.progress(i, { tries: prog.tries + 1 })}
+      />
+      <Hints
+        hints={task.hints}
+        used={prog.hints}
+        onMore={() => host.progress(i, { hints: prog.hints + 1 })}
+      />
+      <TaskFooter
+        ctx={ctx}
+        solution={
+          <div className="practice-explain">
+            <ul>
+              {parsed.spans.map((sp) => {
+                const tag = parsed.tags.find((t) => t.id === sp.tagId);
+                const detail =
+                  task.mode === 'rewrite' && sp.alts?.length
+                    ? `→ ${sp.alts[sp.bestAlt ?? 0]}`
+                    : `${tag?.label ?? sp.tagId}${sp.note ? `: ${sp.note}` : ''}`;
+                return (
+                  <li key={sp.id}>
+                    <b>„{sp.text}“</b> – {detail}
+                  </li>
+                );
+              })}
+            </ul>
+            {task.explain && <CardContent text={task.explain} />}
+          </div>
+        }
+        card={() => [
+          task.prompt,
+          parsed.spans
+            .map((sp) => {
+              const tag = parsed.tags.find((t) => t.id === sp.tagId);
+              return task.mode === 'rewrite' && sp.alts?.length
+                ? `• „${sp.text}“ → ${sp.alts[sp.bestAlt ?? 0]}`
+                : `• „${sp.text}“ (${tag?.label ?? sp.tagId})${sp.note ? ` – ${sp.note}` : ''}`;
+            })
+            .join('\n') + (task.explain ? `\n\n${task.explain}` : ''),
+        ]}
+      />
+    </div>
   );
 }
 

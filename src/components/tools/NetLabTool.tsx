@@ -29,9 +29,29 @@ import {
 import { addXp } from '../../lib/store';
 import { playUi } from '../../lib/uiSound';
 import { IconCheck, IconPause, IconPlay, IconPlus, IconRefresh, IconTrash } from '../Icons';
+import { SaveCardButton } from '../SaveCardButton';
 
 type NetMode = 'sandbox' | 'journey' | 'subnet' | 'http';
+export type NetLabInitialMode = 'sandbox' | 'packet' | 'subnet' | 'http';
+export type NetLabToolProps = {
+  compact?: boolean;
+  initialMode?: NetLabInitialMode;
+  initialPreset?: string;
+};
 type CanvasTool = 'move' | 'connect' | 'toggleLink';
+
+function toInternalMode(m?: NetLabInitialMode): NetMode {
+  if (m === 'packet') return 'journey';
+  if (m === 'subnet' || m === 'http' || m === 'sandbox') return m;
+  return 'sandbox';
+}
+
+function findPresetIndex(preset?: string): number {
+  if (!preset) return 0;
+  const k = preset.trim().toLowerCase();
+  const idx = NET_PRESETS.findIndex((p) => p.id.toLowerCase() === k || p.title.toLowerCase().includes(k));
+  return idx >= 0 ? idx : 0;
+}
 
 const CANVAS_W = 820;
 const CANVAS_H = 420;
@@ -53,11 +73,11 @@ function clonePreset(presetIdx: number) {
 }
 
 /** Interactive Network Lab 2.0: Drag-&-Drop Virtual Network Sandbox, Packet Journey + TCP Loss Sim, CIDR + Trainer, HTTP Tester. */
-export function NetLabTool() {
-  const [mode, setMode] = useState<NetMode>('sandbox');
+export function NetLabTool({ compact = false, initialMode, initialPreset }: NetLabToolProps = {}) {
+  const [mode, setMode] = useState<NetMode>(() => toInternalMode(initialMode));
 
   // --- Virtual Network Sandbox ---
-  const initPreset = useMemo(() => clonePreset(0), []);
+  const initPreset = useMemo(() => clonePreset(findPresetIndex(initialPreset)), [initialPreset]);
   const [nodes, setNodes] = useState<NetNode[]>(initPreset.nodes);
   const [links, setLinks] = useState<NetLink[]>(initPreset.links);
   const [canvasTool, setCanvasTool] = useState<CanvasTool>('move');
@@ -72,6 +92,26 @@ export function NetLabTool() {
   const [simStep, setSimStep] = useState(0);
   const [simPlaying, setSimPlaying] = useState(false);
   const [hopProgress, setHopProgress] = useState(1);
+
+  useEffect(() => {
+    if (initialMode) setMode(toInternalMode(initialMode));
+  }, [initialMode]);
+
+  useEffect(() => {
+    if (!initialPreset) return;
+    const p = clonePreset(findPresetIndex(initialPreset));
+    setNodes(p.nodes);
+    setLinks(p.links);
+    setSourceId(p.sourceId);
+    setTargetId(p.targetId);
+    setSelectedNodeId(p.nodes[0]?.id ?? null);
+    setConnectFromId(null);
+    setSimResult(simulateNetworkAction(p.nodes, p.links, netAction, p.sourceId, p.targetId));
+    setSimStep(0);
+    setSimPlaying(false);
+    setHopProgress(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPreset]);
 
   const canvasSvgRef = useRef<SVGSVGElement>(null);
   const dragNodeRef = useRef<{ id: string; dx: number; dy: number } | null>(null);
@@ -317,30 +357,71 @@ export function NetLabTool() {
   const [httpGroup, setHttpGroup] = useState<'all' | '2xx' | '3xx' | '4xx' | '5xx'>('all');
   const visibleCodes = HTTP_STATUS_CODES.filter((c) => httpGroup === 'all' || c.group === httpGroup);
 
-  return (
-    <section className="panel net-tool">
-      <div className="panel-head">
-        <div>
-          <h2>Netzwerk- &amp; Internet-Labor 2.0</h2>
-          <p className="muted small">
-            Eigenes virtuelles Netzwerk per Drag &amp; Drop bauen und testen, TCP-Paketverlust simulieren, Subnetze trainieren &amp; HTTP testen.
-          </p>
-        </div>
-      </div>
+  const saveCardData = useMemo(() => {
+    if (mode === 'subnet') {
+      if (subnet) {
+        return {
+          front: `IPv4 Subnetz ${ipInput}/${cidr}: Subnetzmaske, Netzadresse, Broadcast & Hosts?`,
+          back: `Netzadresse: ${subnet.network}/${subnet.cidr}\nSubnetzmaske: ${subnet.mask}\nBroadcast: ${subnet.broadcast}\nNutzbare Hosts: ${subnet.usableHosts.toLocaleString('de-DE')} (${subnet.firstHost} – ${subnet.lastHost})`,
+          hint: `Wildcard: ${subnet.wildcard} · ${subnet.scope}`,
+        };
+      }
+      return {
+        front: subnetChallenge.prompt,
+        back: `${subnetChallenge.expected} (${subnetChallenge.hint})`,
+        hint: subnetChallenge.hint,
+      };
+    }
+    if (mode === 'journey') {
+      return {
+        front: `Paket-Reise · ${step.title} (${step.layer}-Schicht, ${step.protocol}): Was passiert in diesem Schritt?`,
+        back: `${step.summary}\n\nHeader: ${step.headers.join(' · ')}`,
+        hint: `${step.actorFrom} → ${step.actorTo} (~${step.latencyMs} ms)`,
+      };
+    }
+    if (mode === 'http') {
+      return {
+        front: `HTTP ${httpMethod} ${httpPath} (Auth: ${httpAuth ? 'Ja' : 'Nein'}, Rate-Limit: ${httpRateLimit ? 'Voll' : 'OK'}) → Welcher Statuscode?`,
+        back: `${httpSimRes.status} ${httpSimRes.statusText} — ${httpSimRes.note}`,
+        hint: httpSimRes.headers[0] ?? 'HTTP-Statuscode',
+      };
+    }
+    return {
+      front: `Netzwerk-Test (${netAction.toUpperCase()}): Warum ist die Anfrage ${simResult?.ok ? 'erfolgreich' : 'blockiert/fehlgeschlagen'}?`,
+      back: simResult ? `${simResult.summary}\n\nHops: ${simResult.events.map((e) => `${e.protocol}: ${e.title}`).join(' → ')}` : 'Netzwerk-Topologie testen.',
+      hint: `${nodes.length} Geräte · ${links.filter((l) => l.active).length} aktive Kabel`,
+    };
+  }, [mode, subnet, ipInput, cidr, subnetChallenge, step, httpMethod, httpPath, httpAuth, httpRateLimit, httpSimRes, netAction, simResult, nodes.length, links]);
 
-      <div className="seg wrap" role="tablist" aria-label="Netzwerk-Labor Modus">
-        <button type="button" role="tab" aria-selected={mode === 'sandbox'} className={mode === 'sandbox' ? 'on' : ''} onClick={() => setMode('sandbox')}>
-          Netzwerk-Baukasten
-        </button>
-        <button type="button" role="tab" aria-selected={mode === 'journey'} className={mode === 'journey' ? 'on' : ''} onClick={() => setMode('journey')}>
-          Paket-Reise &amp; TCP
-        </button>
-        <button type="button" role="tab" aria-selected={mode === 'subnet'} className={mode === 'subnet' ? 'on' : ''} onClick={() => setMode('subnet')}>
-          Subnetz-Rechner &amp; Quiz
-        </button>
-        <button type="button" role="tab" aria-selected={mode === 'http'} className={mode === 'http' ? 'on' : ''} onClick={() => setMode('http')}>
-          HTTP-Tester &amp; Codes
-        </button>
+  const inner = (
+    <>
+      {!compact && (
+        <div className="panel-head">
+          <div>
+            <h2>Netzwerk- &amp; Internet-Labor 2.0</h2>
+            <p className="muted small">
+              Eigenes virtuelles Netzwerk per Drag &amp; Drop bauen und testen, TCP-Paketverlust simulieren, Subnetze trainieren &amp; HTTP testen.
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="row-gap between" style={{ flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+        <div className="seg wrap" role="tablist" aria-label="Netzwerk-Labor Modus">
+          <button type="button" role="tab" aria-selected={mode === 'sandbox'} className={mode === 'sandbox' ? 'on' : ''} onClick={() => setMode('sandbox')}>
+            Netzwerk-Baukasten
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'journey'} className={mode === 'journey' ? 'on' : ''} onClick={() => setMode('journey')}>
+            Paket-Reise &amp; TCP
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'subnet'} className={mode === 'subnet' ? 'on' : ''} onClick={() => setMode('subnet')}>
+            Subnetz-Rechner &amp; Quiz
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'http'} className={mode === 'http' ? 'on' : ''} onClick={() => setMode('http')}>
+            HTTP-Tester &amp; Codes
+          </button>
+        </div>
+        <SaveCardButton compact front={saveCardData.front} back={saveCardData.back} hint={saveCardData.hint} />
       </div>
 
       {mode === 'sandbox' && (
@@ -1045,6 +1126,8 @@ export function NetLabTool() {
           </div>
         </div>
       )}
-    </section>
+    </>
   );
+
+  return compact ? <div className="net-tool embedded">{inner}</div> : <section className="panel net-tool">{inner}</section>;
 }

@@ -69,7 +69,7 @@ const DOMAIN_THEORY_EXTRA: Partial<Record<Domain, string>> = {
   software:
     'SOFTWARE-DIDAKTIK: Zeige die Oberfläche als "workspace"-Diagramm in "figures" und sammle neue Befehle/Shortcuts in "commands". Erkläre JEDES UI-Panel, JEDES Tastenkürzel und JEDEN Befehl im "text" oder "takeaway" der "bites".',
   music:
-    'MUSIK-PRAXIS: PFLICHT-NOTENBLATT – gib in jeder Musik-Lektion das Feld "score" an (4–12 Noten/Akkorde mit "clef","key","time","items","caption").',
+    'MUSIK-PRAXIS: PFLICHT-NOTENBLATT – gib in jeder Musik-Lektion das Feld "score" an (4–12 Noten/Akkorde mit "clef","key","time","items","caption"). Für Tasten, Töne, Halbtöne, Intervalle, Akkorde & Tonleitern in "figures" IMMER "type":"piano" (echte spielbare Klaviatur) statt Text-Flussdiagramm nutzen!',
 };
 
 function compactSkillContext(skill: Skill, materialBudget = 12000): string {
@@ -135,7 +135,8 @@ export function lessonTheoryPrompt(
         ? CODE_FORMAT_RULE
         : '';
   const visualRule = VISUAL_RULES[skill.domain];
-  const labRule = labsRuleFor(skill.domain);
+  const topicHint = `${skill.title} ${skill.topic} ${stage.name} ${lesson.title} ${lesson.goal}`;
+  const labRule = labsRuleFor(skill.domain, topicHint);
   const domainExtra = DOMAIN_THEORY_EXTRA[skill.domain] ?? '';
 
   const extraFields =
@@ -169,8 +170,8 @@ ${presetPromptHint(skill.domain, `${skill.title} ${stage.name} ${lesson.title} $
 - Jeder "bites[].check" prüft NUR Inhalte, die bis einschließlich dieses Häppchens erklärt wurden.
 - Liefere KEIN "problems"- oder "tasks"-Feld in dieser Phase!`,
     `## 5. JSON-Ausgabe (exakte Feldreihenfolge für schnelles Live-Aufblättern!)
-Reihenfolge: "kind", "topic", "style", "format", "intro", "mission", "figures", ${variety.style !== 'sprint' ? '"hook", ' : ''}"bites", "example", "glossary"${extraFields ? ', Fach-Visuals' : ''}, "labs":
-{"kind":"${skill.domain}","topic":"…","style":"${variety.style}","format":"${variety.format}","intro":"1 Satz Zusammenfassung","mission":{"title":"…","role":"…","setting":"…","goal":"…"},"figures":[…],${variety.style !== 'sprint' ? '"hook":{"title":"Erst mal tippen","text":"Bauchgefühl-Alltagsfrage ohne Fachbegriff","check":{…}},' : ''}"bites":[…],"example":{"problem":"…","steps":["…"],"answer":"…"${skill.domain === 'java' ? ',"code":"…"' : ''},"whatIf":{"question":"Was wäre, wenn …?","answer":"1 Satz"}},"glossary":[{"term":"Begriff/Symbol","def":"1 Satz"}]${extraFields},"labs":[…]}
+Reihenfolge: "kind", "topic", "style", "format", "intro", "mission", "figures", "bites" (KEIN "hook"), "example", "glossary"${extraFields ? ', Fach-Visuals' : ''}, "labs":
+{"kind":"${skill.domain}","topic":"…","style":"${variety.style}","format":"${variety.format}","intro":"1 Satz Zusammenfassung","mission":{"title":"…","role":"…","setting":"…","goal":"…"},"figures":[…],"bites":[…],"example":{"problem":"…","steps":["…"],"answer":"…"${skill.domain === 'java' ? ',"code":"…"' : ''},"whatIf":{"question":"Was wäre, wenn …?","answer":"1 Satz"}},"glossary":[{"term":"Begriff/Symbol","def":"1 Satz"}]${extraFields},"labs":[…]}
 ${JSON_ONLY}`,
   ].join('\n\n');
 
@@ -230,7 +231,7 @@ ${rampRule}`,
     `## 2. Erlaubte Aufgabentypen & Dramaturgie
 ${taskRules(skill.domain, {
       exclude: plainNonNumeric ? ['sheet'] : [],
-      topicHint: `${skill.title} ${skill.topic}`,
+      topicHint: `${skill.title} ${skill.topic} ${stage.name} ${lesson.title} ${lesson.goal}`,
       onlyTypes: variety.selectedTypes,
     })}
 ${variety.taskRule}

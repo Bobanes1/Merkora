@@ -21,6 +21,30 @@ import { notify } from '../../lib/undo';
 import { IconArrowDown, IconArrowUp, IconCheck, IconDoc, IconRefresh, IconSparkle } from '../Icons';
 import { ReferenceDrawer } from '../ReferenceDrawer';
 
+export type CaseStudioDomain = 'medicine' | 'law' | 'contract' | 'management';
+
+export type CaseStudioToolProps = {
+  compact?: boolean;
+  initialDomain?: CaseStudioDomain;
+  initialCaseId?: string;
+  onSolved?: (scorePct: number) => void;
+};
+
+function matchesStudioDomain(c: CaseSpec, domain?: CaseStudioDomain): boolean {
+  if (!domain) return true;
+  if (domain === 'medicine') return c.domain === 'medicine';
+  if (domain === 'law') return c.domain === 'law';
+  if (domain === 'contract') return c.domain === 'econ' && c.mode === 'clauses';
+  if (domain === 'management') return c.domain === 'econ' && c.mode === 'management';
+  return true;
+}
+
+function toDomainFilter(domain?: CaseStudioDomain): 'all' | CaseDomain {
+  if (!domain) return 'all';
+  if (domain === 'medicine' || domain === 'law') return domain;
+  return 'econ';
+}
+
 function initialScrambledSteps(correct: string[]): string[] {
   if (correct.length <= 1) return [...correct];
   // Deterministic non-trivial shuffle: reverse + rotate by 1
@@ -31,7 +55,12 @@ function initialScrambledSteps(correct: string[]): string[] {
   return rev;
 }
 
-export function CaseStudioTool() {
+export function CaseStudioTool({
+  compact = false,
+  initialDomain,
+  initialCaseId,
+  onSolved,
+}: CaseStudioToolProps = {}) {
   const [params, setParams] = useSearchParams();
   const allDecks = useStore((s) => s.data.decks);
   const decks = useMemo(() => allDecks.filter((d) => !d.archived), [allDecks]);
@@ -39,19 +68,48 @@ export function CaseStudioTool() {
   const allCases = useMemo(() => [...OFFLINE_CASES, ...getExtraCases(installedPacks)], [installedPacks]);
   const hasLawRef = installedPacks.includes('pack-law-codes');
   const [refOpen, setRefOpen] = useState(false);
-  const [domainFilter, setDomainFilter] = useState<'all' | CaseDomain>('all');
+  const [domainFilter, setDomainFilter] = useState<'all' | CaseDomain>(() => toDomainFilter(initialDomain));
+  const [subEconMode, setSubEconMode] = useState<'clauses' | 'management' | null>(() =>
+    initialDomain === 'contract' ? 'clauses' : initialDomain === 'management' ? 'management' : null,
+  );
   const [solvedIds, setSolvedIds] = useState<Set<string>>(() => new Set(loadSolvedCaseIds()));
 
-  const initialCaseId = params.get('c');
-  const [activeId, setActiveId] = useState<string | null>(() =>
-    initialCaseId && allCases.some((c) => c.id === initialCaseId) ? initialCaseId : null,
-  );
+  const resolveInitialId = (list: CaseSpec[]): string | null => {
+    if (initialCaseId && list.some((c) => c.id === initialCaseId)) return initialCaseId;
+    if (!compact) {
+      const fromUrl = params.get('c');
+      if (fromUrl && list.some((c) => c.id === fromUrl)) return fromUrl;
+    }
+    if (compact) {
+      const match = list.find((c) => matchesStudioDomain(c, initialDomain));
+      if (match) return match.id;
+    }
+    return null;
+  };
+
+  const [activeId, setActiveId] = useState<string | null>(() => resolveInitialId(allCases));
 
   useEffect(() => {
+    if (initialDomain) {
+      setDomainFilter(toDomainFilter(initialDomain));
+      setSubEconMode(initialDomain === 'contract' ? 'clauses' : initialDomain === 'management' ? 'management' : null);
+    }
+  }, [initialDomain]);
+
+  useEffect(() => {
+    if (initialCaseId && allCases.some((x) => x.id === initialCaseId)) {
+      setActiveId(initialCaseId);
+      return;
+    }
+    if (compact) {
+      const match = allCases.find((c) => matchesStudioDomain(c, initialDomain));
+      if (match) setActiveId(match.id);
+      return;
+    }
     const c = params.get('c');
     if (c && allCases.some((x) => x.id === c)) setActiveId(c);
     else setActiveId(null);
-  }, [params, allCases]);
+  }, [params, allCases, initialCaseId, initialDomain, compact]);
 
   const activeCase = useMemo(() => (activeId ? allCases.find((c) => c.id === activeId) : undefined), [activeId, allCases]);
 
@@ -101,6 +159,7 @@ export function CaseStudioTool() {
 
   const openCase = (id: string) => {
     setActiveId(id);
+    if (compact) return;
     const next = new URLSearchParams(params);
     next.set('c', id);
     if (next.toString() === params.toString()) return;
@@ -109,6 +168,7 @@ export function CaseStudioTool() {
 
   const closeCase = () => {
     setActiveId(null);
+    if (compact) return;
     const next = new URLSearchParams(params);
     next.delete('c');
     if (next.toString() === params.toString()) return;
@@ -153,6 +213,7 @@ export function CaseStudioTool() {
         markCaseSolved(activeCase.id);
         setSolvedIds(new Set(loadSolvedCaseIds()));
         addXp(25);
+        onSolved?.(res.scorePct);
       }
     } else {
       playUi('wrong');
@@ -185,8 +246,13 @@ export function CaseStudioTool() {
   };
 
   const filtered = useMemo(
-    () => (domainFilter === 'all' ? allCases : allCases.filter((c) => c.domain === domainFilter)),
-    [allCases, domainFilter],
+    () =>
+      allCases.filter((c) => {
+        if (domainFilter !== 'all' && c.domain !== domainFilter) return false;
+        if (subEconMode && c.domain === 'econ' && c.mode !== subEconMode) return false;
+        return true;
+      }),
+    [allCases, domainFilter, subEconMode],
   );
 
   const solvedCount = solvedIds.size;
@@ -195,14 +261,16 @@ export function CaseStudioTool() {
 
   if (activeCase) {
     const meta = CASE_DOMAIN_META[activeCase.domain];
-    const idx = allCases.findIndex((c) => c.id === activeCase.id);
-    const nextCase = allCases[(idx + 1) % allCases.length];
+    const pool = compact && initialDomain ? allCases.filter((c) => matchesStudioDomain(c, initialDomain)) : allCases;
+    const navPool = pool.length ? pool : allCases;
+    const idx = navPool.findIndex((c) => c.id === activeCase.id);
+    const nextCase = navPool.length > 1 ? navPool[(idx + 1) % navPool.length] : undefined;
 
     return (
-      <div className="case-wrap" style={{ '--cs-c': meta.colorVar } as CSSProperties}>
+      <div className={`case-wrap${compact ? ' compact' : ''}`} style={{ '--cs-c': meta.colorVar } as CSSProperties}>
         <div className="missions-top-bar">
           <button type="button" className="btn outline sm" onClick={closeCase}>
-            ← Alle {allCases.length} Fälle
+            ← Alle {navPool.length} Fälle
           </button>
           <div className="case-top-right">
             {hasLawRef && (
@@ -526,35 +594,40 @@ export function CaseStudioTool() {
   }
 
   return (
-    <div className="case-wrap">
-      <section className="missions-hero case-hero">
-        <div className="min0">
-          <div className="missions-kicker">
-            <IconSparkle size={14} /> Fall-, Diagnose- &amp; Entscheidungs-Studio
+    <div className={`case-wrap${compact ? ' compact' : ''}`}>
+      {!compact && (
+        <section className="missions-hero case-hero">
+          <div className="min0">
+            <div className="missions-kicker">
+              <IconSparkle size={14} /> Fall-, Diagnose- &amp; Entscheidungs-Studio
+            </div>
+            <h2>Echte Situationen entscheiden statt bloß lesen</h2>
+            <p className="muted">
+              Stelle Diagnosen aus Vitalwerten &amp; Laborbefunden, baue juristische Prüfschemata im Gutachtenstil,
+              enttarne Vertragsfallen und steuere Projekt-KPIs – komplett offline.
+            </p>
           </div>
-          <h2>Echte Situationen entscheiden statt bloß lesen</h2>
-          <p className="muted">
-            Stelle Diagnosen aus Vitalwerten &amp; Laborbefunden, baue juristische Prüfschemata im Gutachtenstil,
-            enttarne Vertragsfallen und steuere Projekt-KPIs – komplett offline.
-          </p>
-        </div>
-        <div className="missions-progress-box">
-          <div className="missions-prog-num">
-            <b>{solvedCount}</b><span>/ {allCases.length}</span>
+          <div className="missions-progress-box">
+            <div className="missions-prog-num">
+              <b>{solvedCount}</b><span>/ {allCases.length}</span>
+            </div>
+            <small className="muted">Fälle gelöst ({pct} %)</small>
+            <div className="missions-prog-track" aria-hidden="true">
+              <div className="missions-prog-fill" style={{ width: `${pct}%` }} />
+            </div>
           </div>
-          <small className="muted">Fälle gelöst ({pct} %)</small>
-          <div className="missions-prog-track" aria-hidden="true">
-            <div className="missions-prog-fill" style={{ width: `${pct}%` }} />
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       <div className="missions-filters">
         <div className="missions-filter-pills" role="tablist" aria-label="Fachbereich">
           <button
             type="button"
             className={`mr-filter-pill ${domainFilter === 'all' ? 'on' : ''}`}
-            onClick={() => setDomainFilter('all')}
+            onClick={() => {
+              setDomainFilter('all');
+              setSubEconMode(null);
+            }}
           >
             Alle ({allCases.length})
           </button>
@@ -564,7 +637,10 @@ export function CaseStudioTool() {
               type="button"
               className={`mr-filter-pill ${domainFilter === d ? 'on' : ''}`}
               style={{ '--mf-c': CASE_DOMAIN_META[d].colorVar } as CSSProperties}
-              onClick={() => setDomainFilter(d)}
+              onClick={() => {
+                setDomainFilter(d);
+                setSubEconMode(null);
+              }}
             >
               {CASE_DOMAIN_META[d].label}
             </button>

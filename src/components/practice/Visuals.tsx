@@ -8,7 +8,8 @@ import { highlightCode } from '../../lib/javaHighlight';
 import { playNote } from '../../lib/musicAudio';
 import { pythonLoaded, runJs, runPython, runSql } from '../../lib/codeRun';
 import { runJavaLocal } from '../../lib/javaRun';
-import { diagramBoxCount, PALETTES, renderDiagram, upgradeSizedLayers, type Diagram } from '../../lib/diagram';
+import { diagramBoxCount, PALETTES, renderDiagram, upgradePianoFlowDiagram, upgradeSizedLayers, type Diagram } from '../../lib/diagram';
+import { midiOf, parseNote } from '../../lib/music';
 import { resolveVisualPreset } from '../../lib/visualPresets';
 import { playUi } from '../../lib/uiSound';
 import { useResolvedTheme } from '../../lib/theme';
@@ -691,9 +692,27 @@ export function extractFigureMeta(
   storySteps?: string[];
 } {
   const preset = diagram.type === 'preset' ? resolveVisualPreset(diagram.preset) : null;
+  const pianoDiag = diagram.type === 'piano' ? diagram : upgradePianoFlowDiagram(diagram);
   const upgradedLayers = diagram.type === 'layers' ? upgradeSizedLayers(diagram) : null;
   let parts: FigurePartMeta[] = [];
-  if (preset?.parts.length) {
+  if (pianoDiag) {
+    const seen = new Set<string>();
+    const allHl = [
+      ...pianoDiag.highlight,
+      ...(pianoDiag.states?.flatMap((s) => s.highlight) ?? []),
+    ];
+    parts = allHl
+      .filter((h) => {
+        if (seen.has(h.note)) return false;
+        seen.add(h.note);
+        return true;
+      })
+      .map((h) => ({
+        id: h.note,
+        label: h.label ? `${h.label} (${h.note})` : h.note,
+        note: h.noteText ?? `Taste ${h.note} — klicke eine beliebige Taste auf der Klaviatur, um ihren Ton zu hören.`,
+      }));
+  } else if (preset?.parts.length) {
     parts = preset.parts;
   } else if (diagram.type === 'illustration' && diagram.parts?.length) {
     parts = diagram.parts;
@@ -722,7 +741,9 @@ export function extractFigureMeta(
   }
 
   const states: FigureStateMeta[] | undefined =
-    diagram.type === 'forces' && diagram.states?.length
+    pianoDiag && pianoDiag.states?.length
+      ? pianoDiag.states
+      : diagram.type === 'forces' && diagram.states?.length
       ? diagram.states
       : diagram.type === 'balance' && diagram.states?.length
         ? diagram.states
@@ -975,11 +996,36 @@ export function BuildFigure({
     setSpeakingPart(true);
     speak(`${activePart.label}: ${focusNote}`, () => setSpeakingPart(false), { scope: `fig-${activePart.id}` });
   };
+  const pianoDiag = useMemo(
+    () => (diagram.type === 'piano' ? diagram : upgradePianoFlowDiagram(diagram)),
+    [diagram],
+  );
+  const playPianoHighlighted = () => {
+    if (!pianoDiag) return;
+    const st = pianoDiag.states?.length
+      ? pianoDiag.states[Math.max(0, Math.min(active ?? 0, pianoDiag.states.length - 1))]
+      : undefined;
+    const hls = st?.highlight ?? pianoDiag.highlight;
+    const midis = hls
+      .map((h) => {
+        const n = parseNote(/-?\d$/.test(h.note) ? h.note : `${h.note}4`);
+        return n ? midiOf(n) : null;
+      })
+      .filter((m): m is number => m !== null);
+    midis.forEach((m, idx) => {
+      playNote(m, idx * 0.36, 0.7, 0.22);
+    });
+  };
   const onDiagramClick = (e: MouseEvent<HTMLDivElement>) => {
+    const targetEl = (e.target as Element | null)?.closest?.('[data-part]') as Element | null;
+    const midiAttr = targetEl?.getAttribute('data-midi');
+    if (midiAttr && Number.isFinite(Number(midiAttr))) {
+      playNote(Number(midiAttr), 0, 0.75, 0.24);
+    }
     if (!parts.length) return;
-    const hit = (e.target as Element | null)?.closest?.('[data-part]')?.getAttribute('data-part');
+    const hit = targetEl?.getAttribute('data-part');
     if (!hit) return;
-    playUi('tick');
+    if (!midiAttr) playUi('tick');
     setTouring(false);
     setSkipIntro(true);
     const next = focus === hit ? undefined : hit;
@@ -1061,6 +1107,17 @@ export function BuildFigure({
           </div>
         )}
         <div className="figure-actions">
+          {pianoDiag && (
+            <button
+              type="button"
+              className="figure-action-pill"
+              title="Markierte Tasten auf der Klaviatur anhören"
+              aria-label="Markierte Tasten anhören"
+              onClick={playPianoHighlighted}
+            >
+              <IconSpeaker size={13} /> <span className="figure-action-lbl">Töne hören</span>
+            </button>
+          )}
           {!inLightbox && (
             <button
               type="button"

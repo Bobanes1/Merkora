@@ -781,15 +781,21 @@ export default function Dashboard() {
                     nodes.push(
                       <section key="dailyPlan" className="daily-plan-card" aria-label={t('dash.dailyPlan')}>
                         <div className="daily-plan-head">
-                          <div>
+                          <div className="daily-plan-title">
                             <b>{t('dash.dailyPlan')}</b>
-                            <small className="muted">
+                            <small
+                              className="muted"
+                              title={
+                                dailyPlaylist.shortfall
+                                  ? l('Alles Offene ist bereits eingeplant', 'All open items are already planned', 'Tout ce qui est ouvert est déjà planifié')
+                                  : undefined
+                              }
+                            >
                               {' '}
-                              · ~{dailyPlaylist.totalMinutes} {l('Min.', 'min', 'min')}
-                              {dailyPlaylist.shortfall ? ` (${l('alles Offene eingeplant', 'all open items planned', 'tout ce qui est ouvert')})` : ''} · {donePlanCount}/{dailyPlaylist.steps.length} {l('erledigt', 'done', 'fait')}
+                              · ~{dailyPlaylist.totalMinutes} {l('Min.', 'min', 'min')} · {donePlanCount}/{dailyPlaylist.steps.length} {l('erledigt', 'done', 'fait')}
                             </small>
                           </div>
-                          <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                          <div className="daily-plan-acts row-gap">
                             <div className="seg compact" role="radiogroup" aria-label={l('Zeitbudget', 'Time budget', 'Budget temps')}>
                               {([15, 30, 45] as const).map((m) => (
                                 <button key={m} type="button" role="radio" aria-checked={planBudget === m} className={planBudget === m ? 'on' : ''} onClick={() => updatePlanBudget(m)}>
@@ -995,11 +1001,6 @@ export default function Dashboard() {
                             <IconPlanner size={15} />
                           </span>
                           <h2>{l('Nächster Termin & Lernblock', 'Next Slot & Study Block', 'Prochain créneau')}</h2>
-                        </div>
-                        <div className="home-widget-acts">
-                          <Link to="/planner?tab=calendar" className="small-link">
-                            {l('Kalender öffnen', 'Open Calendar', 'Ouvrir le calendrier')} <IconChevron size={12} />
-                          </Link>
                         </div>
                       </div>
                       {nextEv ? (

@@ -25,6 +25,14 @@ import { niceTicks } from '../../lib/diagram';
 import { MODELS_3D } from '../../lib/models3d';
 import { withParams, type LabSpec } from '../../lib/practice';
 import { formulaCurve, formulaValue, type FormulaLab as FormulaSpec } from '../../lib/visuals';
+import type { CircuitTemplate } from '../../lib/circuitSim';
+import type { Geo2DMode } from '../../lib/csLabs';
+import type { DataLabMode } from '../../lib/dataLab';
+import type { MarketParams } from '../../lib/econLab';
+import type { GeoScope } from '../../lib/geoAtlasData';
+import type { GeoAtlasMode } from './GeoAtlasView';
+import type { MusicLabMode } from './MusicLabView';
+import type { PsychCommMode } from './PsychCommLabView';
 import { LogicSimTool } from '../tools/LogicSimTool';
 import { Model3DLab } from './Model3DLab';
 import { TerminalLabView } from './TerminalLabView';
@@ -32,6 +40,20 @@ import { TerminalLabView } from './TerminalLabView';
 const PhysicsLabTool = lazy(() => import('../tools/PhysicsLabTool').then((m) => ({ default: m.PhysicsLabTool })));
 const ChemistryLabTool = lazy(() => import('../tools/ChemistryLabTool').then((m) => ({ default: m.ChemistryLabTool })));
 const TimelineStudioTool = lazy(() => import('../tools/TimelineStudioTool').then((m) => ({ default: m.TimelineStudioTool })));
+const AlgoLabTool = lazy(() => import('../tools/AlgoLabTool').then((m) => ({ default: m.AlgoLabTool })));
+const NetLabTool = lazy(() => import('../tools/NetLabTool').then((m) => ({ default: m.NetLabTool })));
+const CaseStudioTool = lazy(() => import('../tools/CaseStudioTool').then((m) => ({ default: m.CaseStudioTool })));
+const DataLabView = lazy(() => import('./DataLabView').then((m) => ({ default: m.DataLabView })));
+const LedgerLabView = lazy(() => import('./EconLabView').then((m) => ({ default: m.LedgerLabView })));
+const MarketLabView = lazy(() => import('./EconLabView').then((m) => ({ default: m.MarketLabView })));
+const GeoAtlasView = lazy(() => import('./GeoAtlasView').then((m) => ({ default: m.GeoAtlasView })));
+const CircuitLabView = lazy(() => import('./CircuitLabView').then((m) => ({ default: m.CircuitLabView })));
+const MusicLabView = lazy(() => import('./MusicLabView').then((m) => ({ default: m.MusicLabView })));
+const SqlFlowLabView = lazy(() => import('./SqlFlowLabView').then((m) => ({ default: m.SqlFlowLabView })));
+const RegexAutomatonLabView = lazy(() => import('./RegexAutomatonLabView').then((m) => ({ default: m.RegexAutomatonLabView })));
+const Geo2DLabView = lazy(() => import('./Geo2DLabView').then((m) => ({ default: m.Geo2DLabView })));
+const SubsumptionLabView = lazy(() => import('./SubsumptionLabView').then((m) => ({ default: m.SubsumptionLabView })));
+const PsychCommLabView = lazy(() => import('./PsychCommLabView').then((m) => ({ default: m.PsychCommLabView })));
 
 /**
  * Interactive labs: Merkora's own, tested building blocks (lib/labs.ts). The AI only picks a type and
@@ -57,6 +79,20 @@ export const LAB_TITLES: Record<LabSpec['type'], string> = {
   chemistry: 'Chemie-Labor',
   timeline: 'Zeitleisten-Labor',
   terminal: 'Terminal- & Git-Labor',
+  algo: 'Algo-Labor (Sortieren, Graphen & Bäume)',
+  network: 'Netzwerk- & Internet-Labor',
+  case: 'Fall- & Entscheidungs-Studio',
+  dataLab: 'Daten- & Statistik-Labor',
+  circuit: 'Schaltungs- & Elektronik-Labor',
+  ledger: 'Buchungs- & Bilanz-Labor',
+  market: 'Markt- & Gleichgewichts-Labor',
+  map: 'Karten- & Geo-Labor',
+  musicLab: 'Musiktheorie-Labor',
+  sqlFlow: 'SQL-Abfrage-Labor',
+  regex: 'RegEx-Labor',
+  geo: 'Geometrie-Labor',
+  subsumption: 'Subsumtions-Labor',
+  psychLab: 'Psychologie-Experiment-Labor',
 };
 
 /** Default starting values for every lab (for „Labore“ without an AI set). */
@@ -592,8 +628,137 @@ function FormulaLab({ spec }: { spec: FormulaSpec }) {
   );
 }
 
+const KNOWN_GEO_ERAS = new Set([
+  'kalter-krieg',
+  'roemisches-reich',
+  'eu-erweiterung',
+  'klimazonen-europa',
+  'dach-landschaften',
+  'welt-epochen',
+]);
+const KNOWN_GEO_ROUTES = new Set([
+  'seidenstrasse',
+  'hanse',
+  'roemische-achse',
+  'entdeckungsroute',
+  'rhein-donau-achse',
+]);
+
+function toDataLabMode(tab?: string, preset?: string): DataLabMode | undefined {
+  const raw = `${tab ?? ''} ${preset ?? ''}`.toLowerCase();
+  if (/outlier|ausrei|box/.test(raw)) return 'outliers';
+  if (/classif|klass|trenn/.test(raw)) return 'classify';
+  if (/analyz|csv|ttest|t-test|chi|stat/.test(raw)) return 'analyzer';
+  if (/regress|ols|fit|korrel/.test(raw)) return 'regression';
+  return undefined;
+}
+
+function toDataLabPoints(rows?: (string | number)[][]): { x: number; y: number; cls?: 0 | 1 }[] | undefined {
+  if (!rows?.length) return undefined;
+  const pts: { x: number; y: number; cls?: 0 | 1 }[] = [];
+  for (const row of rows) {
+    const x = Number(String(row[0] ?? '').replace(',', '.'));
+    const y = Number(String(row[1] ?? '').replace(',', '.'));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const rawCls = row[2];
+    const cls = rawCls === 0 || rawCls === '0' ? 0 : rawCls === 1 || rawCls === '1' ? 1 : undefined;
+    pts.push(cls !== undefined ? { x, y, cls } : { x, y });
+  }
+  return pts.length >= 2 ? pts : undefined;
+}
+
+function toCircuitTemplate(preset?: string, mode?: 'dc' | 'ac' | 'rc' | 'divider'): CircuitTemplate | undefined {
+  const raw = `${preset ?? ''} ${mode ?? ''}`.toLowerCase();
+  if (/divider|teiler/.test(raw)) return 'divider';
+  if (/parallel/.test(raw)) return 'parallel';
+  if (/mixed|gemischt/.test(raw)) return 'mixed';
+  if (/series|reihe|dc/.test(raw)) return 'series';
+  return undefined;
+}
+
+function toMarketParams(shift?: string, preset?: string): Partial<MarketParams> | undefined {
+  const raw = `${shift ?? ''} ${preset ?? ''}`.toLowerCase();
+  if (!raw.trim()) return undefined;
+  const out: Partial<MarketParams> = {};
+  if (/tax|steuer/.test(raw)) out.tax = 20;
+  if (/cap|deckel|höchstpreis|hoechstpreis|miet/.test(raw)) out.priceCap = 40;
+  if (/floor|mindestpreis|mindestlohn/.test(raw)) out.priceFloor = 70;
+  if (/demand|nachfrage/.test(raw)) out.demandShift = /-|down|links|sink/.test(raw) ? -15 : 15;
+  if (/supply|angebot/.test(raw)) out.supplyShift = /-|down|links|sink|schock/.test(raw) ? 15 : -15;
+  return Object.keys(out).length ? out : undefined;
+}
+
+function toGeoAtlasConfig(spec: Extract<LabSpec, { type: 'map' }>) {
+  const scopeRaw = `${spec.region ?? ''} ${spec.preset ?? ''}`.toLowerCase();
+  const initialScope: GeoScope = /dach|deutsch|schweiz|österreich|oesterreich|bundesl/.test(scopeRaw)
+    ? 'dach'
+    : /world|welt|global|kontinent/.test(scopeRaw)
+      ? 'world'
+      : 'europe';
+  const presetKey = (spec.preset ?? '').trim().toLowerCase();
+  let initialMode: GeoAtlasMode =
+    spec.mode === 'quiz' ? 'locate' : spec.mode === 'climate' ? 'era' : 'explore';
+  let eraId: string | undefined;
+  let routeIds: string[] | undefined;
+  if (KNOWN_GEO_ERAS.has(presetKey)) {
+    initialMode = 'era';
+    eraId = presetKey;
+  } else if (KNOWN_GEO_ROUTES.has(presetKey)) {
+    initialMode = 'route';
+    routeIds = [presetKey];
+  } else if (spec.mode === 'climate') {
+    eraId = 'klimazonen-europa';
+  }
+  const targets = spec.focus
+    ? spec.focus
+        .split(/[,;]+/)
+        .map((c) => c.trim())
+        .filter(Boolean)
+        .map((code) => ({ code }))
+    : undefined;
+  return { initialScope, initialMode, eraId, routeIds, targets: targets?.length ? targets : undefined };
+}
+
+function toMusicLabMode(mode?: string): MusicLabMode {
+  if (mode === 'rhythm') return 'groove';
+  if (mode === 'scale' || mode === 'piano' || mode === 'interval') return 'melody';
+  return 'cadence';
+}
+
+function toMusicKey(root?: string, quality?: string): string | undefined {
+  if (!root?.trim()) return undefined;
+  const r = root.trim();
+  if (/dur|moll/i.test(r)) return r;
+  const isMinor = !!quality && /moll|minor|min|^m$/i.test(quality.trim());
+  return isMinor ? `${r.toLowerCase()}-Moll` : `${r.charAt(0).toUpperCase()}${r.slice(1)}-Dur`;
+}
+
+function toGeo2DMode(mode?: string, preset?: string): Geo2DMode {
+  if (preset && /force|kraft|kräf|kraef/.test(preset.toLowerCase())) return 'forces';
+  if (mode === 'triangle') return 'triangle';
+  if (mode === 'circle') return 'unitCircle';
+  return 'vectors';
+}
+
+function toSubsumptionJurisdiction(spec: Extract<LabSpec, { type: 'subsumption' }>): string | undefined {
+  const raw = `${spec.preset ?? ''} ${spec.norm ?? ''} ${spec.area ?? ''}`;
+  if (/\b(OR|ZGB|CH)\b|schweiz/i.test(raw)) return 'ch';
+  if (/\b(ABGB|FAGG|AT)\b|österreich|oesterreich/i.test(raw)) return 'at';
+  if (/\b(BGB|HGB|DE)\b|deutsch/i.test(raw)) return 'de';
+  return undefined;
+}
+
+function toPsychMode(spec: Extract<LabSpec, { type: 'psychLab' }>): PsychCommMode {
+  const raw = `${spec.experiment ?? ''} ${spec.preset ?? ''} ${spec.mode ?? ''}`.toLowerCase();
+  if (/gfk|rosenberg|gewaltfrei/.test(raw)) return 'gfk';
+  if (/4.?ohr|vier.?ohr|schulz|thun|komm|ears/.test(raw)) return '4ears';
+  if (/anker|anchor/.test(raw)) return 'anchor';
+  if (/fram|bias|kahneman|tversky/.test(raw)) return 'framing';
+  return 'stroop';
+}
+
 /** One lab with its title and the question to try out. */
-export function Lab({ spec }: { spec: LabSpec }) {
+export function Lab({ spec, onSolved }: { spec: LabSpec; onSolved?: () => void }) {
   const body = (() => {
     switch (spec.type) {
       case 'coin':
@@ -645,6 +810,149 @@ export function Lab({ spec }: { spec: LabSpec }) {
         );
       case 'terminal':
         return <TerminalLabView spec={spec} />;
+      case 'algo':
+        return (
+          <Suspense fallback={<p className="muted small">Algo-Labor wird geladen …</p>}>
+            <AlgoLabTool
+              embedded
+              initialAlgo={spec.algo}
+              initialPreset={spec.preset}
+              interactive={spec.interactive}
+            />
+          </Suspense>
+        );
+      case 'network':
+        return (
+          <Suspense fallback={<p className="muted small">Netzwerk-Labor wird geladen …</p>}>
+            <NetLabTool compact initialMode={spec.mode} initialPreset={spec.preset} />
+          </Suspense>
+        );
+      case 'case':
+        return (
+          <Suspense fallback={<p className="muted small">Fall-Studio wird geladen …</p>}>
+            <CaseStudioTool
+              compact
+              initialDomain={spec.domain}
+              initialCaseId={spec.caseId}
+              onSolved={onSolved ? () => onSolved() : undefined}
+            />
+          </Suspense>
+        );
+      case 'dataLab':
+        return (
+          <Suspense fallback={<p className="muted small">Daten- &amp; Statistik-Labor wird geladen …</p>}>
+            <DataLabView
+              compact
+              initialMode={toDataLabMode(spec.tab, spec.preset)}
+              xLabel={spec.columns?.[0]}
+              yLabel={spec.columns?.[1]}
+              initialPoints={toDataLabPoints(spec.rows)}
+              onSolved={onSolved}
+            />
+          </Suspense>
+        );
+      case 'circuit':
+        return (
+          <Suspense fallback={<p className="muted small">Schaltungs-Labor wird geladen …</p>}>
+            <CircuitLabView
+              compact
+              template={toCircuitTemplate(spec.preset, spec.mode)}
+              voltage={spec.voltage}
+              editableParts={spec.resistance !== undefined ? { R1: spec.resistance } : undefined}
+              onSolved={onSolved}
+            />
+          </Suspense>
+        );
+      case 'ledger':
+        return (
+          <Suspense fallback={<p className="muted small">Buchungs- &amp; Bilanz-Labor wird geladen …</p>}>
+            <LedgerLabView compact onSolved={onSolved} />
+          </Suspense>
+        );
+      case 'market':
+        return (
+          <Suspense fallback={<p className="muted small">Markt- &amp; Gleichgewichts-Labor wird geladen …</p>}>
+            <MarketLabView
+              compact
+              initialParams={toMarketParams(spec.shift, spec.preset)}
+              onSolved={onSolved}
+            />
+          </Suspense>
+        );
+      case 'map': {
+        const cfg = toGeoAtlasConfig(spec);
+        return (
+          <Suspense fallback={<p className="muted small">Karten- &amp; Geo-Labor wird geladen …</p>}>
+            <GeoAtlasView
+              compact
+              initialScope={cfg.initialScope}
+              initialMode={cfg.initialMode}
+              targets={cfg.targets}
+              routeIds={cfg.routeIds}
+              eraId={cfg.eraId}
+              onSolved={onSolved}
+            />
+          </Suspense>
+        );
+      }
+      case 'musicLab':
+        return (
+          <Suspense fallback={<p className="muted small">Musiktheorie-Labor wird geladen …</p>}>
+            <MusicLabView
+              compact
+              initialMode={toMusicLabMode(spec.mode)}
+              musicalKey={toMusicKey(spec.root, spec.quality)}
+              onSolved={onSolved}
+            />
+          </Suspense>
+        );
+      case 'sqlFlow':
+        return (
+          <Suspense fallback={<p className="muted small">SQL-Abfrage-Labor wird geladen …</p>}>
+            <SqlFlowLabView compact onSolved={onSolved} />
+          </Suspense>
+        );
+      case 'regex':
+        return (
+          <Suspense fallback={<p className="muted small">RegEx- &amp; Automaten-Labor wird geladen …</p>}>
+            <RegexAutomatonLabView
+              compact
+              initialMode={spec.preset && /auto|dea|nea|dfa|nfa|door|binary|even/i.test(spec.preset) ? 'automaton' : 'regex'}
+              text={spec.sample}
+              onSolved={onSolved}
+            />
+          </Suspense>
+        );
+      case 'geo':
+        return (
+          <Suspense fallback={<p className="muted small">Geometrie-Labor wird geladen …</p>}>
+            <Geo2DLabView
+              compact
+              initialMode={toGeo2DMode(spec.mode, spec.preset)}
+              onSolved={onSolved}
+            />
+          </Suspense>
+        );
+      case 'subsumption':
+        return (
+          <Suspense fallback={<p className="muted small">Subsumtions-Labor wird geladen …</p>}>
+            <SubsumptionLabView
+              compact
+              jurisdiction={toSubsumptionJurisdiction(spec)}
+              onSolved={onSolved}
+            />
+          </Suspense>
+        );
+      case 'psychLab':
+        return (
+          <Suspense fallback={<p className="muted small">Psychologie-Labor wird geladen …</p>}>
+            <PsychCommLabView
+              compact
+              initialMode={toPsychMode(spec)}
+              onSolved={onSolved}
+            />
+          </Suspense>
+        );
     }
   })();
   const heading =

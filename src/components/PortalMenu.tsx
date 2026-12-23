@@ -57,7 +57,8 @@ export function PortalMenu({
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const pad = 8;
-      const mw = mr.width || mEl.offsetWidth || 200;
+      const maxW = Math.max(120, vw - 2 * pad);
+      const mw = Math.min(mr.width || mEl.offsetWidth || 200, maxW);
       const mh = mr.height || mEl.offsetHeight || 200;
 
       const rawLeft = align === 'left' ? rect.left : rect.right - mw;
@@ -124,6 +125,7 @@ export function PortalMenu({
             style={{
               left: `${pos.left}px`,
               top: `${pos.top}px`,
+              maxWidth: 'calc(100vw - 16px)',
               visibility: pos.ready ? 'visible' : 'hidden',
             }}
             onClick={(e) => e.stopPropagation()}

@@ -49,6 +49,7 @@ import {
   IconSend,
   IconSparkle,
   IconStop,
+  IconTimer,
   IconTrash,
   IconUpload,
 } from './Icons';
@@ -406,6 +407,20 @@ export function CourseDocs({ course }: { course: Course }) {
                         <small className="muted">Notiz · {it.text.length.toLocaleString('de-DE')} Zeichen · Modul</small>
                       </span>
                     </div>
+                  )}
+                  {k === 'pdf' && (
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      title="PDF als Altklausur unter Zeitdruck simulieren"
+                      onClick={() =>
+                        navigate(
+                          `/homework?mode=exam&docId=${encodeURIComponent(it.id)}&courseId=${encodeURIComponent(course.id)}`,
+                        )
+                      }
+                    >
+                      <IconTimer size={13} /> Altklausur
+                    </button>
                   )}
                   <button
                     type="button"

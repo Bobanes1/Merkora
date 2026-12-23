@@ -6025,7 +6025,15 @@ html.no-anim .snd-radio-needle {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 12px;
+}
+.daily-plan-title {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.daily-plan-acts {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
 }
 .daily-plan-steps {
   display: grid;

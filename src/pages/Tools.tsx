@@ -51,6 +51,16 @@ const LanguageStudioTool = lazy(() => import('../components/tools/LanguageStudio
 const MissionsTool = lazy(() => import('../components/tools/MissionsTool').then((m) => ({ default: m.MissionsTool })));
 const CaseStudioTool = lazy(() => import('../components/tools/CaseStudioTool').then((m) => ({ default: m.CaseStudioTool })));
 const LinuxSandboxTool = lazy(() => import('../components/tools/LinuxSandboxTool').then((m) => ({ default: m.LinuxSandboxTool })));
+const DataLabView = lazy(() => import('../components/labs/DataLabView').then((m) => ({ default: m.DataLabView })));
+const Geo2DLabView = lazy(() => import('../components/labs/Geo2DLabView').then((m) => ({ default: m.Geo2DLabView })));
+const CircuitLabView = lazy(() => import('../components/labs/CircuitLabView').then((m) => ({ default: m.CircuitLabView })));
+const GeoAtlasView = lazy(() => import('../components/labs/GeoAtlasView').then((m) => ({ default: m.GeoAtlasView })));
+const MusicLabView = lazy(() => import('../components/labs/MusicLabView').then((m) => ({ default: m.MusicLabView })));
+const SqlFlowLabView = lazy(() => import('../components/labs/SqlFlowLabView').then((m) => ({ default: m.SqlFlowLabView })));
+const RegexAutomatonLabView = lazy(() => import('../components/labs/RegexAutomatonLabView').then((m) => ({ default: m.RegexAutomatonLabView })));
+const EconLabStudio = lazy(() => import('../components/labs/EconLabView').then((m) => ({ default: m.EconLabStudio })));
+const SubsumptionLabView = lazy(() => import('../components/labs/SubsumptionLabView').then((m) => ({ default: m.SubsumptionLabView })));
+const PsychCommLabView = lazy(() => import('../components/labs/PsychCommLabView').then((m) => ({ default: m.PsychCommLabView })));
 
 const RECENT_KEY = 'merkora.recentTools';
 
@@ -64,6 +74,7 @@ const STUDIO_SUBTABS: Partial<Record<ToolId, SubDef[]>> = {
   sounds: [
     { id: 'sounds', label: 'Lern-Klänge' },
     { id: 'piano', label: 'Klavier & Metronom' },
+    { id: 'musiclab', label: 'Harmonie & Groove' },
   ],
   notes: [
     { id: 'notes', label: 'Notizblock' },
@@ -73,10 +84,14 @@ const STUDIO_SUBTABS: Partial<Record<ToolId, SubDef[]>> = {
     { id: 'calc', label: 'Rechner & Einheiten' },
     { id: 'math', label: 'Mathe & Statistik' },
     { id: 'algo', label: 'Algorithmen' },
+    { id: 'data', label: 'Daten & Statistik' },
+    { id: 'geo2d', label: '2D-Geometrie' },
   ],
   code: [
     { id: 'code', label: 'Code-Spielwiese' },
     { id: 'linux', label: 'Linux-Terminal' },
+    { id: 'sqlflow', label: 'SQL-Flow' },
+    { id: 'regex', label: 'Regex & Automaten' },
   ],
   network: [
     { id: 'network', label: 'Netzwerk-Labor' },
@@ -86,6 +101,11 @@ const STUDIO_SUBTABS: Partial<Record<ToolId, SubDef[]>> = {
     { id: 'physics', label: 'Physik-Labor' },
     { id: 'chemistry', label: 'Chemie-Labor' },
     { id: 'periodic', label: 'Periodensystem' },
+    { id: 'circuit', label: 'Stromkreis' },
+  ],
+  trading: [
+    { id: 'trading', label: 'Börsen-Simulator' },
+    { id: 'econ', label: 'Buchführung & VWL' },
   ],
   whiteboard: [
     { id: 'whiteboard', label: 'Whiteboard' },
@@ -98,6 +118,12 @@ const STUDIO_SUBTABS: Partial<Record<ToolId, SubDef[]>> = {
   cases: [
     { id: 'cases', label: 'Fallstudien' },
     { id: 'missions', label: 'Praxis-Missionen' },
+    { id: 'subsumption', label: 'Jura-Subsumtion' },
+    { id: 'psych', label: 'Psychologie & 4-Ohren' },
+  ],
+  timeline: [
+    { id: 'timeline', label: 'Zeitleisten' },
+    { id: 'atlas', label: 'Geo-Atlas' },
   ],
 };
 
@@ -439,7 +465,16 @@ export default function Tools() {
             </section>
           ))}
 
-        {tab === 'sounds' && (activeSub === 'piano' ? <PianoTool /> : <SoundsTool />)}
+        {tab === 'sounds' &&
+          (activeSub === 'piano' ? (
+            <PianoTool />
+          ) : activeSub === 'musiclab' ? (
+            <section className="panel">
+              <MusicLabView />
+            </section>
+          ) : (
+            <SoundsTool />
+          ))}
 
         {tab === 'notes' &&
           (activeSub === 'pdftools' ? (
@@ -453,6 +488,14 @@ export default function Tools() {
         {tab === 'calc' &&
           (activeSub === 'algo' ? (
             <AlgoLabTool />
+          ) : activeSub === 'data' ? (
+            <section className="panel">
+              <DataLabView initialMode="analyzer" />
+            </section>
+          ) : activeSub === 'geo2d' ? (
+            <section className="panel">
+              <Geo2DLabView />
+            </section>
           ) : activeSub === 'math' ? (
             <section className="panel">
               <div className="panel-head">
@@ -471,7 +514,20 @@ export default function Tools() {
             </section>
           ))}
 
-        {tab === 'code' && (activeSub === 'linux' ? <LinuxSandboxTool /> : <CodePlaygroundTool />)}
+        {tab === 'code' &&
+          (activeSub === 'linux' ? (
+            <LinuxSandboxTool />
+          ) : activeSub === 'sqlflow' ? (
+            <section className="panel">
+              <SqlFlowLabView />
+            </section>
+          ) : activeSub === 'regex' ? (
+            <section className="panel">
+              <RegexAutomatonLabView />
+            </section>
+          ) : (
+            <CodePlaygroundTool />
+          ))}
 
         {tab === 'network' && (activeSub === 'logic' ? <LogicSimTool /> : <NetLabTool />)}
 
@@ -480,21 +536,52 @@ export default function Tools() {
             <ChemistryLabTool />
           ) : activeSub === 'periodic' ? (
             <PeriodicTableTool />
+          ) : activeSub === 'circuit' ? (
+            <section className="panel">
+              <CircuitLabView />
+            </section>
           ) : (
             <PhysicsLabTool />
           ))}
 
-        {tab === 'trading' && <TradingSimTool />}
+        {tab === 'trading' &&
+          (activeSub === 'econ' ? (
+            <section className="panel">
+              <EconLabStudio />
+            </section>
+          ) : (
+            <TradingSimTool />
+          ))}
 
         {tab === 'whiteboard' && (activeSub === 'diagrams' ? <DiagramStudioTool /> : <WhiteboardTool />)}
 
         {tab === 'models3d' && (activeSub === 'visuals' ? <VisualLibraryTool /> : <Models3DTool />)}
 
-        {tab === 'cases' && (activeSub === 'missions' ? <MissionsTool /> : <CaseStudioTool />)}
+        {tab === 'cases' &&
+          (activeSub === 'missions' ? (
+            <MissionsTool />
+          ) : activeSub === 'subsumption' ? (
+            <section className="panel">
+              <SubsumptionLabView />
+            </section>
+          ) : activeSub === 'psych' ? (
+            <section className="panel">
+              <PsychCommLabView />
+            </section>
+          ) : (
+            <CaseStudioTool />
+          ))}
 
         {tab === 'languages' && <LanguageStudioTool />}
 
-        {tab === 'timeline' && <TimelineStudioTool />}
+        {tab === 'timeline' &&
+          (activeSub === 'atlas' ? (
+            <section className="panel">
+              <GeoAtlasView />
+            </section>
+          ) : (
+            <TimelineStudioTool />
+          ))}
       </Suspense>
     </div>
   );

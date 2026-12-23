@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  IconCalendar,
   IconClose,
   IconEdit,
   IconFlame,
@@ -16,7 +15,6 @@ import {
   IconSparkle,
   IconStar,
   IconStarLine,
-  IconTarget,
   IconTrash,
   IconUpload,
 } from '../components/Icons';
@@ -128,7 +126,6 @@ export default function Skills() {
   const minis = pageTopics(miniIdeas.map((x) => x.t), 4, seed * 7 + 3, miniPage, have, miniCat ? [] : preferred(MINI_IDEAS));
   const ideaOf = (t: string) => SKILL_IDEAS.find((x) => x.t === t) ?? MINI_IDEAS.find((x) => x.t === t);
   const picked = ideaOf(topic);
-  const [ownMini, setOwnMini] = useState('');
   const withGoal = (lv: string) => (st.skillGoal ? [lv, `Ziel: ${GOAL_LABEL[st.skillGoal]}`].filter(Boolean).join(' – ') : lv);
 
   const [material, setMaterial] = useState('');
@@ -442,7 +439,7 @@ export default function Skills() {
           >
             <p className="small" style={{ margin: 0, lineHeight: 1.45 }}>
               <b>Eigene Lernpfade nutzen KI</b> – für maßgeschneiderte Lektionen zu „{topic.trim() || 'deinem Thema'}“ braucht Merkora eine KI-Verbindung.
-              Die <b>12 Offline-Skills weiter oben</b> kannst du sofort und komplett kostenlos ohne KI starten!
+              Die <b>Offline-Skills weiter unten</b> kannst du sofort und komplett kostenlos ohne KI starten!
               Tipp: In der Desktop-App funktioniert auch eine <b>kostenlose lokale PC-KI</b> direkt auf deinem Gerät.
             </p>
             <div className="row-gap" style={{ flexWrap: 'wrap' }}>
@@ -928,7 +925,6 @@ export default function Skills() {
             </section>
           ) : (
             <>
-              <SkillsCompass skills={skills} exams={data.exams ?? []} />
               {/* Search, Status, Course, Subtle Today Pill & Sort Bar */}
               <div className="sk-filter-bar">
                 <div className="lib-search sk-search">
@@ -1052,6 +1048,8 @@ export default function Skills() {
       {/* TAB 2: ENTDECKEN & NEU */}
       {mainTab === 'discover' && (
         <div className="sk-discover-wrap">
+          {studioSection}
+
           {aiOk && onboard && (
             <SkillOnboard
               onDone={(lv) => {
@@ -1063,17 +1061,7 @@ export default function Skills() {
             />
           )}
 
-          {aiOk ? (
-            <>
-              {studioSection}
-              {showcaseSection}
-            </>
-          ) : (
-            <>
-              {showcaseSection}
-              {studioSection}
-            </>
-          )}
+          {showcaseSection}
 
           {/* 3. AI Mini-Skills (20 Min.) */}
           {aiOk && (
@@ -1100,19 +1088,6 @@ export default function Skills() {
                     </button>
                   );
                 })}
-              </div>
-              <div className="input-row mini-own">
-                <input
-                  className="input"
-                  value={ownMini}
-                  onChange={(e) => setOwnMini(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && startMini(ownMini)}
-                  placeholder="Eigenes Thema als Mini-Skill, z. B. Wie Vulkane entstehen …"
-                  aria-label="Eigenes Mini-Skill-Thema"
-                />
-                <button type="button" className="btn outline" onClick={() => startMini(ownMini)} disabled={!ownMini.trim()}>
-                  Mini-Skill starten
-                </button>
               </div>
             </section>
           )}
@@ -1144,122 +1119,6 @@ export default function Skills() {
         </Modal>
       )}
     </div>
-  );
-}
-
-/** Quiet, cross-skill daily compass: due refreshes, weak spots & clearest exam pace. Hidden when empty. */
-function SkillsCompass({
-  skills,
-  exams,
-}: {
-  skills: Skill[];
-  exams: { id: string; date: string; title?: string }[];
-}) {
-  const { l } = useT();
-  const compass = useMemo(() => {
-    const now = Date.now();
-    const active = skills.filter((s) => s.status === 'active');
-    const items = active.map((skill) => {
-      const target = effectiveTargetDate(skill, exams);
-      const scoped = target && target !== skill.targetDate ? { ...skill, targetDate: target } : skill;
-      return { skill, sum: skillDueSummary(scoped, now) };
-    });
-    const dueList = items
-      .filter((x) => x.sum.dueRefresh > 0)
-      .sort((a, b) => b.sum.dueRefresh - a.sum.dueRefresh);
-    const weakList = items
-      .filter((x) => x.sum.weakCount > 0)
-      .sort((a, b) => b.sum.weakCount - a.sum.weakCount);
-    const paceItem = items
-      .filter((x) => x.sum.daysUntilExam !== null && x.sum.daysUntilExam >= 0 && x.sum.openCount > 0)
-      .sort((a, b) => (a.sum.daysUntilExam ?? 9999) - (b.sum.daysUntilExam ?? 9999))[0];
-    const totalDue = dueList.reduce((acc, x) => acc + x.sum.dueRefresh, 0);
-    const totalWeak = weakList.reduce((acc, x) => acc + x.sum.weakCount, 0);
-    return { dueList, weakList, paceItem, totalDue, totalWeak };
-  }, [skills, exams]);
-
-  if (!compass.dueList.length && !compass.weakList.length && !compass.paceItem) return null;
-
-  const paceLine = (() => {
-    if (!compass.paceItem) return '';
-    const { skill: ps, sum } = compass.paceItem;
-    const daysLeft = sum.daysUntilExam ?? 0;
-    const perDay = Math.max(1, Math.ceil(sum.lessonsPerDay ?? 1));
-    const finishDays = Math.ceil(sum.openCount / perDay);
-    const buffer = daysLeft - finishDays;
-    const lWord = sum.openCount === 1 ? 'Lektion' : 'Lektionen';
-    if (daysLeft === 0) {
-      return `${ps.title}: Termin heute – noch ${sum.openCount} ${lWord} offen`;
-    }
-    if (buffer >= 1) {
-      return `${ps.title}: noch ${sum.openCount} ${lWord} → ${perDay} pro Tag hält dich ${buffer} ${buffer === 1 ? 'Tag' : 'Tage'} vor dem Termin fertig`;
-    }
-    return `${ps.title}: noch ${sum.openCount} ${lWord} in ${daysLeft} ${daysLeft === 1 ? 'Tag' : 'Tagen'} → ${perDay} pro Tag bis zum Termin`;
-  })();
-
-  return (
-    <section className="panel skills-compass" aria-label={l('Heute im Fokus', 'Focus today', 'Focus du jour')}>
-      <div className="skills-compass-head">
-        <IconTarget size={15} />
-        <b>{l('Heute im Fokus', 'Focus today', 'Focus du jour')}</b>
-        <small className="muted">
-          {l('Dein ruhiger Tages-Kompass über alle aktiven Skills', 'Your daily compass across active skills', 'Votre boussole quotidienne')}
-        </small>
-      </div>
-      <div className="skills-compass-grid">
-        {compass.dueList.length > 0 && (
-          <div className="skills-compass-item due">
-            <span className="skills-compass-label">
-              <IconRefresh size={13} /> Fällige Auffrischungen ({compass.totalDue})
-            </span>
-            <div className="skills-compass-pills">
-              {compass.dueList.slice(0, 3).map(({ skill: s, sum }) => (
-                <Link
-                  key={s.id}
-                  to={`/skills/${s.id}?v=review&focus=${encodeURIComponent(sum.dueLessonIds.slice(0, 3).join(','))}&count=4`}
-                  className="skills-compass-chip"
-                >
-                  <b>{s.title}</b>
-                  <span>
-                    {sum.dueRefresh} {sum.dueRefresh === 1 ? 'Lektion' : 'Lektionen'} ›
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
-        {compass.weakList.length > 0 && (
-          <div className="skills-compass-item weak">
-            <span className="skills-compass-label">
-              <IconSparkle size={13} /> Offene Schwachstellen ({compass.totalWeak})
-            </span>
-            <div className="skills-compass-pills">
-              {compass.weakList.slice(0, 3).map(({ skill: s, sum }) => (
-                <Link key={s.id} to={`/skills/${s.id}?v=weakness`} className="skills-compass-chip">
-                  <b>{s.title}</b>
-                  <span>
-                    {sum.weakCount} {sum.weakCount === 1 ? 'Aufgabe' : 'Aufgaben'} ›
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
-        {compass.paceItem && (
-          <div className="skills-compass-item pace">
-            <span className="skills-compass-label">
-              <IconCalendar size={13} /> Prüfungs-Tempo
-            </span>
-            <div className="skills-compass-pills">
-              <Link to={`/skills/${compass.paceItem.skill.id}`} className="skills-compass-chip pace">
-                <span>{paceLine}</span>
-                <b>Öffnen ›</b>
-              </Link>
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
   );
 }
 

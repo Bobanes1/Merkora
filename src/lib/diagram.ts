@@ -13,6 +13,7 @@ import {
   renderIllustration,
   type IllustrationPalette,
 } from './illustrations';
+import { midiOf, parseNote } from './music';
 import { compileExpr, sampleCurve } from './plotExpr';
 import { resolveVisualPreset, type PresetPalette, type VisualPreset } from './visualPresets';
 
@@ -28,6 +29,10 @@ export type WaveCurve = { label: string; freq?: number; amp?: number };
 export type BalanceSide = { label: string; items?: string[]; weight?: number };
 export type BalanceState = { name: string; tilt: number; note?: string };
 export type ZoomLevel = { label: string; note?: string; icon?: string; scale?: string };
+export type PianoTone = 'ok' | 'warn' | 'primary' | 'accent' | 'bad';
+export type PianoKeyHighlight = { note: string; label?: string; tone?: PianoTone; noteText?: string };
+export type PianoGroup = { notes: string[]; label: string; tone?: PianoTone };
+export type PianoState = { name: string; note?: string; highlight: PianoKeyHighlight[]; groups?: PianoGroup[] };
 export type IllustrationPart = { id: string; label: string; note?: string };
 export type WorkspaceArea = 'topbar' | 'left' | 'main' | 'right' | 'bottom' | 'status';
 export type WorkspaceRegion = {
@@ -109,6 +114,7 @@ type DiagramBase =
   | { type: 'workspace'; title?: string; app?: string; regions: WorkspaceRegion[]; highlight?: string }
   | { type: 'segments'; title?: string; unit?: string; total?: number; segments: SegmentItem[]; states?: SegmentState[]; highlight?: string }
   | { type: 'memory'; title?: string; cells: MemoryCell[]; pointers?: MemoryPointer[]; states?: MemoryState[]; highlight?: string }
+  | { type: 'piano'; title?: string; from?: string; to?: string; highlight: PianoKeyHighlight[]; groups?: PianoGroup[]; states?: PianoState[] }
   | { type: 'illustration'; title?: string; width: number; height: number; svg: string; parts?: IllustrationPart[]; highlight?: string };
 
 export type PlotAxis = { label: string; min: number; max: number };
@@ -245,6 +251,8 @@ function boxLabels(d: DiagramBase): string[] {
       return d.segments.map((sg) => sg.label);
     case 'memory':
       return d.cells.map((c) => c.label || c.value);
+    case 'piano':
+      return d.highlight.map((h) => h.label || h.note);
     default:
       return [];
   }
@@ -963,6 +971,92 @@ function parseBase(raw: unknown): DiagramBase | null {
         ...(hlMatch ? { highlight: hlMatch.id } : {}),
       };
     }
+    case 'piano':
+    case 'keyboard':
+    case 'klaviatur': {
+      const parseTone = (v: unknown): PianoTone | undefined => {
+        const t = String(v ?? '').toLowerCase();
+        if (t === 'ok' || t === 'green' || t === 'emerald') return 'ok';
+        if (t === 'warn' || t === 'amber' || t === 'orange' || t === 'yellow') return 'warn';
+        if (t === 'accent' || t === 'purple' || t === 'violet') return 'accent';
+        if (t === 'bad' || t === 'red') return 'bad';
+        if (t === 'primary' || t === 'teal' || t === 'blue') return 'primary';
+        return undefined;
+      };
+      const normPianoNote = (v: unknown): string | null => {
+        const raw = str(v, 16);
+        if (!raw) return null;
+        const withOct = /-?\d$/.test(raw) ? raw : `${raw}4`;
+        const parsed = parseNote(withOct);
+        if (!parsed) return null;
+        const m = midiOf(parsed);
+        if (m < 24 || m > 108) return null;
+        return midiToCanonical(m);
+      };
+      const parseHighlights = (raw: unknown): PianoKeyHighlight[] => {
+        if (!Array.isArray(raw)) return [];
+        const out: PianoKeyHighlight[] = [];
+        for (const item of raw) {
+          if (out.length >= 24) break;
+          if (typeof item === 'string' || typeof item === 'number') {
+            const note = normPianoNote(item);
+            if (!note) continue;
+            out.push({ note, label: pianoKeyShortLabel(note) });
+            continue;
+          }
+          const o = (item ?? {}) as Record<string, unknown>;
+          const note = normPianoNote(o.note ?? o.key ?? o.pitch ?? o.id);
+          if (!note) continue;
+          const label = str(o.label ?? o.text, 10) || undefined;
+          const tone = parseTone(o.tone ?? o.color);
+          const noteText = str(o.noteText ?? o.desc ?? o.info ?? o.explain, 120) || undefined;
+          out.push({ note, ...(label ? { label } : {}), ...(tone ? { tone } : {}), ...(noteText ? { noteText } : {}) });
+        }
+        return out;
+      };
+      const parseGroups = (raw: unknown): PianoGroup[] => {
+        if (!Array.isArray(raw)) return [];
+        const out: PianoGroup[] = [];
+        for (const item of raw) {
+          if (out.length >= 4) break;
+          const o = (item ?? {}) as Record<string, unknown>;
+          const notes = (Array.isArray(o.notes ?? o.keys) ? ((o.notes ?? o.keys) as unknown[]) : [])
+            .map(normPianoNote)
+            .filter((x): x is string => !!x);
+          const label = str(o.label ?? o.name, 28);
+          if (!notes.length || !label) continue;
+          const tone = parseTone(o.tone ?? o.color);
+          out.push({ notes, label, ...(tone ? { tone } : {}) });
+        }
+        return out;
+      };
+      const highlight = parseHighlights(r.highlight ?? r.keys ?? r.notes);
+      const groups = parseGroups(r.groups ?? r.brackets);
+      const states: PianoState[] = [];
+      for (const rawSt of Array.isArray(r.states) ? (r.states as unknown[]) : []) {
+        if (states.length >= 5) break;
+        const o = (rawSt ?? {}) as Record<string, unknown>;
+        const name = str(o.name ?? o.label, 30);
+        if (!name) continue;
+        const sh = parseHighlights(o.highlight ?? o.keys ?? o.notes);
+        const sg = parseGroups(o.groups ?? o.brackets);
+        const note = str(o.note ?? o.desc, 140) || undefined;
+        if (!sh.length && !sg.length) continue;
+        states.push({ name, ...(note ? { note } : {}), highlight: sh, ...(sg.length ? { groups: sg } : {}) });
+      }
+      if (!highlight.length && !states.length && !groups.length) return null;
+      const from = normPianoNote(r.from ?? r.start) ?? undefined;
+      const to = normPianoNote(r.to ?? r.end) ?? undefined;
+      return {
+        type: 'piano',
+        title,
+        ...(from ? { from } : {}),
+        ...(to ? { to } : {}),
+        highlight: highlight.length ? highlight : states[0]?.highlight ?? [],
+        ...(groups.length ? { groups } : {}),
+        ...(states.length >= 2 ? { states } : {}),
+      };
+    }
     case 'illustration': {
       const cleaned = sanitizeSvg(r.svg, r.width, r.height);
       if (!cleaned) return null;
@@ -1421,6 +1515,170 @@ export function upgradeSizedLayers(d: Extract<Diagram, { type: 'layers' }>): Ext
     unit: unit0,
     total: sum,
     segments,
+  };
+}
+
+const PIANO_PC_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
+const PIANO_PC_DE = ['C', 'Cis', 'D', 'Dis', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'] as const;
+const PIANO_IS_BLACK = [false, true, false, true, false, false, true, false, true, false, true, false] as const;
+
+function midiToCanonical(midi: number): string {
+  const pc = ((midi % 12) + 12) % 12;
+  const oct = Math.floor(midi / 12) - 1;
+  return `${PIANO_PC_NAMES[pc]}${oct}`;
+}
+
+function pianoKeyShortLabel(canonical: string): string {
+  const n = parseNote(canonical);
+  if (!n) return canonical.replace(/\d+$/, '');
+  const m = midiOf(n);
+  return PIANO_PC_DE[((m % 12) + 12) % 12];
+}
+
+/**
+ * Upgrades text-box `flow` diagrams that describe finding keys or intervals on a piano keyboard
+ * (e.g. "C auf der Tastatur finden" -> "Zwei schwarze Tasten suchen -> links gehen -> C") into a
+ * real playable graphical `piano` diagram with interactive step states.
+ */
+export function upgradePianoFlowDiagram(d: Diagram): Extract<Diagram, { type: 'piano' }> | null {
+  if (d.type !== 'flow') return null;
+  const hay = `${d.title ?? ''} ${d.steps.join(' ')}`.toLowerCase();
+  const isKeyboardTopic =
+    /(klaviatur|klavier|tastatur)/.test(hay) &&
+    /(schwarze\w*\s+taste|weiße\w*\s+taste|weisse\w*\s+taste|oktave|halbton|ganzton|\bc\b|\bf\b)/.test(hay);
+  if (!isKeyboardTopic) return null;
+
+  if (/halbton|ganzton/.test(hay)) {
+    return {
+      type: 'piano',
+      title: d.title || 'Halbton & Ganzton auf der Klaviatur',
+      from: 'C4',
+      to: 'C5',
+      highlight: [
+        { note: 'C4', label: 'C', tone: 'primary', noteText: 'Startton C4.' },
+        { note: 'C#4', label: 'Cis', tone: 'warn', noteText: 'Direkt benachbarte Taste = 1 Halbton (HT).' },
+      ],
+      groups: [{ notes: ['C4', 'C#4'], label: 'Halbton (direkt daneben)', tone: 'warn' }],
+      states: [
+        {
+          name: '1. Halbton (weiß → schwarz)',
+          note: 'Ein Halbtonschritt ist immer die allernächste Taste — hier von C zu Cis.',
+          highlight: [
+            { note: 'C4', label: 'C', tone: 'primary', noteText: 'Startton C.' },
+            { note: 'C#4', label: 'Cis', tone: 'warn', noteText: 'Direkt benachbarte schwarze Taste = 1 Halbton.' },
+          ],
+          groups: [{ notes: ['C4', 'C#4'], label: '1 Halbton', tone: 'warn' }],
+        },
+        {
+          name: '2. Halbton (weiß → weiß)',
+          note: 'Zwischen E und F liegt keine schwarze Taste — deshalb sind E und F direkt ein Halbton!',
+          highlight: [
+            { note: 'E4', label: 'E', tone: 'ok', noteText: 'Zwischen E und F fehlt die schwarze Taste.' },
+            { note: 'F4', label: 'F', tone: 'ok', noteText: 'Direkt neben E = ebenfalls 1 Halbton.' },
+          ],
+          groups: [{ notes: ['E4', 'F4'], label: '1 Halbton (ohne schwarze Taste)', tone: 'ok' }],
+        },
+        {
+          name: '3. Ganzton (2 Halbtöne)',
+          note: 'Ein Ganzton überspringt genau eine Taste dazwischen (hier liegt Cis zwischen C und D).',
+          highlight: [
+            { note: 'C4', label: 'C', tone: 'primary', noteText: 'Startton C.' },
+            { note: 'D4', label: 'D', tone: 'primary', noteText: 'Eine Taste (Cis) liegt dazwischen = 1 Ganzton.' },
+          ],
+          groups: [{ notes: ['C4', 'D4'], label: '1 Ganzton (2 Halbtöne)', tone: 'primary' }],
+        },
+      ],
+    };
+  }
+
+  if (/(drei\s+schwarze|3\s+schwarze)/.test(hay) && /\bf\b/.test(hay) && !/(zwei\s+schwarze|2\s+schwarze)/.test(hay)) {
+    return {
+      type: 'piano',
+      title: d.title || 'F auf der Klaviatur finden',
+      from: 'C4',
+      to: 'E5',
+      highlight: [
+        { note: 'F4', label: 'F', tone: 'ok', noteText: 'Die weiße Taste direkt links neben den 3 schwarzen Tasten ist immer F.' },
+        { note: 'F#4', tone: 'warn', noteText: 'Erste Taste der Dreiergruppe.' },
+        { note: 'G#4', tone: 'warn', noteText: 'Zweite Taste der Dreiergruppe.' },
+        { note: 'A#4', tone: 'warn', noteText: 'Dritte Taste der Dreiergruppe.' },
+      ],
+      groups: [{ notes: ['F#4', 'G#4', 'A#4'], label: '3 schwarze Tasten', tone: 'warn' }],
+      states: [
+        {
+          name: '1. Drei schwarze Tasten',
+          note: 'Suche zuerst eine Dreiergruppe schwarzer Tasten auf der Klaviatur.',
+          highlight: [
+            { note: 'F#4', tone: 'warn', noteText: 'Erste schwarze Taste der Dreiergruppe.' },
+            { note: 'G#4', tone: 'warn', noteText: 'Mittlere schwarze Taste der Dreiergruppe.' },
+            { note: 'A#4', tone: 'warn', noteText: 'Letzte schwarze Taste der Dreiergruppe.' },
+          ],
+          groups: [{ notes: ['F#4', 'G#4', 'A#4'], label: '3 schwarze Tasten', tone: 'warn' }],
+        },
+        {
+          name: '2. Links daneben = F',
+          note: 'Gehe von der Dreiergruppe eine weiße Taste nach links — dort liegt immer F!',
+          highlight: [
+            { note: 'F4', label: 'F', tone: 'ok', noteText: 'Direkt links neben den 3 schwarzen Tasten liegt F.' },
+            { note: 'F#4', tone: 'warn' },
+            { note: 'G#4', tone: 'warn' },
+            { note: 'A#4', tone: 'warn' },
+          ],
+          groups: [{ notes: ['F#4', 'G#4', 'A#4'], label: '3 schwarze Tasten', tone: 'warn' }],
+        },
+      ],
+    };
+  }
+
+  return {
+    type: 'piano',
+    title: d.title || 'C auf der Klaviatur finden',
+    from: 'C4',
+    to: 'E5',
+    highlight: [
+      { note: 'C4', label: 'C', tone: 'ok', noteText: 'Die weiße Taste direkt links neben den zwei schwarzen Tasten ist immer C.' },
+      { note: 'C#4', tone: 'warn', noteText: 'Erste Taste der Zweiergruppe schwarzer Tasten.' },
+      { note: 'D#4', tone: 'warn', noteText: 'Zweite Taste der Zweiergruppe schwarzer Tasten.' },
+    ],
+    groups: [
+      { notes: ['C#4', 'D#4'], label: '2 schwarze Tasten', tone: 'warn' },
+      { notes: ['F#4', 'G#4', 'A#4'], label: '3 schwarze Tasten', tone: 'primary' },
+    ],
+    states: [
+      {
+        name: '1. Zwei schwarze Tasten',
+        note: 'Suche zuerst eine Zweiergruppe schwarzer Tasten — sie ist dein Anker auf jeder Klaviatur.',
+        highlight: [
+          { note: 'C#4', tone: 'warn', noteText: 'Erste Taste der Zweiergruppe.' },
+          { note: 'D#4', tone: 'warn', noteText: 'Zweite Taste der Zweiergruppe.' },
+        ],
+        groups: [{ notes: ['C#4', 'D#4'], label: '2 schwarze Tasten', tone: 'warn' }],
+      },
+      {
+        name: '2. Links daneben = C',
+        note: 'Gehe von den zwei schwarzen Tasten eine weiße Taste nach links — das ist immer C! (Klicke die Tasten zum Anhören.)',
+        highlight: [
+          { note: 'C4', label: 'C', tone: 'ok', noteText: 'Direkt links neben den 2 schwarzen Tasten liegt immer C.' },
+          { note: 'C#4', tone: 'warn', noteText: 'Zweiergruppe als Orientierung.' },
+          { note: 'D#4', tone: 'warn', noteText: 'Zweiergruppe als Orientierung.' },
+        ],
+        groups: [{ notes: ['C#4', 'D#4'], label: '2 schwarze Tasten', tone: 'warn' }],
+      },
+      {
+        name: '3. Nächstes C (Oktave)',
+        note: 'Vor der nächsten Zweiergruppe liegt das nächste C — genau eine Oktave (12 Halbtöne) höher.',
+        highlight: [
+          { note: 'C4', label: 'C', tone: 'ok', noteText: 'Eingestrichenes C (C4).' },
+          { note: 'C5', label: 'C', tone: 'ok', noteText: 'Nächstes C (C5) — wieder direkt links neben 2 schwarzen Tasten.' },
+          { note: 'C#5', tone: 'warn', noteText: 'Nächste Zweiergruppe.' },
+          { note: 'D#5', tone: 'warn', noteText: 'Nächste Zweiergruppe.' },
+        ],
+        groups: [
+          { notes: ['C4', 'C5'], label: '1 Oktave (C → C)', tone: 'ok' },
+          { notes: ['C#5', 'D#5'], label: '2 schwarze', tone: 'warn' },
+        ],
+      },
+    ],
   };
 }
 
@@ -3325,6 +3583,7 @@ export function diagramBoxCount(d: Diagram): number {
   if (d.type === 'workspace') return d.regions.length;
   if (d.type === 'segments') return d.segments.length;
   if (d.type === 'memory') return d.cells.length;
+  if (d.type === 'piano') return Math.max(1, d.states?.length ?? d.highlight.length);
   if (d.type === 'layers') return d.layers.length;
   return layoutDiagram(d).boxes.filter((b, bi) => isStepBox(b, bi, d)).length;
 }
@@ -3335,7 +3594,183 @@ export const STEP_TYPES: Diagram['type'][] = ['flow', 'cycle', 'timeline', 'pyra
 /** Diagram kinds whose directed arrows carry an animated flow stream in skill explanations. */
 const FLOW_STREAM_TYPES = new Set<Diagram['type']>(['scene', 'flow', 'cycle', 'forces', 'model', 'network', 'decision', 'zoom']);
 
+function renderPianoDiagram(d: Extract<Diagram, { type: 'piano' }>, p: Palette, view?: DiagramView): string {
+  const st = d.states?.length ? d.states[Math.max(0, Math.min(view?.state ?? 0, d.states.length - 1))] : undefined;
+  const activeHighlights = st?.highlight ?? d.highlight;
+  const activeGroups = st?.groups ?? d.groups ?? [];
+
+  const toMidi = (noteStr?: string): number | null => {
+    if (!noteStr) return null;
+    const n = parseNote(/-?\d$/.test(noteStr) ? noteStr : `${noteStr}4`);
+    return n ? midiOf(n) : null;
+  };
+
+  const allMidis: number[] = [];
+  for (const h of [...d.highlight, ...(d.states?.flatMap((s) => s.highlight) ?? [])]) {
+    const m = toMidi(h.note);
+    if (m !== null) allMidis.push(m);
+  }
+  for (const g of [...(d.groups ?? []), ...(d.states?.flatMap((s) => s.groups ?? []) ?? [])]) {
+    for (const ns of g.notes) {
+      const m = toMidi(ns);
+      if (m !== null) allMidis.push(m);
+    }
+  }
+
+  let loMidi = toMidi(d.from) ?? (allMidis.length ? Math.min(...allMidis, 60) : 60);
+  let hiMidi = toMidi(d.to) ?? (allMidis.length ? Math.max(...allMidis, 76) : 76);
+  // Snap range boundaries outward to white keys
+  while (loMidi > 36 && PIANO_IS_BLACK[((loMidi % 12) + 12) % 12]) loMidi--;
+  while (hiMidi < 96 && PIANO_IS_BLACK[((hiMidi % 12) + 12) % 12]) hiMidi++;
+  // Ensure at least 10 white keys (~C4..E5) so 2- and 3-black-key groups are clearly visible
+  const countWhites = (a: number, b: number) => {
+    let n = 0;
+    for (let m = a; m <= b; m++) if (!PIANO_IS_BLACK[((m % 12) + 12) % 12]) n++;
+    return n;
+  };
+  while (countWhites(loMidi, hiMidi) < 10 && hiMidi < 96) {
+    hiMidi++;
+    while (hiMidi < 96 && PIANO_IS_BLACK[((hiMidi % 12) + 12) % 12]) hiMidi++;
+  }
+  // Cap at 17 white keys so keys stay crisp and tappable
+  while (countWhites(loMidi, hiMidi) > 17 && hiMidi > loMidi + 12) {
+    hiMidi--;
+    while (hiMidi > loMidi && PIANO_IS_BLACK[((hiMidi % 12) + 12) % 12]) hiMidi--;
+  }
+
+  const whites: { midi: number; canonical: string; label: string; x: number }[] = [];
+  const blacks: { midi: number; canonical: string; label: string; x: number }[] = [];
+  const keyW = 46;
+  const keyH = 148;
+  const blackW = 28;
+  const blackH = 92;
+  const padX = 24;
+  const titleH = d.title ? 30 : 0;
+  const groupsH = activeGroups.length ? 36 : 10;
+  const topY = 14 + titleH + groupsH;
+  const keyCenterX = new Map<number, number>();
+
+  let wx = padX;
+  for (let m = loMidi; m <= hiMidi; m++) {
+    const pc = ((m % 12) + 12) % 12;
+    const canonical = midiToCanonical(m);
+    if (!PIANO_IS_BLACK[pc]) {
+      whites.push({ midi: m, canonical, label: PIANO_PC_DE[pc], x: wx });
+      keyCenterX.set(m, wx + keyW / 2);
+      wx += keyW;
+    } else {
+      const bx = wx - blackW / 2;
+      blacks.push({ midi: m, canonical, label: PIANO_PC_DE[pc], x: bx });
+      keyCenterX.set(m, bx + blackW / 2);
+    }
+  }
+
+  const width = Math.max(420, wx + padX);
+  const height = topY + keyH + 22;
+  const hlByMidi = new Map<number, PianoKeyHighlight>();
+  for (const h of activeHighlights) {
+    const m = toMidi(h.note);
+    if (m !== null) hlByMidi.set(m, h);
+  }
+  const focusKey = (view?.focus ?? '').toLowerCase();
+  const toneColor = (tone?: PianoTone) => {
+    switch (tone) {
+      case 'ok':
+        return { fill: '#10b981', stroke: '#059669', soft: '#d1fae5', ink: '#ffffff', text: '#065f46' };
+      case 'warn':
+        return { fill: '#f59e0b', stroke: '#d97706', soft: '#fef3c7', ink: '#111827', text: '#92400e' };
+      case 'accent':
+        return { fill: '#8b5cf6', stroke: '#7c3aed', soft: '#ede9fe', ink: '#ffffff', text: '#5b21b6' };
+      case 'bad':
+        return { fill: '#ef4444', stroke: '#dc2626', soft: '#fee2e2', ink: '#ffffff', text: '#991b1b' };
+      default:
+        return { fill: '#0ea5e9', stroke: '#0284c7', soft: '#e0f2fe', ink: '#ffffff', text: '#075985' };
+    }
+  };
+
+  const out: string[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" class="dg-type-piano" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" font-family="Manrope, Arial, sans-serif" role="img" aria-label="${esc(d.title || 'Klaviatur')}">`,
+  ];
+
+  if (d.title) {
+    out.push(
+      `<text x="${r1(width / 2)}" y="28" text-anchor="middle" font-size="16" font-weight="800" fill="${p.text}">${esc(d.title)}</text>`,
+    );
+  }
+
+  // Group brackets above keys
+  activeGroups.forEach((g) => {
+    const xs = g.notes
+      .map((ns) => toMidi(ns))
+      .filter((m): m is number => m !== null && keyCenterX.has(m))
+      .map((m) => keyCenterX.get(m)!);
+    if (!xs.length) return;
+    const x1 = Math.min(...xs) - 10;
+    const x2 = Math.max(...xs) + 10;
+    const mid = (x1 + x2) / 2;
+    const tc = toneColor(g.tone ?? 'warn');
+    const by = topY - 8;
+    const pillW = Math.max(76, g.label.length * 6.8 + 18);
+    out.push(
+      `<g class="dg-piano-group">`,
+      `<path d="M ${r1(x1)} ${r1(by + 4)} L ${r1(x1)} ${r1(by - 2)} L ${r1(x2)} ${r1(by - 2)} L ${r1(x2)} ${r1(by + 4)}" fill="none" stroke="${tc.fill}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+      `<rect x="${r1(mid - pillW / 2)}" y="${r1(by - 24)}" width="${r1(pillW)}" height="20" rx="10" fill="${tc.fill}"/>`,
+      `<text x="${r1(mid)}" y="${r1(by - 14)}" text-anchor="middle" dominant-baseline="central" font-size="10.5" font-weight="800" fill="${tc.ink}">${esc(g.label)}</text>`,
+      `</g>`,
+    );
+  });
+
+  // Outer piano frame
+  out.push(
+    `<rect x="${r1(padX - 4)}" y="${r1(topY - 3)}" width="${r1(wx - padX + 8)}" height="${r1(keyH + 7)}" rx="10" fill="#0f172a" opacity="0.9"/>`,
+  );
+
+  // White keys
+  for (const wk of whites) {
+    const hl = hlByMidi.get(wk.midi);
+    const isFocused = !!focusKey && wk.canonical.toLowerCase() === focusKey;
+    const tc = hl ? toneColor(hl.tone ?? 'ok') : null;
+    const fill = tc ? tc.soft : '#f8fafc';
+    const stroke = isFocused ? '#38bdf8' : tc ? tc.stroke : '#cbd5e1';
+    const sw = isFocused ? 2.6 : tc ? 2.2 : 1.2;
+    const isC = ((wk.midi % 12) + 12) % 12 === 0;
+    const lbl = hl?.label || wk.label;
+    out.push(
+      `<g class="ps-part dg-piano-key is-white${hl ? ' is-hl' : ''}${isFocused ? ' ps-focus' : ''}" data-part="${esc(wk.canonical)}" data-midi="${wk.midi}" style="cursor:pointer">`,
+      `<rect x="${r1(wk.x + 0.8)}" y="${r1(topY)}" width="${r1(keyW - 1.6)}" height="${r1(keyH)}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`,
+      tc
+        ? `<circle cx="${r1(wk.x + keyW / 2)}" cy="${r1(topY + keyH - 24)}" r="14" fill="${tc.fill}"/><text x="${r1(wk.x + keyW / 2)}" y="${r1(topY + keyH - 24)}" text-anchor="middle" dominant-baseline="central" font-size="12.5" font-weight="800" fill="${tc.ink}">${esc(lbl)}</text>`
+        : `<text x="${r1(wk.x + keyW / 2)}" y="${r1(topY + keyH - 16)}" text-anchor="middle" dominant-baseline="central" font-size="${isC ? '12.5' : '11'}" font-weight="${isC ? '800' : '600'}" fill="${isC ? '#0f172a' : '#64748b'}">${esc(wk.label)}</text>`,
+      `</g>`,
+    );
+  }
+
+  // Black keys (drawn on top)
+  for (const bk of blacks) {
+    const hl = hlByMidi.get(bk.midi);
+    const isFocused = !!focusKey && bk.canonical.toLowerCase() === focusKey;
+    const tc = hl ? toneColor(hl.tone ?? 'warn') : null;
+    const fill = tc ? tc.fill : '#1e293b';
+    const stroke = isFocused ? '#38bdf8' : tc ? tc.stroke : '#0f172a';
+    const sw = isFocused ? 2.6 : 1.4;
+    out.push(
+      `<g class="ps-part dg-piano-key is-black${hl ? ' is-hl' : ''}${isFocused ? ' ps-focus' : ''}" data-part="${esc(bk.canonical)}" data-midi="${bk.midi}" style="cursor:pointer">`,
+      `<rect x="${r1(bk.x)}" y="${r1(topY)}" width="${r1(blackW)}" height="${r1(blackH)}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`,
+      !tc ? `<rect x="${r1(bk.x + 3)}" y="${r1(topY + 3)}" width="${r1(blackW - 6)}" height="${r1(blackH - 16)}" rx="2" fill="#334155" opacity="0.45"/>` : '',
+      hl?.label
+        ? `<text x="${r1(bk.x + blackW / 2)}" y="${r1(topY + blackH - 14)}" text-anchor="middle" dominant-baseline="central" font-size="10" font-weight="800" fill="${tc!.ink}">${esc(hl.label)}</text>`
+        : '',
+      `</g>`,
+    );
+  }
+
+  out.push('</svg>');
+  return out.join('');
+}
+
 export function renderDiagram(d: Diagram, p: Palette = PALETTES.light, view?: DiagramView): string {
+  const pianoUpgraded = d.type === 'piano' ? d : upgradePianoFlowDiagram(d);
+  if (pianoUpgraded) return renderPianoDiagram(pianoUpgraded, p, view);
   const L = layoutDiagram(d, view?.state);
   const quiz = view && (view.hide !== undefined || view.reveal !== undefined || view.hideMany?.length) ? quizBoxes(L) : [];
   const steps = !!view?.steps && STEP_TYPES.includes(d.type);

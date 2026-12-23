@@ -7861,17 +7861,18 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
   const resumeIdx = interleavedRaw
     ? LT.initialStepIndex(steps, {
         ...interleavedRaw,
-        seenSteps: ['hook', 'bite-0'],
+        seenSteps: ['bite-0'],
         progress: [{ solved: true, tries: 1, hints: 0 }, { tries: 0, hints: 0 }, { tries: 0, hints: 0 }],
       })
     : -1;
   ok(
-    steps.map((s) => s.id).join(',') === 'hook,bite-0,task-0,bite-1,explore,task-1,task-2' &&
+    steps.map((s) => s.id).join(',') === 'bite-0,task-0,bite-1,explore,task-1,task-2' &&
+      steps[0]?.kind === 'concept' &&
       steps[steps.length - 1]?.kind === 'task' &&
       (steps[steps.length - 1] as { isBoss?: boolean }).isBoss === true &&
       legacySteps.map((s) => s.id).join(',') === 'bite-0,bite-1,task-0,task-1' &&
-      resumeIdx === 3,
-    'lessonTimeline: Verzahnung (hook + afterBite), Legacy-Fallback & Wiederaufnahme korrekt',
+      resumeIdx === 2,
+    'lessonTimeline: startet immer mit Theorie (ohne hook), Verzahnung (afterBite), Legacy-Fallback & Wiederaufnahme korrekt',
   );
 
   // ---------- diagram numberline: don't append `(val)` twice + numberlineSlot layout ----------
@@ -11579,6 +11580,523 @@ console.log('Welle 1–3: Skills-Superkräfte (ENGINE / EXPLAIN / TASK / JOURNEY
         hydratedDone.stages[chStageIdx].challenge?.title === 'Erledigte Nutzer-Mission' &&
         (hydratedDone.completedChallenges ?? []).includes(chId),
       'STARTER_VERSION=11: neue Mission-Challenges auf Physik/Chemie/Biologie/VS Code/RStudio & verlustfreie Hydration respektiert completedChallenges',
+    );
+  }
+
+  // Grafische Klaviatur (`type: 'piano'`) & automatisches Upgrade alter Tastatur-Flussdiagramme
+  {
+    const D_P = await import('../src/lib/diagram');
+    const P_M = await import('../src/lib/practice');
+    const piano = D_P.parseDiagram({
+      type: 'piano',
+      title: 'C auf der Klaviatur',
+      from: 'C4',
+      to: 'E5',
+      highlight: [
+        { note: 'C4', label: 'C', tone: 'ok', noteText: 'Direkt links neben den 2 schwarzen Tasten.' },
+        { note: 'Cis4', tone: 'warn' },
+        { note: 'Dis4', tone: 'warn' },
+      ],
+      groups: [{ notes: ['Cis4', 'Dis4'], label: '2 schwarze Tasten', tone: 'warn' }],
+    });
+    const svg = piano ? D_P.renderDiagram(piano, D_P.PALETTES.dark) : '';
+    const legacyFlow = D_P.parseDiagram({
+      type: 'flow',
+      title: 'C auf der Tastatur finden',
+      steps: ['Zwei schwarze Tasten suchen', 'Eine weiße Taste nach links gehen', 'C benennen', 'Bis zum nächsten C weitergehen'],
+    });
+    const upgraded = legacyFlow ? D_P.upgradePianoFlowDiagram(legacyFlow) : null;
+    const upgradedSvg = legacyFlow ? D_P.renderDiagram(legacyFlow, D_P.PALETTES.dark, { state: 1 }) : '';
+    ok(
+      piano?.type === 'piano' &&
+        piano.highlight.length === 3 &&
+        svg.includes('dg-type-piano') &&
+        svg.includes('data-part="C4"') &&
+        svg.includes('data-midi="60"') &&
+        svg.includes('2 schwarze Tasten') &&
+        upgraded?.type === 'piano' &&
+        (upgraded.states?.length ?? 0) === 3 &&
+        upgradedSvg.includes('dg-type-piano') &&
+        upgradedSvg.includes('data-part="C4"') &&
+        P_M.figureRuleFor('music').includes('"type":"piano"'),
+      'Klaviatur-Grafik (`type: piano`): SVG-Klaviatur, deutsche Notennamen, Audio-MIDI-Tasten & Auto-Upgrade alter Tastatur-Flussdiagramme',
+    );
+  }
+}
+
+console.log('Neue Skill-Engines, Brücken & Merkora-Tools (Welle 1–3)');
+{
+  const PR_E = await import('../src/lib/practice');
+  const SK_E = await import('../src/lib/skills');
+  const TK_E = await import('../src/lib/tasks');
+  const AN_E = await import('../src/lib/annotateTask');
+  const WR_E = await import('../src/lib/writingAnalyzer');
+  const CS_E = await import('../src/lib/cheatSheet');
+  const DL_E = await import('../src/lib/dataLab');
+  const EC_E = await import('../src/lib/econLab');
+  const GA_E = await import('../src/lib/geoAtlasData');
+  const CI_E = await import('../src/lib/circuitSim');
+  const CL_E = await import('../src/lib/csLabs');
+  const SP_E = await import('../src/lib/subsumptionPsych');
+  const CT_E = await import('../src/lib/citations');
+  const TC_E = await import('../src/lib/toolsCatalog');
+
+  // 1) parseLab (logic, algo, network, case + alle 11 neuen Typen), labsRuleFor & lessonPrompt(java) Budget
+  {
+    const coreLabs = [
+      { raw: { type: 'logic', mode: 'cpu', preset: 'alu', ask: 'Teste ALU' }, expect: 'logic' },
+      { raw: { type: 'algo', algo: 'dijkstra', interactive: true, ask: 'Kürzester Pfad' }, expect: 'algo' },
+      { raw: { type: 'network', mode: 'subnet', preset: 'cidr', ask: 'CIDR berechnen' }, expect: 'network' },
+      { raw: { type: 'case', domain: 'law', caseId: 'c1', ask: 'Prüfe Anspruch' }, expect: 'case' },
+    ];
+    const waveLabs = [
+      { raw: { type: 'dataLab', tab: 'regression', columns: ['x', 'y'], rows: [[1, 2], [2, 4]], ask: 'Regressiere' }, expect: 'dataLab' },
+      { raw: { type: 'circuit', preset: 'divider', mode: 'divider', voltage: 12, resistance: 100, ask: 'Teile 12 V' }, expect: 'circuit' },
+      { raw: { type: 'ledger', mode: 'booking', entry: 'Abschreibung', ask: 'Buche AfA' }, expect: 'ledger' },
+      { raw: { type: 'market', mode: 'supply_demand', shift: 'tax', ask: 'Steuerkeil' }, expect: 'market' },
+      { raw: { type: 'map', region: 'europe', mode: 'quiz', preset: 'kalter-krieg', ask: 'Finde DE' }, expect: 'map' },
+      { raw: { type: 'musicLab', mode: 'chord', root: 'C', quality: 'Dur', ask: 'Baue C-Dur' }, expect: 'musicLab' },
+      { raw: { type: 'sqlFlow', mode: 'join', query: 'SELECT * FROM kunden', ask: 'Vergleiche Joins' }, expect: 'sqlFlow' },
+      { raw: { type: 'regex', pattern: '^\\d{4}$', flags: 'gm', sample: '8001', ask: 'PLZ prüfen' }, expect: 'regex' },
+      { raw: { type: 'geo', mode: 'vector', params: { ax: 3, ay: 4 }, ask: 'Orthogonalität' }, expect: 'geo' },
+      { raw: { type: 'subsumption', norm: 'Art. 41 OR', area: 'ch', ask: 'Subsumiere' }, expect: 'subsumption' },
+      { raw: { type: 'psychLab', experiment: 'stroop', mode: 'stroop', ask: 'Stroop messen' }, expect: 'psychLab' },
+    ];
+    const allParsed = [...coreLabs, ...waveLabs].every(({ raw, expect }) => PR_E.parseLab(raw)?.type === expect);
+    const sqlRule = PR_E.labsRuleFor('java', 'SQL Datenbanken und LEFT JOIN');
+    const circuitRule = PR_E.labsRuleFor('general', 'Stromkreis und Kirchhoff Spannungsteiler');
+    const plainJavaRule = PR_E.labsRuleFor('java', 'Java Schleifen und Arrays');
+    const javaSkill = {
+      id: 'sk-java-w4',
+      topic: 'Java',
+      title: 'Java Grundlagen',
+      domain: 'java' as const,
+      levels: ['Einstieg', 'Sicher'],
+      targetLevel: 1,
+      level: '',
+      status: 'active' as const,
+      plan: {},
+      createdAt: 1,
+      updatedAt: 1,
+      stages: [{ id: 'st1', name: 'Basis', goal: 'Schleifen & Arrays', lessons: [{ id: 'l1', title: 'For-Schleifen', goal: 'Arrays durchlaufen' }] }],
+    };
+    const javaPrompt = SK_E.lessonPrompt(javaSkill, javaSkill.stages[0], javaSkill.stages[0].lessons[0]);
+    ok(
+      allParsed &&
+        PR_E.parseLab({ type: 'unknown_lab_xyz' }) === null &&
+        sqlRule.includes('"type":"sqlFlow"') &&
+        !sqlRule.includes('"type":"circuit"') &&
+        circuitRule.includes('"type":"circuit"') &&
+        !plainJavaRule.includes('"type":"subsumption"') &&
+        javaPrompt.system.length <= 12500,
+      `parseLab (4 Kern- + 11 neue Lab-Typen), themen-gefiltertes labsRuleFor & lessonPrompt(java).system <= 12500 (${javaPrompt.system.length})`,
+    );
+  }
+
+  // 2) annotateTask + parseActive('annotate'): Inline-Markup, mark- & rewrite-Auswertung
+  {
+    const markTask = TK_E.parseActive({
+      type: 'annotate',
+      mode: 'mark',
+      prompt: 'Markiere Stilmittel im Satz.',
+      tags: [
+        { id: 'metapher', label: 'Metapher' },
+        { id: 'anapher', label: 'Anapher' },
+      ],
+      markup: 'Die [[Zeit ist ein Fluss|metapher|Bildlicher Vergleich]] und [[wir lernen|anapher]], [[wir wachsen|anapher]].',
+    });
+    const parsedMark = AN_E.parseAnnotateMarkup(
+      markTask && markTask.type === 'annotate' ? markTask.markup : '',
+      markTask && markTask.type === 'annotate' ? markTask.tags : [],
+      'mark',
+    );
+    const perfectMarks = parsedMark.spans.map((sp) => ({
+      id: AN_E.buildUserMarkId(sp.tagId, sp.tokenStart, sp.tokenEnd),
+      tagId: sp.tagId,
+      tokenStart: sp.tokenStart,
+      tokenEnd: sp.tokenEnd,
+    }));
+    const markEvalOk = AN_E.evaluateAnnotateSelection(parsedMark, perfectMarks);
+    const markEvalWrong = AN_E.evaluateAnnotateSelection(parsedMark, [
+      { id: 'm1', tagId: 'anapher', tokenStart: parsedMark.spans[0].tokenStart, tokenEnd: parsedMark.spans[0].tokenEnd },
+    ]);
+
+    const rewriteTask = TK_E.parseActive({
+      type: 'annotate',
+      mode: 'rewrite',
+      prompt: 'Verbessere den Stil.',
+      markup: 'Das Ergebnis [[wurde gemacht|*entstand|war irgendwie da]] und war [[sehr gut|*überzeugend|ganz nett]].',
+    });
+    const parsedRewrite = AN_E.parseAnnotateMarkup(
+      rewriteTask && rewriteTask.type === 'annotate' ? rewriteTask.markup : '',
+      [],
+      'rewrite',
+    );
+    const rewriteChosen: Record<string, number> = {};
+    parsedRewrite.spans.forEach((sp) => {
+      rewriteChosen[sp.id] = sp.bestAlt ?? 0;
+    });
+    const rewriteEvalOk = AN_E.evaluateAnnotateRewrite(parsedRewrite, rewriteChosen);
+    const rewriteEvalFail = AN_E.evaluateAnnotateRewrite(parsedRewrite, { [parsedRewrite.spans[0].id]: 1 });
+    ok(
+      markTask?.type === 'annotate' &&
+        parsedMark.spans.length === 3 &&
+        markEvalOk.f1 === 1 &&
+        markEvalOk.passed &&
+        markEvalWrong.wrongTag.length === 1 &&
+        !markEvalWrong.passed &&
+        rewriteTask?.type === 'annotate' &&
+        parsedRewrite.spans.length === 2 &&
+        rewriteEvalOk.passed &&
+        rewriteEvalOk.score === 100 &&
+        !rewriteEvalFail.passed,
+      'annotateTask + parseActive(annotate): Inline-Markup [[Textstelle|tagId]], mark-F1 & rewrite-Auswertung',
+    );
+  }
+
+  // 3) writingAnalyzer: DE/EN-Analyse (Wortzahl, Flesch, Passiv, Füllwörter, 4 Templates)
+  {
+    const deRes = WR_E.analyzeWriting(
+      'Der Bericht wurde eigentlich gestern erstellt. Die Ergebnisse werden irgendwie sehr genau geprüft. Aktiv schreiben hilft sofort.',
+      'de',
+    );
+    const enRes = WR_E.analyzeWriting(
+      'The paper was written by the team and is basically very clear. Active prose reads fast.',
+      'en',
+    );
+    ok(
+      deRes.wordCount === 17 &&
+        deRes.sentenceCount === 3 &&
+        deRes.fleschScore > 0 &&
+        deRes.fleschScore <= 100 &&
+        deRes.passiveSentenceCount === 2 &&
+        deRes.fillerMatches.length >= 3 &&
+        enRes.wordCount === 16 &&
+        enRes.fleschScore > 0 &&
+        enRes.passiveMatches.length >= 1 &&
+        enRes.fillerMatches.length >= 2 &&
+        WR_E.WRITING_TEMPLATES.length === 4,
+      'writingAnalyzer: DE/EN Wortzahl, Flesch, Passiv, Füllwörter & 4 Essay-Templates',
+    );
+  }
+
+  // 4) cheatSheet: isProblemCard, collectCheatSheetBlocks, estimateCheatSheetPages, buildCheatSheetHtml
+  {
+    const hardCard = {
+      id: 'c-hard',
+      front: 'Was ist $F = m \\cdot a$?',
+      back: 'Zweites Newtonsches Gesetz.',
+      createdAt: 1,
+      srs: { ease: 1.9, interval: 2, reps: 4, lapses: 2, due: 0, last: 1 },
+    };
+    const easyCard = {
+      id: 'c-easy',
+      front: 'Was ist $1+1$?',
+      back: '2',
+      createdAt: 1,
+      srs: { ease: 2.5, interval: 45, reps: 8, lapses: 0, due: 0, last: 1 },
+    };
+    const deck = {
+      id: 'd-phy',
+      courseId: 'c1',
+      name: 'Physik',
+      slug: 'physik',
+      createdAt: 1,
+      source: '',
+      chat: [],
+      cards: [hardCard, easyCard],
+    };
+    const blocks = CS_E.collectCheatSheetBlocks({
+      decks: [deck as never],
+      problemCardsOnly: true,
+      notes: [
+        {
+          id: 'n1',
+          courseId: 'c1',
+          title: 'Mechanik',
+          mode: 'cornell',
+          cues: 'Kraft\nImpuls',
+          body: 'Impuls $p = m \\cdot v$.',
+          summary: 'Erhaltungssätze beachten.',
+          pinned: true,
+          updatedAt: 1,
+        } as never,
+      ],
+    });
+    const est = CS_E.estimateCheatSheetPages(blocks, { columns: 3, fontSize: 'compact' });
+    const html = CS_E.buildCheatSheetHtml(blocks, { title: 'Physik Spickzettel', columns: 3, fontSize: 'compact', accentBoxes: true });
+    ok(
+      CS_E.isProblemCard(hardCard as never) &&
+        !CS_E.isProblemCard(easyCard as never) &&
+        blocks.some((b) => b.id === 'card:d-phy:c-hard') &&
+        !blocks.some((b) => b.id === 'card:d-phy:c-easy') &&
+        blocks.some((b) => b.source === 'note') &&
+        est.pages === 1 &&
+        est.blockCount === blocks.length &&
+        html.includes('@page { size: A4 portrait; margin: 10mm; }') &&
+        html.includes('column-count: 3') &&
+        html.includes('Physik Spickzettel'),
+      'cheatSheet: isProblemCard, collectCheatSheetBlocks, estimateCheatSheetPages & buildCheatSheetHtml',
+    );
+  }
+
+  // 5) dataLab: Descriptive, lineare & exp. Regression, Welch-t-Test, DE-CSV & Goal-Check
+  {
+    const desc = DL_E.computeDescriptive([2, 4, 4, 4, 5, 5, 7, 9]);
+    const lin = DL_E.linearRegression([
+      { x: 1, y: 3 },
+      { x: 2, y: 5 },
+      { x: 3, y: 7 },
+      { x: 4, y: 9 },
+    ]);
+    const exp = DL_E.exponentialRegression([
+      { x: 0, y: 2 },
+      { x: 1, y: 2 * Math.E },
+      { x: 2, y: 2 * Math.E ** 2 },
+    ]);
+    const tt = DL_E.welchTTest([10, 11, 12, 11, 10], [20, 21, 22, 21, 20]);
+    const csv = DL_E.parseCsvData('Zeit;Temperatur\n1,5;20,4\n2,5;1.234,56');
+    const goalOk = DL_E.checkDataLabGoal(
+      [
+        { x: 1, y: 2 },
+        { x: 2, y: 4 },
+        { x: 3, y: 6 },
+      ],
+      'regression',
+      { metric: 'r2', op: '>=', target: 0.99 },
+    );
+    ok(
+      Math.abs(desc.mean - 5) < 1e-9 &&
+        Math.abs(desc.sd - 2) < 1e-9 &&
+        Math.abs(lin.slope - 2) < 1e-9 &&
+        Math.abs(lin.intercept - 1) < 1e-9 &&
+        Math.abs(lin.r2 - 1) < 1e-9 &&
+        exp.valid &&
+        Math.abs(exp.a - 2) < 1e-6 &&
+        Math.abs(exp.b - 1) < 1e-6 &&
+        tt.valid &&
+        tt.significant &&
+        tt.p < 0.001 &&
+        csv.delimiter === ';' &&
+        csv.rows[0][0] === 1.5 &&
+        csv.rows[1][1] === 1234.56 &&
+        goalOk.met,
+      'dataLab: computeDescriptive, linearRegression, exponentialRegression, welchTTest, parseCsvData (DE) & checkDataLabGoal',
+    );
+  }
+
+  // 6) econLab: Ledger (Aktiva===Passiva, Abschreibung ohne Cash-Abfluss) & Market (Gleichgewicht, Steuer-DWL, Preisdeckel)
+  {
+    const st0 = EC_E.createLedgerState();
+    const sum0 = EC_E.summarizeLedger(st0);
+    const { state: st1, summary: sum1, error } = EC_E.applyBooking(st0, {
+      debit: 'abschreibung',
+      credit: 'maschinen',
+      amount: 2000,
+      description: 'AfA Maschine',
+    });
+    const freeM = EC_E.solveMarket({ demand: [100, 1], supply: [10, 0.8] });
+    const taxM = EC_E.solveMarket({ demand: [100, 1.2], supply: [10, 0.6], tax: 24 });
+    const capM = EC_E.solveMarket({ demand: [100, 1], supply: [10, 0.8], priceCap: 35 });
+    const mGoal = EC_E.checkMarketGoal(taxM, { metric: 'deadweightLoss', op: '>=', target: 100 });
+    ok(
+      !error &&
+        st1.bookings.length === 1 &&
+        sum0.balanced &&
+        sum1.balanced &&
+        Math.abs(sum1.aktivaTotal - sum1.passivaTotal) < 1e-9 &&
+        sum1.profit === -2000 &&
+        sum1.cash === sum0.cash &&
+        sum1.cashDelta === 0 &&
+        Math.abs(freeM.eqQ - 50) < 1e-6 &&
+        Math.abs(freeM.eqP - 50) < 1e-6 &&
+        freeM.deadweightLoss === 0 &&
+        taxM.deadweightLoss > 0 &&
+        Math.abs(taxM.pBuyer - taxM.pSeller - 24) < 1e-6 &&
+        capM.bindingCap &&
+        capM.excessDemand > 0 &&
+        mGoal.met,
+      'econLab: Doppelte Buchführung (Aktiva===Passiva, AfA senkt Gewinn ohne Cash-Effekt) & Marktmodell (EQ, Steuer-DWL, Preisdeckel)',
+    );
+  }
+
+  // 7) geoAtlasData: Regionen, findGeoRegion('DE'), haversineKm & evaluateMapAnswers
+  {
+    const de = GA_E.findGeoRegion('DE');
+    const berlinToParis = GA_E.haversineKm({ lon: 13.405, lat: 52.52 }, { lon: 2.3522, lat: 48.8566 });
+    const evalRes = GA_E.evaluateMapAnswers(
+      [
+        { code: 'DE', label: 'Deutschland' },
+        { code: 'FR', label: 'Frankreich', group: 1 },
+      ],
+      {
+        DE: { selectedCode: 'Deutschland' },
+        FR: { assignedGroup: 1 },
+      },
+      'europe',
+    );
+    ok(
+      GA_E.EUROPE_REGIONS.length >= 35 &&
+        GA_E.DACH_REGIONS.length >= 18 &&
+        GA_E.WORLD_REGIONS.length >= 20 &&
+        de?.code === 'DE' &&
+        de.capital === 'Berlin' &&
+        berlinToParis > 850 &&
+        berlinToParis < 910 &&
+        evalRes.solved &&
+        evalRes.accuracy === 100,
+      `geoAtlasData: EUROPE/DACH/WORLD Regionen, findGeoRegion('DE'), haversineKm (${berlinToParis} km) & evaluateMapAnswers`,
+    );
+  }
+
+  // 8) circuitSim: MNA für series, parallel, divider (50 % bei R1=R2), mixed, Kirchhoff & checkCircuitGoal
+  {
+    const sSeries = CI_E.solveCircuit(CI_E.createCircuitTemplate('series', 12, { R1: 100, R2: 200 }));
+    const sParallel = CI_E.solveCircuit(CI_E.createCircuitTemplate('parallel', 12, { R1: 120, R2: 120 }));
+    const sDivider = CI_E.solveCircuit(CI_E.createCircuitTemplate('divider', 12, { R1: 100, R2: 100 }));
+    const sMixed = CI_E.solveCircuit(CI_E.createCircuitTemplate('mixed', 12));
+    const goalDiv = CI_E.checkCircuitGoal(sDivider, { target: 'OUT', metric: 'V', value: 6.0, tol: 0.05 });
+    ok(
+      sSeries.valid &&
+        sParallel.valid &&
+        sDivider.valid &&
+        sMixed.valid &&
+        sSeries.kirchhoff.valid &&
+        sParallel.kirchhoff.valid &&
+        sDivider.kirchhoff.valid &&
+        sMixed.kirchhoff.valid &&
+        Math.abs((sSeries.equivalentResistance ?? 0) - 300) < 0.1 &&
+        Math.abs((sParallel.equivalentResistance ?? 0) - 60) < 0.1 &&
+        Math.abs((sDivider.outputVoltage ?? 0) - 6) < 1e-3 &&
+        goalDiv.met,
+      'circuitSim: MNA für series, parallel, divider (exakt 50 % bei R1=R2), mixed, Kirchhoff & checkCircuitGoal',
+    );
+  }
+
+  // 9) csLabs: SQL-Pipeline (INNER/LEFT JOIN mit NULL, WHERE, GROUP BY), Regex + ReDoS-Guard, Automaton & Geo2D
+  {
+    const tables = CL_E.SQL_DATASET_PRESETS[0].tables;
+    const leftJoin = CL_E.runSqlPipeline(tables, [
+      { kind: 'join', joinType: 'LEFT', rightTable: 'bestellungen', leftKey: 'kunde_id', rightKey: 'kunde_id' },
+    ]);
+    const innerWhereGroup = CL_E.runSqlPipeline(tables, [
+      { kind: 'join', joinType: 'INNER', rightTable: 'bestellungen', leftKey: 'kunde_id', rightKey: 'kunde_id' },
+      { kind: 'where', column: 'betrag', op: '>=', value: 80 },
+      { kind: 'groupBy', groupColumn: 'name', aggregate: 'SUM', aggColumn: 'betrag', alias: 'summe' },
+    ]);
+    const claraRow = leftJoin.finalRows.find((r) => r.name === 'Clara');
+    const annaSum = innerWhereGroup.finalRows.find((r) => r.name === 'Anna')?.summe;
+
+    const rxOk = CL_E.evaluateRegexSafe('^[1-9]\\d{3}$', '', '8001', ['8001', '3011'], ['0123', '800']);
+    const rxRedos = CL_E.evaluateRegexSafe('(a+)+$', '', 'aaaaaaaaaaaaaaaaaaaaaaaa!');
+
+    const div2Auto = CL_E.AUTOMATON_CHALLENGES.find((a) => a.id === 'binary-div-2')!;
+    const autoStep = CL_E.stepAutomaton(div2Auto, '1010');
+    const autoTests = CL_E.testAutomaton(div2Auto);
+
+    const ortho = CL_E.isOrthogonal({ x: 3, y: 0 }, { x: 0, y: 4 });
+    const dot = CL_E.vecDot({ x: 2, y: 3 }, { x: -3, y: 2 });
+    const netF = CL_E.computeNetForce([
+      { x: 4, y: 0 },
+      { x: -4, y: 0 },
+    ]);
+    const geoGoal = CL_E.checkGeo2DGoal({ kind: 'netForce', target: 0, tolerance: 0.1 }, { forces: [{ x: 2, y: -1 }, { x: -2, y: 1 }] });
+    ok(
+      !!claraRow &&
+        claraRow.betrag === null &&
+        innerWhereGroup.finalRows.every((r) => r.name !== 'Clara') &&
+        annaSum === 205 &&
+        rxOk.valid &&
+        rxOk.allPassed &&
+        !rxRedos.valid &&
+        autoStep.accepted &&
+        autoTests.allPassed &&
+        ortho &&
+        dot === 0 &&
+        netF.isEquilibrium &&
+        geoGoal.met,
+      'csLabs: SQL-Pipeline (INNER/LEFT JOIN mit NULL, WHERE, GROUP BY), Regex + ReDoS-Guard, Automaton & Geo2D',
+    );
+  }
+
+  // 10) subsumptionPsych: evaluateSubsumption (CH/DE/AT), evaluateStroop, evaluateFraming & evaluateCommDecoder
+  {
+    const subAllSolved = SP_E.SUBSUMPTION_CASES.every((c) => {
+      const bindings: Record<string, string[]> = {};
+      const outcomes: Record<string, 'yes' | 'no' | 'disputed'> = {};
+      for (const n of c.tree) {
+        bindings[n.id] = [...n.expectFacts];
+        outcomes[n.id] = n.expectOutcome;
+      }
+      const ev = SP_E.evaluateSubsumption(c, bindings, outcomes);
+      return ev.solved && ev.scorePct === 100 && ev.inferredOverall === c.overallOutcome;
+    });
+    const stroopRes = SP_E.evaluateStroop([
+      { trialId: '1', congruent: true, chosenColor: 'rot', correctColor: 'rot', correct: true, reactionMs: 420 },
+      { trialId: '2', congruent: true, chosenColor: 'blau', correctColor: 'blau', correct: true, reactionMs: 460 },
+      { trialId: '3', congruent: false, chosenColor: 'gruen', correctColor: 'gruen', correct: true, reactionMs: 680 },
+      { trialId: '4', congruent: false, chosenColor: 'gelb', correctColor: 'gelb', correct: true, reactionMs: 720 },
+    ]);
+    const framingRes = SP_E.evaluateFraming({
+      'crisis-gain': 'safe',
+      'crisis-loss': 'risky',
+      'budget-gain': 'safe',
+      'budget-loss': 'risky',
+    });
+    const commScen = SP_E.COMM_DECODER_SCENARIOS[0];
+    const commChosen: Record<string, number> = {};
+    commScen.channels.forEach((ch) => {
+      commChosen[ch.id] = ch.correct;
+    });
+    const commRes = SP_E.evaluateCommDecoder(commScen, commChosen, commScen.betterReply?.correct);
+    ok(
+      SP_E.SUBSUMPTION_CASES.length === 3 &&
+        subAllSolved &&
+        stroopRes.accuracyPct === 100 &&
+        stroopRes.stroopEffectMs === 260 &&
+        framingRes.switchCount === 2 &&
+        commRes.solved &&
+        commRes.scorePct === 100,
+      'subsumptionPsych: evaluateSubsumption (CH/DE/AT), evaluateStroop, evaluateFraming & evaluateCommDecoder',
+    );
+  }
+
+  // 11) citations: formatCitation (alle 5 Stile), formatInTextCitation & toBibTex
+  {
+    const entry = CT_E.createCitationEntry({
+      kind: 'article',
+      authors: ['Kahneman, Daniel', 'Tversky, Amos'],
+      year: '1979',
+      title: 'Prospect Theory: An Analysis of Decision under Risk',
+      container: 'Econometrica',
+      volume: '47',
+      issue: '2',
+      pages: '263-291',
+      doi: '10.2307/1914185',
+    });
+    const styles: CT_E.CitationStyle[] = ['apa7', 'harvard', 'ieee', 'mla', 'de-footnote'];
+    const formatted = styles.map((st) => CT_E.formatCitation(entry, st, 1));
+    const inTextApa = CT_E.formatInTextCitation(entry, 'apa7', '265');
+    const inTextIeee = CT_E.formatInTextCitation(entry, 'ieee', '265', 3);
+    const bib = CT_E.toBibTex([entry]);
+    ok(
+      formatted.every((s) => s.includes('Prospect Theory') && s.includes('1979')) &&
+        formatted[0].includes('Kahneman, D.') &&
+        formatted[2].startsWith('[1] ') &&
+        formatted[4].includes('in: Econometrica') &&
+        inTextApa === '(Kahneman & Tversky, 1979, S. 265)' &&
+        inTextIeee === '[3, S. 265]' &&
+        bib.includes('@article{kahneman1979prospect,') &&
+        bib.includes('doi = {10.2307/1914185}'),
+      'citations: formatCitation (apa7/harvard/ieee/mla/de-footnote), formatInTextCitation & toBibTex',
+    );
+  }
+
+  // 12) Anti-Bloat-Guard: genau 13 Hauptkacheln auf /tools
+  {
+    ok(
+      TC_E.TOOL_CATALOG.length === 13,
+      `Anti-Bloat-Guard: TOOL_CATALOG.length === 13 (aktuell ${TC_E.TOOL_CATALOG.length}, 0 neue Kacheln auf /tools)`,
     );
   }
 }

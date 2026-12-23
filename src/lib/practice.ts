@@ -27,6 +27,39 @@ export type JavaTest = { call: string; expected: string };
 export { CODE_LANG_LABEL, toLang, type CodeLang };
 export type JavaProblem = { title: string; task: string; starter: string; tests: JavaTest[]; hints: string[]; solution: string; lang?: CodeLang; schema?: string };
 
+export type CaseLabDomain = 'medicine' | 'law' | 'contract' | 'management';
+export type NetworkLabMode = 'sandbox' | 'packet' | 'subnet' | 'http';
+
+export type AlgoLabSpec = { type: 'algo'; algo?: string; preset?: string; interactive?: boolean; ask?: string };
+export type NetworkLabSpec = { type: 'network'; mode?: NetworkLabMode; preset?: string; ask?: string };
+export type CaseLabSpec = { type: 'case'; domain?: CaseLabDomain; caseId?: string; ask?: string };
+
+/** Typed Wave 2/3 lab specs (parsed safely here so upcoming interactive lab components can mount directly). */
+export type DataLabSpec = { type: 'dataLab'; preset?: string; tab?: string; columns?: string[]; rows?: (string | number)[][]; ask?: string };
+export type CircuitLabSpec = { type: 'circuit'; preset?: string; mode?: 'dc' | 'ac' | 'rc' | 'divider'; voltage?: number; resistance?: number; ask?: string };
+export type LedgerLabSpec = { type: 'ledger'; preset?: string; mode?: 'booking' | 'balance' | 'pnl'; entry?: string; ask?: string };
+export type MarketLabSpec = { type: 'market'; preset?: string; mode?: 'supply_demand' | 'elasticity' | 'monopoly' | 'is_lm'; shift?: string; ask?: string };
+export type MapLabSpec = { type: 'map'; preset?: string; region?: string; mode?: 'explore' | 'quiz' | 'climate'; focus?: string; ask?: string };
+export type MusicLabSpec = { type: 'musicLab'; mode?: 'piano' | 'chord' | 'scale' | 'interval' | 'rhythm' | 'circle'; root?: string; quality?: string; ask?: string };
+export type SqlFlowLabSpec = { type: 'sqlFlow'; preset?: string; query?: string; schema?: string; mode?: 'visual' | 'join' | 'group'; ask?: string };
+export type RegexLabSpec = { type: 'regex'; pattern?: string; flags?: string; sample?: string; preset?: string; ask?: string };
+export type GeoLabSpec = { type: 'geo'; preset?: string; mode?: 'triangle' | 'circle' | 'vector' | 'transform'; params?: Record<string, number>; ask?: string };
+export type SubsumptionLabSpec = { type: 'subsumption'; preset?: string; norm?: string; facts?: string; area?: string; ask?: string };
+export type PsychLabSpec = { type: 'psychLab'; preset?: string; experiment?: string; mode?: 'stroop' | 'memory' | 'conditioning' | 'bias'; ask?: string };
+
+export type PreparedLabSpec =
+  | DataLabSpec
+  | CircuitLabSpec
+  | LedgerLabSpec
+  | MarketLabSpec
+  | MapLabSpec
+  | MusicLabSpec
+  | SqlFlowLabSpec
+  | RegexLabSpec
+  | GeoLabSpec
+  | SubsumptionLabSpec
+  | PsychLabSpec;
+
 export type LabSpec =
   | { type: 'coin'; p: number; ask?: string }
   | { type: 'dice'; dice: number; ask?: string }
@@ -43,6 +76,10 @@ export type LabSpec =
   | { type: 'chemistry'; tab?: ChemistryLabTab; equation?: string; formula?: string; ask?: string }
   | { type: 'timeline'; presetId?: string; mode?: 'view' | 'quiz'; title?: string; events?: { year: number; title: string; summary?: string }[]; ask?: string }
   | { type: 'terminal'; title?: string; cwd?: string; files?: Record<string, string>; starter?: string; ask?: string }
+  | AlgoLabSpec
+  | NetworkLabSpec
+  | CaseLabSpec
+  | PreparedLabSpec
   | FormulaLab;
 
 export type CommandItem = { cmd: string; shortcut?: string; where?: string; desc: string };
@@ -276,12 +313,60 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 export const LAB_TYPES = ['coin', 'dice', 'binomial', 'normal', 'tree', 'bayes', 'urn', 'function', 'vectors'] as const;
 
+const optStr = (v: unknown, max = 120): string | undefined => {
+  const out = s(v, max);
+  return out || undefined;
+};
+const optEnum = <T extends string>(v: unknown, allowed: readonly T[]): T | undefined => {
+  const raw = s(v, 40).toLowerCase();
+  return (allowed as readonly string[]).includes(raw) ? (raw as T) : undefined;
+};
+const optBool = (v: unknown): boolean | undefined => {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'string') {
+    const t = v.trim().toLowerCase();
+    if (t === 'true' || t === '1' || t === 'yes' || t === 'ja') return true;
+    if (t === 'false' || t === '0' || t === 'no' || t === 'nein') return false;
+  }
+  return undefined;
+};
+const optNum = (v: unknown, lo?: number, hi?: number): number | undefined => {
+  if (v === undefined || v === null || v === '') return undefined;
+  const n = Number(String(v).replace(',', '.'));
+  if (!Number.isFinite(n)) return undefined;
+  return lo !== undefined && hi !== undefined ? clamp(n, lo, hi) : n;
+};
+const parseNumMap = (v: unknown, max = 12): Record<string, number> | undefined => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, rawVal] of Object.entries(v as Record<string, unknown>).slice(0, max)) {
+    const key = s(k, 32);
+    const val = optNum(rawVal);
+    if (key && val !== undefined) out[key] = val;
+  }
+  return Object.keys(out).length ? out : undefined;
+};
+const parseCellRows = (v: unknown, maxRows = 40, maxCols = 12): (string | number)[][] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const rows: (string | number)[][] = [];
+  for (const row of v.slice(0, maxRows)) {
+    if (!Array.isArray(row)) continue;
+    const cells = row.slice(0, maxCols).map((cell) => {
+      if (typeof cell === 'number' && Number.isFinite(cell)) return cell;
+      return s(cell, 120);
+    });
+    if (cells.length) rows.push(cells);
+  }
+  return rows.length ? rows : undefined;
+};
+
 /** One lab, with safe values (missing or odd numbers get sensible defaults). Null for unknown types. */
 export function parseLab(raw: unknown): LabSpec | null {
   const r = (raw ?? {}) as Record<string, unknown>;
   const ask = s(r.ask, 300) || undefined;
   const p01 = (v: unknown, d: number) => clamp(num(v, d), 0, 1);
-  switch (String(r.type ?? '').toLowerCase()) {
+  const rawType = String(r.type ?? '').trim().toLowerCase();
+  switch (rawType) {
     case 'coin':
     case 'muenze':
       return { type: 'coin', p: p01(r.p, 0.5), ask };
@@ -329,6 +414,14 @@ export function parseLab(raw: unknown): LabSpec | null {
       const focusPart = s(r.focusPart ?? r.focus, 40) || undefined;
       const title = s(r.title, 80) || undefined;
       return { type: 'model3d', modelId: def.id, ...(variantId ? { variantId } : {}), ...(focusPart ? { focusPart } : {}), ...(title ? { title } : {}), ask };
+    }
+    case 'logic':
+    case 'logik':
+    case 'logisim':
+    case 'cpu': {
+      const mode = rawType === 'cpu' ? 'cpu' : optEnum(r.mode, ['circuit', 'cpu'] as const);
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      return { type: 'logic', ...(preset ? { preset } : {}), ...(mode ? { mode } : {}), ask };
     }
     case 'physics':
     case 'physik': {
@@ -394,6 +487,149 @@ export function parseLab(raw: unknown): LabSpec | null {
         ...(starter ? { starter } : {}),
         ask,
       };
+    }
+    case 'algo':
+    case 'algorithm':
+    case 'algolab': {
+      const algo = optStr(r.algo ?? r.algorithm ?? r.mode, 40)?.toLowerCase();
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      const interactive = optBool(r.interactive);
+      return {
+        type: 'algo',
+        ...(algo ? { algo } : {}),
+        ...(preset ? { preset } : {}),
+        ...(interactive !== undefined ? { interactive } : {}),
+        ask,
+      };
+    }
+    case 'network':
+    case 'net':
+    case 'netlab':
+    case 'netzwerk': {
+      const rawMode = s(r.mode ?? r.tab, 30).toLowerCase();
+      const mode: NetworkLabMode | undefined =
+        rawMode === 'journey' || rawMode === 'packet'
+          ? 'packet'
+          : optEnum(rawMode, ['sandbox', 'packet', 'subnet', 'http'] as const);
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      return { type: 'network', ...(mode ? { mode } : {}), ...(preset ? { preset } : {}), ask };
+    }
+    case 'case':
+    case 'casestudio':
+    case 'fallstudie': {
+      const rawDomain = s(r.domain ?? r.area, 30).toLowerCase();
+      const domain: CaseLabDomain | undefined =
+        rawDomain === 'clauses' || rawDomain === 'vertrag'
+          ? 'contract'
+          : rawDomain === 'econ' || rawDomain === 'mgmt'
+            ? 'management'
+            : optEnum(rawDomain, ['medicine', 'law', 'contract', 'management'] as const);
+      const caseId = optStr(r.caseId ?? r.id, 60);
+      return { type: 'case', ...(domain ? { domain } : {}), ...(caseId ? { caseId } : {}), ask };
+    }
+    case 'datalab':
+    case 'data_lab':
+    case 'data-lab': {
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      const tab = optStr(r.tab ?? r.mode, 40);
+      const columns = Array.isArray(r.columns) ? arr(r.columns, 12) : undefined;
+      const rows = parseCellRows(r.rows);
+      return {
+        type: 'dataLab',
+        ...(preset ? { preset } : {}),
+        ...(tab ? { tab } : {}),
+        ...(columns?.length ? { columns } : {}),
+        ...(rows ? { rows } : {}),
+        ask,
+      };
+    }
+    case 'circuit':
+    case 'schaltung': {
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      const mode = optEnum(r.mode, ['dc', 'ac', 'rc', 'divider'] as const);
+      const voltage = optNum(r.voltage, 0, 10000);
+      const resistance = optNum(r.resistance, 0.001, 1e9);
+      return {
+        type: 'circuit',
+        ...(preset ? { preset } : {}),
+        ...(mode ? { mode } : {}),
+        ...(voltage !== undefined ? { voltage } : {}),
+        ...(resistance !== undefined ? { resistance } : {}),
+        ask,
+      };
+    }
+    case 'ledger':
+    case 'buchung':
+    case 'accounting': {
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      const mode = optEnum(r.mode, ['booking', 'balance', 'pnl'] as const);
+      const entry = optStr(r.entry, 240);
+      return { type: 'ledger', ...(preset ? { preset } : {}), ...(mode ? { mode } : {}), ...(entry ? { entry } : {}), ask };
+    }
+    case 'market':
+    case 'markt': {
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      const mode = optEnum(r.mode, ['supply_demand', 'elasticity', 'monopoly', 'is_lm'] as const);
+      const shift = optStr(r.shift, 60);
+      return { type: 'market', ...(preset ? { preset } : {}), ...(mode ? { mode } : {}), ...(shift ? { shift } : {}), ask };
+    }
+    case 'map':
+    case 'karte':
+    case 'geo_map': {
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      const region = optStr(r.region, 60);
+      const mode = optEnum(r.mode, ['explore', 'quiz', 'climate'] as const);
+      const focus = optStr(r.focus, 80);
+      return { type: 'map', ...(preset ? { preset } : {}), ...(region ? { region } : {}), ...(mode ? { mode } : {}), ...(focus ? { focus } : {}), ask };
+    }
+    case 'musiclab':
+    case 'music_lab':
+    case 'music-lab': {
+      const mode = optEnum(r.mode, ['piano', 'chord', 'scale', 'interval', 'rhythm', 'circle'] as const);
+      const root = optStr(r.root, 12);
+      const quality = optStr(r.quality, 40);
+      return { type: 'musicLab', ...(mode ? { mode } : {}), ...(root ? { root } : {}), ...(quality ? { quality } : {}), ask };
+    }
+    case 'sqlflow':
+    case 'sql_flow':
+    case 'sql-flow': {
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      const query = optStr(r.query, 2000);
+      const schema = optStr(r.schema, 4000);
+      const mode = optEnum(r.mode, ['visual', 'join', 'group'] as const);
+      return { type: 'sqlFlow', ...(preset ? { preset } : {}), ...(query ? { query } : {}), ...(schema ? { schema } : {}), ...(mode ? { mode } : {}), ask };
+    }
+    case 'regex':
+    case 'regexp': {
+      const pattern = optStr(r.pattern, 300);
+      const flags = optStr(r.flags, 10);
+      const sample = optStr(r.sample ?? r.text, 2000);
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      return { type: 'regex', ...(pattern ? { pattern } : {}), ...(flags ? { flags } : {}), ...(sample ? { sample } : {}), ...(preset ? { preset } : {}), ask };
+    }
+    case 'geo':
+    case 'geometry':
+    case 'geometrie': {
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      const mode = optEnum(r.mode, ['triangle', 'circle', 'vector', 'transform'] as const);
+      const params = parseNumMap(r.params);
+      return { type: 'geo', ...(preset ? { preset } : {}), ...(mode ? { mode } : {}), ...(params ? { params } : {}), ask };
+    }
+    case 'subsumption':
+    case 'subsumtion': {
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      const norm = optStr(r.norm, 120);
+      const facts = optStr(r.facts, 1200);
+      const area = optStr(r.area, 60);
+      return { type: 'subsumption', ...(preset ? { preset } : {}), ...(norm ? { norm } : {}), ...(facts ? { facts } : {}), ...(area ? { area } : {}), ask };
+    }
+    case 'psychlab':
+    case 'psych_lab':
+    case 'psych-lab': {
+      const preset = optStr(r.preset ?? r.presetId, 60);
+      const experiment = optStr(r.experiment, 80);
+      const mode = optEnum(r.mode, ['stroop', 'memory', 'conditioning', 'bias'] as const);
+      return { type: 'psychLab', ...(preset ? { preset } : {}), ...(experiment ? { experiment } : {}), ...(mode ? { mode } : {}), ask };
     }
   }
   return null;
@@ -1026,29 +1262,119 @@ const TASK_TYPES = {
   trace: `{"type":"trace","prompt":"…","lang":"java|javascript|python","code":"…","steps":[{"line":1,"vars":{"i":0},"output":"","note":"…"}],"checkpoints":[{"stepIndex":1,"ask":"nextLine|varValue","varName":"i","expected":"1","options":["0","1","2"]}],"explain":"…"} – Variablen-Orakel (Zeile/Wert vorhersagen)`,
   breakCode: `{"type":"breakCode","prompt":"Finde eine Eingabe, die den Bug auslöst","lang":"javascript|python","buggyCode":"function f(n){return n>0;}","solutionCode":"function f(n){return n>=0;}","callTemplate":"f({{input}})","inputHint":"…","exampleInput":"0","explain":"…"} – Bug-Jäger (Gegenbeispiel-Eingabe)`,
   connect: `{"type":"connect","prompt":"Verbinde die Begriffe","nodes":[{"id":"a","label":"…","role":"…"},{"id":"b","label":"…"}],"edgeKinds":[{"id":"causes","label":"verursacht","tone":"teal"}],"expected":[{"from":"a","to":"b","kind":"causes"}],"explain":"…"} – Steckbrett mit typisierten Pfeilen`,
+  annotate: `{"type":"annotate","mode":"mark|rewrite","prompt":"…","sourceTitle":"opt.","tags":[{"id":"t1","label":"…"}],"markup":"Text mit [[Textstelle|t1|Notiz]] (rewrite: [[schwach|besser 1|besser 2]])","explain":"…"} – Text-Sezierer mit Inline-Markup [[…|…]] (NIE Zeichenindizes!)`,
 };
 const LABS_RULE = `"labs" (0–2, wenn passend – per "labIndex": 0 im Häppchen einbetten): {"type":"formula","title":"…","expr":"a*x+b","vars":[{"name":"a","label":"…","min":0,"max":10,"step":1,"value":2,"unit":""}],"result":{"label":"…","unit":""},"plot":"a"} · {"type":"coin","p":0.5} · {"type":"dice","dice":2} · {"type":"binomial","n":10,"p":0.3} · {"type":"normal","mu":100,"sigma":15,"a":85,"b":115} · {"type":"tree","pA":0.3,"pBA":0.8,"pBnA":0.1,"a":"krank","b":"positiv"} · {"type":"bayes","prevalence":0.01,"sensitivity":0.95,"specificity":0.9} · {"type":"urn","N":10,"K":3,"n":4} · {"type":"function","expr":"a*x^2+b","params":{"a":1,"b":0},"min":-5,"max":5} · {"type":"vectors","matrix":[[1,1],[0,1]]} · {"type":"physics","tab":"projectile|pendulum|waves|optics|formulas"} · {"type":"chemistry","tab":"balance|molar|stoich|titration","equation":"…","formula":"…"} · {"type":"timeline","mode":"view|quiz","title":"…","events":[{"year":1789,"title":"…"}]} · {"type":"terminal","title":"…","cwd":"/home/learner/repo","files":{"README.md":"…"},"starter":"git status"}; je mit "ask".`;
 const LABS_RULE_GENERAL = `"labs" (0–2, wenn passend – mit "labIndex": 0 einbetten): {"type":"formula",…} · {"type":"physics","tab":"projectile|pendulum|waves|optics|formulas"} · {"type":"chemistry","tab":"balance|molar|stoich|titration","equation":"…","formula":"…"} · {"type":"timeline","mode":"view|quiz","title":"…","events":[{"year":1789,"title":"…"}]}; je mit "ask".`;
 const LABS_RULE_SOFTWARE = `"labs" (0–1, mit "labIndex": 0 einbetten): {"type":"terminal","title":"…","cwd":"/home/learner/repo","files":{"README.md":"…"},"starter":"git status","ask":"…"} oder {"type":"formula",…,"ask":"…"}.`;
 const LABS_RULE_JAVA = `"labs" (0–1, mit "labIndex": 0 einbetten): {"type":"formula","title":"…","expr":"…","vars":[…],"result":{"label":"…"},"ask":"…"} oder {"type":"terminal","cwd":"/home/learner/repo","files":{…},"starter":"…","ask":"…"}.`;
 
-export function labsRuleFor(kind: PracticeKind): string {
-  if (kind === 'math' || kind === 'auto') return LABS_RULE;
-  if (kind === 'general') return LABS_RULE_GENERAL;
-  if (kind === 'software') return LABS_RULE_SOFTWARE;
-  if (kind === 'java') return LABS_RULE_JAVA;
-  return '';
+/** Topic-filtered compact 1-line lab schemas (mirrors presetPromptHint to keep system prompts lean). */
+const TOPIC_LAB_HINTS: { test: RegExp; domains?: PracticeKind[]; hint: string }[] = [
+  {
+    test: /statist|daten|regress|korrel|ausrei|outlier|boxplot|t-?test|chi|klassif|streudiagramm/i,
+    hint: `{"type":"dataLab","tab":"regression|outliers|classify|analyzer","columns":["x","y"],"rows":[[1,2],[2,4]],"ask":"…"}`,
+  },
+  {
+    test: /stromkreis|elektro|kirchhoff|widerstand|ohm|spannungsteiler|schaltkreis|ampere|volt/i,
+    hint: `{"type":"circuit","preset":"series|parallel|divider|mixed","voltage":12,"resistance":100,"ask":"…"}`,
+  },
+  {
+    test: /buchf|buchhalt|bilanz|t-?kont|guv|aktiva|passiva|soll.*haben|abschreibung|rechnungslegung/i,
+    hint: `{"type":"ledger","mode":"booking|balance|pnl","ask":"…"}`,
+  },
+  {
+    test: /\bvwl\b|markt|gleichgewicht|steuer|preisdeckel|mindestpreis|angebot.*nachfrage|nachfrage.*angebot|elastizit|wohlfahrt|konsumentenrente/i,
+    hint: `{"type":"market","mode":"supply_demand","shift":"tax|cap|floor|demand+|supply-","ask":"…"}`,
+  },
+  {
+    test: /geograf|geograph|erdkunde|geschichte|europa|weltkarte|landkarte|karte\b|epoche|kalter krieg|römisches reich|hanse|seidenstraße|klimazon/i,
+    hint: `{"type":"map","region":"europe|dach|world","mode":"explore|quiz|climate","preset":"kalter-krieg|roemisches-reich|seidenstrasse|hanse","ask":"…"}`,
+  },
+  {
+    test: /musik|akkord|kadenz|harmon|rhythmus|groove|melodie|tonleiter|taktart|klavier/i,
+    domains: ['music', 'general', 'auto'],
+    hint: `{"type":"musicLab","mode":"chord|scale|rhythm","root":"C","quality":"Dur|Moll","ask":"…"}`,
+  },
+  {
+    test: /\bsql\b|datenbank|relat|\bjoin\b|group\s+by|abfrage|tabelle.*verknüpf/i,
+    hint: `{"type":"sqlFlow","mode":"visual|join|group","ask":"…"}`,
+  },
+  {
+    test: /regex|regulär|regulaer|automat|\bdea\b|\bnea\b|\bdfa\b|\bnfa\b|endlicher|mustererkenn/i,
+    hint: `{"type":"regex","preset":"email|iso-date|automaton","sample":"…","ask":"…"}`,
+  },
+  {
+    test: /vektor|geometrie|einheitskreis|dreieck|sinus|cosinus|trigonomet|kräft|kraefte|skalarprodukt|orthogonal/i,
+    hint: `{"type":"geo","mode":"vector|triangle|circle","preset":"forces","ask":"…"}`,
+  },
+  {
+    test: /recht|jura|subsum|tatbestand|\bbgb\b|\bor\b|\bzgb\b|\babgb\b|gesetz|gutachten|anspruch|vertrag/i,
+    domains: ['law', 'general', 'auto'],
+    hint: `{"type":"subsumption","norm":"Art. 41 OR|§ 437 BGB","area":"ch|de|at","ask":"…"} · {"type":"case","domain":"law|contract","ask":"…"}`,
+  },
+  {
+    test: /psycholog|kommunikation|stroop|framing|anker|kahneman|4-?ohren|vier-?ohren|schulz von thun|\bgfk\b|gewaltfrei|kognitive verzerr|bias/i,
+    hint: `{"type":"psychLab","experiment":"stroop|framing|anchor|4ears|gfk","ask":"…"}`,
+  },
+  {
+    test: /algorithm|sortier|quicksort|mergesort|bubblesort|dijkstra|\bgraph|\bbaum\b|\bbst\b|\bbfs\b|\bdfs\b|suchbaum/i,
+    hint: `{"type":"algo","algo":"bubble|quick|dijkstra|bfs|bst","interactive":true,"ask":"…"}`,
+  },
+  {
+    test: /netzwerk|\bip\b|ipv4|subnetz|\bhttp\b|\btcp\b|\bdns\b|router|paketvermittl|\bosi\b/i,
+    hint: `{"type":"network","mode":"sandbox|packet|subnet|http","ask":"…"}`,
+  },
+  {
+    test: /logikgatter|\bcpu\b|digitaltechnik|\bbool|schaltwerk|halbaddierer|flip-?flop|\bnand\b|\bxor\b/i,
+    hint: `{"type":"logic","mode":"circuit|cpu","ask":"…"}`,
+  },
+  {
+    test: /medizin|anamnese|klinik|diagnose|patient|\bbwl\b.*fall|fallstudie|management.*fall|entscheidungsfall/i,
+    hint: `{"type":"case","domain":"medicine|management","ask":"…"}`,
+  },
+];
+
+export function labsRuleFor(kind: PracticeKind, topicHint?: string): string {
+  const base =
+    kind === 'math' || kind === 'auto'
+      ? LABS_RULE
+      : kind === 'general'
+        ? LABS_RULE_GENERAL
+        : kind === 'software'
+          ? LABS_RULE_SOFTWARE
+          : kind === 'java'
+            ? LABS_RULE_JAVA
+            : '';
+  const hintText = (topicHint ?? '').trim();
+  const extras: string[] = [];
+  if (hintText) {
+    for (const rule of TOPIC_LAB_HINTS) {
+      if (rule.domains && !rule.domains.includes(kind)) continue;
+      if (rule.test.test(hintText)) {
+        extras.push(rule.hint);
+        if (extras.length >= 3) break;
+      }
+    }
+  } else if (kind === 'law') {
+    extras.push(`{"type":"subsumption","norm":"Art. 41 OR|§ 437 BGB","area":"ch|de|at","ask":"…"} · {"type":"case","domain":"law|contract","ask":"…"}`);
+  } else if (kind === 'music') {
+    extras.push(`{"type":"musicLab","mode":"chord|scale|rhythm","root":"C","quality":"Dur|Moll","ask":"…"}`);
+  }
+  if (!extras.length) return base;
+  if (!base) return `"labs" (0–1, mit "labIndex": 0 einbetten): ${extras.join(' · ')}.`;
+  return `${base}\nThemen-Labore: ${extras.join(' · ')}.`;
 }
 
 /** Which task types fit which subject (most active ones first; classify last so it is not the default opener). */
 export const DOMAIN_TASKS: Record<Domain, (keyof typeof TASK_TYPES)[]> = {
   math: ['calc', 'tune', 'spotError', 'order', 'sheet', 'label', 'hotspot', 'connect', 'cloze', 'estimate', 'explain', 'multi', 'classify'],
   java: ['code', 'trace', 'breakCode', 'spotError', 'tune', 'hotspot', 'cloze', 'order', 'calc', 'multi'],
-  law: ['case', 'connect', 'spotError', 'scenario', 'hotspot', 'order', 'cloze', 'explain', 'roleplay', 'multi', 'classify'],
+  law: ['case', 'annotate', 'connect', 'spotError', 'scenario', 'hotspot', 'order', 'cloze', 'explain', 'roleplay', 'multi', 'classify'],
   music: ['music', 'order', 'label', 'cloze', 'multi', 'classify'],
-  language: ['lang', 'spotError', 'connect', 'roleplay', 'cloze', 'order', 'scenario'],
+  language: ['lang', 'annotate', 'spotError', 'connect', 'roleplay', 'cloze', 'order', 'scenario'],
   software: ['hotspot', 'shortcut', 'terminal', 'spotError', 'order', 'scenario', 'cloze', 'explain', 'multi'],
-  general: ['scenario', 'connect', 'tune', 'spotError', 'hotspot', 'order', 'cloze', 'label', 'calc', 'case', 'explain', 'roleplay', 'sheet', 'multi', 'estimate', 'classify'],
+  general: ['scenario', 'annotate', 'connect', 'tune', 'spotError', 'hotspot', 'order', 'cloze', 'label', 'calc', 'case', 'explain', 'roleplay', 'sheet', 'multi', 'estimate', 'classify'],
 };
 
 /** Detects a single concrete programming language from a skill/topic hint so the code schema only includes that language. */
@@ -1105,7 +1431,7 @@ export function taskRules(
     if (narrowed.length > 0) types = narrowed;
   }
   const lines = types.map((t) => '- ' + (t === 'code' ? codeTaskRule(opts.topicHint) : TASK_TYPES[t]));
-  const labLine = labsRuleFor(kind);
+  const labLine = labsRuleFor(kind, opts.topicHint);
   return `Erlaubte Aufgabentypen (nie denselben Typ zweimal direkt hintereinander; aktiv anwenden statt reiner Wissensfragen):\n${lines.join('\n')}${labLine ? '\n' + labLine : ''}`;
 }
 
@@ -1378,7 +1704,10 @@ export function figureRuleFor(domain: Domain, opts?: { compact?: boolean }): str
       '- Prüfungsschema → "flow"; Akteure/Ansprüche → "scene" (icon + Pfeile); Abwägung → "balance"; Gegenüberstellung → "compare"; Gliederung → "hierarchy"; Zeitfolge → "timeline".',
     );
   } else if (domain === 'music') {
-    coreLines.push('- Schwingung/Frequenz → "wave"; Ablauf/Formteile → "flow"; Vergleich → "compare"; Aufbau → "callout".');
+    coreLines.push(
+      '- Klaviatur, Tasten finden, Halbtöne/Ganztöne, Intervalle, Akkorde & Tonleitern → IMMER "piano" (NIE Text-Kästen/"flow" für Tasten!): {"type":"piano","title":"C auf der Klaviatur","from":"C4","to":"E5","highlight":[{"note":"C4","label":"C","tone":"ok","noteText":"Direkt links neben den 2 schwarzen Tasten"},{"note":"C#4","tone":"warn"},{"note":"D#4","tone":"warn"}],"groups":[{"notes":["C#4","D#4"],"label":"2 schwarze Tasten","tone":"warn"}],"states":[{"name":"1. Zweiergruppe","highlight":[…],"groups":[…],"note":"…"},{"name":"2. Links = C","highlight":[…],"note":"…"}]}.',
+      '- Schwingung/Frequenz → "wave"; Formteile/Ablauf → "flow"; Vergleich → "compare"; Instrumenten-Aufbau → "callout".',
+    );
   } else {
     coreLines.push('- Ablauf/Satzbau → "flow"; Situation/Dialog-Akteure → "scene"; Vergleich → "compare"; Zeitfolge → "timeline".');
   }

@@ -11,6 +11,7 @@ import '@fontsource/outfit/600.css';
 import '@fontsource/outfit/700.css';
 import '@fontsource/outfit/800.css';
 import './styles.css';
+import './styles/skill-engines.css';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { initStore, isAndroid, isDesktop } from './lib/store';

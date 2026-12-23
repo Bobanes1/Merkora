@@ -46,16 +46,81 @@ type DialogLogItem = { who: 'partner' | 'user'; text: string; speaker?: string; 
 type DialogLang = LanguageDialogScenario['lang'];
 type RewardGain = { id: number; xp: number; praise: string; note?: string; peeked?: boolean };
 
+export type LanguageStudioSourceVocab = {
+  term: string;
+  meaning: string;
+  example?: string;
+  pos?: string;
+};
+
+export type LanguageStudioToolProps = {
+  compact?: boolean;
+  initialMode?: string;
+  initialLang?: string;
+  sourceVocab?: LanguageStudioSourceVocab[];
+  sourceTitle?: string;
+};
+
+type DrillCardItem = { id: string; front: string; back: string; clozeBack?: string };
+type DrillSource = {
+  id: string;
+  kind: 'vocab' | 'skill' | 'deck';
+  label: string;
+  langHint?: SpeechLang;
+  cards: DrillCardItem[];
+};
+
 const PRAISES = ['Perfekt!', 'Sitzt!', 'Genau richtig!', 'Stark!', 'Läuft!'];
+
+function parseStudioMode(raw?: string): StudioMode | undefined {
+  if (!raw) return undefined;
+  const k = raw.trim().toLowerCase();
+  if (k === 'verbs' || k === 'articles' || k === 'listen' || k === 'cloze' || k === 'dialog') return k;
+  return undefined;
+}
+
+function parseDrillLang(raw?: string): DrillLang | undefined {
+  if (!raw) return undefined;
+  const k = raw.trim().toLowerCase().slice(0, 2);
+  if (k === 'en' || k === 'fr' || k === 'es' || k === 'it' || k === 'la') return k;
+  return undefined;
+}
+
+function parseArtLang(raw?: string): 'all' | 'de' | 'fr' | 'es' | 'it' | undefined {
+  if (!raw) return undefined;
+  const k = raw.trim().toLowerCase().slice(0, 2);
+  if (k === 'de' || k === 'fr' || k === 'es' || k === 'it') return k;
+  return undefined;
+}
+
+function parseDialogLang(raw?: string): DialogLang | undefined {
+  if (!raw) return undefined;
+  const k = raw.trim().toLowerCase().slice(0, 2);
+  if (k === 'en' || k === 'fr' || k === 'es' || k === 'it') return k;
+  return undefined;
+}
+
+function parseSpeechHint(raw?: string): SpeechLang | undefined {
+  if (!raw) return undefined;
+  const k = raw.trim().toLowerCase().slice(0, 2);
+  if (k === 'de' || k === 'en' || k === 'fr' || k === 'es' || k === 'it') return k;
+  return undefined;
+}
 
 /**
  * Offline Language & Grammar Studio:
- * Conjugation drills, Article/Gender training, Hear -> Type (Piper/OS TTS), and Sentence Cloze on user decks.
+ * Conjugation drills, Article/Gender training, Hear -> Type (Piper/OS TTS), and Sentence Cloze on user decks & language skills.
  */
-export function LanguageStudioTool() {
+export function LanguageStudioTool({
+  compact = false,
+  initialMode,
+  initialLang,
+  sourceVocab,
+  sourceTitle,
+}: LanguageStudioToolProps = {}) {
   const data = useData();
-  const [mode, setMode] = useState<StudioMode>('verbs');
-  const [lang, setLang] = useState<DrillLang>('fr');
+  const [mode, setMode] = useState<StudioMode>(() => parseStudioMode(initialMode) ?? (sourceVocab?.length ? 'listen' : 'verbs'));
+  const [lang, setLang] = useState<DrillLang>(() => parseDrillLang(initialLang) ?? 'fr');
   const [verbIdx, setVerbIdx] = useState(0);
   const [tenseKey, setTenseKey] = useState('');
   const [pronounIdx, setPronounIdx] = useState(0);
@@ -74,14 +139,85 @@ export function LanguageStudioTool() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Article state
-  const [artLang, setArtLang] = useState<'all' | 'de' | 'fr' | 'es' | 'it'>('all');
+  const [artLang, setArtLang] = useState<'all' | 'de' | 'fr' | 'es' | 'it'>(() => parseArtLang(initialLang) ?? 'all');
   const [artIdx, setArtIdx] = useState(0);
   const [artPicked, setArtPicked] = useState<string | null>(null);
 
-  // Deck-based Listen & Cloze drills
+  // Unified Drill Sources: explicit `sourceVocab` + active language skills + user decks
   const activeDecks = useMemo(() => data.decks.filter((d) => !d.archived && d.cards.length > 0), [data.decks]);
-  const [deckId, setDeckId] = useState(() => activeDecks[0]?.id ?? '');
-  const selectedDeck = activeDecks.find((d) => d.id === deckId) ?? activeDecks[0];
+  const skillSources = useMemo<DrillSource[]>(() => {
+    const out: DrillSource[] = [];
+    for (const sk of data.skills ?? []) {
+      if (sk.status !== 'active') continue;
+      if (sk.domain !== 'language' && !sk.targetLang) continue;
+      const seen = new Set<string>();
+      const cards: DrillCardItem[] = [];
+      for (const st of sk.stages ?? []) {
+        for (const les of st.lessons ?? []) {
+          for (const v of les.set?.vocab ?? []) {
+            const key = v.term.trim().toLowerCase();
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            cards.push({
+              id: `sv-${sk.id}-${cards.length}`,
+              front: v.translation,
+              back: v.term,
+              ...(v.example ? { clozeBack: v.example } : {}),
+            });
+          }
+        }
+      }
+      if (cards.length > 0) {
+        out.push({
+          id: `skill:${sk.id}`,
+          kind: 'skill',
+          label: sk.title,
+          langHint: sk.targetLang,
+          cards,
+        });
+      }
+    }
+    return out;
+  }, [data.skills]);
+
+  const propVocabSource = useMemo<DrillSource | null>(() => {
+    if (!sourceVocab?.length) return null;
+    const cards: DrillCardItem[] = sourceVocab
+      .filter((v) => v.term?.trim() && v.meaning?.trim())
+      .map((v, idx) => ({
+        id: `pv-${idx}`,
+        front: v.pos ? `${v.meaning.trim()} (${v.pos.trim()})` : v.meaning.trim(),
+        back: v.term.trim(),
+        ...(v.example?.trim() ? { clozeBack: v.example.trim() } : {}),
+      }));
+    if (!cards.length) return null;
+    return {
+      id: '__prop_vocab__',
+      kind: 'vocab',
+      label: sourceTitle?.trim() || 'Aktuelle Lektion',
+      langHint: parseSpeechHint(initialLang),
+      cards,
+    };
+  }, [sourceVocab, sourceTitle, initialLang]);
+
+  const deckSources = useMemo<DrillSource[]>(
+    () =>
+      activeDecks.map((d) => ({
+        id: d.id,
+        kind: 'deck',
+        label: d.name,
+        cards: d.cards.map((c) => ({ id: c.id, front: c.front, back: c.back })),
+      })),
+    [activeDecks],
+  );
+
+  const allSources = useMemo<DrillSource[]>(
+    () => [...(propVocabSource ? [propVocabSource] : []), ...skillSources, ...deckSources],
+    [propVocabSource, skillSources, deckSources],
+  );
+
+  const [sourceId, setSourceId] = useState(() => allSources[0]?.id ?? '');
+  const selectedSource = allSources.find((s) => s.id === sourceId) ?? allSources[0];
   const [cardIdx, setCardIdx] = useState(0);
 
   // Spoken Everyday Dialogs (Paket D + Add-on Packs)
@@ -89,7 +225,29 @@ export function LanguageStudioTool() {
   const hasDict = installedPacks.includes('pack-dict-core');
   const [dictOpen, setDictOpen] = useState(false);
   const allDialogs = useMemo(() => [...LANGUAGE_DIALOGS, ...getExtraDialogs(installedPacks)], [installedPacks]);
-  const [dlgLang, setDlgLang] = useState<DialogLang>('en');
+  const [dlgLang, setDlgLang] = useState<DialogLang>(() => parseDialogLang(initialLang) ?? 'en');
+
+  // Sync external props
+  useEffect(() => {
+    const m = parseStudioMode(initialMode);
+    if (m) setMode(m);
+  }, [initialMode]);
+
+  useEffect(() => {
+    const dl = parseDrillLang(initialLang);
+    if (dl) setLang(dl);
+    const al = parseArtLang(initialLang);
+    if (al) setArtLang(al);
+    const dgl = parseDialogLang(initialLang);
+    if (dgl) setDlgLang(dgl);
+  }, [initialLang]);
+
+  useEffect(() => {
+    if (propVocabSource) {
+      setSourceId(propVocabSource.id);
+      setCardIdx(0);
+    }
+  }, [propVocabSource]);
   const langDialogs = useMemo(() => allDialogs.filter((d) => d.lang === dlgLang), [allDialogs, dlgLang]);
   const [dlgId, setDlgId] = useState(() => LANGUAGE_DIALOGS[0]?.id ?? '');
   const activeDialog = useMemo(
@@ -164,8 +322,8 @@ export function LanguageStudioTool() {
   const solvedForVerb = verbKey ? solvedMap[verbKey] ?? [] : [];
 
   const deckArticles = useMemo(
-    () => (selectedDeck ? extractArticleItemsFromDeck(selectedDeck.cards) : []),
-    [selectedDeck],
+    () => (selectedSource ? extractArticleItemsFromDeck(selectedSource.cards) : []),
+    [selectedSource],
   );
   const articlePool: ArticleItem[] = useMemo(() => {
     const base = artLang === 'all' ? ARTICLE_BANK : ARTICLE_BANK.filter((a) => a.lang === artLang);
@@ -175,18 +333,19 @@ export function LanguageStudioTool() {
   const curArticle = articlePool[artIdx % articlePool.length];
 
   const deckLangHint: SpeechLang = useMemo(() => {
-    const title = (selectedDeck?.name ?? '').toLowerCase();
+    if (selectedSource?.langHint) return selectedSource.langHint;
+    const title = (selectedSource?.label ?? '').toLowerCase();
     if (/span|españ|espanol/.test(title)) return 'es';
     if (/franz|fran[cç]/.test(title)) return 'fr';
     if (/engl/.test(title)) return 'en';
     if (/ital/.test(title)) return 'it';
-    return 'de';
-  }, [selectedDeck?.name]);
-  const curCard = selectedDeck ? selectedDeck.cards[cardIdx % selectedDeck.cards.length] : undefined;
+    return parseSpeechHint(initialLang) ?? 'de';
+  }, [selectedSource?.langHint, selectedSource?.label, initialLang]);
+  const curCard = selectedSource ? selectedSource.cards[cardIdx % selectedSource.cards.length] : undefined;
   const curFrontPlain = curCard ? htmlToText(curCard.front) : '';
   const curBackPlain = curCard ? htmlToText(curCard.back) : '';
   const clozeItem = useMemo(
-    () => (curCard ? buildClozeDrillFromCard(curCard.front, curCard.back) : null),
+    () => (curCard ? buildClozeDrillFromCard(curCard.front, curCard.clozeBack || curCard.back) : null),
     [curCard],
   );
 
@@ -325,15 +484,17 @@ export function LanguageStudioTool() {
   const roundProgress =
     roundCount > 0 && roundCount % 10 === 0 && lastGain && !lastGain.peeked && lastGain.xp > 0 ? 10 : roundCount % 10;
 
-  return (
-    <section className="panel lang-studio">
+  const inner = (
+    <>
       <div className="panel-head">
-        <div>
-          <h2>Sprachen-Studio (Offline)</h2>
-          <p className="muted small">
-            Konjugationen, Artikel-Drills, Hören → Tippen &amp; Satzlücken direkt auf deinen Vokabel-Decks – 100 % offline.
-          </p>
-        </div>
+        {!compact && (
+          <div>
+            <h2>Sprachen-Studio (Offline)</h2>
+            <p className="muted small">
+              Konjugationen, Artikel-Drills, Hören → Tippen &amp; Satzlücken direkt auf deinen Vokabel-Decks &amp; Sprach-Skills – 100 % offline.
+            </p>
+          </div>
+        )}
         <div className="lang-hud">
           <span key={streak} className={`lang-streak-pill${streak > 0 ? ' hot' : ''}`} title="Aktuelle Serie richtiger Antworten">
             <IconFlame size={14} /> {streak} {streak === 1 ? 'Treffer' : 'Serie'}
@@ -688,33 +849,54 @@ export function LanguageStudioTool() {
 
       {(mode === 'listen' || mode === 'cloze') && (
         <div className="lang-drill-card">
-          {!activeDecks.length || !curCard ? (
+          {!allSources.length || !curCard ? (
             <EmptyState
               icon={<IconDoc size={22} />}
-              title="Noch kein Deck vorhanden"
-              text="Erstelle oder importiere zuerst ein Vokabel- oder Lern-Deck in der Bibliothek."
+              title="Noch kein Deck oder Sprach-Skill vorhanden"
+              text="Erstelle oder importiere ein Vokabel-Deck in der Bibliothek oder starte einen Sprach-Skill mit Vokabeln."
             />
           ) : (
             <>
               <div className="row-gap between" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
                 <select
                   className="input sm"
-                  aria-label="Deck wählen"
-                  value={selectedDeck?.id ?? ''}
+                  aria-label="Vokabel-Quelle wählen"
+                  value={selectedSource?.id ?? ''}
                   onChange={(e) => {
-                    setDeckId(e.target.value);
+                    setSourceId(e.target.value);
                     setCardIdx(0);
                     resetPromptState();
                   }}
                 >
-                  {activeDecks.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.cards.length})
-                    </option>
-                  ))}
+                  {propVocabSource && (
+                    <optgroup label="Aktuelle Lektion">
+                      <option value={propVocabSource.id}>
+                        {propVocabSource.label} ({propVocabSource.cards.length})
+                      </option>
+                    </optgroup>
+                  )}
+                  {skillSources.length > 0 && (
+                    <optgroup label="Sprach-Skills">
+                      {skillSources.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          Skill: {s.label} ({s.cards.length})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {deckSources.length > 0 && (
+                    <optgroup label="Kartendecks">
+                      {deckSources.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.label} ({d.cards.length})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
                 <span className="muted small">
-                  Karte {(cardIdx % (selectedDeck?.cards.length || 1)) + 1} / {selectedDeck?.cards.length}
+                  {selectedSource?.kind === 'deck' ? 'Karte' : 'Vokabel'}{' '}
+                  {(cardIdx % (selectedSource?.cards.length || 1)) + 1} / {selectedSource?.cards.length}
                 </span>
               </div>
 
@@ -1005,6 +1187,8 @@ export function LanguageStudioTool() {
         </div>
       )}
       {hasDict && <ReferenceDrawer open={dictOpen} initialTab="dict" onClose={() => setDictOpen(false)} />}
-    </section>
+    </>
   );
+
+  return compact ? <div className="lang-studio embedded">{inner}</div> : <section className="panel lang-studio">{inner}</section>;
 }

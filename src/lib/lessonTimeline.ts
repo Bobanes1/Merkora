@@ -55,7 +55,9 @@ function canPlaceTaskAfterBite(
   }
   const symbols = extractTaskCodeSymbols(task);
   if (!symbols.length) return true;
-  const seenText = [set.hook ? biteTextOf(set.hook) : '', ...bites.slice(0, biteIndex + 1).map(biteTextOf)]
+  const seenText = bites
+    .slice(0, biteIndex + 1)
+    .map(biteTextOf)
     .filter(Boolean)
     .join('\n');
   if (!seenText.trim()) return true;
@@ -83,14 +85,7 @@ export function buildLessonTimeline(
   );
   const unembeddedLabs = Math.max(0, opts.labCount - embeddedLabs.size);
 
-  if (set.hook) {
-    steps.push({
-      id: 'hook',
-      kind: 'hook',
-      bite: set.hook,
-      label: set.hook.title || 'Erst probieren',
-    });
-  }
+  // Always start directly with Theory (bite-0) — no "Erst mal tippen" pre-quiz hook before theory.
 
   const hasExplicitInterleave = tasks.some(
     (t) => typeof t.afterBite === 'number' && t.afterBite >= 0 && t.afterBite < bites.length,
@@ -162,7 +157,7 @@ export function buildLessonTimeline(
       // Alternate theory & practice smoothly: inject a quick task after bite 0 (when 4+ non-boss tasks exist
       // and bite 0 has no inline check) and after bite 1..n-2 so the learner never hits a wall of 4+ tasks in a row.
       const remainingNonBoss = nonBoss.length - used.size;
-      const canAfterFirst = b === 0 && bites.length >= 3 && nonBoss.length >= 4 && !bites[0].check && !set.hook;
+      const canAfterFirst = b === 0 && bites.length >= 3 && nonBoss.length >= 4 && !bites[0].check;
       const canAfterMid = b >= 1 && b < bites.length - 1 && remainingNonBoss >= 2;
       if (canAfterFirst || canAfterMid) {
         const ti = nonBoss.find((idx) => !used.has(idx) && canPlaceTaskAfterBite(tasks[idx], b, set, bites, true));

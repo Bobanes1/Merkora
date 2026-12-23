@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { IconCheck, IconPlay, IconSparkle } from './Icons';
 import { Markdown } from './Markdown';
 import { runPython, runSql, sameRows, type SqlTable } from '../lib/codeRun';
+import { getExtraMissions } from '../lib/contentPacks';
+import { getMissionById, LAB_MISSIONS } from '../lib/labMissions';
 import type { Bit } from '../lib/logicSim';
+import { useInstalledPacks } from '../lib/packHooks';
 import {
   CODING_CHALLENGE_SPEC,
   FINANCE_CHALLENGE_ASSETS,
@@ -15,6 +18,25 @@ import {
   type LogicGateChoice,
 } from '../lib/skillChallengeCheck';
 import type { ChallengeQuestion, StageChallenge } from '../lib/skills';
+import type { CaseStudioDomain } from './tools/CaseStudioTool';
+
+const LabMissionRunner = lazy(() => import('./LabMissionRunner').then((m) => ({ default: m.LabMissionRunner })));
+const CaseStudioTool = lazy(() => import('./tools/CaseStudioTool').then((m) => ({ default: m.CaseStudioTool })));
+
+export type ExtendedStageChallenge = StageChallenge & {
+  missionId?: string;
+  caseDomain?: CaseStudioDomain;
+  caseId?: string;
+};
+
+export type SkillChallengeRunnerProps = {
+  challenge: ExtendedStageChallenge;
+  alreadyDone: boolean;
+  onComplete: () => void;
+  missionId?: string;
+  caseDomain?: CaseStudioDomain;
+  caseId?: string;
+};
 
 function checkMissionQuestion(q: ChallengeQuestion, pickedIdx: number | undefined, textVal: string | undefined): boolean {
   if (q.options?.length) {
@@ -34,17 +56,29 @@ function checkMissionQuestion(q: ChallengeQuestion, pickedIdx: number | undefine
 
 /**
  * Inline auto-verified lab runner inside SkillPage:
- * executes real Python/SQL/Logic/Math/Trading checks AND data-driven domain missions without leaving the skill.
+ * executes real Python/SQL/Logic/Math/Trading checks, interactive Lab Missions, Case Studio drills,
+ * AND data-driven domain missions without leaving the skill.
  */
 export function SkillChallengeRunner({
   challenge,
   alreadyDone,
   onComplete,
-}: {
-  challenge: StageChallenge;
-  alreadyDone: boolean;
-  onComplete: () => void;
-}) {
+  missionId: propMissionId,
+  caseDomain: propCaseDomain,
+  caseId: propCaseId,
+}: SkillChallengeRunnerProps) {
+  const installedPacks = useInstalledPacks();
+  const resolvedMissionId = propMissionId ?? challenge.missionId;
+  const resolvedCaseDomain = propCaseDomain ?? challenge.caseDomain;
+  const resolvedCaseId = propCaseId ?? challenge.caseId;
+
+  const resolvedMissionSpec = useMemo(() => {
+    if (!resolvedMissionId) return null;
+    const direct = getMissionById(resolvedMissionId);
+    if (direct) return direct;
+    const extra = getExtraMissions(installedPacks);
+    return [...LAB_MISSIONS, ...extra].find((m) => m.id === resolvedMissionId) ?? null;
+  }, [resolvedMissionId, installedPacks]);
   // Coding (Python) state
   const [pyCode, setPyCode] = useState(CODING_CHALLENGE_SPEC.starterCode);
   const [pyBusy, setPyBusy] = useState(false);
@@ -97,17 +131,21 @@ export function SkillChallengeRunner({
     challenge.mode === 'mission' || missionQuestions.length > 0 || missionChecklist.length > 0;
 
   // Determine which inline lab mode applies
-  const mode: 'mission' | 'python' | 'sql' | 'logic' | 'math' | 'trading' = isMission
-    ? 'mission'
-    : challenge.id === 'ch-sql-query'
-      ? 'sql'
-      : challenge.tool === 'logic'
-        ? 'logic'
-        : challenge.tool === 'math'
-          ? 'math'
-          : challenge.tool === 'trading'
-            ? 'trading'
-            : 'python';
+  const mode: 'lab-mission' | 'case' | 'mission' | 'python' | 'sql' | 'logic' | 'math' | 'trading' = resolvedMissionId
+    ? 'lab-mission'
+    : resolvedCaseId || resolvedCaseDomain
+      ? 'case'
+      : isMission
+        ? 'mission'
+        : challenge.id === 'ch-sql-query'
+          ? 'sql'
+          : challenge.tool === 'logic'
+            ? 'logic'
+            : challenge.tool === 'math'
+              ? 'math'
+              : challenge.tool === 'trading'
+                ? 'trading'
+                : 'python';
 
   const verifyMission = () => {
     setMissionEvaluated(true);
@@ -177,6 +215,33 @@ export function SkillChallengeRunner({
 
   return (
     <div className="sk-challenge-runner">
+      {mode === 'lab-mission' && (
+        <div className="sk-run-box">
+          {resolvedMissionSpec ? (
+            <Suspense fallback={<p className="muted small">Labor-Mission wird geladen …</p>}>
+              <LabMissionRunner spec={resolvedMissionSpec} compact onSolved={() => markPassed()} />
+            </Suspense>
+          ) : (
+            <p className="muted small">
+              Labor-Mission <code>{resolvedMissionId}</code> konnte nicht gefunden werden.
+            </p>
+          )}
+        </div>
+      )}
+
+      {mode === 'case' && (
+        <div className="sk-run-box">
+          <Suspense fallback={<p className="muted small">Fall-Studio wird geladen …</p>}>
+            <CaseStudioTool
+              compact
+              initialDomain={resolvedCaseDomain}
+              initialCaseId={resolvedCaseId}
+              onSolved={() => markPassed()}
+            />
+          </Suspense>
+        </div>
+      )}
+
       {mode === 'mission' && (
         <div className="sk-run-box sk-mission">
           {missionQuestions.map((q, qi) => {

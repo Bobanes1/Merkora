@@ -9820,6 +9820,9 @@ mark.tts-sentence-active {
   align-items: flex-end;
   gap: 3px;
 }
+.sk-showcase-badges small {
+  white-space: nowrap;
+}
 .sk-feature-pill {
   display: inline-flex;
   align-items: center;
@@ -9901,9 +9904,15 @@ mark.tts-sentence-active {
 .sk-mini-showcase-row b {
   font-size: 13.5px;
   line-height: 1.25;
+  min-width: 0;
+}
+.sk-mini-showcase-row small {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .sk-mini-showcase-cta {
   flex: none;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 700;
   color: var(--emblem-color, var(--primary));
@@ -10350,6 +10359,7 @@ mark.tts-sentence-active {
   color: var(--ink);
   font: inherit;
   font-size: 13.5px;
+  line-height: 1.35;
   text-align: left;
   cursor: pointer;
   transition: border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;

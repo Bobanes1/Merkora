@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { canGoBackNow } from '../../lib/navHistory';
 import { PortalMenu } from '../PortalMenu';
@@ -55,10 +55,13 @@ import {
   IconNote,
   IconPlus,
   IconSparkle,
+  IconTimer,
   IconTrash,
   IconUpload,
 } from '../Icons';
 import { Markdown } from '../Markdown';
+
+const PastExamRunner = lazy(() => import('./PastExamRunner').then((m) => ({ default: m.PastExamRunner })));
 
 type OpenedPdf = Awaited<ReturnType<typeof openPdf>>;
 type SheetTool = 'select' | 'text' | 'pen' | 'highlight' | 'check' | 'cross' | 'rect' | 'arrow';
@@ -169,7 +172,8 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
   const { docs, loaded, persist: persistDocs } = useHomeworkDocs();
 
   const [activeId, setActiveId] = useState<string | null>(() => searchParams.get('doc'));
-  useTrackStudyTime(Boolean(activeId));
+  const [studioMode, setStudioMode] = useState<'homework' | 'exam'>(() => (searchParams.get('mode') === 'exam' ? 'exam' : 'homework'));
+  useTrackStudyTime(Boolean(activeId) || studioMode === 'exam');
   const [groupBy, setGroupBy] = useState<GroupMode>('course');
   const [courseFilter, setCourseFilter] = useState<string>(() => courseId ?? searchParams.get('course') ?? '__all__');
   const [showDone, setShowDone] = useState(false);
@@ -217,24 +221,71 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
   const moveRef = useRef<{ id: string; lastX: number; lastY: number } | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
-  // Sync URL query params (?doc=... / ?course=... / ?new=1) when navigating from Library, Calendar or +Neu
+  // Sync URL query params (?doc=... / ?course=... / ?new=1 / ?mode=exam&docId=...&courseId=...)
   useEffect(() => {
     const qDoc = searchParams.get('doc');
-    const qCourse = searchParams.get('course');
+    const qCourse = searchParams.get('courseId') ?? searchParams.get('course');
     const qNew = searchParams.get('new');
+    const qMode = searchParams.get('mode');
+    if (qMode === 'exam' && studioMode !== 'exam') setStudioMode('exam');
+    else if (qMode !== 'exam' && qDoc && studioMode !== 'homework') setStudioMode('homework');
     if (qDoc !== activeId) setActiveId(qDoc);
     if (!courseId && qCourse) {
       setCourseFilter(qCourse);
       setQuickCourse(qCourse);
     }
     if (qNew === '1') {
+      setStudioMode('homework');
       setActiveId(null);
       const next = new URLSearchParams(searchParams);
       next.delete('new');
+      next.delete('mode');
       setSearchParams(next, { replace: true });
       requestAnimationFrame(() => quickTitleRef.current?.focus());
     }
   }, [searchParams, courseId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const switchStudioMode = (nextMode: 'homework' | 'exam') => {
+    setStudioMode(nextMode);
+    const next = new URLSearchParams(searchParams);
+    if (nextMode === 'exam') {
+      next.set('mode', 'exam');
+      next.delete('doc');
+      setActiveId(null);
+    } else {
+      next.delete('mode');
+      next.delete('docId');
+    }
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  const examDocId = searchParams.get('docId') || undefined;
+  const examCourseId = courseId ?? searchParams.get('courseId') ?? searchParams.get('course') ?? (courseFilter !== '__all__' && courseFilter !== '__none__' ? courseFilter : undefined);
+
+  const modeSwitcher = (
+    <div className="seg compact" role="tablist" aria-label="Studio-Modus">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={studioMode === 'homework'}
+        className={studioMode === 'homework' ? 'on' : ''}
+        onClick={() => switchStudioMode('homework')}
+      >
+        <IconChecklist size={13} /> Hausaufgaben
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={studioMode === 'exam'}
+        className={studioMode === 'exam' ? 'on' : ''}
+        onClick={() => switchStudioMode('exam')}
+      >
+        <IconTimer size={13} /> Altklausur-Simulator
+      </button>
+    </div>
+  );
 
   // Close delete confirmation on Escape
   useEffect(() => {
@@ -750,6 +801,26 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
     return ws ? `/library/${ws.slug}/${c.slug}?tab=homework` : null;
   };
 
+  // ==================== VIEW 0: PAST EXAM SIMULATOR (TOOL-02) ====================
+  if (studioMode === 'exam' && !activeDoc) {
+    return (
+      <section className={`panel hw-studio${courseId ? ' embedded' : ''}`}>
+        <div className="panel-head" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h2>Altklausur-Simulator{embeddedCourse ? ` · ${embeddedCourse.name}` : ''}</h2>
+            <p className="muted small">
+              Löse echte Altklausuren unter realistischem Zeitdruck (ohne KI-Hilfe) und werte danach im Split-View mit Musterlösung &amp; Punkteschema aus.
+            </p>
+          </div>
+          {modeSwitcher}
+        </div>
+        <Suspense fallback={<div className="tool-skeleton" aria-busy="true" />}>
+          <PastExamRunner initialDocId={examDocId} courseId={examCourseId} compact={Boolean(courseId)} />
+        </Suspense>
+      </section>
+    );
+  }
+
   // ==================== VIEW 1: CENTRAL HOMEWORK HUB ====================
   if (!activeDoc) {
     const today = dayKey(Date.now());
@@ -948,7 +1019,7 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
       >
-        <div className="panel-head">
+        <div className="panel-head" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
             <h2>{courseId ? `Hausaufgaben${embeddedCourse ? ` in ${embeddedCourse.name}` : ''}` : 'Hausaufgaben'}</h2>
             <p className="muted small">
@@ -957,28 +1028,31 @@ export function HomeworkStudio({ courseId }: { courseId?: string } = {}) {
                 : 'Alle Hausaufgaben deiner Fächer & Module an einem Ort – mit Abgabedatum, Arbeitsblatt-Editor, KI-Tutor und Export.'}
             </p>
           </div>
-          {!courseId && (
-            <div className="hw-group-tabs" role="tablist" aria-label="Gruppierung">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={groupBy === 'course'}
-                className={`hw-group-tab nav-c2${groupBy === 'course' ? ' on' : ''}`}
-                onClick={() => setGroupBy('course')}
-              >
-                <IconFolder size={14} /> Nach Fächern
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={groupBy === 'due'}
-                className={`hw-group-tab nav-c4${groupBy === 'due' ? ' on' : ''}`}
-                onClick={() => setGroupBy('due')}
-              >
-                <IconCalendar size={14} /> Nach Fälligkeit
-              </button>
-            </div>
-          )}
+          <div className="row-gap" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+            {modeSwitcher}
+            {!courseId && (
+              <div className="hw-group-tabs" role="tablist" aria-label="Gruppierung">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={groupBy === 'course'}
+                  className={`hw-group-tab nav-c2${groupBy === 'course' ? ' on' : ''}`}
+                  onClick={() => setGroupBy('course')}
+                >
+                  <IconFolder size={14} /> Nach Fächern
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={groupBy === 'due'}
+                  className={`hw-group-tab nav-c4${groupBy === 'due' ? ' on' : ''}`}
+                  onClick={() => setGroupBy('due')}
+                >
+                  <IconCalendar size={14} /> Nach Fälligkeit
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <input ref={fileInputRef} type="file" accept={ACCEPT_HOMEWORK_FILES} hidden onChange={onFileInput} />

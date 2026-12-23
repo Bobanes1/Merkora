@@ -1010,7 +1010,7 @@ html.phone .files-chip {
 .lab-slider input { width: 100%; accent-color: var(--primary); }
 .lab-num { display: grid; gap: 2px; font-size: 0.9rem; width: 110px; }
 .lab-num.wide { width: auto; flex: 1 1 220px; }
-.lab-num .input { padding: 6px 8px; }
+.lab-num .input { height: 34px; padding: 0 8px; line-height: normal; }
 .input.mono, .code-input, .code-hl, pre.code, .code-output pre, .test-list code { font-family: ui-monospace, 'Cascadia Code', Consolas, 'Courier New', monospace; }
 .lab-svg { display: block; width: 100%; height: auto; max-height: 300px; }
 .lab-axis { stroke: var(--line-strong); stroke-width: 1.5; }
@@ -1039,7 +1039,7 @@ html.phone .files-chip {
 .lab-table td.bad { background: var(--bad-soft); color: var(--bad-ink); }
 .lab-matrix { display: grid; gap: 4px; padding: 4px 8px; border-left: 2px solid var(--text); border-right: 2px solid var(--text); border-radius: 6px; }
 .lab-matrix > div { display: flex; gap: 4px; }
-.lab-matrix .input { width: 64px; padding: 5px 6px; text-align: center; }
+.lab-matrix .input { width: 64px; height: 34px; padding: 0 6px; line-height: normal; text-align: center; }
 .lab-grid-list { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* code editor */
@@ -1181,7 +1181,9 @@ html.phone .lab-num { width: 96px; }
 .skill-page > .btn.ghost, .skills-page > .btn.ghost { justify-self: start; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .chip.on { background: var(--primary); color: #fff; border-color: var(--primary); }
-.input.sm { padding: 6px 10px; font-size: 0.9rem; }
+.input.sm { height: 34px; padding: 0 10px; font-size: 0.9rem; line-height: normal; }
+select.input.sm { padding: 0 34px 0 10px; }
+textarea.input.sm { height: auto; padding: 6px 10px; line-height: 1.45; }
 .seg.wrap { flex-wrap: wrap; height: auto; }
 .skill-new .input-row .input { flex: 1; }
 .skill-more { margin-top: 8px; }
@@ -3502,6 +3504,10 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
 .sk-mastery-rank-copy {
   flex: 1 1 180px;
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
   font-size: 13px;
   color: var(--muted);
   line-height: 1.4;
@@ -3882,14 +3888,14 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
 /* ---------- 7) Tages-Kompass & Frische-Badge (.skills-compass / .sk-tile-due) ---------- */
 .skills-compass {
   display: grid;
-  gap: 12px;
+  gap: 10px;
   margin-bottom: 16px;
-  padding: 16px 18px;
+  padding: 14px 16px;
   border-radius: var(--r-lg, 16px);
-  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--line));
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--line));
   background: linear-gradient(
     140deg,
-    color-mix(in srgb, var(--primary) 8%, var(--surface)) 0%,
+    color-mix(in srgb, var(--primary) 6%, var(--surface)) 0%,
     var(--surface) 64%
   );
 }
@@ -3900,54 +3906,82 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
   gap: 10px;
   flex-wrap: wrap;
 }
+.skills-compass-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--primary);
+}
 .skills-compass-head h2,
 .skills-compass-head h3,
 .skills-compass-head b {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 15px;
   color: var(--ink);
 }
 .skills-compass-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  align-items: start;
   gap: 10px;
 }
 .skills-compass-item {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   align-content: start;
-  padding: 11px 13px;
+  min-width: 0;
+  padding: 10px 12px;
   border-radius: var(--r-md, 12px);
   border: 1px solid var(--line);
   background: var(--surface);
 }
 .skills-compass-item.due {
-  border-color: color-mix(in srgb, var(--c4, #f59e0b) 38%, var(--line));
+  border-color: color-mix(in srgb, var(--c4, #f59e0b) 34%, var(--line));
 }
 .skills-compass-item.weak {
-  border-color: color-mix(in srgb, var(--c1, #d63d4a) 34%, var(--line));
+  border-color: color-mix(in srgb, var(--c1, #d63d4a) 30%, var(--line));
 }
 .skills-compass-item.pace {
-  border-color: color-mix(in srgb, var(--c2, #1d68b6) 36%, var(--line));
+  border-color: color-mix(in srgb, var(--c2, #1d68b6) 32%, var(--line));
+}
+.skills-compass-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.skills-compass-label em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink);
 }
 .skills-compass-pills {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 6px;
+  min-width: 0;
 }
 .skills-compass-chip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: 999px;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 12.5px;
+  text-decoration: none;
   cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease;
 }
@@ -3956,6 +3990,36 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
   background: var(--primary-soft);
   color: var(--primary-ink, var(--primary));
   transform: translateY(-1px);
+}
+.skills-compass-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+  font-size: 12.5px;
+}
+.skills-compass-meta {
+  flex: none;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.skills-compass-chip:hover .skills-compass-meta {
+  color: inherit;
+}
+.skills-compass-pace-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.skills-compass-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sk-tile-due {
   display: inline-flex;

@@ -81,6 +81,7 @@ export type BrilliantLessonViewProps = {
   onBack?: () => void;
   backLabel?: string;
   onOpenCompanion?: () => void;
+  onOpenLangDrill?: () => void;
   lessonTitle?: string;
   lessonNote?: string;
   onLessonNote?: (val: string) => void;
@@ -325,6 +326,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     onBack,
     backLabel,
     onOpenCompanion,
+    onOpenLangDrill,
     lessonTitle,
     lessonNote,
     onLessonNote,
@@ -1260,16 +1262,23 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
               </div>
             </div>
           )}
-          {vocabCount > 0 && props.onSaveVocab && (
-            <div className="br-done-vocab-bar">
-              <button
-                type="button"
-                className="btn outline sm"
-                disabled={!!vocabSavedMsg}
-                onClick={() => setVocabSavedMsg(props.onSaveVocab?.() || `${vocabCount} Vokabeln gespeichert.`)}
-              >
-                {vocabSavedMsg || `${vocabCount} Vokabeln als Karteikarten speichern`}
-              </button>
+          {((vocabCount > 0 && props.onSaveVocab) || onOpenLangDrill) && (
+            <div className="br-done-vocab-bar" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+              {vocabCount > 0 && props.onSaveVocab && (
+                <button
+                  type="button"
+                  className="btn outline sm"
+                  disabled={!!vocabSavedMsg}
+                  onClick={() => setVocabSavedMsg(props.onSaveVocab?.() || `${vocabCount} Vokabeln gespeichert.`)}
+                >
+                  {vocabSavedMsg || `${vocabCount} Vokabeln als Karteikarten speichern`}
+                </button>
+              )}
+              {onOpenLangDrill && (
+                <button type="button" className="btn outline sm" onClick={onOpenLangDrill}>
+                  <IconSparkle size={14} /> Vokabel-Drill im Sprachen-Studio
+                </button>
+              )}
             </div>
           )}
           {onDone ?? (
@@ -1567,7 +1576,7 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
     return { kind: 'overview', label: lessonTitle || set.topic };
   })();
 
-  const hasOverflowMenu = Boolean(onLessonNote || onOpenCompanion || onSwitchReadAll);
+  const hasOverflowMenu = Boolean(onLessonNote || onOpenCompanion || onOpenLangDrill || onSwitchReadAll);
   const whyDrawerOpen = Boolean(!showComplete && !waitingForTasks && whyOpen && dockFeedback?.why);
 
   return (
@@ -1744,6 +1753,20 @@ export function BrilliantLessonView(props: BrilliantLessonViewProps) {
                     >
                       <IconPopout size={15} />
                       <span>Live-Begleiter öffnen</span>
+                    </button>
+                  )}
+                  {onOpenLangDrill && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="br-menu-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenLangDrill();
+                      }}
+                    >
+                      <IconSparkle size={15} />
+                      <span>Vokabel-Drill im Sprachen-Studio</span>
                     </button>
                   )}
                   {onSwitchReadAll && (

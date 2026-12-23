@@ -19,6 +19,7 @@ import {
 import { parseNumber, parseTask, taskList, type PracticeSet, type ProblemProgress, type Task } from './practice';
 import { compileExpr } from './plotExpr';
 import { checkTune, diagramClickableParts, evalTune, scenarioOk, type TuneTask } from './tasks';
+import { parseAnnotateMarkup } from './annotateTask';
 
 export {
   biteTextOf,
@@ -105,6 +106,14 @@ export function taskTexts(t: Task): string[] {
         t.prompt,
         ...t.nodes.flatMap((n) => [n.label, n.role ?? '']),
         ...t.edgeKinds.map((k) => k.label),
+        ...(t.hints ?? []),
+      ];
+    case 'annotate':
+      return [
+        t.prompt,
+        t.sourceTitle ?? '',
+        t.markup,
+        ...t.tags.map((tg) => tg.label),
         ...(t.hints ?? []),
       ];
   }
@@ -413,6 +422,16 @@ export function plausibility(t: Task): string | null {
       if (t.buggyCode.trim() === t.solutionCode.trim()) return 'buggyCode und solutionCode sind identisch – es gibt keinen Bug.';
       if (!t.callTemplate.trim() || !t.callTemplate.includes('{{input}}')) {
         return 'callTemplate muss den Platzhalter "{{input}}" enthalten.';
+      }
+      return null;
+    }
+    case 'annotate': {
+      const parsed = parseAnnotateMarkup(t.markup, t.tags, t.mode);
+      if (!t.markup.trim() || parsed.spans.length < 1) {
+        return 'Die Annotate-Aufgabe enthält keine gültige [[Textstelle|tagId]]-Markierung.';
+      }
+      if (t.mode === 'mark' && parsed.tags.length < 1) {
+        return 'Es fehlt mindestens eine Markierungs-Kategorie in "tags".';
       }
       return null;
     }
