@@ -3,6 +3,9 @@ import { localAiEnsureReady, localAiStatus, netFetch, toBase64 } from './desktop
 export { FORMULA_RULE, LANG_RULE, TERM_RULE };
 export type Prompt = BasePrompt & { onPartial?: (acc: string) => void };
 import { recordAiUsage } from './aiUsage';
+import { aiCacheGet, aiCacheKey, aiCacheSet, aiCacheStats, clearAiCache } from './aiCache';
+import { guardCloudPayload } from './piiGuard';
+export { aiCacheStats, clearAiCache };
 import { SLIDE_IMAGE_RULE } from './slideImages';
 import { cardBackText, sideText } from './content';
 import { sampleCards, spreadClip } from './sample';
@@ -11,7 +14,7 @@ import { DIAGRAM_KINDS, DIAGRAM_RULE, parseDiagram, type Diagram } from './diagr
 import { ICON_NAMES } from './diagramIcons';
 import { EMPHASIS_RULE } from './emphasis';
 import { FIGURE_RULE } from './slides';
-import { getState, type Card, type ChatMsg, type Provider, type ReasoningEffort } from './store';
+import { getState, setSettings, type Card, type ChatMsg, type Provider, type ReasoningEffort } from './store';
 import { SECOND_MODEL } from '../config';
 import { autoCardInstruction, CARD_MATERIAL_LIMIT, type CardDensity } from './cardCount';
 import { repairJsonInfo } from './jsonRepair';
@@ -299,6 +302,8 @@ type Opts = {
   effortOverride?: ReasoningEffort | 'none';
   /** Internal retry hint: bypass SSE streaming if a streamed attempt yielded empty content. */
   noStream?: boolean;
+  /** Internal flag: skip PII guard when payload was already checked by caller (e.g. streamSystemChat fallback). */
+  skipPiiGuard?: boolean;
 };
 
 const interactiveAiListeners = new Set<() => void>();
@@ -395,17 +400,55 @@ export async function complete(messages: ChatMsg[], opts: Opts = {}): Promise<st
   return (await completeInfo(messages, opts)).text;
 }
 
+async function applyPiiGuard(
+  purpose: Purpose,
+  cfg: ReturnType<typeof aiConfig>,
+  system: string | undefined,
+  messages: ChatMsg[],
+  skipPrompt = false,
+): Promise<{ cfg: ReturnType<typeof aiConfig>; system: string | undefined; messages: ChatMsg[]; switchedLocal: boolean }> {
+  const res = await guardCloudPayload({
+    purpose,
+    provider: cfg.provider,
+    model: cfg.model,
+    baseUrl: cfg.baseUrl,
+    system,
+    messages,
+    skipPrompt,
+  });
+  if (res.action === 'cancel') {
+    throw new DOMException('Anfrage durch Datenschutz-Schleuse abgebrochen.', 'AbortError');
+  }
+  if (res.action === 'switch-local') {
+    const st = getState().data.settings;
+    if (purpose === 'chat' && SECOND_MODEL && st.chatSeparate) {
+      setSettings({ chatProvider: 'local', chatModel: '', chatBaseUrl: '' });
+    } else {
+      setSettings({ provider: 'local', model: '', baseUrl: '' });
+    }
+    return { cfg: aiConfig(purpose), system: res.system, messages: res.messages, switchedLocal: true };
+  }
+  return { cfg, system: res.system, messages: res.messages, switchedLocal: false };
+}
+
 /** Like complete, and tells whether the answer stopped at the length limit (`cut`). */
 export async function completeInfo(messages: ChatMsg[], opts: Opts = {}): Promise<{ text: string; cut: boolean }> {
   let room = opts.maxTokens;
   const purpose = opts.purpose ?? 'gen';
-  const cfg = aiConfig(purpose);
   const st = getState().data.settings;
-  const system = enrichSystemPrompt(opts.system, opts.skipProfile);
+  let system = enrichSystemPrompt(opts.system, opts.skipProfile);
+  let activeMessages = messages;
+  let cfg = aiConfig(purpose);
+  if (!opts.skipPiiGuard) {
+    const guarded = await applyPiiGuard(purpose, cfg, system, activeMessages, Boolean(opts.background));
+    cfg = guarded.cfg;
+    system = guarded.system;
+    activeMessages = guarded.messages;
+  }
   let effortOverride = opts.effortOverride;
   let noStream = opts.noStream;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await completeOnce(messages, {
+    const r = await completeOnce(activeMessages, {
       ...opts,
       system,
       ...(room ? { maxTokens: room } : {}),
@@ -414,8 +457,8 @@ export async function completeInfo(messages: ChatMsg[], opts: Opts = {}): Promis
     });
     if (opts.signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
     const text = cleanReply(r.text);
-    if (text && !looksBroken(text, messages, system)) {
-      const inChars = (system?.length ?? 0) + messages.reduce((a, m) => a + m.content.length, 0);
+    if (text && !looksBroken(text, activeMessages, system)) {
+      const inChars = (system?.length ?? 0) + activeMessages.reduce((a, m) => a + m.content.length, 0);
       recordAiUsage({
         purpose,
         provider: cfg.provider,
@@ -596,12 +639,12 @@ export async function loadVisionInfo(): Promise<void> {
 export function supportsImages(c: { provider: string; model: string } = aiConfig('gen'), customVision = !!getState().data.settings.customVision): boolean {
   const m = c.model.toLowerCase();
   if (c.provider === 'anthropic' || c.provider === 'gemini') return true;
-  if (c.provider === 'openai') return /gpt-4o|gpt-4\.1|gpt-5|^o\d|chatgpt-4o/.test(m) && !/audio|realtime|search/.test(m);
+  if (c.provider === 'openai') return /gpt-4o|gpt-4\.1|gpt-5|gpt-6|^o\d|chatgpt-4o/.test(m) && !/audio|realtime|search/.test(m);
   if (c.provider === 'custom') return customVision;
   if (c.provider === 'local') return false;
   const known = knownVision()[c.model];
   if (known !== undefined) return known;
-  return /(^|[-/:._])vl([-/:._]|$)|vision|gpt-4o|gpt-4\.1|gpt-5|claude|gemini|gemma-3|llama-4|pixtral|grok-4|qwen.*vl/.test(m);
+  return /(^|[-/:._])vl([-/:._]|$)|vision|gpt-4o|gpt-4\.1|gpt-5|gpt-6|claude|gemini|gemma-[34]|llama-4|pixtral|mistral-small-3\.[12]|grok-[24]|qwen.*vl|internvl|llava|nemotron.*vl/.test(m);
 }
 
 /** The provider refused the pictures (model without image input) – then it is tried with text only. */
@@ -1835,22 +1878,44 @@ const anthropicHeaders = (key: string) => ({
 /** Not supported (fall back to running in the tab) vs. a real error (stop). */
 export class RemoteUnsupported extends Error {}
 
+const remoteMeta = new Map<string, { inChars: number; model: string; provider: Provider }>();
+
 /** Hands the prompt to the provider as a background job and returns its id. */
 export async function startRemote(mode: RemoteMode, p: Prompt, customId: string): Promise<string> {
-  const cfg = aiConfig();
+  const initialCfg = aiConfig('gen');
+  const enrichedSystem = enrichSystemPrompt(p.system);
+  const guarded = await applyPiiGuard('gen', initialCfg, enrichedSystem, [
+    { role: 'user', content: p.user, ...(p.images?.length ? { images: p.images } : {}) },
+  ]);
+  if (guarded.switchedLocal) throw new RemoteUnsupported('local');
+  const cfg = guarded.cfg;
+  const system = guarded.system;
+  const userMsg = guarded.messages[0] ?? { role: 'user' as const, content: p.user, ...(p.images?.length ? { images: p.images } : {}) };
+  const imgs = userMsg.images ?? [];
   let res: Response;
   try {
     if (mode === 'openai-bg') {
+      const input = imgs.length
+        ? [
+            {
+              role: 'user',
+              content: [
+                { type: 'input_text', text: userMsg.content },
+                ...imgs.map((u) => ({ type: 'input_image', image_url: u })),
+              ],
+            },
+          ]
+        : userMsg.content;
       res = await netFetch(`${cfg.baseUrl}/responses`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.key}` },
         body: JSON.stringify({
           model: cfg.model,
-          instructions: p.system,
-          input: p.user,
+          ...(system ? { instructions: system } : {}),
+          input,
           max_output_tokens: p.maxTokens,
           background: true,
-          store: true,
+          store: false,
           ...(p.json ? { text: { format: { type: 'json_object' } } } : {}),
         }),
       });
@@ -1860,7 +1925,15 @@ export async function startRemote(mode: RemoteMode, p: Prompt, customId: string)
         headers: anthropicHeaders(cfg.key),
         body: JSON.stringify({
           requests: [
-            { custom_id: customId, params: { model: cfg.model, max_tokens: p.maxTokens, system: p.system, messages: [{ role: 'user', content: p.user }] } },
+            {
+              custom_id: customId,
+              params: {
+                model: cfg.model,
+                max_tokens: p.maxTokens,
+                ...(system ? { system: systemFor('anthropic', cfg.model, system) } : {}),
+                messages: providerMessages('anthropic', [userMsg]),
+              },
+            },
           ],
         }),
       });
@@ -1872,12 +1945,20 @@ export async function startRemote(mode: RemoteMode, p: Prompt, customId: string)
   if (!res.ok) throw new RemoteUnsupported(`${res.status}`);
   const j = await res.json();
   if (!j.id) throw new RemoteUnsupported('keine Auftrags-ID');
-  return String(j.id);
+  const remoteId = String(j.id);
+  remoteMeta.set(remoteId, {
+    inChars: (system?.length ?? 0) + userMsg.content.length + imgs.length * 2800,
+    model: cfg.model,
+    provider: cfg.provider,
+  });
+  return remoteId;
 }
 
 /** Asks the provider whether the background job is finished. Returns the text when done, null while it's still working. */
 export async function pollRemote(mode: RemoteMode, id: string, customId: string): Promise<string | null> {
-  const cfg = aiConfig();
+  const cfg = aiConfig('gen');
+  const st = getState().data.settings;
+  const meta = remoteMeta.get(id);
   if (mode === 'openai-bg') {
     const res = await netFetch(`${cfg.baseUrl}/responses/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${cfg.key}` } });
     if (!res.ok) await fail(res);
@@ -1890,13 +1971,28 @@ export async function pollRemote(mode: RemoteMode, id: string, customId: string)
         .filter((c: { type: string }) => c.type === 'output_text')
         .map((c: { text?: string }) => c.text || '')
         .join('');
-    if (j.status === 'completed' || (j.status === 'incomplete' && text)) return text;
+    remoteMeta.delete(id);
+    if (j.status === 'completed' || (j.status === 'incomplete' && text)) {
+      const inTokens = typeof j.usage?.input_tokens === 'number' ? j.usage.input_tokens : Math.ceil((meta?.inChars ?? 0) / 3.8);
+      const outTokens = typeof j.usage?.output_tokens === 'number' ? j.usage.output_tokens : Math.ceil(text.length / 3.8);
+      recordAiUsage({
+        purpose: 'gen',
+        provider: meta?.provider ?? cfg.provider,
+        model: typeof j.model === 'string' && j.model ? j.model : (meta?.model ?? cfg.model),
+        inTokens,
+        outTokens,
+        priceIn: st.priceIn,
+        priceOut: st.priceOut,
+      });
+      return text;
+    }
     throw new AiError(j.error?.message || `Der Auftrag wurde beim Anbieter abgebrochen (${j.status}).`);
   }
   const res = await netFetch(`${cfg.baseUrl}/messages/batches/${encodeURIComponent(id)}`, { headers: anthropicHeaders(cfg.key) });
   if (!res.ok) await fail(res);
   const j = await res.json();
   if (j.processing_status !== 'ended') return null;
+  remoteMeta.delete(id);
   if (!j.results_url) throw new AiError('Der Auftrag ist abgelaufen oder wurde abgebrochen.');
   const r = await netFetch(j.results_url, { headers: anthropicHeaders(cfg.key) });
   if (!r.ok) await fail(r);
@@ -1904,8 +2000,22 @@ export async function pollRemote(mode: RemoteMode, id: string, customId: string)
   for (const line of lines) {
     const item = JSON.parse(line);
     if (item.custom_id !== customId && lines.length > 1) continue;
-    if (item.result?.type === 'succeeded')
-      return (item.result.message?.content || []).map((b: { text?: string }) => b.text || '').join('');
+    if (item.result?.type === 'succeeded') {
+      const text = (item.result.message?.content || []).map((b: { text?: string }) => b.text || '').join('');
+      const usage = item.result.message?.usage;
+      const inTokens = typeof usage?.input_tokens === 'number' ? usage.input_tokens : Math.ceil((meta?.inChars ?? 0) / 3.8);
+      const outTokens = typeof usage?.output_tokens === 'number' ? usage.output_tokens : Math.ceil(text.length / 3.8);
+      recordAiUsage({
+        purpose: 'gen',
+        provider: meta?.provider ?? cfg.provider,
+        model: typeof item.result.message?.model === 'string' && item.result.message.model ? item.result.message.model : (meta?.model ?? cfg.model),
+        inTokens,
+        outTokens,
+        priceIn: st.priceIn,
+        priceOut: st.priceOut,
+      });
+      return text;
+    }
     throw new AiError(item.result?.error?.error?.message || `Der Auftrag ist fehlgeschlagen (${item.result?.type ?? 'unbekannt'}).`);
   }
   throw new AiError('Kein Ergebnis gefunden.');
@@ -1922,8 +2032,14 @@ Format: {"score":3,"verdict":"...","feedback":"..."}`,
   );
 }
 
-export async function explainCard(front: string, back: string) {
-  return complete(
+export async function explainCard(front: string, back: string, opts?: { bypassCache?: boolean }): Promise<string> {
+  const uiLang = getState().data.settings.uiLang ?? 'de';
+  const cacheKey = aiCacheKey({ kind: 'explainCard', content: `${front.trim()}\n---\n${back.trim()}`, mode: 'default', uiLang });
+  if (!opts?.bypassCache) {
+    const cached = await aiCacheGet<string>(cacheKey);
+    if (cached) return cached;
+  }
+  const reply = await complete(
     [
       {
         role: 'user',
@@ -1943,6 +2059,8 @@ Antwort: ${back}`,
     ],
     { system: `Du bist ein geduldiger, bildhafter Lerntutor. ${LANG_RULE}`, maxTokens: 1200, purpose: 'chat' },
   );
+  if (reply.trim()) void aiCacheSet(cacheKey, 'explainCard', reply);
+  return reply;
 }
 
 /** The part of the conversation sent along: the last 12 messages, starting with a question (some providers refuse otherwise). Pure – tested. */
@@ -1961,10 +2079,13 @@ export async function tutorReply(deckName: string, material: string, history: Ch
   });
 }
 
+const CHAT_DELTA_THROTTLE_MS = 45;
+
 /**
  * Streams a chat reply word-by-word via SSE (`fetch`), including Anthropic Messages SSE and
- * Merkora Local (llama.cpp OpenAI-compatible SSE), automatically falling back to `complete`
- * (`purpose: 'chat'`) when direct streaming is blocked or returns empty content.
+ * Merkora Local (llama.cpp OpenAI-compatible SSE), with clean timeout/AbortSignal forwarding,
+ * throttled ~45ms/rAF UI updates, and safe fallback to `complete` ONLY when streaming transport
+ * itself is unsupported (never on 4xx/rate-limit/abort/timeout errors).
  */
 export async function streamSystemChat(
   system: string,
@@ -1974,26 +2095,90 @@ export async function streamSystemChat(
   maxTokens = 2000,
 ): Promise<string> {
   notifyInteractiveAiStart();
-  const cfg = aiConfig('chat');
-  const enrichedSystem = enrichSystemPrompt(system) ?? system;
-  const msgs = chatWindow(history);
+  const initialCfg = aiConfig('chat');
+  const rawEnriched = enrichSystemPrompt(system) ?? system;
+  const rawMsgs = chatWindow(history);
+  const guarded = await applyPiiGuard('chat', initialCfg, rawEnriched, rawMsgs);
+  const cfg = guarded.cfg;
+  const enrichedSystem = guarded.system ?? rawEnriched;
+  const msgs = guarded.messages;
+
+  if (!cfg.key && cfg.provider !== 'custom' && cfg.provider !== 'local') {
+    throw new AiError('Es ist noch keine KI-Verbindung eingerichtet. Du kannst sie in den Einstellungen aktivieren – oder einfach offline weiterlernen.');
+  }
+
   const effort: ReasoningEffort = getState().data.settings.reasoningEffort ?? 'auto';
   const canTryStream = typeof fetch !== 'undefined' && typeof ReadableStream !== 'undefined';
 
   if (canTryStream) {
+    const localReady = cfg.provider === 'local' ? await localAiEnsureReady(cfg.model) : null;
+    if (signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+    const timeoutMs = cfg.provider === 'local' || cfg.provider === 'custom' ? 600_000 : 180_000;
+    const tSig = withTimeoutSignal(signal, timeoutMs);
+    let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingRaf: number | null = null;
+    let acc = '';
+    let lastEmitAt = 0;
+    let lastEmitted = '';
+
+    const cancelScheduledDelta = () => {
+      if (pendingTimer !== null) {
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+      }
+      if (pendingRaf !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(pendingRaf);
+        pendingRaf = null;
+      }
+    };
+
+    const flushDelta = (force = false) => {
+      if (force) cancelScheduledDelta();
+      const cleaned = cleanReply(acc);
+      if (!cleaned || cleaned === lastEmitted) return;
+      lastEmitAt = Date.now();
+      lastEmitted = cleaned;
+      try {
+        onDelta(cleaned);
+      } catch {
+        /* listener errors must never break the stream */
+      }
+    };
+
+    const scheduleDelta = () => {
+      if (pendingTimer !== null || pendingRaf !== null) return;
+      const elapsed = Date.now() - lastEmitAt;
+      const runRafOrFlush = () => {
+        if (typeof requestAnimationFrame === 'function') {
+          pendingRaf = requestAnimationFrame(() => {
+            pendingRaf = null;
+            flushDelta();
+          });
+        } else {
+          flushDelta();
+        }
+      };
+      if (elapsed >= CHAT_DELTA_THROTTLE_MS) {
+        runRafOrFlush();
+      } else {
+        pendingTimer = setTimeout(() => {
+          pendingTimer = null;
+          runRafOrFlush();
+        }, CHAT_DELTA_THROTTLE_MS - elapsed);
+      }
+    };
+
     try {
       let res: Response;
       let streamKind: 'gemini' | 'anthropic' | 'openai' = 'openai';
       let usedModel = cfg.model;
 
-      if (cfg.provider === 'local') {
-        const localReady = await localAiEnsureReady(cfg.model);
-        if (signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+      if (localReady) {
         const fitted = fitMessagesToContext(enrichedSystem, msgs, maxTokens, localReady.ctxSize ?? 16384);
         usedModel = localReady.modelId;
         res = await fetch(`${localReady.baseUrl}/chat/completions`, {
           method: 'POST',
-          signal,
+          signal: tSig.signal,
           headers: {
             'content-type': 'application/json',
             authorization: `Bearer ${localReady.token}`,
@@ -2013,7 +2198,7 @@ export async function streamSystemChat(
         streamKind = 'anthropic';
         res = await fetch(`${cfg.baseUrl}/messages`, {
           method: 'POST',
-          signal,
+          signal: tSig.signal,
           headers: {
             'content-type': 'application/json',
             'x-api-key': cfg.key,
@@ -2032,7 +2217,7 @@ export async function streamSystemChat(
         streamKind = 'gemini';
         res = await fetch(`${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`, {
           method: 'POST',
-          signal,
+          signal: tSig.signal,
           headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: enrichedSystem }] },
@@ -2046,7 +2231,7 @@ export async function streamSystemChat(
         if (cfg.provider === 'openrouter') headers['X-Title'] = 'Merkora';
         res = await fetch(`${cfg.baseUrl}/chat/completions`, {
           method: 'POST',
-          signal,
+          signal: tSig.signal,
           headers,
           body: JSON.stringify({
             model: cfg.model,
@@ -2060,48 +2245,52 @@ export async function streamSystemChat(
         });
       }
 
-      if (res.ok && res.body) {
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        // Only fall back to buffered complete() if the endpoint explicitly rejects `stream`
+        if (!((res.status === 400 || res.status === 404 || res.status === 422) && /stream/i.test(errText))) {
+          failBody(res.status, res.statusText, errText);
+        }
+      } else if (res.body) {
+        const parseLine =
+          streamKind === 'anthropic'
+            ? parseAnthropicSseLine
+            : streamKind === 'gemini'
+              ? parseGeminiSseLine
+              : parseOpenAiSseLine;
         const reader = res.body.getReader();
         const dec = new TextDecoder();
         let buf = '';
-        let acc = '';
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split('\n');
-          buf = lines.pop() ?? '';
-          for (const line of lines) {
-            const t = line.trim();
-            if (!t.startsWith('data:')) continue;
-            const payload = t.slice(5).trim();
-            if (payload === '[DONE]' || !payload) continue;
-            try {
-              const j = JSON.parse(payload) as Record<string, unknown>;
-              let delta = '';
-              if (streamKind === 'anthropic') {
-                const d = asRecord(j.delta);
-                if (j.type === 'content_block_delta' && d?.type === 'text_delta' && typeof d.text === 'string') {
-                  delta = d.text;
-                }
-              } else if (streamKind === 'gemini') {
-                const cands = (j.candidates as { content?: { parts?: { text?: string }[] } }[] | undefined) ?? [];
-                delta = (cands[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
-              } else {
-                const ch = asRecord(asArray(j.choices)[0]);
-                const rawDelta = asRecord(ch?.delta)?.content;
-                if (typeof rawDelta === 'string') delta = rawDelta;
-                else if (Array.isArray(rawDelta)) delta = rawDelta.map((c) => asStr(asRecord(c)?.text) ?? '').join('');
-              }
-              if (delta) {
-                acc += delta;
-                onDelta(cleanReply(acc));
-              }
-            } catch {
-              /* ignore partial frame */
+        const handleLine = (line: string) => {
+          const parsed = parseLine(line);
+          if (parsed?.delta) {
+            acc += parsed.delta;
+            scheduleDelta();
+          }
+        };
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            const chunk = done ? dec.decode() : dec.decode(value, { stream: true });
+            if (chunk) {
+              buf += chunk;
+              const lines = buf.split(/\r?\n/);
+              buf = lines.pop() ?? '';
+              for (const line of lines) handleLine(line);
             }
+            if (done) break;
+          }
+          if (buf.trim()) {
+            for (const line of buf.split(/\r?\n/)) handleLine(line);
+          }
+        } finally {
+          try {
+            reader.releaseLock();
+          } catch {
+            /* already released */
           }
         }
+        flushDelta(true);
         const cleaned = cleanReply(acc);
         if (cleaned) {
           const st = getState().data.settings;
@@ -2119,11 +2308,21 @@ export async function streamSystemChat(
         }
       }
     } catch (e) {
-      if ((e as Error).name === 'AbortError' || signal?.aborted) throw e;
-      /* fallback cleanly to buffered netFetch below */
+      if (tSig.isTimedOut()) {
+        throw new AiError('Zeitüberschreitung: Der KI-Anbieter hat zu lange nicht geantwortet. Bitte versuche es noch einmal oder wähle ein schnelleres Modell.');
+      }
+      if (e instanceof AiError) throw e;
+      if ((e as Error).name === 'AbortError' || signal?.aborted) {
+        flushDelta(true);
+        throw e;
+      }
+      /* Direct browser fetch transport/CORS failure: fall back cleanly to buffered netFetch below */
+    } finally {
+      cancelScheduledDelta();
+      tSig.cleanup();
     }
   }
-  const full = await complete(msgs, { system, maxTokens, purpose: 'chat', signal });
+  const full = await complete(msgs, { system: enrichedSystem, maxTokens, purpose: 'chat', signal, skipProfile: true, skipPiiGuard: true });
   onDelta(full);
   return full;
 }
@@ -2398,7 +2597,19 @@ export async function detectOllama(baseHost = 'http://localhost:11434'): Promise
  * A graphic for one card (improve per card): the AI only describes it (see DIAGRAM_RULE), Merkora draws it.
  * Small request – the card text in, one short description out.
  */
-export async function diagramForCard(front: string, back: string, kind?: string): Promise<Diagram> {
+export async function diagramForCard(front: string, back: string, kind?: string, opts?: { bypassCache?: boolean }): Promise<Diagram> {
+  const uiLang = getState().data.settings.uiLang ?? 'de';
+  const cacheKey = aiCacheKey({
+    kind: 'diagramForCard',
+    content: `${front.trim()}\n---\n${back.trim()}`,
+    mode: kind?.trim() || 'auto',
+    uiLang,
+  });
+  if (!opts?.bypassCache) {
+    const cached = await aiCacheGet<Diagram>(cacheKey);
+    const parsedCached = cached ? parseDiagram(cached) : null;
+    if (parsedCached) return parsedCached;
+  }
   const raw = await completeJson<Record<string, unknown>>(
     `Du veranschaulichst Lernkarten mit einer bildhaften Grafik im Studyflix-Erklärvideo-Stil (bevorzugt scene, forces, callout, layers, plot oder Bild-compare mit "icon" statt trockener Textkästen). ${LANG_RULE}
 ${DIAGRAM_RULE}
@@ -2408,6 +2619,7 @@ Antworte nur mit dem einen Grafik-Objekt (z. B. {"type":"scene",...} oder {"type
   );
   const d = parseDiagram((raw as { diagram?: unknown }).diagram ?? raw);
   if (!d) throw new AiError('Die KI hat keine brauchbare Grafik beschrieben. Versuch es noch einmal oder wähle eine andere Art.');
+  void aiCacheSet(cacheKey, 'diagramForCard', d);
   return d;
 }
 
@@ -2481,8 +2693,25 @@ Format: {"front":"...","back":"..."${graphic ? ',"diagram":{…} (optional)' : '
 }
 
 /** A short explanation of a term of the mind map, in the context of the deck and its branch. */
-export async function explainTerm(term: string, branch: string, deckName: string, material: string): Promise<string> {
-  return complete(
+export async function explainTerm(
+  term: string,
+  branch: string,
+  deckName: string,
+  material: string,
+  opts?: { bypassCache?: boolean },
+): Promise<string> {
+  const uiLang = getState().data.settings.uiLang ?? 'de';
+  const cacheKey = aiCacheKey({
+    kind: 'explainTerm',
+    content: `${term.trim()}\n${branch.trim()}\n${deckName.trim()}\n${material.trim()}`,
+    mode: 'default',
+    uiLang,
+  });
+  if (!opts?.bypassCache) {
+    const cached = await aiCacheGet<string>(cacheKey);
+    if (cached) return cached;
+  }
+  const reply = await complete(
     [
       {
         role: 'user',
@@ -2491,6 +2720,8 @@ export async function explainTerm(term: string, branch: string, deckName: string
     ],
     { system: `Du bist Pip, ein geduldiger Lerntutor. ${LANG_RULE}`, maxTokens: 700, purpose: 'chat' },
   );
+  if (reply.trim()) void aiCacheSet(cacheKey, 'explainTerm', reply);
+  return reply;
 }
 
 /** Anti-Leech: creates one crisp comparison flashcard + mnemonic distinguishing two frequently confused cards. */
@@ -2516,8 +2747,19 @@ Format: {"front":"...","back":"...","hint":"..."}`,
 }
 
 /** Anti-Leech: 2-sentence everyday analogy from Pip when a learner hits "Nicht verstanden". */
-export async function quickAnalogy(front: string, back: string): Promise<string> {
-  return complete(
+export async function quickAnalogy(front: string, back: string, opts?: { bypassCache?: boolean }): Promise<string> {
+  const uiLang = getState().data.settings.uiLang ?? 'de';
+  const cacheKey = aiCacheKey({
+    kind: 'quickAnalogy',
+    content: `${front.trim()}\n---\n${back.trim()}`,
+    mode: 'default',
+    uiLang,
+  });
+  if (!opts?.bypassCache) {
+    const cached = await aiCacheGet<string>(cacheKey);
+    if (cached) return cached;
+  }
+  const reply = await complete(
     [
       {
         role: 'user',
@@ -2526,21 +2768,42 @@ export async function quickAnalogy(front: string, back: string): Promise<string>
     ],
     { system: `Du bist Pip, ein bildhafter Lerntutor. ${LANG_RULE}`, maxTokens: 260, purpose: 'chat' },
   );
+  if (reply.trim()) void aiCacheSet(cacheKey, 'quickAnalogy', reply);
+  return reply;
 }
 
 /** Explains or illustrates a user-highlighted text passage in 2–4 clear sentences (SelectionPipBar). */
-export async function askPipSelection(snippet: string, mode: 'explain' | 'example', context?: string): Promise<string> {
+export async function askPipSelection(
+  snippet: string,
+  mode: 'explain' | 'example',
+  context?: string,
+  opts?: { bypassCache?: boolean },
+): Promise<string> {
   const clean = snippet.trim().slice(0, 500);
-  const ctxLine = context?.trim() ? `\nKontext (Ausschnitt): ${context.trim().slice(0, 300)}` : '';
+  const cleanCtx = context?.trim().slice(0, 300) ?? '';
+  const uiLang = getState().data.settings.uiLang ?? 'de';
+  const cacheKey = aiCacheKey({
+    kind: 'askPipSelection',
+    content: cleanCtx ? `${clean}\n---\n${cleanCtx}` : clean,
+    mode,
+    uiLang,
+  });
+  if (!opts?.bypassCache) {
+    const cached = await aiCacheGet<string>(cacheKey);
+    if (cached) return cached;
+  }
+  const ctxLine = cleanCtx ? `\nKontext (Ausschnitt): ${cleanCtx}` : '';
   const prompt =
     mode === 'example'
       ? `Gib mir ein anschauliches, konkretes Alltagsbeispiel oder eine bildhafte Analogie für diese markierte Stelle in 2–3 kurzen Sätzen (kein Vorspann):\n\n„${clean}“${ctxLine}`
       : `Erkläre mir diese markierte Stelle einfach, präzise und ohne Fachchinesisch in 2–4 kurzen Sätzen (optional 1 fetter Merksatz am Ende, kein Vorspann):\n\n„${clean}“${ctxLine}`;
-  return complete([{ role: 'user', content: prompt }], {
+  const reply = await complete([{ role: 'user', content: prompt }], {
     system: `Du bist Pip, ein klarer, motivierender Lerntutor. ${LANG_RULE}`,
     maxTokens: 280,
     purpose: 'chat',
   });
+  if (reply.trim()) void aiCacheSet(cacheKey, 'askPipSelection', reply);
+  return reply;
 }
 
 /**

@@ -117,6 +117,188 @@ export function buildMultiPagePdf(pages: PdfImagePage[]): Uint8Array {
   return concatBytes(chunks);
 }
 
+/** A scanned page with JPEG bytes plus optional positioned OCR boxes / text for an invisible selectable PDF text layer. */
+export type SearchableScanPage = PdfImagePage & {
+  ocrText?: string;
+  boxes?: { x: number; y: number; w: number; h: number; text: string }[];
+};
+
+const WIN_ANSI_EXTRA: Record<number, number> = {
+  0x20ac: 0x80, // €
+  0x201a: 0x82, // ‚
+  0x0192: 0x83, // ƒ
+  0x201e: 0x84, // „
+  0x2026: 0x85, // …
+  0x2020: 0x86, // †
+  0x2021: 0x87, // ‡
+  0x02c6: 0x88, // ˆ
+  0x2030: 0x89, // ‰
+  0x0160: 0x8a, // Š
+  0x2039: 0x8b, // ‹
+  0x0152: 0x8c, // Œ
+  0x017d: 0x8e, // Ž
+  0x2018: 0x91, // ‘
+  0x2019: 0x92, // ’
+  0x201c: 0x93, // “
+  0x201d: 0x94, // ”
+  0x2022: 0x95, // •
+  0x2013: 0x96, // –
+  0x2014: 0x97, // —
+  0x02dc: 0x98, // ˜
+  0x2122: 0x99, // ™
+  0x0161: 0x9a, // š
+  0x203a: 0x9b, // ›
+  0x0153: 0x9c, // œ
+  0x017e: 0x9e, // ž
+  0x0178: 0x9f, // Ÿ
+};
+
+/** Encodes a Unicode string as a 7-bit-safe PDF literal using WinAnsiEncoding octal escapes (supports äöüÄÖÜß etc.). */
+function escapePdfWinAnsi(str: string): string {
+  let out = '';
+  for (let i = 0; i < str.length; i++) {
+    const cp = str.charCodeAt(i);
+    if (cp === 0x5c) out += '\\\\';
+    else if (cp === 0x28) out += '\\(';
+    else if (cp === 0x29) out += '\\)';
+    else if (cp >= 0x20 && cp <= 0x7e) out += str[i];
+    else if (cp >= 0xa0 && cp <= 0xff) out += `\\${cp.toString(8).padStart(3, '0')}`;
+    else if (WIN_ANSI_EXTRA[cp] !== undefined) out += `\\${WIN_ANSI_EXTRA[cp].toString(8).padStart(3, '0')}`;
+    else if (cp === 0x09 || cp === 0x0a || cp === 0x0d) out += ' ';
+  }
+  return out;
+}
+
+/**
+ * Packages one or more scanned JPEG pages into a standards-compliant, **searchable** PDF 1.4 document.
+ * Embeds each page image AND an invisible (`3 Tr`) selectable/searchable OCR text layer positioned
+ * via normalized `boxes` (0..100%) or fallback `ocrText` lines.
+ */
+export function buildSearchableScanPdf(pages: SearchableScanPage[]): Uint8Array {
+  if (!pages.length) throw new Error('Mindestens eine Seite wird für den PDF-Export benötigt.');
+
+  const chunks: Uint8Array[] = [];
+  const offsets: number[] = [0];
+  let pos = 0;
+
+  const pushBytes = (b: Uint8Array) => {
+    chunks.push(b);
+    pos += b.length;
+  };
+  const pushStr = (s: string) => pushBytes(enc.encode(s));
+
+  pushStr('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+
+  // Object layout:
+  // 1 = Catalog
+  // 2 = Pages
+  // 3 = Helvetica Type1 Font (/WinAnsiEncoding for invisible selectable OCR layer)
+  // For each page i (0..N-1):
+  //   pageObjId    = 4 + i * 3
+  //   imageObjId   = 5 + i * 3
+  //   contentObjId = 6 + i * 3
+  const pageIds = pages.map((_, i) => 4 + i * 3);
+
+  const startObj = (id: number) => {
+    offsets[id] = pos;
+    pushStr(`${id} 0 obj\n`);
+  };
+  const endObj = () => pushStr('endobj\n');
+
+  startObj(1);
+  pushStr('<< /Type /Catalog /Pages 2 0 R >>\n');
+  endObj();
+
+  startObj(2);
+  pushStr(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>\n`);
+  endObj();
+
+  startObj(3);
+  pushStr('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\n');
+  endObj();
+
+  pages.forEach((pg, i) => {
+    const pageId = 4 + i * 3;
+    const imgId = 5 + i * 3;
+    const contId = 6 + i * 3;
+    const wPx = Math.max(1, Math.round(pg.widthPx));
+    const hPx = Math.max(1, Math.round(pg.heightPx));
+    const wPt = 595.28;
+    const hPt = Math.round(((wPt * hPx) / wPx) * 100) / 100;
+
+    startObj(pageId);
+    pushStr(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${wPt.toFixed(2)} ${hPt.toFixed(2)}] ` +
+        `/Resources << /XObject << /Im${i} ${imgId} 0 R >> /Font << /F1 3 0 R >> >> /Contents ${contId} 0 R >>\n`,
+    );
+    endObj();
+
+    startObj(imgId);
+    pushStr(
+      `<< /Type /XObject /Subtype /Image /Width ${wPx} /Height ${hPx} ` +
+        `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpegBytes.length} >>\nstream\n`,
+    );
+    pushBytes(pg.jpegBytes);
+    pushStr('\nendstream\n');
+    endObj();
+
+    // Draw scanned page image full-bleed, then overlay invisible selectable OCR text (3 Tr)
+    const cmds: string[] = [`q\n${wPt.toFixed(2)} 0 0 ${hPt.toFixed(2)} 0 0 cm\n/Im${i} Do\nQ\n`];
+    const boxes = pg.boxes?.filter((b) => b.text.trim()) ?? [];
+    if (boxes.length > 0) {
+      cmds.push('BT\n3 Tr\n');
+      for (const b of boxes) {
+        const escaped = escapePdfWinAnsi(b.text.trim());
+        if (!escaped) continue;
+        const xPt = Math.max(0, Math.min(wPt - 4, (b.x / 100) * wPt));
+        const boxWPt = Math.max(6, (b.w / 100) * wPt);
+        const boxHPt = Math.max(6, (b.h / 100) * hPt);
+        const yPt = Math.max(2, Math.min(hPt - 4, hPt - ((b.y + b.h) / 100) * hPt + boxHPt * 0.15));
+        const fontSize = Math.max(5, Math.min(44, boxHPt * 0.85));
+        const estWidth = Math.max(1, b.text.trim().length * fontSize * 0.52);
+        const hScale = Math.max(40, Math.min(250, Math.round((boxWPt / estWidth) * 100)));
+        cmds.push(`/F1 ${fontSize.toFixed(1)} Tf ${hScale} Tz 1 0 0 1 ${xPt.toFixed(2)} ${yPt.toFixed(2)} Tm (${escaped}) Tj\n`);
+      }
+      cmds.push('ET\n');
+    } else if (pg.ocrText?.trim()) {
+      const textLines = pg.ocrText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (textLines.length > 0) {
+        const lineStep = Math.max(9, Math.min(18, (hPt - 40) / Math.max(1, textLines.length)));
+        const fontSize = Math.max(7, Math.min(12, lineStep * 0.82));
+        cmds.push(`BT\n3 Tr\n/F1 ${fontSize.toFixed(1)} Tf\n`);
+        textLines.forEach((ln, idx) => {
+          const escaped = escapePdfWinAnsi(ln);
+          if (!escaped) return;
+          const yPt = Math.max(12, hPt - 24 - idx * lineStep);
+          cmds.push(`1 0 0 1 24.00 ${yPt.toFixed(2)} Tm (${escaped}) Tj\n`);
+        });
+        cmds.push('ET\n');
+      }
+    }
+
+    const drawBytes = enc.encode(cmds.join(''));
+    startObj(contId);
+    pushStr(`<< /Length ${drawBytes.length} >>\nstream\n`);
+    pushBytes(drawBytes);
+    pushStr('endstream\n');
+    endObj();
+  });
+
+  const totalObjs = 3 + pages.length * 3;
+  const xrefPos = pos;
+  pushStr(`xref\n0 ${totalObjs + 1}\n`);
+  pushStr('0000000000 65535 f \n');
+  for (let id = 1; id <= totalObjs; id++) {
+    pushStr(`${String(offsets[id] ?? 0).padStart(10, '0')} 00000 n \n`);
+  }
+  pushStr(`trailer\n<< /Size ${totalObjs + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`);
+
+  return concatBytes(chunks);
+}
+
 /** Normalized 0..1 sheet annotation types shared with HomeworkStudio. */
 export type ExportAnnotation =
   | { id: string; kind: 'pen'; color: string; width: number; points: [number, number][] }

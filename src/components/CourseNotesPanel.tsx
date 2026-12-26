@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { unifiedCourseMaterials } from '../lib/courseDocs';
 import {
   cornellToFlashcards,
@@ -11,6 +11,8 @@ import {
   type CourseNoteMode,
   type NoteSlashCommand,
 } from '../lib/courseNotes';
+import { cleanCardText } from '../lib/interference';
+import { relatedCards } from '../lib/related';
 import {
   addCards,
   addCourseNote,
@@ -103,6 +105,8 @@ export function CourseNotesPanel({
 }) {
   const data = useData();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const urlNoteId = searchParams.get('note');
   const allNotes = data.courseNotes ?? [];
   const courseNotes = useMemo(
     () =>
@@ -117,7 +121,21 @@ export function CourseNotesPanel({
   );
   const materials = useMemo(() => unifiedCourseMaterials(course, data.decks), [course, data.decks]);
 
-  const [selectedId, setSelectedId] = useState<string | null>(() => courseNotes[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (urlNoteId && courseNotes.some((n) => n.id === urlNoteId)) return urlNoteId;
+    return courseNotes[0]?.id ?? null;
+  });
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const lastUrlNoteRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!urlNoteId || urlNoteId === lastUrlNoteRef.current) return;
+    if (courseNotes.some((n) => n.id === urlNoteId)) {
+      lastUrlNoteRef.current = urlNoteId;
+      setSelectedId(urlNoteId);
+      setQuery('');
+      requestAnimationFrame(() => titleInputRef.current?.focus());
+    }
+  }, [urlNoteId, courseNotes]);
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     typeof window !== 'undefined' && window.innerWidth >= 1080 ? 'split' : 'edit',
@@ -266,6 +284,18 @@ export function CourseNotesPanel({
     () => (active ? findBacklinks(active, allNotes) : []),
     [active, allNotes],
   );
+
+  const noteRelatedCards = useMemo(() => {
+    if (!activeDraft || !courseDecks.length) return [];
+    const term = [draftTitle, draftCues.split(/\r?\n/)[0] ?? ''].filter(Boolean).join(' ').trim();
+    if (!term) return [];
+    const entries = courseDecks.flatMap((deck) =>
+      deck.cards
+        .filter((c) => !c.suspended)
+        .map((card) => ({ deck, card, front: card.front, back: card.back })),
+    );
+    return relatedCards(entries, term, 5);
+  }, [activeDraft, courseDecks, draftTitle, draftCues]);
 
   const slashCommands = useMemo(() => {
     if (!slash) return [];
@@ -453,6 +483,7 @@ export function CourseNotesPanel({
           <>
             <div className="cn-head">
               <input
+                ref={titleInputRef}
                 className="input cn-title-input"
                 value={draftTitle}
                 aria-label="Notiz-Titel"
@@ -738,7 +769,7 @@ export function CourseNotesPanel({
               </div>
             )}
 
-            {(resolvedLinks.length > 0 || backlinks.length > 0) && (
+            {(resolvedLinks.length > 0 || backlinks.length > 0 || noteRelatedCards.length > 0) && (
               <div className="cn-links-bar">
                 {resolvedLinks.length > 0 && (
                   <div className="cn-links-group">
@@ -772,6 +803,26 @@ export function CourseNotesPanel({
                         ← {b.title}
                       </button>
                     ))}
+                  </div>
+                )}
+                {noteRelatedCards.length > 0 && (
+                  <div className="cn-links-group">
+                    <small className="muted">Verwandte Karten:</small>
+                    {noteRelatedCards.map(({ deck, card }) => {
+                      const frontLabel = cleanCardText(card.front);
+                      const short = frontLabel.length > 44 ? `${frontLabel.slice(0, 43)}…` : frontLabel;
+                      return (
+                        <button
+                          key={`${deck.id}-${card.id}`}
+                          type="button"
+                          className="chip sm"
+                          title={`${deck.name}: ${frontLabel}`}
+                          onClick={() => navigate(`${deckUrl(data, deck, 'cards')}&q=${encodeURIComponent(frontLabel.slice(0, 40))}`)}
+                        >
+                          <IconCards size={11} /> {short || deck.name}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>

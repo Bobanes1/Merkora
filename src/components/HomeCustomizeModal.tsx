@@ -49,6 +49,7 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
       homeHidden: undefined,
       homeOrder: undefined,
       cockpitHidden: undefined,
+      hideHomeReef: undefined,
     });
   };
 
@@ -262,6 +263,32 @@ export function HomeCustomizeModal({ onClose }: { onClose: () => void }) {
           );
         })}
       </div>
+
+      <div className="home-cust-section-head">
+        <span>{l('Start-Banner', 'Start Banner', 'Bannière d’accueil')}</span>
+      </div>
+      <ul className="home-cust-list" style={{ marginBottom: 14 }}>
+        <li className={`home-cust-row is-static${settings.hideHomeReef ? ' is-off' : ''}`}>
+          <label className="home-cust-toggle">
+            <input
+              type="checkbox"
+              checked={!settings.hideHomeReef}
+              aria-label={l('Korallenriffe im Start-Banner', 'Coral reefs in start banner', 'Récifs coralliens dans la bannière')}
+              onChange={(e) => setSettings({ hideHomeReef: !e.target.checked })}
+            />
+            <span>
+              <b>{l('Korallenriffe im Start-Banner', 'Coral reefs in start banner', 'Récifs coralliens dans la bannière')}</b>
+              <small className="muted">
+                {l(
+                  'Zeigt deine Kurse als leuchtende Gedächtnis-Korallenriffe mit Vergessens-Nebel im Meeres-Banner',
+                  'Shows your courses as glowing memory coral reefs with forgetting mist in the ocean banner',
+                  'Affiche tes cours en récifs lumineux avec brume d’oubli dans la bannière marine',
+                )}
+              </small>
+            </span>
+          </label>
+        </li>
+      </ul>
 
       <div className="home-cust-section-head">
         <span>{l('Auf deiner Startseite', 'On your home page', 'Sur votre accueil')}</span>

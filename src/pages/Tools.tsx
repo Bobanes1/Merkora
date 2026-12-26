@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { IconChevronDown, IconHome, IconMoon } from '../components/Icons';
+import { EscapeRoomLauncherCard, EscapeRoomModal } from '../components/EscapeRoomModal';
 import { Sheet } from '../components/Sheet';
 import { Lab, LAB_DEFAULTS, LAB_TITLES } from '../components/labs/Labs';
 import { BreathingTool } from '../components/tools/BreathingTool';
@@ -272,6 +273,7 @@ export default function Tools() {
   const phone = usePhone();
   const [recentIds, setRecentIds] = useState<ToolId[]>(() => readRecentTools());
   const [focusRoom, setFocusRoom] = useState(Boolean(resolved.openFocus));
+  const [escapeOpen, setEscapeOpen] = useState(false);
 
   const rawSubDefs = tab !== 'hub' ? STUDIO_SUBTABS[tab] : undefined;
   const localizedSubLabels = tab !== 'hub' ? toolCopy(getToolMeta(tab), lang).subLabels : undefined;
@@ -438,12 +440,15 @@ export default function Tools() {
 
       <Suspense fallback={toolFallback}>
         {tab === 'hub' && (
-          <ToolsHub
-            badges={badges}
-            pinnedIds={pinnedIds}
-            onTogglePin={togglePin}
-            onSelect={(id, sub) => selectTool(id, sub)}
-          />
+          <>
+            <EscapeRoomLauncherCard onLaunch={() => setEscapeOpen(true)} />
+            <ToolsHub
+              badges={badges}
+              pinnedIds={pinnedIds}
+              onTogglePin={togglePin}
+              onSelect={(id, sub) => selectTool(id, sub)}
+            />
+          </>
         )}
 
         {tab === 'pomodoro' &&
@@ -602,6 +607,7 @@ export default function Tools() {
             <FocusRoomOverlay onClose={closeFocus} />
           </Suspense>
         )}
+        {escapeOpen && <EscapeRoomModal onClose={() => setEscapeOpen(false)} />}
       </div>
     );
   }
@@ -629,6 +635,7 @@ export default function Tools() {
           <FocusRoomOverlay onClose={closeFocus} />
         </Suspense>
       )}
+      {escapeOpen && <EscapeRoomModal onClose={() => setEscapeOpen(false)} />}
     </div>
   );
 }

@@ -25,7 +25,7 @@ import { APP_VERSION, SECOND_MODEL, SLIDE_FIGURES } from '../config';
 import { SyncPanel } from '../components/SyncPanel';
 import { ApkUpdatePanel } from '../components/ApkUpdate';
 import { JavaSetup } from '../components/JavaSetup';
-import { BackupsPanel, CostSettings, GoalSettings, LearningPanel, RemindersPanel, SnapshotsPanel, StorageHealthPanel, StreakProtectionPanel, SlideFigureSettings, VacationPanel } from '../components/SettingsExtras';
+import { AiCacheSettings, BackupsPanel, CostSettings, GoalSettings, LearningPanel, PiiGuardSettings, RemindersPanel, SnapshotsPanel, StorageHealthPanel, StreakProtectionPanel, SlideFigureSettings, VacationPanel } from '../components/SettingsExtras';
 import { AddonsManager, LocalAiPanel } from '../components/AddonsManager';
 
 const AREAS = [
@@ -163,9 +163,14 @@ const SETTINGS_SYNONYMS: Record<string, string[]> = {
   streak: ['serie', 'streak'],
   vacation: ['urlaub'],
   holiday: ['urlaub'],
-  privacy: ['datenschutz'],
+  privacy: ['datenschutz', 'pii', 'schleuse'],
+  pii: ['datenschutz-schleuse', 'datenschutz', 'iban', 'matrikel'],
+  iban: ['datenschutz-schleuse', 'pii'],
+  matrikel: ['datenschutz-schleuse', 'pii'],
+  anonym: ['datenschutz-schleuse', 'pii'],
+  cache: ['0-cent-wiederholung', 'ki-cache', 'zwischenspeicher'],
   local: ['lokal'],
-  offline: ['lokal'],
+  offline: ['lokal', '0-cent-wiederholung'],
 };
 
 function expandSearchWord(w: string): string[] {
@@ -625,6 +630,8 @@ export default function Settings() {
           })()}
         </div>
         <CostSettings />
+        <PiiGuardSettings />
+        <AiCacheSettings />
         {SLIDE_FIGURES && <SlideFigureSettings />}
       </section>
 

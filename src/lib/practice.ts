@@ -18,7 +18,8 @@ import { isPresetPlausibleForContext, matchVisualPresetForTopic, presetPromptHin
 import type { ChemistryLabTab } from './chemistryLab';
 import type { PhysicsLabTab } from './physicsSim';
 import { STARTER_TIMELINES } from './timelines';
-import type { SpeechLang } from './speechLang';
+import { isSpeechLang, type SpeechLang } from './speechLang';
+import { enrichDuolingoTasks } from './duolingoFlow';
 
 export type AnswerSpec = { type: 'number' | 'fraction' | 'expr' | 'choice' | 'text'; value: string; tolerance?: number; options?: string[] };
 export type MathProblem = { problem: string; answer: AnswerSpec; hints: string[]; steps: string[] };
@@ -866,8 +867,7 @@ export function parsePractice(
   const bossRaw = typeof r.bossIndex === 'number' ? Math.round(r.bossIndex) : NaN;
   const bossIndex = Number.isInteger(bossRaw) && bossRaw >= 0 && bossRaw < tasks.length ? bossRaw : undefined;
   const rawTl = s(r.targetLang ?? r.lang, 8).toLowerCase().slice(0, 2);
-  const targetLang: SpeechLang | undefined =
-    rawTl === 'de' || rawTl === 'en' || rawTl === 'fr' || rawTl === 'es' || rawTl === 'it' ? rawTl : undefined;
+  const targetLang: SpeechLang | undefined = isSpeechLang(rawTl) ? rawTl : undefined;
   const vocab: VocabItem[] = (Array.isArray(r.vocab) ? r.vocab : [])
     .map((v) => {
       const o = (v ?? {}) as Record<string, unknown>;
@@ -876,7 +876,15 @@ export function parsePractice(
       if (!term || !translation) return null;
       const example = s(o.example, 240) || undefined;
       const note = s(o.note, 180) || undefined;
-      return { term, translation, ...(example ? { example } : {}), ...(note ? { note } : {}) } satisfies VocabItem;
+      const rawVL = s(o.lang, 8).toLowerCase().slice(0, 2);
+      const vLang = isSpeechLang(rawVL) ? rawVL : undefined;
+      return {
+        term,
+        translation,
+        ...(example ? { example } : {}),
+        ...(note ? { note } : {}),
+        ...(vLang ? { lang: vLang } : {}),
+      } satisfies VocabItem;
     })
     .filter((v): v is VocabItem => !!v)
     .slice(0, 16);
@@ -943,7 +951,7 @@ export function parsePractice(
       });
     }
   }
-  return {
+  const baseSet: PracticeSet = {
     id,
     createdAt: now,
     kind,
@@ -963,6 +971,24 @@ export function parsePractice(
     tasks,
     progress: tasks.map(() => ({ tries: 0, hints: 0 })),
   };
+  if (kind === 'language' && !opts?.partial && tasks.length > 0 && (vocab.length >= 3 || syntax.length > 0)) {
+    const finalTasks = enrichDuolingoTasks(baseSet);
+    let finalBoss = bossIndex !== undefined && bossIndex < finalTasks.length ? bossIndex : finalTasks.length >= 4 ? finalTasks.length - 1 : undefined;
+    for (let i = finalTasks.length - 1; i >= 0; i--) {
+      const t = finalTasks[i];
+      if ((t.type === 'lang' && t.mode === 'dialog') || t.type === 'roleplay' || t.type === 'scenario') {
+        finalBoss = i;
+        break;
+      }
+    }
+    return {
+      ...baseSet,
+      tasks: finalTasks,
+      ...(finalBoss !== undefined ? { bossIndex: finalBoss } : {}),
+      progress: finalTasks.map(() => ({ tries: 0, hints: 0 })),
+    };
+  }
+  return baseSet;
 }
 
 /** Returns false only for legacy/hallucinated `type: 'preset'` figures that do not fit the lesson domain/topic. Pure – tested. */
@@ -1254,7 +1280,7 @@ const TASK_TYPES = {
   roleplay: `{"type":"roleplay","prompt":"…","scenario":"Situation in 2–4 Sätzen","persona":"wer das Gegenüber ist und wie es sich verhält","goal":"was die Person im Gespräch erreichen soll","opening":"erster Satz des Gegenübers","turns":5,"rubric":[{"criterion":"…","points":2},{"criterion":"…","points":2}],"solution":"kurzes Beispiel für ein gutes Gespräch"} – Rollenspiel-Gespräch (Merkora spielt das Gegenüber), am Ende Bewertung nach Schema; für Gesprächsführung, Verhandeln, Beraten, Fremdsprache`,
   explain: `{"type":"explain","prompt":"Erkläre einem Freund ohne Vorwissen, was … ist und warum es wichtig ist.","concept":"Begriff","audience":"ein Freund ohne Vorwissen","twist":"taboo|pitch|devil|eli5","forbiddenWords":["Fachwort1","Fachwort2"],"maxWords":60,"keyPoints":[{"criterion":"Kernpunkt 1 (was es ist)","points":2},{"criterion":"Kernpunkt 2 (wozu/warum)","points":2},{"criterion":"ein passendes Beispiel","points":1}],"solution":"Mustererklärung in 3–6 einfachen Sätzen","hints":["…"]} – „Erklär es mir“ (Feynman-Methode, 2–4 Kernpunkte, höchstens 1× pro Lektion); optional mit "twist", "forbiddenWords" (Tabu-Challenge) oder "maxWords"`,
   spotError: `{"type":"spotError","prompt":"Finde den Fehler","context":"optional","steps":["Schritt 1","Schritt 2 (Fehler)","Schritt 3"],"errorIndex":1,"fixes":["Korrektur","Ablenker 1","Ablenker 2"],"correctFix":0,"explain":"…"} – 3–6 Schritte/Codezeilen, genau EIN Fehler (ab 0); optional "fixes"+"correctFix"`,
-  lang: `{"type":"lang","mode":"sentence|listen|speak|conjugate|dialog","lang":"es|fr|en|it|de","prompt":"…","sentence":"…","translation":"…","words":["…"],"distractors":["…"],"cloze":"… ___ …","options":["…"],"accept":["…"],"grammarNote":"…","turns":[{"speaker":"Kellner","line":"…","translation":"…","options":["…"],"correct":0,"replyHint":"…"}],"glossary":{"Wort":"Übersetzung"},"explain":"…"} – Sprach-Aufgabe mit Audio & Wortbank: "sentence" (Wort-Chips ordnen + 1–2 distractors), "listen" (Satz hören & bauen/schreiben), "speak" (laut nachsprechen mit Fallback), "conjugate" (Verb/Artikel/Präposition im Satz mit ___), "dialog" (2–3 Runden Mini-Gespräch mit Optionen oder freier Antwort).`,
+  lang: `{"type":"lang","mode":"sentence|listen|speak|conjugate|dialog|pairs|hearChoice","lang":"es|fr|en|it|de|pt|nl|sv|no|da|pl|cs|tr|ru|ja|ko|zh|ar|el|fi|hu|ro|la","prompt":"…","sentence":"…","translation":"…","words":["…"],"distractors":["…"],"cloze":"… ___ …","options":["…"],"correct":0,"pairs":[{"term":"…","match":"…"}],"accept":["…"],"grammarNote":"…","turns":[{"speaker":"Kellner","line":"…","translation":"…","options":["…"],"correct":0,"replyHint":"…"}],"glossary":{"Wort":"Übersetzung"},"explain":"…"} – Sprach-Aufgabe mit Audio & Wortbank: "hearChoice" (hören + Bedeutung wählen), "pairs" (3–6 Wortpaare verbinden), "sentence" (Wort-Chips ordnen + 1–2 distractors), "listen" (hören & bauen/schreiben), "speak" (laut nachsprechen), "conjugate" (Lücke ___), "dialog" (2–3 Runden Gespräch).`,
   hotspot: `{"type":"hotspot","prompt":"Klicke im Schaubild auf …","mode":"find|bug|path","diagram":{…},"targetId":"id","targetPath":["id1","id2"],"hideChips":true,"fixes":["Fix","Falsch"],"correctFix":0,"explain":"…"} – Direktklick auf Grafik (workspace/preset/illustration/segments/memory/layers/scene/callout/flow/cycle/forces/model); optional bug/path`,
   shortcut: `{"type":"shortcut","mode":"keys","prompt":"Welches Kürzel öffnet …?","keys":["Ctrl","Shift","P"],"macKeys":["Cmd","Shift","P"],"context":"VS Code","explain":"…"} ODER Command Palette {"type":"shortcut","mode":"palette","prompt":"Wähle den passenden Befehl","command":"Format Document","paletteOptions":["Format Document","Toggle Word Wrap","Change Language Mode","Open Settings"],"explain":"…"} – Tastenkürzel direkt drücken (Windows/Mac) oder Befehl aus der Command Palette wählen`,
   terminal: `{"type":"terminal","prompt":"Lege den Branch feature/login an und committe index.ts.","cwd":"/home/learner/repo","files":{"index.ts":"console.log('hi');",".git/HEAD":"main"},"checks":[{"kind":"commandRan","pattern":"git add","label":"Datei gestaged"},{"kind":"commandRan","pattern":"git commit","label":"Commit erstellt"}],"solution":"git add . && git commit -m 'init'","explain":"…"} – Echtes Offline-Terminal (Linux-Befehle & git init/status/add/commit/branch/switch/checkout/log); check kinds: fileExists, dirExists, fileContains, cwdIs, commandRan, outputContains`,
@@ -1460,7 +1486,7 @@ export const VISUAL_RULES: Record<Domain, string> = {
 - Feld "program":{"lang":"java|javascript|python|sql","code":"…","output":"genaue Ausgabe","trace":[{"line":3,"vars":{"i":"0"},"note":"was passiert"}]} (5–20 Zeilen, Java: class Main mit main; SQL: + "schema"; trace: 4–10 Schritte ab Zeile 1).
 - Sammle neu eingeführte Methoden/Funktionen/Operatoren in "commands": [{"cmd":"Math.abs(x)","desc":"Betrag – entfernt Minuszeichen, z. B. Math.abs(-37) → 37"}].`,
   law: `Fallskizze: Feld "sketch":{"parties":[{"id":"k","name":"K","role":"Käufer"},{"id":"v","name":"V","role":"Verkäufer"}],"links":[{"from":"k","to":"v","label":"Kaufvertrag § 433","kind":"vertrag"},{"from":"v","to":"k","label":"Zahlung 300 €?","kind":"anspruch"}],"question":"…"} (kind: vertrag|anspruch|uebereignung|sonstiges; 2–5 Personen). Prüfungsschema als "figures" (flow).`,
-  language: `Sprache hör- & sichtbar machen: "targetLang":"es|fr|en|it|de", "vocab":[{"term":"…","translation":"…","example":"…","note":"…"}], "syntax":[{"sentence":"…","parts":[{"text":"Der Hund","role":"subjekt"},{"text":"beißt","role":"praedikat"}],"translation":"…"}] (role: subjekt|praedikat|akkobjekt|datobjekt|adverbial|attribut|konjunktion|sonstiges) und "tables":[{"title":"…","head":["Person","Form"],"rows":[["ich","geh[[e]]"]]}] (Endungen in [[…]] farbig).`,
+  language: `Sprache hör- & sichtbar machen: "targetLang":"es|fr|en|it|de|pt|nl|sv|no|da|pl|cs|tr|ru|ja|ko|zh|ar|el|fi|hu|ro|la", "vocab":[{"term":"…","translation":"…","example":"…","note":"…"}], "syntax":[{"sentence":"…","parts":[{"text":"Der Hund","role":"subjekt"},{"text":"beißt","role":"praedikat"}],"translation":"…"}] (role: subjekt|praedikat|akkobjekt|datobjekt|adverbial|attribut|konjunktion|sonstiges) und "tables":[{"title":"…","head":["Person","Form"],"rows":[["ich","geh[[e]]"]]}] (Endungen in [[…]] farbig).`,
   math: `Formel-Spielwiese (bei Mehrfach-Variablen): in "labs" {"type":"formula","title":"…","expr":"K*(1+p/100)^n","vars":[{"name":"K","label":"Startkapital","min":100,"max":10000,"step":100,"value":1000,"unit":"€"}],"result":{"label":"Endkapital","unit":"€"},"plot":"n","ask":"Frage zum Ausprobieren"} (Namen 1–3 Zeichen; + - * / ^, sqrt, exp, ln).\n${MODEL3D_PROMPT_HINT}`,
   software: `Software-Oberfläche & Werkzeuge:
 - Programmaufbau in "figures" als klickbares Fenster: {"type":"workspace","title":"…","app":"Programmname","regions":[{"id":"explorer","area":"left","label":"Explorer","note":"…","items":["…"]}],"highlight":"explorer"} (area: topbar|left|main|right|bottom|status; 2–6 Panels).

@@ -19,6 +19,7 @@ import {
   IconUpload,
 } from '../components/Icons';
 import { DatePicker } from '../components/DatePicker';
+import { EscapeRoomLauncherCard, EscapeRoomModal } from '../components/EscapeRoomModal';
 import { Mascot } from '../components/Mascot';
 import { Modal, PromptModal } from '../components/Modal';
 import { SelectMenu } from '../components/SelectMenu';
@@ -61,6 +62,15 @@ const todaySeed = () => Math.floor(Date.now() / 86_400_000);
 type SkillStatusFilter = 'all' | 'active' | 'done';
 type SkillsMainTab = 'mine' | 'discover';
 
+const LANG_QUICK_STARTS = [
+  { code: 'JA', topic: 'Japanisch A1 (Reise)' },
+  { code: 'PT', topic: 'Portugiesisch Alltag' },
+  { code: 'NL', topic: 'Niederländisch Einstieg' },
+  { code: 'SV', topic: 'Schwedisch A1' },
+  { code: 'KO', topic: 'Koreanisch Einstieg' },
+  { code: 'PL', topic: 'Polnisch Alltag' },
+] as const;
+
 /** The level for skills: what was typed here, else the one from the mock exam – as its name, not its key („bachelor“). */
 function defaultLevel(st: { skillLevel?: string; eduLevel?: string; eduDetail?: string }) {
   if (st.skillLevel !== undefined) return st.skillLevel;
@@ -102,6 +112,7 @@ export default function Skills() {
   const [builderOptsOpen, setBuilderOptsOpen] = useState(false);
   const [renaming, setRenaming] = useState<Skill | null>(null);
   const [iconSkill, setIconSkill] = useState<Skill | null>(null);
+  const [escapeOpen, setEscapeOpen] = useState(false);
   const [onboard, setOnboard] = useState(() => !st.skillOnboarded && skills.length === 0);
   useEffect(() => {
     document.title = 'Skills – Merkora';
@@ -179,12 +190,14 @@ export default function Skills() {
 
   const [noAiHint, setNoAiHint] = useState(false);
 
-  const start = () => {
+  const start = (overrideTopic?: string) => {
+    const rawTopic = (overrideTopic ?? topic).trim();
     if (!hasKey()) {
+      if (overrideTopic) setTopic(rawTopic);
       setNoAiHint(true);
       return;
     }
-    if (!topic.trim()) return;
+    if (!rawTopic) return;
     setNoAiHint(false);
     setSettings({ skillLevel: level });
     const combinedMaterial = [
@@ -196,13 +209,13 @@ export default function Skills() {
       .join('\n\n');
     const id =
       createMode === 'mini'
-        ? startMiniSkill(topic, withGoal(level), {
+        ? startMiniSkill(rawTopic, withGoal(level), {
             material: combinedMaterial || undefined,
             courseId: linkedCourseId || undefined,
             files: linkedFiles.length ? linkedFiles : undefined,
             targetDate: targetDate || undefined,
           })
-        : startSkill(topic, withGoal(level), combinedMaterial, {
+        : startSkill(rawTopic, withGoal(level), combinedMaterial, {
             courseId: linkedCourseId || undefined,
             files: linkedFiles.length ? linkedFiles : undefined,
             targetDate: targetDate || undefined,
@@ -419,7 +432,7 @@ export default function Skills() {
             }
             aria-label={l('Thema', 'Topic', 'Sujet')}
           />
-          <button type="button" className="sk-composer-go" onClick={start} disabled={aiOk && !topic.trim()}>
+          <button type="button" className="sk-composer-go" onClick={() => start()} disabled={aiOk && !topic.trim()}>
             <IconSparkle size={14} /> {createMode === 'mini' ? l('Sofort los', 'Start now', 'Démarrer') : l('Planen', 'Plan', 'Planifier')}
           </button>
         </div>
@@ -644,6 +657,25 @@ export default function Skills() {
               </button>
             ))}
           </div>
+          <div className="sk-studio-preview-row" style={{ marginTop: 2 }}>
+            <span className="muted small" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600 }}>
+              <IconSparkle size={12} />{' '}
+              {l('Sprachen-Schnellstart (23 Sprachen):', 'Language Quick-Start (23 languages):', 'Démarrage rapide langues (23 langues) :')}
+            </span>
+            {LANG_QUICK_STARTS.map((item) => (
+              <button
+                key={item.topic}
+                type="button"
+                className={`chip${topic === item.topic ? ' on' : ''}`}
+                title={l(`Mit 1 Klick im Sprachmodus starten: ${item.topic}`, `Start in Language Mode: ${item.topic}`, `Démarrer en mode langue : ${item.topic}`)}
+                onClick={() => start(item.topic)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              >
+                <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.72, letterSpacing: '0.03em' }}>{item.code}</span>
+                {item.topic}
+              </button>
+            ))}
+          </div>
           {picked && (
             <p className="skill-idea-info">
               <span className="skill-cat-badge">{CAT_LABEL[picked.cat]}</span> {picked.info}
@@ -658,18 +690,39 @@ export default function Skills() {
           )}
         </div>
       ) : (
-        <div className="sk-studio-preview-row">
-          <span className="muted small">{l('Zum Ausprobieren:', 'Try an example:', 'Exemples :')}</span>
-          {['Lineare Algebra', 'BGB AT', 'Zellbiologie', 'Machine Learning'].map((sample) => (
-            <button
-              key={sample}
-              type="button"
-              className={`tag${topic === sample ? ' on' : ''}`}
-              onClick={() => setTopic(sample)}
-            >
-              {sample}
-            </button>
-          ))}
+        <div className="sk-studio-ideas">
+          <div className="sk-studio-preview-row">
+            <span className="muted small">{l('Zum Ausprobieren:', 'Try an example:', 'Exemples :')}</span>
+            {['Lineare Algebra', 'BGB AT', 'Zellbiologie', 'Machine Learning'].map((sample) => (
+              <button
+                key={sample}
+                type="button"
+                className={`tag${topic === sample ? ' on' : ''}`}
+                onClick={() => setTopic(sample)}
+              >
+                {sample}
+              </button>
+            ))}
+          </div>
+          <div className="sk-studio-preview-row">
+            <span className="muted small" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600 }}>
+              <IconSparkle size={12} />{' '}
+              {l('Sprachen-Schnellstart (KI · 23 Sprachen):', 'Language Quick-Start (AI · 23 languages):', 'Langues rapides (IA · 23 langues) :')}
+            </span>
+            {LANG_QUICK_STARTS.map((item) => (
+              <button
+                key={item.topic}
+                type="button"
+                className={`tag${topic === item.topic ? ' on' : ''}`}
+                title={l(`Mit 1 Klick im Sprachmodus starten: ${item.topic}`, `Start in Language Mode: ${item.topic}`, `Démarrer en mode langue : ${item.topic}`)}
+                onClick={() => start(item.topic)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              >
+                <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.72, letterSpacing: '0.03em' }}>{item.code}</span>
+                {item.topic}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </section>
@@ -692,17 +745,23 @@ export default function Skills() {
           </p>
         </div>
         <div className="sk-showcase-cats" role="group" aria-label={l('Starter-Skills filtern', 'Filter starter skills', 'Filtrer les starters')}>
-          {(['all', 'tech', 'mint', 'languages', 'knowledge'] as const).map((cat) => {
+          {(['all', 'languages', 'history', 'psychology', 'econLaw', 'mint', 'tech', 'knowledge'] as const).map((cat) => {
             const catLbl =
               cat === 'all'
                 ? l('Alle', 'All', 'Tous')
-                : cat === 'tech'
-                  ? l('Tech & Code', 'Tech & Code', 'Tech & Code')
-                  : cat === 'mint'
-                    ? l('MINT', 'STEM', 'Sciences')
-                    : cat === 'languages'
-                      ? l('Sprachen', 'Languages', 'Langues')
-                      : l('Wissen & Praxis', 'Knowledge & Practice', 'Savoir & Pratique');
+                : cat === 'languages'
+                  ? l('Sprachen', 'Languages', 'Langues')
+                  : cat === 'history'
+                    ? l('Geschichte', 'History', 'Histoire')
+                    : cat === 'psychology'
+                      ? l('Psychologie', 'Psychology', 'Psychologie')
+                      : cat === 'econLaw'
+                        ? l('Wirtschaft & Recht', 'Econ & Law', 'Éco & Droit')
+                        : cat === 'mint'
+                          ? l('MINT', 'STEM', 'Sciences')
+                          : cat === 'tech'
+                            ? l('Tech & KI', 'Tech & AI', 'Tech & IA')
+                            : l('Musik & Geo', 'Music & Geo', 'Musique & Géo');
             return (
               <button
                 key={cat}
@@ -867,6 +926,8 @@ export default function Skills() {
           </label>
         </div>
       </header>
+
+      <EscapeRoomLauncherCard compact onLaunch={() => setEscapeOpen(true)} />
 
       {/* Laufende Skill-Erstellungen direkt fortsetzen */}
       {planningSkills.length > 0 && (
@@ -1117,6 +1178,13 @@ export default function Skills() {
             }}
           />
         </Modal>
+      )}
+
+      {escapeOpen && (
+        <EscapeRoomModal
+          onClose={() => setEscapeOpen(false)}
+          initialCourseId={courseFilter || undefined}
+        />
       )}
     </div>
   );

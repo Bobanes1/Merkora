@@ -412,10 +412,11 @@ function buildCell(t: number): Model3DScene {
   });
 
   const hotspots: Hotspot3D[] = [
-    { id: 'nucleus', label: 'Zellkern (Nukleus)', note: 'Steuerzentrale der Zelle: enthält die DNA-Erbinformation und steuert Zellteilung & Genexpression.', pos: [-0.15, 0.15, 0], color: '#8b5cf6' },
-    { id: 'mito', label: 'Mitochondrien', note: '„Kraftwerke der Zelle“: erzeugen durch Zellatmung den universellen Energieträger ATP.', pos: [0.9, -0.22, 0.5], color: '#f97316' },
-    { id: 'er', label: 'Endoplasmatisches Retikulum', note: 'Membransystem rund um den Kern für Proteinfaltung (raues ER) und Lipidsynthese (glattes ER).', pos: [0.6, 0.25, 0.3], color: '#14b8a6' },
-    { id: 'membrane', label: 'Zellmembran', note: 'Selektiv permeable Phospholipid-Doppelschicht: grenzt die Zelle ab und regelt den Stofftransport.', pos: [1.5, 0, 0], color: '#38bdf8' },
+    { id: 'nucleus', label: 'Zellkern (Nukleus)', note: 'Steuerzentrale der Zelle: enthält die DNA-Erbinformation und steuert Zellteilung & Genexpression.', pos: [-0.15, 0.15, 0], color: '#8b5cf6', layer: 'nucleus' },
+    { id: 'mito', label: 'Mitochondrien', note: '„Kraftwerke der Zelle“: erzeugen durch Zellatmung den universellen Energieträger ATP.', pos: [0.9, -0.22, 0.5], color: '#f97316', layer: 'mito' },
+    { id: 'er', label: 'Endoplasmatisches Retikulum', note: 'Membransystem rund um den Kern für Proteinfaltung (raues ER) und Lipidsynthese (glattes ER).', pos: [0.6, 0.25, 0.3], color: '#14b8a6', layer: 'er' },
+    { id: 'ribo', label: 'Ribosomen', note: 'Winzige Proteinfabriken: übersetzen mRNA-Baupläne in Aminosäureketten (Translation).', pos: [-0.9, 0.55, 0.4], color: '#facc15', layer: 'ribo' },
+    { id: 'membrane', label: 'Zellmembran', note: 'Selektiv permeable Phospholipid-Doppelschicht: grenzt die Zelle ab und regelt den Stofftransport.', pos: [1.5, 0, 0], color: '#38bdf8', layer: 'membrane' },
   ];
   return { primitives, hotspots };
 }
@@ -511,6 +512,7 @@ function buildCrystal(_t: number, variantId = 'nacl'): Model3DScene {
     }
     hotspots.push(
       { id: 'carbon', label: 'sp³-Kohlenstoff-Netzwerk', note: 'Jedes C-Atom ist tetraedrisch (109,5°) mit 4 Nachbarn kovalent verbunden → extreme Härte (Mohshärte 10)!', pos: nodes[0], color: '#38bdf8' },
+      { id: 'bond', label: 'Kovalente C–C-Bindung', note: 'Extrem starke gerichtete Elektronenpaarbindungen bilden ein starres 3D-Raumgitter ohne freie Elektronen (Isolator).', pos: [0.31, 0.31, 0.31], color: '#94a3b8' },
     );
   } else {
     // 3x3x3 NaCl cubic ionic lattice
@@ -581,7 +583,9 @@ function buildSolar(t: number): Model3DScene {
     { id: 'saturn', label: 'Saturn', r: 1.92, sz: 0.2, speed: 0.36, col: '#eab308', inc: 0.08, ringed: true },
   ];
 
+  const venusPos: Vec3 = [0, 0, 0];
   const earthPos: Vec3 = [0, 0, 0];
+  const marsPos: Vec3 = [0, 0, 0];
   const saturnPos: Vec3 = [0, 0, 0];
 
   for (const pl of planets) {
@@ -593,11 +597,17 @@ function buildSolar(t: number): Model3DScene {
     primitives.push({ kind: 'curve', pts: orb, width: 1.3, color: '#94a3b8', alpha: 0.34, partId: pl.id });
     const ang = t * pl.speed + pl.r * 3;
     const pos: Vec3 = [Math.cos(ang) * pl.r, Math.sin(ang) * pl.r * pl.inc, Math.sin(ang) * pl.r];
+    if (pl.id === 'venus') {
+      venusPos[0] = pos[0]; venusPos[1] = pos[1]; venusPos[2] = pos[2];
+    }
     if (pl.id === 'erde') {
       earthPos[0] = pos[0]; earthPos[1] = pos[1]; earthPos[2] = pos[2];
       // Orbiting Moon
       const mAng = t * 3.8;
       primitives.push({ kind: 'sphere', pos: [pos[0] + Math.cos(mAng) * 0.22, pos[1] + 0.04, pos[2] + Math.sin(mAng) * 0.22], r: 0.04, color: '#e2e8f0', partId: 'erde' });
+    }
+    if (pl.id === 'mars') {
+      marsPos[0] = pos[0]; marsPos[1] = pos[1]; marsPos[2] = pos[2];
     }
     if (pl.id === 'saturn') {
       saturnPos[0] = pos[0]; saturnPos[1] = pos[1]; saturnPos[2] = pos[2];
@@ -615,7 +625,9 @@ function buildSolar(t: number): Model3DScene {
 
   const hotspots: Hotspot3D[] = [
     { id: 'sun', label: 'Sonne (Zentralstern)', note: 'Enthält 99,86 % der gesamten Masse unseres Sonnensystems und hält alle Planeten per Gravitation auf Bahn.', pos: [0, 0, 0], color: '#f59e0b' },
+    { id: 'venus', label: 'Venus', note: 'Heißester Planet (~465 °C) durch extremen CO₂-Treibhauseffekt und dichte Schwefelsäure-Wolken.', pos: venusPos, color: '#fbbf24' },
     { id: 'erde', label: 'Erde & Mond', note: 'Befindet sich in der habitablen Zone — flüssiges Wasser und schützende Atmosphäre ermöglichen Leben.', pos: earthPos, color: '#38bdf8' },
+    { id: 'mars', label: 'Mars (Roter Planet)', note: 'Eisenoxid-Staub färbt ihn rot; beherbergt mit Olympus Mons den größten Vulkan im Sonnensystem.', pos: marsPos, color: '#ef4444' },
     { id: 'saturn', label: 'Saturn & Ringsystem', note: 'Gasriese mit spektakulärem Ringsystem aus Milliarden Eis- und Gesteinspartikeln.', pos: saturnPos, color: '#eab308' },
   ];
   return { primitives, hotspots };
@@ -645,9 +657,10 @@ function buildEarthMagnetic(_t: number): Model3DScene {
   }
 
   const hotspots: Hotspot3D[] = [
-    { id: 'core', label: 'Erdkern (Geodynamo)', note: 'Konvektionsströme im flüssigen äußeren Eisen-Nickel-Kern erzeugen das Erdmagnetfeld.', pos: [0, 0, 0], color: '#f59e0b' },
-    { id: 'field', label: 'Dipol-Magnetfeld', note: 'Schützt die Erde wie ein Schild vor dem geladenen Sonnenwind und erzeugt Polarlichter an den Polen.', pos: [1.65, 0, 0], color: '#14b8a6' },
-    { id: 'crust', label: 'Erdkruste & Mantel', note: 'Feste Kruste (5–70 km) über dem zähflüssigen Erdmantel (Plattentektonik).', pos: [0, 0.88, 0.2], color: '#3b82f6' },
+    { id: 'core', label: 'Erdkern (Geodynamo)', note: 'Konvektionsströme im flüssigen äußeren Eisen-Nickel-Kern erzeugen das Erdmagnetfeld.', pos: [0, 0, 0], color: '#f59e0b', layer: 'core' },
+    { id: 'mantle', label: 'Erdmantel (Konvektion)', note: 'Zähflüssige Silikatschicht (~2.900 km dick): Konvektionsströme treiben die Plattentektonik an.', pos: [0.62, 0.15, 0.15], color: '#f97316', layer: 'mantle' },
+    { id: 'field', label: 'Dipol-Magnetfeld', note: 'Schützt die Erde wie ein Schild vor dem geladenen Sonnenwind und erzeugt Polarlichter an den Polen.', pos: [1.65, 0, 0], color: '#14b8a6', layer: 'field' },
+    { id: 'crust', label: 'Erdkruste', note: 'Äußerste feste Gesteinsschale (5–70 km) aus ozeanischer und kontinentaler Kruste.', pos: [0, 0.88, 0.2], color: '#3b82f6', layer: 'crust' },
   ];
   return { primitives, hotspots };
 }
@@ -720,15 +733,24 @@ function buildGeometry(_t: number, variantId = 'cube'): Model3DScene {
     primitives.push({ kind: 'face', pts: f.map((idx) => verts[idx]), fill: '#0ea5e9', stroke: '#38bdf8', alpha: 0.42, partId: 'solid' });
   }
   for (const v of verts) {
-    primitives.push({ kind: 'sphere', pos: v, r: 0.09, color: '#f59e0b', partId: 'solid' });
+    primitives.push({ kind: 'sphere', pos: v, r: 0.09, color: '#f59e0b', partId: 'vertex' });
   }
-  hotspots.push({
-    id: 'solid',
-    label: variantId === 'tetra' ? 'Tetraeder' : variantId === 'octa' ? 'Oktaeder' : 'Würfel (Hexaeder)',
-    note,
-    pos: verts[0],
-    color: '#0ea5e9',
-  });
+  hotspots.push(
+    {
+      id: 'solid',
+      label: variantId === 'tetra' ? 'Tetraeder-Seitenflächen' : variantId === 'octa' ? 'Oktaeder-Seitenflächen' : 'Würfel-Seitenflächen',
+      note,
+      pos: [0, 0, verts[0][2] * 0.75],
+      color: '#0ea5e9',
+    },
+    {
+      id: 'vertex',
+      label: 'Eckpunkte (Ecken E)',
+      note: 'An jedem Eckpunkt eines platonischen Körpers treffen exakt gleich viele kongruente Flächen zusammen.',
+      pos: verts[0],
+      color: '#f59e0b',
+    },
+  );
   return { primitives, hotspots };
 }
 
@@ -1038,10 +1060,19 @@ function buildSurfaces(t: number, variantId = 'saddle'): Model3DScene {
 
   const hotspots: Hotspot3D[] =
     variantId === 'wave'
-      ? [{ id: 'surface', label: 'Wellenfunktion f(x,y) = sin(r)/r', note: 'Radialsymmetrische Interferenz-Welle — wichtig in Optik, Akustik und Signalverarbeitung.', pos: [0, 0.85, 0], color: '#f59e0b' }]
+      ? [
+          { id: 'surface', label: 'Wellenfunktion f(x,y) = sin(r)/r', note: 'Radialsymmetrische Interferenz-Welle — wichtig in Optik, Akustik und Signalverarbeitung.', pos: [0, 0.85, 0], color: '#f59e0b' },
+          { id: 'axes', label: 'Koordinatenachsen (X, Y, Z)', note: 'Spannen den 3D-Raum auf: X (rot) und Z (blau) als Eingaben, Y (grün) als Funktionswert f(x,y).', pos: [1.55, 0, 0], color: '#ef4444' },
+        ]
       : variantId === 'gauss'
-        ? [{ id: 'surface', label: '2D-Gauß-Glocke e^(−(x²+y²))', note: 'Zweidimensionale Normalverteilung — zentral in Statistik, Quantenmechanik & Bildverarbeitung.', pos: [0, 1.0, 0], color: '#f59e0b' }]
-        : [{ id: 'surface', label: 'Sattelpunkt f(x,y) = x² − y²', note: 'In X-Richtung ein Minimum, in Y-Richtung ein Maximum: Gradient = 0, aber kein Extremum!', pos: [0, 0.05, 0], color: '#0ea5e9' }];
+        ? [
+            { id: 'surface', label: '2D-Gauß-Glocke e^(−(x²+y²))', note: 'Zweidimensionale Normalverteilung — zentral in Statistik, Quantenmechanik & Bildverarbeitung.', pos: [0, 1.0, 0], color: '#f59e0b' },
+            { id: 'axes', label: 'Koordinatenachsen (X, Y, Z)', note: 'Das Maximum liegt genau über dem Ursprung (0, 0); zu den Rändern fällt die Dichte exponentiell ab.', pos: [1.55, 0, 0], color: '#ef4444' },
+          ]
+        : [
+            { id: 'surface', label: 'Sattelpunkt f(x,y) = x² − y²', note: 'In X-Richtung ein Minimum, in Y-Richtung ein Maximum: Gradient = 0, aber kein Extremum!', pos: [0, 0.05, 0], color: '#0ea5e9' },
+            { id: 'axes', label: 'Koordinatenachsen (X, Y, Z)', note: 'Entlang der X-Achse (rot) krümmt sich die Fläche nach oben, entlang der Z-Achse (blau) nach unten.', pos: [1.55, 0, 0], color: '#ef4444' },
+          ];
 
   return { primitives, hotspots };
 }
@@ -1231,23 +1262,26 @@ export const MODELS_3D: Model3DDef[] = [
 
 /** Concise catalogue line for AI Skill/Practice prompts so Pip can embed matching 3D models into lessons. */
 export const MODEL3D_PROMPT_HINT =
-  'Interaktives 3D-Modell: Wenn das Thema zu einem unserer 3D-Modelle passt, gib in "labs" {"type":"model3d","modelId":"…","variantId":"…","focusPart":"…","ask":"Kurzer Entdeckungs-Auftrag (z. B. Blende die Membran aus und sieh dir die Mitochondrien an)"}. Verfügbare modelId (und optionale variantId): dna, brain, cell, heart, molecules (h2o|ch4|co2|benzol|ethanol|caffeine), crystal (nacl|diamond|graphene), motor, atom (orbitals2p|orbitals3d|bohr), earth, solar, surfaces (saddle|wave|gauss), geometry (cube|tetra|octa|vectors).';
+  'Interaktives 3D-Modell: Wenn das Thema zu einem unserer 15 3D-Modelle passt, gib in "labs" {"type":"model3d","modelId":"…","variantId":"…","focusPart":"…","ask":"Kurzer Entdeckungs-Auftrag (z. B. Blende die Membran aus und sieh dir die Mitochondrien an)"}. Verfügbare modelId (und optionale variantId): dna, brain, cell, heart, kidney, eye, molecules (h2o|ch4|co2|benzol|ethanol|caffeine), crystal (nacl|diamond|graphene), motor, gearbox, atom (orbitals2p|orbitals3d|bohr), earth, solar, surfaces (saddle|wave|gauss), geometry (cube|tetra|octa|vectors).';
 
 /**
- * Pure topic matcher: finds a clearly matching built-in 3D model for a lesson topic
- * (used as reliable fallback if the AI did not explicitly emit a model3d lab).
+ * Pure topic matcher: finds a clearly matching built-in 3D model (from ALL 15 models incl. Atlas Pro)
+ * for a lesson topic (used as reliable fallback if the AI did not explicitly emit a model3d lab).
  * Optional `domain` gates out biology/chemistry/astronomy models from unrelated subjects (e.g. Java, Law, Music).
  */
 export function matchModel3DForTopic(topic: string, domain?: string): { modelId: string; variantId?: string } | null {
   const t = topic.toLowerCase();
   const isStemGeneral = !domain || domain === 'general';
   const isMathOrGeneral = isStemGeneral || domain === 'math';
-  // Biology / Medicine / Chemistry / Astronomy / Electrical 3D models only belong in general (science) lessons
+  // Biology / Medicine / Chemistry / Astronomy / Mechanical 3D models only belong in general (science) lessons
   if (isStemGeneral) {
     if (/\b(dna|doppelhelix|basenpaar|nukleotid)\b|\bdns[- ]?(replikation|doppelhelix|strang|molekül|synthese)\b/.test(t)) return { modelId: 'dna' };
     if (/\b(gehirn|großhirn|kortex|cortex|hippocampus|amygdala|kleinhirn|frontallappen|neuroanatom\w*)\b/.test(t)) return { modelId: 'brain' };
     if (/\b(eukaryot\w*|prokaryot\w*|tierzelle|pflanzenzelle|körperzelle|blutzelle|nervenzelle|mitochondri\w*|zellkern|zellorganell\w*|organell\w*|endoplasmat\w*|ribosom\w*)\b/.test(t)) return { modelId: 'cell' };
     if (/\b(herz|aorta|herzkammer\w*|blutkreislauf|lungenarterie|myokard|herzanatomie)\b/.test(t)) return { modelId: 'heart' };
+    if (/\b(niere\w*|nephron\w*|glomerul\w*|nierenrinde|nierenmark|nierenbecken|harnleiter|henle[- ]?schleife)\b/.test(t)) return { modelId: 'kidney' };
+    if (/\b(auge\w*|netzhaut|retina|hornhaut|cornea|augenlinse|akkommodation|sehnerv|fovea|lederhaut|sclera)\b/.test(t)) return { modelId: 'eye' };
+    if (/\b(planetengetriebe|umlaufgetriebe|sonnenrad|hohlrad|zahnradgetriebe|planetenträger)\b/.test(t)) return { modelId: 'gearbox' };
     if (/\b(koffein|caffeine|purin\w*)\b/.test(t)) return { modelId: 'molecules', variantId: 'caffeine' };
     if (/\b(ethanol|hydroxyl\w*)\b/.test(t)) return { modelId: 'molecules', variantId: 'ethanol' };
     if (/\b(benzol|aromat\w*|mesomerie)\b/.test(t)) return { modelId: 'molecules', variantId: 'benzol' };
@@ -1369,6 +1403,7 @@ function buildEye(t: number): Model3DScene {
     hotspots: [
       { id: 'cornea', label: 'Hornhaut & Iris', note: 'Die Hornhaut liefert ~2/3 der gesamten Brechkraft; die Iris regelt die Pupillenweite.', pos: [0, 0.1, 1.15], color: '#0ea5e9', layer: 'optics' },
       { id: 'lens', label: 'Augenlinse (Akkommodation)', note: 'Verändert ihre Krümmung über den Ziliarmuskel für scharfes Nah- und Fernsehen.', pos: [0.18, -0.1, 0.65], color: '#22d3ee', layer: 'optics' },
+      { id: 'sclera', label: 'Lederhaut (Sclera)', note: 'Weiße, stabile äußere Hülle des Augapfels — schützt Glaskörper und Netzhaut.', pos: [1.02, 0.15, 0], color: '#cbd5e1', layer: 'sclera' },
       { id: 'retina', label: 'Netzhaut (Retina) & Fovea', note: 'Stäbchen (Hell/Dunkel) und Zapfen (Rot/Grün/Blau) wandeln Licht in Aktionspotenziale um.', pos: [-0.2, 0.25, -0.82], color: '#fb7185', layer: 'retina' },
       { id: 'nerve', label: 'Sehnerv (Nervus opticus)', note: 'Leitet Signale zur Sehrinde; an seiner Austrittsstelle liegt der Blinde Fleck.', pos: [0.3, -0.18, -1.4], color: '#facc15', layer: 'retina' },
     ],
@@ -1459,3 +1494,64 @@ export const PACK_3D_MODELS: Model3DDef[] = [
 
 export const ALL_MODELS_3D: Model3DDef[] = [...MODELS_3D, ...PACK_3D_MODELS];
 export const findModel3D = (id: string): Model3DDef | undefined => ALL_MODELS_3D.find((m) => m.id === id);
+
+const D_BLOCK_ELEMENTS = new Set([
+  'sc', 'ti', 'v', 'cr', 'mn', 'fe', 'co', 'ni', 'cu', 'zn',
+  'y', 'zr', 'nb', 'mo', 'tc', 'ru', 'rh', 'pd', 'ag', 'cd',
+  'hf', 'ta', 'w', 're', 'os', 'ir', 'pt', 'au', 'hg',
+]);
+const S_BLOCK_ELEMENTS = new Set(['h', 'he', 'li', 'be', 'na', 'mg', 'k', 'ca', 'rb', 'sr', 'cs', 'ba']);
+
+/**
+ * Resolves a 3D model + optional variant from URL query params (e.g. `?el=Fe` from PeriodicTable or `?model=kidney`).
+ * Pure & Node-safe.
+ */
+export function resolveModel3DFromQuery(search?: string): { modelId: string; variantId?: string; elementSym?: string } | null {
+  if (!search) return null;
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const rawEl = (params.get('el') ?? params.get('element') ?? '').trim();
+  if (rawEl && /^[A-Za-z]{1,3}$/.test(rawEl)) {
+    const sym = rawEl[0].toUpperCase() + rawEl.slice(1).toLowerCase();
+    const low = sym.toLowerCase();
+    const variantId = D_BLOCK_ELEMENTS.has(low) ? 'orbitals3d' : S_BLOCK_ELEMENTS.has(low) ? 'bohr' : 'orbitals2p';
+    return { modelId: 'atom', variantId, elementSym: sym };
+  }
+  const rawModel = (params.get('model') ?? params.get('modelId') ?? '').trim().toLowerCase();
+  if (rawModel) {
+    const found = findModel3D(rawModel);
+    if (found) {
+      const rawVar = (params.get('variant') ?? params.get('variantId') ?? '').trim();
+      const variantId = rawVar && found.variants?.some((v) => v.id === rawVar) ? rawVar : undefined;
+      return { modelId: found.id, ...(variantId ? { variantId } : {}) };
+    }
+  }
+  return null;
+}
+
+/** Layers that sit inside outer shells — used by 3D-Chirurg to offer helpful peeling/cutaway hints. */
+const INNER_LAYER_HINTS: Record<string, string> = {
+  limbic: 'Tipp: Blende äußere Großhirnlappen aus oder nutze Röntgen / Explosion, um tief im Inneren das limbische System freizulegen.',
+  nucleus: 'Tipp: Blende äußere Schalen bzw. die Zellmembran aus oder ziehe den Querschnitt-Regler auf.',
+  mito: 'Tipp: Blende die Zellmembran aus oder nutze Explosion, um die Organellen im Zellplasma klar anzuklicken.',
+  er: 'Tipp: Blende die Zellmembran aus oder drehe das Modell rund um den Zellkern.',
+  core: 'Tipp: Blende Erdkruste & Erdmantel aus oder schneide die Erde per Querschnitt auf, um den Kern zu erreichen!',
+  mantle: 'Tipp: Blende die Erdkruste aus oder nutze den Querschnitt-Regler.',
+  medulla: 'Tipp: Blende die Nierenrinde aus oder nutze Explosion/Querschnitt, um die Markpyramiden freizulegen.',
+  pelvis: 'Tipp: Drehe zur Nierenpforte oder nutze Explosion, um Nierenbecken & Harnleiter frei zu sehen.',
+  lens: 'Tipp: Blende die Lederhaut (Sclera) aus oder nutze den Querschnitt, um direkt die Augenlinse anzuklicken.',
+  retina: 'Tipp: Drehe zur Rückseite oder blende Lederhaut aus / ziehe Querschnitt auf, um die Netzhaut zu treffen.',
+  shell1: 'Tipp: Blende die äußeren Orbitale aus oder schalte Röntgen/Explosion ein, um die innere Schale zu erreichen.',
+  at: 'Tipp: Nutze Explosion oder drehe nah an die Sprossen der Doppelhelix heran.',
+  gc: 'Tipp: Nutze Explosion oder drehe nah an die blau-pinken Sprossen der Doppelhelix heran.',
+};
+
+/** Returns a concise surgical peeling hint for a target hotspot in 3D-Chirurg mode. */
+export function getLayerHintForHotspot(model: Model3DDef, spot: Hotspot3D): string {
+  const key = spot.layer ?? spot.id;
+  if (INNER_LAYER_HINTS[key]) return INNER_LAYER_HINTS[key];
+  const layer = model.layers?.find((l) => l.id === key);
+  if (layer) {
+    return `Tipp: Die gesuchte Struktur liegt in der Schicht „${layer.label}“ — drehe das Modell oder nutze Explosion, um sie freizulegen.`;
+  }
+  return 'Tipp: Drehe das Modell mit gedrückter Maustaste und zoome hinein, um das gesuchte Bauteil direkt anzuklicken.';
+}

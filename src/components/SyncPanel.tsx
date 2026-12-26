@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import {
   buildSyncDoc,
   disconnect,
@@ -6,12 +7,18 @@ import {
   dropboxConnectCode,
   dropboxFinishCode,
   googleConnect,
+  onLanSnapReceived,
   parseLanQrPayload,
+  pollLanSnaps,
   redirectUri,
+  sendSnapToLanPeer,
   setConf,
+  setLanServerActive,
   syncNow,
   syncWithLanPeer,
+  updateLanState,
   useSync,
+  type LanSnap,
   type SyncProvider,
 } from '../lib/sync';
 import {
@@ -23,6 +30,9 @@ import {
   pickFolder,
   type LanSyncInfo,
 } from '../lib/desktop';
+import { applySynced, getState, normalize, useStore } from '../lib/store';
+import { createSnapshot } from '../lib/snapshots';
+import { mediaPutMany } from '../lib/db';
 import { looksLikeDropboxCode } from '../lib/dropboxAuth';
 import { generateQrMatrix } from '../lib/qr';
 import { IconFolder, IconRefresh } from './Icons';
@@ -53,6 +63,7 @@ function QrSvg({ value, size = 180 }: { value: string; size?: number }) {
 /** Settings section: Dropbox, Google Drive, local Cloud-Folder sync, and peer-to-peer WLAN/QR sync. */
 export function SyncPanel() {
   const { conf, status } = useSync();
+  const data = useStore((s) => s.data);
   const [pick, setPick] = useState<SyncProvider>(conf.provider ?? 'dropbox');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -62,7 +73,7 @@ export function SyncPanel() {
   const [pasteHint, setPasteHint] = useState(false);
   const [keyCopied, setKeyCopied] = useState(false);
 
-  // WLAN / QR Sync state
+  // WLAN / QR Sync + Snap-to-Desktop state
   const [lanServer, setLanServer] = useState<LanSyncInfo | null>(null);
   const [lanUrl, setLanUrl] = useState(conf.lanLastUrl ?? '');
   const [lanPin, setLanPin] = useState('');
@@ -71,15 +82,59 @@ export function SyncPanel() {
   const [lanErr, setLanErr] = useState('');
   const [scanning, setScanning] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const snapInputRef = useRef<HTMLInputElement>(null);
+  const [snapCaption, setSnapCaption] = useState('');
+  const [snapDeckId, setSnapDeckId] = useState('');
+  const [snapSending, setSnapSending] = useState(false);
+  const [receivedSnaps, setReceivedSnaps] = useState<LanSnap[]>([]);
+
+  // Encrypted .merkora-vault state
+  const [vaultPass, setVaultPass] = useState('');
+  const [showVaultPass, setShowVaultPass] = useState(false);
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultMsg, setVaultMsg] = useState('');
+  const [vaultErr, setVaultErr] = useState('');
+  const vaultFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!inTauri) return;
     void lanSyncStatus()
       .then((info) => {
-        if (info) setLanServer(info);
+        if (info) {
+          setLanServer(info);
+          setLanServerActive(true);
+        }
       })
       .catch(() => undefined);
   }, []);
+
+  // Keep live LAN snapshot fresh while server is running & listen for incoming Snap-to-Desktop photos
+  useEffect(() => {
+    if (!inTauri || !lanServer) return;
+    let alive = true;
+    void updateLanState(data);
+    void pollLanSnaps().then((list) => {
+      if (alive && list.length) {
+        setReceivedSnaps((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...list.filter((s) => !seen.has(s.id)), ...prev].slice(0, 20);
+        });
+      }
+    });
+    let unlisten: (() => void) | undefined;
+    void onLanSnapReceived((snap) => {
+      if (!alive) return;
+      setReceivedSnaps((prev) => (prev.some((x) => x.id === snap.id) ? prev : [snap, ...prev].slice(0, 20)));
+      setLanMsg(`📷 Foto vom Handy empfangen${snap.caption ? `: „${snap.caption}“` : ''}!`);
+    }).then((off) => {
+      if (alive) unlisten = off;
+      else off();
+    });
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, [lanServer, data]);
 
   useEffect(() => {
     if (!scanning) return;
@@ -221,6 +276,7 @@ export function SyncPanel() {
     try {
       const info = await lanSyncStart(JSON.stringify(buildSyncDoc()));
       setLanServer(info);
+      setLanServerActive(true);
     } catch (e) {
       setLanErr((e as Error)?.message ?? 'Freigabe konnte nicht gestartet werden.');
     }
@@ -229,6 +285,7 @@ export function SyncPanel() {
   const stopLanServer = async () => {
     await lanSyncStop().catch(() => undefined);
     setLanServer(null);
+    setLanServerActive(false);
   };
 
   const connectLan = async () => {
@@ -245,6 +302,129 @@ export function SyncPanel() {
       setLanErr((e as Error)?.message ?? 'WLAN-Sync fehlgeschlagen.');
     } finally {
       setLanBusy(false);
+    }
+  };
+
+  const handleSnapFile = async (file: File | undefined) => {
+    if (!file) return;
+    setLanErr('');
+    setLanMsg('');
+    const parsed = parseLanQrPayload(lanUrl);
+    const targetUrl = parsed ? parsed.url : lanUrl;
+    const targetPin = parsed && !lanPin ? parsed.pin : lanPin;
+    if (!targetUrl.trim() || !targetPin.trim()) {
+      setLanErr('Bitte zuerst PC-Adresse und 6-stelligen PIN eingeben oder QR-Code scannen.');
+      return;
+    }
+    setSnapSending(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const dataBase64 = btoa(bin);
+      const mime = file.type && file.type.startsWith('image/') ? file.type : 'image/jpeg';
+      await sendSnapToLanPeer(targetUrl, targetPin, {
+        deckId: snapDeckId || undefined,
+        mime,
+        dataBase64,
+        caption: snapCaption.trim() || file.name,
+      });
+      setSnapCaption('');
+      setLanMsg('📷 Foto erfolgreich an PC gesendet!');
+    } catch (e) {
+      setLanErr((e as Error)?.message ?? 'Foto konnte nicht gesendet werden.');
+    } finally {
+      setSnapSending(false);
+      if (snapInputRef.current) snapInputRef.current.value = '';
+    }
+  };
+
+  const saveReceivedSnapToMedia = async (snap: LanSnap) => {
+    try {
+      const bin = atob(snap.dataBase64);
+      const out = new Uint8Array(new ArrayBuffer(bin.length));
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      const blob = new Blob([out], { type: snap.mime });
+      const mediaId = `snap_${snap.id.slice(0, 12)}`;
+      await mediaPutMany([{ id: mediaId, rec: { blob, name: snap.caption || `${mediaId}.jpg`, type: snap.mime } }]);
+      setLanMsg(`Foto als Medium gespeichert (${mediaId}).`);
+      setReceivedSnaps((prev) => prev.filter((s) => s.id !== snap.id));
+    } catch (e) {
+      setLanErr((e as Error)?.message ?? 'Foto konnte nicht gespeichert werden.');
+    }
+  };
+
+  const handleExportVault = async () => {
+    setVaultErr('');
+    setVaultMsg('');
+    if (vaultPass.length < 4) {
+      setVaultErr('Bitte ein Passwort mit mindestens 4 Zeichen eingeben.');
+      return;
+    }
+    setVaultBusy(true);
+    try {
+      const savedPath = await invoke<string>('export_vault', {
+        passphrase: vaultPass,
+        dataJson: JSON.stringify(getState().data),
+      });
+      setVaultMsg(`Verschlüsseltes Voll-Backup gespeichert: ${savedPath}`);
+    } catch (e) {
+      setVaultErr(typeof e === 'string' ? e : (e as Error)?.message ?? 'Vault-Export fehlgeschlagen.');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const applyRestoredVault = async (res: { dataJson: string; mediaCount: number }) => {
+    const parsed = normalize(JSON.parse(res.dataJson));
+    if (!parsed) throw new Error('Wiederhergestellter Lernstand ist ungültig.');
+    await createSnapshot('Vor Vault-Wiederherstellung', getState().data);
+    applySynced(parsed);
+    setVaultMsg(`Voll-Backup wiederhergestellt (${res.mediaCount} Mediendateien geladen).`);
+  };
+
+  const handleImportVault = async () => {
+    setVaultErr('');
+    setVaultMsg('');
+    if (!vaultPass) {
+      setVaultErr('Bitte zuerst das Backup-Passwort eingeben.');
+      return;
+    }
+    if (isAndroid) {
+      vaultFileRef.current?.click();
+      return;
+    }
+    setVaultBusy(true);
+    try {
+      const res = await invoke<{ dataJson: string; mediaCount: number }>('import_vault', { passphrase: vaultPass });
+      await applyRestoredVault(res);
+    } catch (e) {
+      const msg = typeof e === 'string' ? e : (e as Error)?.message ?? 'Vault-Wiederherstellung fehlgeschlagen.';
+      if (!/abgebrochen/i.test(msg)) setVaultErr(msg);
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const handleImportVaultFile = async (file: File | undefined) => {
+    if (!file) return;
+    setVaultErr('');
+    setVaultMsg('');
+    setVaultBusy(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const res = await invoke<{ dataJson: string; mediaCount: number }>('import_vault_bytes', {
+        passphrase: vaultPass,
+        dataB64: btoa(bin),
+      });
+      await applyRestoredVault(res);
+    } catch (e) {
+      setVaultErr(typeof e === 'string' ? e : (e as Error)?.message ?? 'Vault-Wiederherstellung fehlgeschlagen.');
+    } finally {
+      setVaultBusy(false);
+      if (vaultFileRef.current) vaultFileRef.current.value = '';
     }
   };
 
@@ -281,6 +461,51 @@ export function SyncPanel() {
                   <button type="button" className="btn outline sm" onClick={() => void stopLanServer()}>
                     Freigabe beenden
                   </button>
+                </div>
+                <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--line, rgba(148,163,184,0.22))' }}>
+                  <small className="muted">
+                    <b>📷 Snap-to-Desktop bereit</b> · Empfangen: {receivedSnaps.length} (Auto-Stopp nach 30 Min. Inaktivität)
+                  </small>
+                  {receivedSnaps.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                      {receivedSnaps.map((snap) => (
+                        <div
+                          key={snap.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            padding: 6,
+                            borderRadius: 8,
+                            background: 'var(--surface-2, rgba(148,163,184,0.1))',
+                          }}
+                        >
+                          <img
+                            src={`data:${snap.mime};base64,${snap.dataBase64}`}
+                            alt={snap.caption || 'Empfangenes Foto'}
+                            style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 6 }}
+                          />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {snap.caption || 'Foto vom Handy'}
+                            </div>
+                            <small className="muted">{fmt(snap.receivedAt)}</small>
+                          </div>
+                          <button type="button" className="btn outline sm" onClick={() => void saveReceivedSnapToMedia(snap)}>
+                            Speichern
+                          </button>
+                          <button
+                            type="button"
+                            className="btn ghost sm"
+                            onClick={() => setReceivedSnaps((prev) => prev.filter((x) => x.id !== snap.id))}
+                            aria-label="Verwerfen"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </>
             ) : (
@@ -330,12 +555,96 @@ export function SyncPanel() {
               {lanBusy ? 'Synchronisiere …' : 'Jetzt syncen'}
             </button>
           </div>
+          <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--line, rgba(148,163,184,0.22))', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <b style={{ fontSize: 13 }}>📷 Foto an PC senden (Snap to Desktop)</b>
+            <div className="input-row">
+              <input
+                className="input"
+                placeholder="Notiz / Beschriftung (optional)"
+                value={snapCaption}
+                onChange={(e) => setSnapCaption(e.target.value)}
+                aria-label="Foto-Beschriftung"
+              />
+              {data.decks.length > 0 && (
+                <select
+                  className="input"
+                  value={snapDeckId}
+                  onChange={(e) => setSnapDeckId(e.target.value)}
+                  aria-label="Ziel-Deck (optional)"
+                  style={{ maxWidth: 160 }}
+                >
+                  <option value="">Kein Deck</option>
+                  {data.decks.slice(0, 60).map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <input
+              ref={snapInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              style={{ display: 'none' }}
+              onChange={(e) => void handleSnapFile(e.target.files?.[0])}
+            />
+            <button
+              type="button"
+              className="btn outline sm"
+              disabled={snapSending || !lanUrl.trim() || !lanPin.trim()}
+              onClick={() => snapInputRef.current?.click()}
+            >
+              {snapSending ? 'Sende Foto …' : '📷 Foto aufnehmen / wählen & an PC senden'}
+            </button>
+          </div>
         </div>
       </div>
       {lanMsg && <div className="form-ok" style={{ marginTop: 10 }}>{lanMsg}</div>}
       {lanErr && <div className="form-error" style={{ marginTop: 10 }}>{lanErr}</div>}
     </section>
   );
+
+  const vaultSection = inTauri ? (
+    <section className="panel sync-panel" style={{ marginTop: 14 }}>
+      <h2>Verschlüsseltes Voll-Backup (.merkora-vault)</h2>
+      <p className="muted">
+        Exportiert deinen gesamten Lernstand inklusive aller Bilder &amp; Medien (ohne API-Keys) in eine passwortgeschützte{' '}
+        <code>.merkora-vault</code>-Datei oder stellt sie wieder her.
+      </p>
+      <div className="input-row">
+        <input
+          className="input"
+          type={showVaultPass ? 'text' : 'password'}
+          placeholder="Backup-Passwort (mind. 4 Zeichen)"
+          value={vaultPass}
+          onChange={(e) => setVaultPass(e.target.value)}
+          aria-label="Vault-Passwort"
+        />
+        <button type="button" className="btn ghost sm" onClick={() => setShowVaultPass((s) => !s)}>
+          {showVaultPass ? 'Verbergen' : 'Zeigen'}
+        </button>
+      </div>
+      <div className="row-gap" style={{ marginTop: 8 }}>
+        <button type="button" className="btn outline sm" disabled={vaultBusy || vaultPass.length < 4} onClick={() => void handleExportVault()}>
+          {vaultBusy ? 'Arbeite …' : '🔒 Voll-Backup exportieren'}
+        </button>
+        <button type="button" className="btn outline sm" disabled={vaultBusy || !vaultPass} onClick={() => void handleImportVault()}>
+          🔓 Voll-Backup wiederherstellen
+        </button>
+        <input
+          ref={vaultFileRef}
+          type="file"
+          accept=".merkora-vault"
+          style={{ display: 'none' }}
+          onChange={(e) => void handleImportVaultFile(e.target.files?.[0])}
+        />
+      </div>
+      {vaultMsg && <div className="form-ok" style={{ marginTop: 10 }}>{vaultMsg}</div>}
+      {vaultErr && <div className="form-error" style={{ marginTop: 10 }}>{vaultErr}</div>}
+    </section>
+  ) : null;
 
   if (conf.provider)
     return (
@@ -406,6 +715,7 @@ export function SyncPanel() {
           {error && <div className="form-error">{error}</div>}
         </section>
         {lanSection}
+        {vaultSection}
       </>
     );
 
@@ -534,6 +844,7 @@ export function SyncPanel() {
         {error && <div className="form-error">{error}</div>}
       </section>
       {lanSection}
+      {vaultSection}
     </>
   );
 }

@@ -11,7 +11,8 @@ import { countdownText, examAt, examDecks, upcomingExams } from './exams';
 import { cardRetrievability } from './interference';
 import { DEFAULT_NEW_PER_DAY, pickDue } from './newCards';
 import { nextLesson, skillProgress } from './skills';
-import type { Card, Data, Deck } from './store';
+import { levelOf } from './srs';
+import type { Card, Data, Deck, Exam } from './store';
 import { DAY } from './util';
 
 export type AutopilotBudget = 15 | 30 | 60;
@@ -27,6 +28,7 @@ export type AutopilotPlan = {
   budget: AutopilotBudget;
   cards: AutopilotCardItem[];
   counts: { exam: number; retest: number; leech: number; due: number };
+  examMix?: { examId: string; title: string; cards: number; daysLeft: number }[];
   nextSkill?: { skillId: string; title: string; lessonTitle: string; pct: number };
   feynmanDeck?: { deckId: string; deckName: string; url: string };
   headline: string;
@@ -64,8 +66,43 @@ export function buildAutopilotPlan(
   const activeDecks = data.decks.filter((d) => !d.archived && d.cards.some((c) => !c.suspended));
   const exams = upcomingExams(data, now);
   const nextExam = exams[0];
-  const nextExamTime = nextExam ? examAt(nextExam) : null;
-  const examDeckIds = new Set<string>(nextExam ? examDecks(data, nextExam).map((d) => d.id) : []);
+
+  type ExamInfo = {
+    exam: Exam;
+    examTime: number;
+    daysLeft: number;
+    deckIds: Set<string>;
+    openWork: number;
+    weight: number;
+  };
+
+  // Analyze ALL upcoming parallel exams and compute each exam's proportional workload (openWork / daysLeft)
+  const examInfos: ExamInfo[] = exams.map((ex) => {
+    const examTime = examAt(ex);
+    const daysLeft = Math.max(1, (examTime - now) / DAY);
+    const decks = examDecks(data, ex);
+    const deckIds = new Set(decks.map((d) => d.id));
+    let openWork = 0;
+    for (const d of decks) {
+      for (const c of d.cards) {
+        if (c.suspended) continue;
+        if (levelOf(c.srs) !== 'mastered' || cardRetrievability(c, examTime) < 0.8) {
+          openWork++;
+        }
+      }
+    }
+    const weight = openWork > 0 ? openWork / daysLeft : 0;
+    return { exam: ex, examTime, daysLeft, deckIds, openWork, weight };
+  });
+
+  const deckToExams = new Map<string, ExamInfo[]>();
+  for (const info of examInfos) {
+    for (const dId of info.deckIds) {
+      const list = deckToExams.get(dId);
+      if (list) list.push(info);
+      else deckToExams.set(dId, [info]);
+    }
+  }
 
   // Scale card count with the learner's real review cadence (4–25 s/card, default 10 s)
   const secPerCard = estimateSecondsPerCard(data.reviews);
@@ -74,29 +111,146 @@ export function buildAutopilotPlan(
     Math.min(budget === 15 ? 60 : budget === 30 ? 120 : 200, Math.round((budget * 60) / secPerCard)),
   );
   const cardCap = opts?.maxCards !== undefined ? Math.max(1, Math.round(opts.maxCards)) : defaultCap;
-  const candidates: AutopilotCardItem[] = [];
+
+  type CandidateItem = AutopilotCardItem & { examId?: string };
+  const retestItems: CandidateItem[] = [];
+  const examItemsByExamId = new Map<string, CandidateItem[]>();
+  const otherItems: CandidateItem[] = [];
   const defaultNew = data.settings.newPerDay ?? DEFAULT_NEW_PER_DAY;
 
   for (const deck of activeDecks) {
     const dueSet = new Set(pickDue(deck.cards, now, deck.newPerDay ?? defaultNew).map((c) => c.id));
-    const isExamDeck = examDeckIds.has(deck.id);
+    const linkedExams = deckToExams.get(deck.id) ?? [];
+    const isExamDeck = linkedExams.length > 0;
+    // Exams are sorted soonest-first, so linkedExams[0] is the most urgent exam covering this deck
+    const primaryExam = linkedExams[0] ?? null;
+    const deckExamTime = primaryExam ? primaryExam.examTime : null;
+
     for (const card of deck.cards) {
       if (card.suspended) continue;
       const include =
         dueSet.has(card.id) ||
         (!!card.retestBoostAt && now - card.retestBoostAt < 7 * DAY) ||
-        (isExamDeck && cardRetrievability(card, nextExamTime ?? now) < 0.8) ||
+        (isExamDeck && deckExamTime !== null && cardRetrievability(card, deckExamTime) < 0.8) ||
         (isLeech(card) && cardRetrievability(card, now) < 0.78);
       if (!include) continue;
-      const { reason, priority } = cardPriority(card, deck, isExamDeck, isExamDeck ? nextExamTime : null, now);
-      candidates.push({ deckId: deck.id, cardId: card.id, reason, priority });
+      const { reason, priority } = cardPriority(card, deck, isExamDeck, deckExamTime, now);
+      const item: CandidateItem = {
+        deckId: deck.id,
+        cardId: card.id,
+        reason,
+        priority,
+        ...(reason === 'exam' && primaryExam ? { examId: primaryExam.exam.id } : {}),
+      };
+      if (reason === 'retest') {
+        retestItems.push(item);
+      } else if (reason === 'exam' && primaryExam) {
+        const bucket = examItemsByExamId.get(primaryExam.exam.id);
+        if (bucket) bucket.push(item);
+        else examItemsByExamId.set(primaryExam.exam.id, [item]);
+      } else {
+        otherItems.push(item);
+      }
     }
   }
 
-  candidates.sort((a, b) => b.priority - a.priority);
-  const picked = candidates.slice(0, cardCap);
+  retestItems.sort((a, b) => b.priority - a.priority);
+  otherItems.sort((a, b) => b.priority - a.priority);
+  for (const list of examItemsByExamId.values()) list.sort((a, b) => b.priority - a.priority);
+
+  // 1) Closed-loop retest boosts come first
+  const picked: CandidateItem[] = retestItems.slice(0, cardCap);
+
+  // 2) Distribute remaining exam budget proportionally (openWork / daysLeft) across ALL upcoming parallel exams
+  const examPickedCounts = new Map<string, number>();
+  let examBudget = Math.max(0, cardCap - picked.length);
+  if (examBudget > 0 && examItemsByExamId.size > 0) {
+    const activeExamStates = examInfos
+      .filter((info) => (examItemsByExamId.get(info.exam.id)?.length ?? 0) > 0)
+      .map((info) => ({
+        info,
+        items: examItemsByExamId.get(info.exam.id)!,
+        cursor: 0,
+        weight: info.weight > 0 ? info.weight : (examItemsByExamId.get(info.exam.id)!.length / info.daysLeft),
+      }));
+
+    // Ensure every parallel exam gets at least 1 card when budget allows
+    if (examBudget >= activeExamStates.length) {
+      for (const st of activeExamStates) {
+        if (st.cursor < st.items.length && examBudget > 0) {
+          picked.push(st.items[st.cursor++]);
+          examBudget--;
+        }
+      }
+    }
+
+    // Water-filling proportional allocation by (openWork / daysLeft)
+    while (examBudget > 0) {
+      const eligible = activeExamStates.filter((st) => st.cursor < st.items.length);
+      if (!eligible.length) break;
+      const totalWeight = eligible.reduce((s, st) => s + st.weight, 0);
+      const exactShares = eligible.map((st) => ({
+        st,
+        exact: totalWeight > 0 ? (examBudget * st.weight) / totalWeight : examBudget / eligible.length,
+      }));
+      const alloc = exactShares.map((x) => ({
+        st: x.st,
+        take: Math.min(x.st.items.length - x.st.cursor, Math.floor(x.exact)),
+        frac: x.exact - Math.floor(x.exact),
+      }));
+      let taken = 0;
+      for (const a of alloc) {
+        for (let k = 0; k < a.take; k++) {
+          picked.push(a.st.items[a.st.cursor++]);
+          taken++;
+        }
+      }
+      examBudget -= taken;
+      if (examBudget <= 0) break;
+
+      // Distribute rounding remainder to exams with largest fractional part
+      alloc.sort((a, b) => b.frac - a.frac || b.st.weight - a.st.weight);
+      let progress = taken > 0;
+      for (const a of alloc) {
+        if (examBudget <= 0) break;
+        if (a.st.cursor < a.st.items.length) {
+          picked.push(a.st.items[a.st.cursor++]);
+          examBudget--;
+          progress = true;
+        }
+      }
+      if (!progress) break;
+    }
+
+    for (const st of activeExamStates) {
+      if (st.cursor > 0) examPickedCounts.set(st.info.exam.id, st.cursor);
+    }
+  }
+
+  // 3) Fill remaining budget with leeches & due cards
+  if (picked.length < cardCap) {
+    picked.push(...otherItems.slice(0, cardCap - picked.length));
+  }
+
+  picked.sort((a, b) => b.priority - a.priority);
+  const pickedClean: AutopilotCardItem[] = picked.map(({ deckId, cardId, reason, priority }) => ({
+    deckId,
+    cardId,
+    reason,
+    priority,
+  }));
+
   const counts = { exam: 0, retest: 0, leech: 0, due: 0 };
-  for (const item of picked) counts[item.reason]++;
+  for (const item of pickedClean) counts[item.reason]++;
+
+  const examMix = examInfos
+    .map((info) => ({
+      examId: info.exam.id,
+      title: info.exam.title,
+      cards: examPickedCounts.get(info.exam.id) ?? 0,
+      daysLeft: Math.round(info.daysLeft),
+    }))
+    .filter((x) => x.cards > 0);
 
   // Pick next active skill lesson if any exists
   const activeSkill = [...(data.skills ?? [])]
@@ -113,9 +267,11 @@ export function buildAutopilotPlan(
         }
       : undefined;
 
-  // Recommend a Feynman explanation deck (preferring exam deck or most-lapsed active deck)
+  // Recommend a Feynman explanation deck (preferring highest-workload exam deck or most-lapsed active deck)
+  const heaviestExam = [...examInfos].sort((a, b) => b.weight - a.weight || a.examTime - b.examTime)[0];
   const feynmanTarget =
-    (nextExam && activeDecks.find((d) => examDeckIds.has(d.id))) ||
+    (heaviestExam && activeDecks.find((d) => heaviestExam.deckIds.has(d.id))) ||
+    activeDecks.find((d) => deckToExams.has(d.id)) ||
     [...activeDecks].sort((a, b) => b.cards.filter(isLeech).length - a.cards.filter(isLeech).length)[0];
   let feynmanDeck: AutopilotPlan['feynmanDeck'];
   if (feynmanTarget) {
@@ -134,7 +290,11 @@ export function buildAutopilotPlan(
   let headline = 'Heute zählt: dein fokussierter Lern-Mix';
   const parts: string[] = [];
   if (nextExam) {
-    headline = `Fokus auf „${nextExam.title}“ (${countdownText(nextExam, now)})`;
+    const parallelExtras = examMix.filter((x) => x.examId !== nextExam.id).length;
+    headline =
+      parallelExtras > 0
+        ? `Fokus auf „${nextExam.title}“ (${countdownText(nextExam, now)}) + ${parallelExtras} weitere ${parallelExtras === 1 ? 'Prüfung' : 'Prüfungen'}`
+        : `Fokus auf „${nextExam.title}“ (${countdownText(nextExam, now)})`;
     if (counts.exam > 0) parts.push(`${counts.exam} Prüfungs-Karten`);
   }
   if (counts.retest > 0) parts.push(`${counts.retest} aus letzter Probeprüfung`);
@@ -146,13 +306,14 @@ export function buildAutopilotPlan(
     ? parts.join(' · ')
     : 'Alles aktuell im grünen Bereich – ideal für eine kurze Feynman-Erklärung oder neue Karten.';
 
-  const cardMin = picked.length ? estimateStudyMinutes(picked.length, data.reviews) : 0;
+  const cardMin = pickedClean.length ? estimateStudyMinutes(pickedClean.length, data.reviews) : 0;
   const estMinutes = Math.min(budget, cardMin + (nextSkill ? 6 : 0));
 
   return {
     budget,
-    cards: picked,
+    cards: pickedClean,
     counts,
+    ...(examMix.length ? { examMix } : {}),
     nextSkill,
     feynmanDeck,
     headline,

@@ -20,10 +20,11 @@ const PlannerGradesTab = lazy(() =>
 
 export type PlannerTab = 'todos' | 'calendar' | 'grades';
 
-function resolvePlannerTab(raw: string | null, sub: string | null): PlannerTab {
+function resolvePlannerTab(raw: string | null, sub: string | null, exam: string | null): PlannerTab {
   if (raw === 'calendar' || raw === 'exams' || raw === 'week') return 'calendar';
   if (raw === 'todos' && sub === 'plan') return 'calendar';
   if (raw === 'grades' || raw === 'semester') return 'grades';
+  if (exam) return 'calendar';
   return 'todos';
 }
 
@@ -32,7 +33,8 @@ export default function Planner() {
   const data = useData();
   const rawTab = params.get('tab');
   const rawSub = params.get('sub');
-  const tab = resolvePlannerTab(rawTab, rawSub);
+  const rawExam = params.get('exam');
+  const tab = resolvePlannerTab(rawTab, rawSub, rawExam);
   const uniTerms = usesUniTerms(data.settings.focusProfile);
 
   const tabs: { id: PlannerTab; label: string }[] = [
@@ -51,6 +53,7 @@ export default function Planner() {
     else next.set('tab', nextTab);
     next.delete('sub');
     next.delete('plan');
+    next.delete('exam');
     setParams(next);
   };
 

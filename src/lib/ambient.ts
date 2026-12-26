@@ -94,6 +94,8 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let reverbIn: GainNode | null = null;
 let reverbOut: GainNode | null = null;
+const DUCK_FACTOR = 0.125; // -18 dB (~0.12× gain) while TTS/mic is active
+let duckDepth = 0;
 const REVERB_VOICES = new Set<SoundId>(['birds', 'pad', 'piano', 'classical', 'lofi']);
 let suspendTimer: ReturnType<typeof setTimeout> | null = null;
 function cancelSuspend() {
@@ -154,7 +156,7 @@ function masterOut(): GainNode | null {
   if (!c) return null;
   if (!master) {
     master = c.createGain();
-    master.gain.value = perceptualGain(state.master);
+    master.gain.value = perceptualGain(state.master) * (duckDepth > 0 ? DUCK_FACTOR : 1);
     meter = c.createAnalyser();
     meter.fftSize = 4096;
     master.connect(meter);
@@ -1671,7 +1673,53 @@ export function setSoundVolume(id: SoundId, v: number) {
 export function setMasterVolume(v: number) {
   const vol = Math.max(0, Math.min(1, v));
   set({ master: vol });
-  if (master && ctx) smoothParam(master.gain, perceptualGain(vol), ctx.currentTime, 0.035);
+  if (master && ctx) {
+    const target = perceptualGain(vol) * (duckDepth > 0 ? DUCK_FACTOR : 1);
+    smoothParam(master.gain, target, ctx.currentTime, 0.035);
+  }
+}
+
+/**
+ * Smoothly ducks ambient audio to -18 dB (~0.12×) while TTS playback or microphone capture is active.
+ * Ref-counted so overlapping speech/mic callers never unduck prematurely.
+ */
+export function duckAmbient(active: boolean): void {
+  const wasDucked = duckDepth > 0;
+  if (active) {
+    duckDepth += 1;
+  } else {
+    duckDepth = Math.max(0, duckDepth - 1);
+  }
+  const nowDucked = duckDepth > 0;
+  if (wasDucked === nowDucked) return;
+  if (!master || !ctx) return;
+
+  const now = ctx.currentTime;
+  const param = master.gain;
+  const baseGain = perceptualGain(state.master);
+  const target = nowDucked ? baseGain * DUCK_FACTOR : baseGain;
+  const durSec = nowDucked ? 0.18 : 0.35;
+
+  if (typeof param.cancelAndHoldAtTime === 'function') {
+    param.cancelAndHoldAtTime(now);
+  } else {
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(param.value, now);
+  }
+
+  const safeStart = Math.max(0.0001, param.value);
+  const safeTarget = Math.max(0.0001, target);
+  if (param.value <= 0) {
+    param.setValueAtTime(safeStart, now);
+  }
+  try {
+    param.exponentialRampToValueAtTime(safeTarget, now + durSec);
+  } catch {
+    param.linearRampToValueAtTime(safeTarget, now + durSec);
+  }
+  if (target <= 0) {
+    param.setValueAtTime(0, now + durSec + 0.005);
+  }
 }
 const LAST_MIX_KEY = 'merkora.lastSoundMix.v1';
 

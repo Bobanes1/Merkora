@@ -3,6 +3,7 @@
  * Helps students keep an eye on monthly API usage, estimated Euro costs, and optional monthly budget.
  * Pure – tested in scripts/test-srs.mts.
  */
+import { knownOpenRouterPrices } from './ai';
 import { priceFor } from './costs';
 import type { Provider } from './store';
 
@@ -51,10 +52,17 @@ export function formatEurAmount(eur: number): string {
   return `${Math.max(0, eur).toFixed(2).replace('.', ',')} €`;
 }
 
-/** Approximate USD price per 1M tokens [input, output] using `priceFor()` first, with sensible fallbacks. */
+/** True when the provider/model is local or a free endpoint that must always be billed at 0 €. */
+export function isFreeOrLocalModel(provider: string, model: string): boolean {
+  const m = model.trim().toLowerCase();
+  return provider === 'local' || m.endsWith(':free') || m === 'openrouter/free';
+}
+
+/** Approximate USD price per 1M tokens [input, output] using live OpenRouter prices & `priceFor()` first, with sensible fallbacks. */
 export function approxPricePer1M(provider: string, model: string): [number, number] {
-  if (provider === 'custom' || provider === 'local' || /:free$/i.test(model) || model.trim().toLowerCase() === 'openrouter/free') return [0, 0];
-  const known = priceFor(model);
+  if (provider === 'custom' || isFreeOrLocalModel(provider, model)) return [0, 0];
+  const live = provider === 'openrouter' ? knownOpenRouterPrices() : undefined;
+  const known = priceFor(model, live ? { live } : {});
   if (known) return [known.in, known.out];
   const m = model.toLowerCase();
   if (/fable/.test(m)) return [8, 40];
@@ -133,10 +141,11 @@ export function recordAiUsage(
   storage?: Storage,
 ): AiUsageEntry {
   const now = input.at ?? Date.now();
-  const [defIn, defOut] = approxPricePer1M(input.provider, input.model);
-  const pIn = input.priceIn ?? defIn;
-  const pOut = input.priceOut ?? defOut;
-  const estCostUsd = (Math.max(0, input.inTokens) * pIn + Math.max(0, input.outTokens) * pOut) / 1_000_000;
+  const freeOrLocal = isFreeOrLocalModel(input.provider, input.model);
+  const [defIn, defOut] = freeOrLocal ? [0, 0] : approxPricePer1M(input.provider, input.model);
+  const pIn = freeOrLocal ? 0 : (input.priceIn ?? defIn);
+  const pOut = freeOrLocal ? 0 : (input.priceOut ?? defOut);
+  const estCostUsd = freeOrLocal ? 0 : (Math.max(0, input.inTokens) * pIn + Math.max(0, input.outTokens) * pOut) / 1_000_000;
   const entry: AiUsageEntry = {
     at: now,
     purpose: input.purpose,

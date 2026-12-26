@@ -25,10 +25,36 @@ export function Modal({
   const backdrop = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  // Only the top-most window reacts to Escape or traps Tab focus (windows can open on top of each other).
+  // Lock background page scroll while any modal or sheet is open (ref-counted across stacked overlays).
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const count = Number(root.dataset.overlayLock || '0') + 1;
+    root.dataset.overlayLock = String(count);
+    if (count === 1) {
+      root.dataset.prevBodyOverflow = body.style.overflow;
+      root.dataset.prevRootOverscroll = root.style.overscrollBehavior;
+      body.style.overflow = 'hidden';
+      root.style.overscrollBehavior = 'contain';
+    }
+    return () => {
+      const next = Math.max(0, Number(root.dataset.overlayLock || '1') - 1);
+      if (next === 0) {
+        body.style.overflow = root.dataset.prevBodyOverflow ?? '';
+        root.style.overscrollBehavior = root.dataset.prevRootOverscroll ?? '';
+        delete root.dataset.overlayLock;
+        delete root.dataset.prevBodyOverflow;
+        delete root.dataset.prevRootOverscroll;
+      } else {
+        root.dataset.overlayLock = String(next);
+      }
+    };
+  }, []);
+
+  // Only the top-most window/sheet reacts to Escape or traps Tab focus (overlays can stack).
   useFocusTrap(dialogRef, true, onClose, {
     isTop: () => {
-      const all = document.querySelectorAll('.modal-backdrop');
+      const all = document.querySelectorAll('.modal-backdrop, .sheet-backdrop');
       return all[all.length - 1] === backdrop.current && !document.querySelector('.mk-select-menu');
     },
   });

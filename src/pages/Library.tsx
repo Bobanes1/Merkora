@@ -148,7 +148,7 @@ export default function Library() {
   const [scannerCourse, setScannerCourse] = useState<string | null>(null);
   const [builder, setBuilder] = useState<{ open: boolean; courseId?: string }>({ open: false });
   const [session, setSession] = useState<{ title: string; items: SessionItem[] } | null>(null);
-  const [libMode, setLibMode] = useState<'courses' | 'cards'>('courses');
+  const [libMode, setLibMode] = useState<'courses' | 'cards' | 'graph'>('courses');
   const [libQuery, setLibQuery] = useState('');
   const [libFilter, setLibFilter] = useState<LibFilter>('all');
   const [libNewMenu, setLibNewMenu] = useState(false);
@@ -311,6 +311,15 @@ export default function Library() {
                   {l('Alle Karten', 'All cards', 'Toutes les cartes')}
                   {totalCardCount > 0 ? ` (${totalCardCount})` : ''}
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={libMode === 'graph'}
+                  className={libMode === 'graph' ? 'on' : ''}
+                  onClick={() => setLibMode('graph')}
+                >
+                  <IconMindmap size={13} /> {l('Wissens-Graph', 'Knowledge Graph', 'Graphe')}
+                </button>
               </div>
               {!phone && libMode === 'courses' && (
                 <div className="seg view-toggle" role="radiogroup" aria-label={l('Darstellung', 'Layout', 'Mise en page')}>
@@ -376,6 +385,12 @@ export default function Library() {
               workspaceId={workspace?.id}
               onStudy={(title, items) => setSession({ title, items })}
             />
+          ) : libMode === 'graph' ? (
+            <section className="panel">
+              <Suspense fallback={<PanelSkeleton lines={4} label="Wissensgraph wird geladen" />}>
+                <KnowledgeGraphView />
+              </Suspense>
+            </section>
           ) : (
             <>
           <div className="lib-filterbar">
@@ -980,7 +995,7 @@ function CourseView({
     if (qDeck && qDeck !== selected) setSelected(qDeck);
   }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const openTab = (nextTab: CourseTab, extra?: { deckId?: string; docId?: string }) => {
+  const openTab = (nextTab: CourseTab, extra?: { deckId?: string; docId?: string; gapHunt?: boolean }) => {
     const next = new URLSearchParams(searchParams);
     if (nextTab === 'overview') next.delete('tab');
     else next.set('tab', nextTab);
@@ -996,6 +1011,12 @@ function CourseView({
       next.set('doc', extra.docId);
     } else if (nextTab !== 'homework') {
       next.delete('doc');
+    }
+
+    if (nextTab === 'graph' && extra?.gapHunt) {
+      next.set('gapHunt', '1');
+    } else if (nextTab !== 'graph') {
+      next.delete('gapHunt');
     }
     if (next.toString() === searchParams.toString()) return;
     setSearchParams(next);
@@ -1518,7 +1539,7 @@ function CourseView({
           {tab === 'graph' ? (
             <section className="panel">
               <Suspense fallback={<PanelSkeleton lines={4} label="Wissensgraph wird geladen" />}>
-                <KnowledgeGraphView courseId={course.id} />
+                <KnowledgeGraphView courseId={course.id} initialGapHunt={searchParams.get('gapHunt') === '1'} />
               </Suspense>
             </section>
           ) : (

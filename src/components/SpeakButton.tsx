@@ -1,9 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { speak, stopSpeaking, useCanSpeak } from '../lib/speech';
-import type { SpeechLang } from '../lib/speechLang';
+import { isSpeechLang } from '../lib/speechLang';
 import { IconSpeaker, IconStop } from './Icons';
-
-const VALID_SPEECH_LANGS = new Set<string>(['de', 'en', 'fr', 'es', 'it']);
 
 /** Read aloud / stop. Not shown on devices without a voice. */
 export function SpeakButton({
@@ -23,22 +21,44 @@ export function SpeakButton({
 }) {
   const can = useCanSpeak();
   const [on, setOn] = useState(false);
-  // stop when the content changes or the button goes away
+  const onRef = useRef(false);
+  onRef.current = on;
+
+  // Stop when the content changes or the button unmounts (uses ref to avoid stale `on` closure)
   const key = Array.isArray(text) ? text.join('\n') : text;
-  useEffect(() => () => {
-    if (on) stopSpeaking();
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    return () => {
+      if (onRef.current) {
+        onRef.current = false;
+        stopSpeaking();
+      }
+    };
+  }, [key]);
+
+  useEffect(() => {
+    setOn(false);
+  }, [key]);
+
   if (!can) return null;
-  const resolvedLang = lang && VALID_SPEECH_LANGS.has(lang) ? (lang as SpeechLang) : undefined;
+  const resolvedLang = lang && isSpeechLang(lang) ? lang : undefined;
   const toggle = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (on) {
+      onRef.current = false;
       stopSpeaking();
       setOn(false);
     } else {
+      onRef.current = true;
       setOn(true);
       const override = scope || resolvedLang ? { ...(scope ? { scope } : {}), ...(resolvedLang ? { lang: resolvedLang } : {}) } : undefined;
-      speak(text, () => setOn(false), override);
+      speak(
+        text,
+        () => {
+          onRef.current = false;
+          setOn(false);
+        },
+        override,
+      );
     }
   };
   return (

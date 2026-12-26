@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { IconCards, IconCheck, IconChevron, IconGrip, IconPlus, IconShuffle, IconTrash } from '../Icons';
+import { Link } from 'react-router-dom';
+import { IconCards, IconCheck, IconChevron, IconGlobe, IconGrip, IconPlus, IconShuffle, IconTrash } from '../Icons';
 import { addCards, setTimelines, useData } from '../../lib/store';
 import { slotFor } from '../../lib/tasks';
 import { playUi } from '../../lib/uiSound';
@@ -13,16 +14,29 @@ import {
 } from '../../lib/timelines';
 import { notify } from '../../lib/undo';
 
+const TIME_SPACE_SYNC_KEY = 'merkora.timeSpaceSync';
+const TIME_SPACE_SYNC_EVENT = 'merkora:time-space-sync';
+
+export interface TimeSpaceSyncDetail {
+  year: number;
+  epochLabel?: string;
+  eventTitle?: string;
+  timelineTitle?: string;
+  timestamp: number;
+}
+
 export function TimelineStudioTool({
   compact = false,
   initialDocId,
   initialMode,
   inlineDoc,
+  onSelectYear,
 }: {
   compact?: boolean;
   initialDocId?: string;
   initialMode?: 'view' | 'quiz';
   inlineDoc?: { title: string; events: { year: number; title: string; summary?: string }[] };
+  onSelectYear?: (detail: TimeSpaceSyncDetail) => void;
 } = {}) {
   const data = useData();
   const customDocs = data.timelines ?? [];
@@ -209,8 +223,32 @@ export function TimelineStudioTool({
     [curDoc, selectedEvent],
   );
 
+  const emitTimeSpaceSync = (year: number, epochLabel?: string, eventTitle?: string) => {
+    const detail: TimeSpaceSyncDetail = {
+      year,
+      ...(epochLabel ? { epochLabel } : {}),
+      ...(eventTitle ? { eventTitle } : {}),
+      ...(curDoc?.title ? { timelineTitle: curDoc.title } : {}),
+      timestamp: Date.now(),
+    };
+    try {
+      sessionStorage.setItem(TIME_SPACE_SYNC_KEY, JSON.stringify(detail));
+    } catch {
+      /* ignore private-mode storage errors */
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent<TimeSpaceSyncDetail>(TIME_SPACE_SYNC_EVENT, { detail }));
+    }
+    onSelectYear?.(detail);
+  };
+
   const selectEvent = (evId: string, scrollPin = false) => {
     setSelectedEventId(evId);
+    const ev = sortedEvents.find((x) => x.id === evId);
+    if (ev) {
+      const ep = curDoc?.epochs.find((e) => ev.year >= e.startYear && ev.year <= e.endYear);
+      emitTimeSpaceSync(ev.year, ep?.label, ev.title);
+    }
     if (!scrollPin) return;
     requestAnimationFrame(() => {
       const el = trackScrollRef.current?.querySelector(`[data-ev-id="${evId}"]`) as HTMLElement | null;
@@ -387,9 +425,11 @@ export function TimelineStudioTool({
                           type="button"
                           className={`tl-epoch nav-c${ep.color}${selectedEpoch?.id === ep.id ? ' active' : ''}`}
                           style={{ left: `${left}%`, width: `${width}%` }}
-                          disabled={!firstInEpoch}
-                          title={`${ep.label} (${formatYear(ep.startYear)}–${formatYear(ep.endYear)})`}
-                          onClick={() => firstInEpoch && selectEvent(firstInEpoch.id, true)}
+                          title={`${ep.label} (${formatYear(ep.startYear)}–${formatYear(ep.endYear)}) – Klick synchronisiert auch den Geo-Atlas`}
+                          onClick={() => {
+                            if (firstInEpoch) selectEvent(firstInEpoch.id, true);
+                            else emitTimeSpaceSync(ep.startYear, ep.label);
+                          }}
                         >
                           <span>{ep.label}</span>
                           <small>{formatYear(ep.startYear)}–{formatYear(ep.endYear)}</small>
@@ -466,6 +506,14 @@ export function TimelineStudioTool({
                     </button>
                   </div>
                 )}
+                <Link
+                  className="btn outline sm"
+                  to={`/tools?tab=timeline&sub=atlas&year=${encodeURIComponent(String(selectedEvent.year))}${selectedEpoch ? `&epoch=${encodeURIComponent(selectedEpoch.label)}` : ''}&event=${encodeURIComponent(selectedEvent.title)}`}
+                  onClick={() => emitTimeSpaceSync(selectedEvent.year, selectedEpoch?.label, selectedEvent.title)}
+                  title="Passende historische Epoche & Region im Geo-Atlas öffnen"
+                >
+                  <IconGlobe size={14} /> Im Geo-Atlas zeigen
+                </Link>
                 {!inlineTimeline && (
                   <button type="button" className="btn ghost sm" onClick={() => deleteEvent(selectedEvent.id)}>
                     <IconTrash size={14} /> Entfernen

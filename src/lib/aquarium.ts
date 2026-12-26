@@ -2,9 +2,12 @@
  * Your aquarium: inhabitants and plants that come in for learning successes. Pure rules – tested.
  * Which ones are unlocked is kept in game.aquarium (id → time), so they stay even if numbers go down later.
  */
-import { pathProgress, totalXp, xpStreak } from './path';
+import { holisticStreak } from './holisticStats';
+import { cardRetrievability } from './interference';
+import { courseStyleOf } from './look';
+import { pathProgress, totalXp } from './path';
 import { lessonDone, skillComplete } from './skills';
-import { masteryPercent, streak } from './stats';
+import { masteryPercent } from './stats';
 import type { Data, PipAccessory } from './store';
 import { totalStudyMinutes } from './studyTime';
 
@@ -24,7 +27,7 @@ export type AquaStats = {
 export function aquaStats(d: Data, now = Date.now()): AquaStats {
   return {
     cards: new Set(d.reviews.map((r) => r.cardId)).size,
-    streak: Math.max(xpStreak(d, now), streak(d.reviews, now)),
+    streak: holisticStreak(d, now),
     minutes: Math.round(totalStudyMinutes(d)),
     decksMastered: d.decks.filter((x) => x.cards.length >= 10 && masteryPercent(x.cards) >= 80).length,
     pathStars: d.decks.reduce((a, x) => a + (x.cards.length ? pathProgress(x).stars : 0), 0),
@@ -133,6 +136,176 @@ export const BANNER_CREATURE_IDS: ReadonlySet<string> = new Set([
 export const isBannerCreature = (item: Pick<AquaItem, 'id'>): boolean => BANNER_CREATURE_IDS.has(item.id);
 
 export const BANNER_CREATURES: AquaItem[] = AQUA_ITEMS.filter(isBannerCreature);
+
+/** Seafloor reef items rendered as growing coral-floor elements in the hero ocean scene. */
+export const REEF_PROP_IDS = ['shell', 'weed', 'coral', 'chest', 'anemone'] as const;
+export const REEF_PROPS: AquaItem[] = REEF_PROP_IDS.map((id) => AQUA_ITEMS.find((i) => i.id === id)).filter(
+  (x): x is AquaItem => Boolean(x),
+);
+
+/** Bioluminescent reef hues matching Merkora's 1..6 course accent palette. */
+const REEF_COLORS: Record<number, string> = {
+  1: '#2dd4bf',
+  2: '#38bdf8',
+  3: '#a78bfa',
+  4: '#fb7185',
+  5: '#fbbf24',
+  6: '#34d399',
+};
+
+export type MemoryTideZone = {
+  courseId: string;
+  name: string;
+  color: string;
+  /** Mean live FSRS recall probability R(t) in [0, 1] across reviewed cards in this course. */
+  avgRetention: number;
+  /** Number of reviewed cards currently due or below healthy recall threshold (R < 0.75). */
+  atRiskCount: number;
+  /** Soft fog intensity in [0, 1]; > 0.25 renders a drifting mist veil over the coral zone. */
+  mistLevel: number;
+  /** Coral growth stage 1..3 reflecting mastery depth of the course. */
+  coralStage: 1 | 2 | 3;
+  /** Most urgent deck id in this course for quick review / navigation. */
+  topDeckId: string | null;
+  dueCount: number;
+  totalCards: number;
+};
+
+/**
+ * Pure helper computing per-course "Memory Tide" coral reef zones from live FSRS recall R(t).
+ * Each active course with cards becomes a bioluminescent coral cluster whose clarity reflects retention.
+ */
+export function buildMemoryTideReef(
+  data: Pick<Data, 'courses' | 'decks'>,
+  now = Date.now(),
+): MemoryTideZone[] {
+  const activeDecks = (data.decks ?? []).filter((d) => !d.archived);
+  const decksByCourse = new Map<string, typeof activeDecks>();
+  for (const dk of activeDecks) {
+    const list = decksByCourse.get(dk.courseId) ?? [];
+    list.push(dk);
+    decksByCourse.set(dk.courseId, list);
+  }
+
+  const zones: MemoryTideZone[] = [];
+  for (const course of data.courses ?? []) {
+    if (course.archived) continue;
+    const cDecks = decksByCourse.get(course.id) ?? [];
+    if (cDecks.length === 0) continue;
+
+    let totalCards = 0;
+    let dueCount = 0;
+    let reviewedCount = 0;
+    let retentionSum = 0;
+    let atRiskCount = 0;
+    let masteredCount = 0;
+
+    let topDeckId: string | null = null;
+    let topDeckScore = -1;
+
+    for (const dk of cDecks) {
+      let deckAtRisk = 0;
+      let deckDue = 0;
+      let deckActive = 0;
+      for (const card of dk.cards) {
+        if (card.suspended) continue;
+        totalCards++;
+        deckActive++;
+        const isReviewed = card.srs.reps > 0 || card.srs.last !== undefined;
+        const isDue = card.srs.due <= now;
+        if (isDue) {
+          dueCount++;
+          deckDue++;
+        }
+        if (isReviewed) {
+          reviewedCount++;
+          const r = cardRetrievability(card, now);
+          retentionSum += r;
+          if (r < 0.75 || isDue) {
+            atRiskCount++;
+            deckAtRisk++;
+          }
+          if (card.srs.reps >= 2 && (card.srs.interval >= 7 || r >= 0.85)) {
+            masteredCount++;
+          }
+        }
+      }
+      if (deckActive > 0) {
+        const score = deckAtRisk * 1000 + deckDue * 20 + deckActive;
+        if (score > topDeckScore) {
+          topDeckScore = score;
+          topDeckId = dk.id;
+        }
+      }
+    }
+
+    if (totalCards === 0) continue;
+
+    const avgRetention =
+      reviewedCount > 0 ? Math.round((retentionSum / reviewedCount) * 1000) / 1000 : 0.5;
+
+    let mistLevel = 0;
+    if (reviewedCount > 0 && !(atRiskCount === 0 && avgRetention >= 0.82)) {
+      const atRiskRatio = atRiskCount / reviewedCount;
+      const dropRisk = Math.max(0, (0.85 - avgRetention) / 0.55);
+      mistLevel = Math.round(Math.max(0, Math.min(1, Math.max(atRiskRatio * 0.85, dropRisk))) * 100) / 100;
+    }
+
+    const learnedShare = reviewedCount / totalCards;
+    const coralStage: 1 | 2 | 3 =
+      (reviewedCount >= 10 && avgRetention >= 0.78 && learnedShare >= 0.6) || masteredCount >= 8
+        ? 3
+        : reviewedCount >= 3 && (avgRetention >= 0.6 || learnedShare >= 0.25)
+          ? 2
+          : 1;
+
+    const style = courseStyleOf(course);
+    zones.push({
+      courseId: course.id,
+      name: course.name,
+      color: REEF_COLORS[style.color] ?? '#2dd4bf',
+      avgRetention,
+      atRiskCount,
+      mistLevel,
+      coralStage,
+      topDeckId,
+      dueCount,
+      totalCards,
+    });
+  }
+
+  return zones;
+}
+
+/**
+ * Picks the most urgent cards (lowest live FSRS recall R(t) / due first) inside a course
+ * to clear its Memory Tide mist in a short, focused review burst.
+ */
+export function pickZoneClarifyCards(
+  data: Pick<Data, 'decks'>,
+  courseId: string,
+  maxCards = 12,
+  now = Date.now(),
+): { deckId: string; cardId: string }[] {
+  const limit = Math.max(1, Math.floor(maxCards));
+  const candidates: { deckId: string; cardId: string; priority: number; r: number }[] = [];
+  for (const dk of data.decks ?? []) {
+    if (dk.archived || dk.courseId !== courseId) continue;
+    for (const c of dk.cards) {
+      if (c.suspended) continue;
+      const isReviewed = c.srs.reps > 0 || c.srs.last !== undefined;
+      const r = cardRetrievability(c, now);
+      const isDue = c.srs.due <= now;
+      if (isReviewed && (r < 0.75 || isDue)) {
+        candidates.push({ deckId: dk.id, cardId: c.id, priority: 0, r });
+      } else if (isDue) {
+        candidates.push({ deckId: dk.id, cardId: c.id, priority: 1, r });
+      }
+    }
+  }
+  candidates.sort((a, b) => a.priority - b.priority || a.r - b.r);
+  return candidates.slice(0, limit).map(({ deckId, cardId }) => ({ deckId, cardId }));
+}
 
 const BANNER_CREATURE_BY_ID = new Map(BANNER_CREATURES.map((item) => [item.id, item]));
 

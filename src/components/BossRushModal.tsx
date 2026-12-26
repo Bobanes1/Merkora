@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { answerBossCard, bossPhaseOf, createBossRush, pickBossCards } from '../lib/bossRush';
+import { hasCloze, renderClozeAnswer, renderClozeQuestion } from '../lib/deckTools';
 import { emitBurst } from '../lib/sparks';
-import { addXp, useStore, type Deck } from '../lib/store';
+import { addXp, boostCardsForRetest, logReview, useStore, type Deck } from '../lib/store';
 import { noteStudyActivity, useTrackStudyTime } from '../lib/studyTime';
 import { playUi } from '../lib/uiSound';
 import { CardContent, lookOf } from './CardContent';
@@ -28,7 +29,13 @@ export function BossRushModal({
       pickBossCards(
         deck.cards
           .filter((c) => !c.suspended)
-          .map((c) => ({ id: c.id, front: c.front, back: c.back, lapses: c.srs.lapses, due: c.srs.due })),
+          .map((c) => ({
+            id: c.id,
+            front: c.front,
+            back: c.back.trim() || (hasCloze(c.front) ? renderClozeAnswer(c.front, false) : ''),
+            lapses: c.srs.lapses,
+            due: c.srs.due,
+          })),
         Date.now(),
         10,
       ),
@@ -45,6 +52,7 @@ export function BossRushModal({
   const [earnedXp, setEarnedXp] = useState(0);
   const shownAtRef = useRef(Date.now());
   const arenaRef = useRef<HTMLDivElement>(null);
+  const reportedMissesRef = useRef<Set<string>>(new Set());
   const dmgTimerRef = useRef<number>();
   const shakeTimerRef = useRef<number>();
 
@@ -65,11 +73,19 @@ export function BossRushModal({
   const answer = useCallback((correct: boolean) => {
     const cur = stateRef.current;
     if (cur.status !== 'playing') return;
+    const missedLite = !correct ? cur.cards[cur.index] : undefined;
     noteStudyActivity();
     const elapsed = Date.now() - shownAtRef.current;
     const next = answerBossCard(cur, correct, elapsed);
     setState(next);
     setRevealed(false);
+
+    // Feed BossRush misses gently back into SRS as a retest signal (once per card per run)
+    if (missedLite && !reportedMissesRef.current.has(missedLite.id)) {
+      reportedMissesRef.current.add(missedLite.id);
+      boostCardsForRetest(deck.id, [missedLite.id]);
+      logReview(deck.id, missedLite.id, 1);
+    }
 
     if (next.lastEvent?.kind === 'crit' || next.lastEvent?.kind === 'hit') {
       const isCrit = next.lastEvent.kind === 'crit';
@@ -107,7 +123,7 @@ export function BossRushModal({
       window.clearTimeout(shakeTimerRef.current);
       shakeTimerRef.current = window.setTimeout(() => setHeartShaking(false), 450);
     }
-  }, []);
+  }, [deck.id]);
 
   useEffect(() => {
     if (state.status !== 'playing') return;
@@ -115,12 +131,13 @@ export function BossRushModal({
       if (e.key === ' ' && !revealed) {
         e.preventDefault();
         setRevealed(true);
-      } else if (revealed && (e.key === '1' || e.key === 'Enter')) {
-        e.preventDefault();
-        answer(true);
-      } else if (revealed && e.key === '2') {
+      } else if (revealed && e.key === '1') {
+        // Consistent with StudySession: 1 = Falsch/Nochmal, 2/3/Enter = Gewusst
         e.preventDefault();
         answer(false);
+      } else if (revealed && (e.key === '2' || e.key === '3' || e.key === 'Enter')) {
+        e.preventDefault();
+        answer(true);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -128,6 +145,7 @@ export function BossRushModal({
   }, [revealed, state.status, answer]);
 
   const restart = () => {
+    reportedMissesRef.current.clear();
     setState(createBossRush(initialCards));
     setRevealed(false);
     setDmgPop(null);
@@ -196,16 +214,34 @@ export function BossRushModal({
             </div>
 
             <div className="boss-card-box">
-              <div className="boss-card-front">
-                <CardContent text={curCard.front} html={curCard.html} look={lookOf(deck, curCard)} />
-              </div>
+              {(() => {
+                const qHasCloze = hasCloze(curCard.front);
+                const aHasCloze = hasCloze(curCard.back);
+                const displayFront = qHasCloze
+                  ? revealed
+                    ? renderClozeAnswer(curCard.front, curCard.html)
+                    : renderClozeQuestion(curCard.front, curCard.html)
+                  : curCard.front;
+                const displayBack = aHasCloze
+                  ? renderClozeAnswer(curCard.back, curCard.html)
+                  : qHasCloze
+                    ? `${renderClozeAnswer(curCard.front, curCard.html)}${curCard.back.trim() ? (curCard.html ? '<br><br>' : '\n\n') + curCard.back : ''}`
+                    : curCard.back;
+                return (
+                  <>
+                    <div className="boss-card-front">
+                      <CardContent text={displayFront} html={curCard.html || qHasCloze} look={lookOf(deck, curCard)} />
+                    </div>
 
-              {revealed && (
-                <div className="boss-card-back">
-                  <small className="muted">Antwort</small>
-                  <CardContent text={curCard.back} html={curCard.html} look={lookOf(deck, curCard)} />
-                </div>
-              )}
+                    {revealed && (
+                      <div className="boss-card-back">
+                        <small className="muted">Antwort</small>
+                        <CardContent text={displayBack} html={curCard.html || qHasCloze || aHasCloze} look={lookOf(deck, curCard)} />
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             <div className="boss-actions">
@@ -216,10 +252,10 @@ export function BossRushModal({
               ) : (
                 <>
                   <button type="button" className="btn outline" onClick={() => answer(false)}>
-                    Nicht gewusst <kbd>2</kbd>
+                    Nicht gewusst <kbd>1</kbd>
                   </button>
                   <button type="button" className="btn primary" onClick={() => answer(true)}>
-                    <IconCheck size={14} /> Gewusst – Angriff! <kbd>Enter</kbd>
+                    <IconCheck size={14} /> Gewusst – Angriff! <kbd>3 / Enter</kbd>
                   </button>
                 </>
               )}
@@ -237,10 +273,15 @@ export function BossRushModal({
 
             {state.misses.length > 0 && (
               <div className="boss-missed">
-                <small className="muted">Nacharbeiten-Stapel:</small>
+                <small className="muted">Nacharbeiten-Stapel (im Lernplan vorgemerkt):</small>
                 <ul>
                   {state.misses.slice(0, 5).map((m) => (
-                    <li key={m.id}>{m.front.replace(/<[^>]+>/g, '').slice(0, 90)}</li>
+                    <li key={m.id}>
+                      {renderClozeAnswer(m.front, false)
+                        .replace(/\*\*/g, '')
+                        .replace(/<[^>]+>/g, '')
+                        .slice(0, 90)}
+                    </li>
                   ))}
                 </ul>
               </div>

@@ -12,6 +12,12 @@ import {
   shouldUseAiTts,
   synthesizeAiSpeechUrl,
 } from './aiTts';
+import { duckAmbient } from './ambient';
+import {
+  registerFsrsVocabProvider,
+  selectDueHardVocabFromCards,
+  vocabDeckNameForLang,
+} from './duolingoFlow';
 import {
   isAndroid,
   isDesktop,
@@ -114,6 +120,18 @@ export async function refreshNeuralTts(): Promise<TtsStatus | null> {
 
 if (typeof window !== 'undefined' && DESKTOP_NEURAL_ONLY) {
   void refreshNeuralTts();
+}
+
+// Feed due/hard FSRS vocabulary from language vocab decks back into Sprachmodus enrichment
+if (typeof window !== 'undefined') {
+  registerFsrsVocabProvider((lang) => {
+    const expectedName = vocabDeckNameForLang(lang).toLowerCase();
+    const decks = getState().data.decks;
+    const deck =
+      decks.find((d) => !d.archived && d.name.trim().toLowerCase() === expectedName) ??
+      decks.find((d) => !d.archived && d.frontLang === lang && /vokabel/i.test(d.name));
+    return deck ? selectDueHardVocabFromCards(deck.cards) : [];
+  });
 }
 
 export function useNeuralTtsStatus(): TtsStatus | null {
@@ -323,13 +341,23 @@ let playToken = 0;
 let activeAudio: HTMLAudioElement | null = null;
 let activeOnEnd: (() => void) | null = null;
 let activeAbort: AbortController | null = null;
+let speechDucked = false;
 const wavUrlCache = new Map<string, string>();
 const inflightWav = new Map<string, Promise<string>>();
+
+function setSpeechDuck(active: boolean) {
+  if (active === speechDucked) return;
+  speechDucked = active;
+  duckAmbient(active);
+}
 
 function clearAudioCache() {
   for (const url of wavUrlCache.values()) URL.revokeObjectURL(url);
   wavUrlCache.clear();
   inflightWav.clear();
+  for (const entry of wavBytesCache.values()) URL.revokeObjectURL(entry.url);
+  wavBytesCache.clear();
+  inflightLineWav.clear();
 }
 
 /** Non-blocking base64 -> WAV Blob URL conversion using browser-native data URL decoding. */
@@ -471,6 +499,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
   activeOnEnd = onEnd ?? null;
   const abort = new AbortController();
   activeAbort = abort;
+  setSpeechDuck(true);
 
   const settings = getState().data.settings;
   const rawRate = override?.rate ?? settings.speechRate ?? 1;
@@ -676,6 +705,7 @@ export function speak(parts: string | string[], onEnd?: () => void, override?: S
     } finally {
       if (token === playToken) {
         if (activeAbort === abort) activeAbort = null;
+        setSpeechDuck(false);
         if (!override?.silentState || currentSpeech.active) emitSpeech(IDLE_SPEECH);
         const done = activeOnEnd;
         activeOnEnd = null;
@@ -709,6 +739,7 @@ export function stopSpeaking() {
   }
   if (DESKTOP_NEURAL_ONLY) void ttsCancel();
   if (synth && (synth.speaking || synth.pending)) synth.cancel();
+  setSpeechDuck(false);
   if (currentSpeech.active) emitSpeech(IDLE_SPEECH);
   const prev = activeOnEnd;
   activeOnEnd = null;
@@ -732,40 +763,61 @@ export function useCanSpeak(): boolean {
 }
 
 const wavBytesCache = new Map<string, { bytes: Uint8Array; url: string }>();
+const inflightLineWav = new Map<string, Promise<{ bytes: Uint8Array; url: string }>>();
 
 /**
- * Synthesizes a single line to WAV bytes + ObjectURL using a specific Piper voice (cached in memory).
- * Used by the Offline 2-Voice Learning Podcast for seamless pre-buffering and local WAV export.
+ * Synthesizes a single line to WAV bytes + ObjectURL using a specific Piper voice (cached in memory
+ * with in-flight request deduplication so lookahead prefetching never spawns duplicate Piper processes).
+ * Works on both Desktop (Tauri Piper ONNX) and Web/PWA (Piper WASM via webNeuralTts).
  */
 export async function synthesizeLineWav(text: string, voiceId: string): Promise<{ bytes: Uint8Array; url: string }> {
-  const key = `${voiceId}\n${text.trim()}`;
+  const trimmed = text.trim();
+  const key = `${voiceId}\n${trimmed}`;
   const hit = wavBytesCache.get(key);
   if (hit) return hit;
-  const b64 = await ttsSpeakWavB64(voiceId, text.trim());
-  let bytes: Uint8Array;
-  let blob: Blob;
-  try {
-    const resp = await fetch(`data:audio/wav;base64,${b64}`);
-    const buf = await resp.arrayBuffer();
-    bytes = new Uint8Array(buf);
-    blob = new Blob([bytes as BlobPart], { type: 'audio/wav' });
-  } catch {
-    const bin = atob(b64);
-    bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    blob = new Blob([bytes as BlobPart], { type: 'audio/wav' });
-  }
-  const url = URL.createObjectURL(blob);
-  if (wavBytesCache.size >= 120) {
-    const oldest = wavBytesCache.keys().next().value;
-    if (oldest) {
-      URL.revokeObjectURL(wavBytesCache.get(oldest)!.url);
-      wavBytesCache.delete(oldest);
+  const pending = inflightLineWav.get(key);
+  if (pending) return pending;
+
+  const job = (async () => {
+    let bytes: Uint8Array;
+    let blob: Blob;
+    if (DESKTOP_NEURAL_ONLY) {
+      const b64 = await ttsSpeakWavB64(voiceId, trimmed);
+      try {
+        const resp = await fetch(`data:audio/wav;base64,${b64}`);
+        const buf = await resp.arrayBuffer();
+        bytes = new Uint8Array(buf);
+        blob = new Blob([bytes as BlobPart], { type: 'audio/wav' });
+      } catch {
+        const bin = atob(b64);
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        blob = new Blob([bytes as BlobPart], { type: 'audio/wav' });
+      }
+    } else {
+      const webUrl = await synthesizeWebNeuralWavUrl(voiceId, trimmed);
+      const resp = await fetch(webUrl);
+      const buf = await resp.arrayBuffer();
+      bytes = new Uint8Array(buf);
+      blob = new Blob([bytes as BlobPart], { type: 'audio/wav' });
     }
-  }
-  const entry = { bytes, url };
-  wavBytesCache.set(key, entry);
-  return entry;
+    const url = URL.createObjectURL(blob);
+    if (wavBytesCache.size >= 120) {
+      const oldest = wavBytesCache.keys().next().value;
+      if (oldest) {
+        URL.revokeObjectURL(wavBytesCache.get(oldest)!.url);
+        wavBytesCache.delete(oldest);
+      }
+    }
+    const entry = { bytes, url };
+    wavBytesCache.set(key, entry);
+    return entry;
+  })().finally(() => {
+    inflightLineWav.delete(key);
+  });
+
+  inflightLineWav.set(key, job);
+  return job;
 }
 
 /** Picks two distinct installed Piper voices for Podcast Host A & B (falls back cleanly if < 2 installed). */

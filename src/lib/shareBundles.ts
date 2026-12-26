@@ -7,11 +7,32 @@ import { fromBase64, toBase64 } from './desktop';
 import { mediaGet, mediaPutMany } from './db';
 import { parseDiagram } from './diagram';
 import { newSrs } from './srs';
+import type { CourseNote } from './courseNotes';
 import type { Skill } from './skills';
-import type { Card, Course, Data, Deck, Exam } from './store';
+import type { Card, Course, CourseMaterial, Data, Deck, Exam } from './store';
 import { uid, uniqueSlug } from './util';
 
 export type BundleMediaItem = { id: string; name: string; type: string; b64: string };
+
+export type BundledCourseMaterial = {
+  name: string;
+  size: number;
+  addedAt: number;
+  type?: string;
+  text: string;
+};
+
+export type BundledCourseNote = {
+  title: string;
+  mode: CourseNote['mode'];
+  body: string;
+  cues: string;
+  summary: string;
+  tags?: string[];
+  pinned?: boolean;
+  createdAt?: number;
+  updatedAt?: number;
+};
 
 export type CourseBundle = {
   format: 'merkora-course';
@@ -20,6 +41,11 @@ export type CourseBundle = {
   course: {
     name: string;
     folders?: { id: string; name: string }[];
+    materials?: BundledCourseMaterial[];
+    color?: number;
+    icon?: Course['icon'];
+    ects?: number;
+    semester?: string;
   };
   decks: {
     name: string;
@@ -31,6 +57,7 @@ export type CourseBundle = {
     cover?: Deck['cover'];
   }[];
   exams?: { title: string; date: string; time?: string; note?: string; deckIndexes: number[] }[];
+  courseNotes?: BundledCourseNote[];
   media?: BundleMediaItem[];
 };
 
@@ -57,7 +84,7 @@ function extractCardMediaIds(decks: Deck[]): string[] {
 }
 
 export function buildCourseBundle(
-  data: Pick<Data, 'courses' | 'decks' | 'exams'>,
+  data: Pick<Data, 'courses' | 'decks' | 'exams'> & { courseNotes?: CourseNote[] },
   courseId: string,
   includeProgress = false,
   media: BundleMediaItem[] = [],
@@ -77,6 +104,30 @@ export function buildCourseBundle(
       deckIndexes: e.deckIds.map((id) => deckIdx.get(id)).filter((i): i is number => i !== undefined),
     }));
 
+  const materials: BundledCourseMaterial[] = (course.materials ?? [])
+    .filter((m) => !!m && typeof m.name === 'string')
+    .map((m) => ({
+      name: m.name,
+      size: typeof m.size === 'number' && Number.isFinite(m.size) ? m.size : 0,
+      addedAt: typeof m.addedAt === 'number' && Number.isFinite(m.addedAt) ? m.addedAt : now,
+      ...(m.type ? { type: m.type } : {}),
+      text: typeof m.text === 'string' ? m.text : '',
+    }));
+
+  const courseNotes: BundledCourseNote[] = (data.courseNotes ?? [])
+    .filter((n) => n.courseId === courseId)
+    .map((n) => ({
+      title: n.title,
+      mode: n.mode === 'cornell' ? 'cornell' : 'markdown',
+      body: n.body ?? '',
+      cues: n.cues ?? '',
+      summary: n.summary ?? '',
+      ...(n.tags?.length ? { tags: [...n.tags] } : {}),
+      ...(n.pinned ? { pinned: true } : {}),
+      ...(typeof n.createdAt === 'number' ? { createdAt: n.createdAt } : {}),
+      ...(typeof n.updatedAt === 'number' ? { updatedAt: n.updatedAt } : {}),
+    }));
+
   return {
     format: 'merkora-course',
     version: 1,
@@ -84,6 +135,11 @@ export function buildCourseBundle(
     course: {
       name: course.name,
       ...(course.folders?.length ? { folders: course.folders } : {}),
+      ...(materials.length ? { materials } : {}),
+      ...(typeof course.color === 'number' ? { color: course.color } : {}),
+      ...(course.icon ? { icon: course.icon } : {}),
+      ...(typeof course.ects === 'number' ? { ects: course.ects } : {}),
+      ...(course.semester ? { semester: course.semester } : {}),
     },
     decks: decks.map((d) => ({
       name: d.name,
@@ -104,11 +160,16 @@ export function buildCourseBundle(
       })),
     })),
     ...(exams.length ? { exams } : {}),
+    ...(courseNotes.length ? { courseNotes } : {}),
     ...(media.length ? { media } : {}),
   };
 }
 
-export async function exportCourseBundle(data: Pick<Data, 'courses' | 'decks' | 'exams'>, courseId: string, includeProgress = false): Promise<CourseBundle> {
+export async function exportCourseBundle(
+  data: Pick<Data, 'courses' | 'decks' | 'exams'> & { courseNotes?: CourseNote[] },
+  courseId: string,
+  includeProgress = false,
+): Promise<CourseBundle> {
   const decks = data.decks.filter((d) => d.courseId === courseId && !d.archived);
   const ids = extractCardMediaIds(decks);
   const media: BundleMediaItem[] = [];
@@ -123,13 +184,13 @@ export async function exportCourseBundle(data: Pick<Data, 'courses' | 'decks' | 
   return buildCourseBundle(data, courseId, includeProgress, media);
 }
 
-/** Pure converter: takes a parsed `.merkora-course` payload and produces fresh Course, Decks, Exams ready to merge into Data. */
+/** Pure converter: takes a parsed `.merkora-course` payload and produces fresh Course, Decks, Exams & CourseNotes ready to merge into Data. */
 export function materializeCourseBundle(
   raw: unknown,
   workspaceId: string,
   existingCourses: Course[],
   now = Date.now(),
-): { course: Course; decks: Deck[]; exams: Exam[]; media: BundleMediaItem[] } {
+): { course: Course; decks: Deck[]; exams: Exam[]; courseNotes: CourseNote[]; media: BundleMediaItem[] } {
   const b = raw as Partial<CourseBundle>;
   if (!b || b.format !== 'merkora-course' || !b.course?.name || !Array.isArray(b.decks)) {
     throw new Error('Ungültiges Fach-Paket (.merkora-course).');
@@ -141,6 +202,19 @@ export function materializeCourseBundle(
     folderMap.set(f.id, nf);
     return { id: nf, name: f.name };
   });
+  const materials: CourseMaterial[] = Array.isArray(b.course.materials)
+    ? b.course.materials
+        .filter((m): m is BundledCourseMaterial => !!m && typeof m.name === 'string' && m.name.trim().length > 0)
+        .map((m) => ({
+          id: uid(),
+          name: m.name.trim().slice(0, 240),
+          size: typeof m.size === 'number' && Number.isFinite(m.size) && m.size >= 0 ? m.size : 0,
+          addedAt: typeof m.addedAt === 'number' && Number.isFinite(m.addedAt) ? m.addedAt : now,
+          ...(typeof m.type === 'string' && m.type.trim() ? { type: m.type.trim().slice(0, 120) } : {}),
+          text: typeof m.text === 'string' ? m.text : '',
+          isFile: false,
+        }))
+    : [];
   const slug = uniqueSlug(
     b.course.name,
     existingCourses.filter((c) => c.workspaceId === workspaceId).map((c) => c.slug),
@@ -151,6 +225,11 @@ export function materializeCourseBundle(
     name: b.course.name,
     slug,
     ...(folders.length ? { folders } : {}),
+    ...(materials.length ? { materials } : {}),
+    ...(typeof b.course.color === 'number' ? { color: b.course.color } : {}),
+    ...(b.course.icon ? { icon: b.course.icon } : {}),
+    ...(typeof b.course.ects === 'number' && Number.isFinite(b.course.ects) ? { ects: b.course.ects } : {}),
+    ...(typeof b.course.semester === 'string' && b.course.semester.trim() ? { semester: b.course.semester.trim() } : {}),
   };
 
   // Remap media IDs to prevent collisions with local cards
@@ -207,7 +286,27 @@ export function materializeCourseBundle(
     createdAt: now,
   }));
 
-  return { course, decks, exams, media };
+  const courseNotes: CourseNote[] = Array.isArray(b.courseNotes)
+    ? b.courseNotes
+        .filter((n): n is BundledCourseNote => !!n && typeof n.title === 'string')
+        .map((n) => ({
+          id: uid(),
+          courseId: cid,
+          title: n.title.trim().slice(0, 200) || 'Notiz',
+          mode: n.mode === 'cornell' ? 'cornell' : 'markdown',
+          body: typeof n.body === 'string' ? n.body : '',
+          cues: typeof n.cues === 'string' ? n.cues : '',
+          summary: typeof n.summary === 'string' ? n.summary : '',
+          ...(Array.isArray(n.tags)
+            ? { tags: n.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).slice(0, 20) }
+            : {}),
+          ...(n.pinned ? { pinned: true } : {}),
+          createdAt: typeof n.createdAt === 'number' && Number.isFinite(n.createdAt) ? n.createdAt : now,
+          updatedAt: typeof n.updatedAt === 'number' && Number.isFinite(n.updatedAt) ? n.updatedAt : now,
+        }))
+    : [];
+
+  return { course, decks, exams, courseNotes, media };
 }
 
 export async function importCourseBundleMedia(media: BundleMediaItem[]) {

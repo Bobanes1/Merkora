@@ -490,15 +490,15 @@ export function SkillChallengeRunner({
           <div className="form-grid">
             <div>
               <label className="field-label">Erwartungswert μ = n·p</label>
-              <input className="input sm" placeholder="z. B. 8" value={meanIn} onChange={(e) => setMeanIn(e.target.value)} />
+              <input className="input sm" placeholder="Zahl eingeben" value={meanIn} onChange={(e) => setMeanIn(e.target.value)} />
             </div>
             <div>
               <label className="field-label">Standardabw. σ</label>
-              <input className="input sm" placeholder="z. B. 2.19" value={sdIn} onChange={(e) => setSdIn(e.target.value)} />
+              <input className="input sm" placeholder="z. B. 4,5" value={sdIn} onChange={(e) => setSdIn(e.target.value)} />
             </div>
             <div>
               <label className="field-label">2σ-Obergrenze (μ + 2σ)</label>
-              <input className="input sm" placeholder="z. B. 12.38" value={upIn} onChange={(e) => setUpIn(e.target.value)} />
+              <input className="input sm" placeholder="Zahl eingeben" value={upIn} onChange={(e) => setUpIn(e.target.value)} />
             </div>
           </div>
           <div className="row-gap">

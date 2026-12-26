@@ -21,6 +21,13 @@ export function DeckHealthModal({
   onEditCard: (c: Card) => void;
 }) {
   const report = useMemo(() => analyzeDeckHealth(deck.cards), [deck.cards]);
+  const fsrsSummary = useMemo(() => {
+    const withMem = deck.cards.filter((c) => !c.suspended && c.srs.mem);
+    if (!withMem.length) return null;
+    const avgS = withMem.reduce((sum, c) => sum + c.srs.mem!.s, 0) / withMem.length;
+    const avgD = withMem.reduce((sum, c) => sum + c.srs.mem!.d, 0) / withMem.length;
+    return { count: withMem.length, avgS, avgD };
+  }, [deck.cards]);
   const [tab, setTab] = useState<HealthTab>(() => {
     if (report.leeches.length) return 'leeches';
     if (report.tooLong.length) return 'tooLong';
@@ -95,6 +102,13 @@ export function DeckHealthModal({
             <p className="small muted" style={{ margin: '4px 0 0' }}>
               Prüft vergessene Problemkarten (Leeches), überladene Karten (&gt;40 Wörter), Duplikate und leere Felder.
             </p>
+            {fsrsSummary && (
+              <p className="small muted" style={{ margin: '4px 0 0' }}>
+                FSRS ({fsrsSummary.count} Karten): Ø Stabilität{' '}
+                <b>{fsrsSummary.avgS < 1 ? `${Math.round(fsrsSummary.avgS * 24)} Std.` : `${fsrsSummary.avgS.toFixed(1).replace('.', ',')} T.`}</b> · Ø Schwierigkeit{' '}
+                <b>{fsrsSummary.avgD.toFixed(1).replace('.', ',')}/10</b>
+              </p>
+            )}
           </div>
         </div>
 
@@ -138,7 +152,15 @@ export function DeckHealthModal({
                   <div key={c.id} className="deck-health-item">
                     <div className="min0 grow">
                       <b className="ellipsis-line">{cardFrontText(c)}</b>
-                      <small className="muted">Fehler: {c.srs.lapses} · Leichtigkeit: {c.srs.ease.toFixed(2)}</small>
+                      <small className="muted">
+                        Fehler: {c.srs.lapses} · Leichtigkeit: {c.srs.ease.toFixed(2)}
+                        {c.srs.mem && (
+                          <>
+                            {' '}
+                            · FSRS S: {c.srs.mem.s < 1 ? `${Math.round(c.srs.mem.s * 24)} Std.` : `${c.srs.mem.s.toFixed(1).replace('.', ',')} T.`} · D: {c.srs.mem.d.toFixed(1).replace('.', ',')}/10
+                          </>
+                        )}
+                      </small>
                     </div>
                     <div className="row-gap">
                       <button type="button" className="btn ghost sm" onClick={() => bulkResetCards(deck.id, [c.id])}>

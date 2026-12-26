@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { SECOND_MODEL } from '../config';
 import { CostHint } from './CostHint';
 import { estimate } from '../lib/costs';
 import { aiConfig, hasKey, materialFrom, streamTutorReply, type TutorFocus } from '../lib/ai';
-import { applyAiPreset, findMatchingPreset, presetSubtitle, useAiPresets } from '../lib/aiPresets';
-import { addCards, getState, updateDeck, useStore, type Deck } from '../lib/store';
+import { applyAiPreset, findMatchingPreset, presetSubtitle, useAiPresets, type AiPreset } from '../lib/aiPresets';
+import { setPiiGuardHandler, type PiiGuardDecision, type PiiGuardPromptInfo } from '../lib/piiGuard';
+import { addCards, getState, setChatKey, setSettings, updateDeck, useStore, type Deck } from '../lib/store';
 import { notify } from '../lib/undo';
-import { IconCheck, IconChevronDown, IconClose, IconCopy, IconMic, IconPlus, IconRefresh, IconSend, IconStop } from './Icons';
+import { IconCheck, IconChevronDown, IconClose, IconCopy, IconMic, IconPlus, IconRefresh, IconSend, IconShield, IconStop } from './Icons';
 import { Mascot, PipFace } from './Mascot';
 import { Markdown } from './Markdown';
 import { NoKeyNotice } from './NoKey';
@@ -46,21 +48,67 @@ export function ChatPanel({
   const abortRef = useRef<AbortController | null>(null);
   const pipName = useStore((s) => s.data.game.pipName?.trim() || 'Pip');
   const apiKey = useStore((s) => s.apiKey);
+  const chatKey = useStore((s) => s.chatKey);
   const settings = useStore((s) => s.data.settings);
   const presets = useAiPresets();
   const [presetMenu, setPresetMenu] = useState(false);
+  const useChatTarget = Boolean(SECOND_MODEL && settings.chatSeparate);
   const activePreset = useMemo(
     () =>
-      findMatchingPreset(presets, {
-        provider: settings.provider,
-        model: settings.model,
-        baseUrl: settings.baseUrl,
-        reasoningEffort: settings.reasoningEffort,
-        claudeBatch: settings.claudeBatch,
-        apiKey,
-      }),
-    [presets, settings.provider, settings.model, settings.baseUrl, settings.reasoningEffort, settings.claudeBatch, apiKey],
+      findMatchingPreset(
+        presets,
+        useChatTarget
+          ? {
+              provider: settings.chatProvider,
+              model: settings.chatModel,
+              baseUrl: settings.chatBaseUrl,
+              reasoningEffort: settings.reasoningEffort,
+              claudeBatch: settings.claudeBatch,
+              apiKey: chatKey || (settings.chatProvider === settings.provider ? apiKey : ''),
+            }
+          : {
+              provider: settings.provider,
+              model: settings.model,
+              baseUrl: settings.baseUrl,
+              reasoningEffort: settings.reasoningEffort,
+              claudeBatch: settings.claudeBatch,
+              apiKey,
+            },
+        useChatTarget ? null : undefined,
+      ),
+    [
+      presets,
+      useChatTarget,
+      settings.chatProvider,
+      settings.chatModel,
+      settings.chatBaseUrl,
+      settings.provider,
+      settings.model,
+      settings.baseUrl,
+      settings.reasoningEffort,
+      settings.claudeBatch,
+      apiKey,
+      chatKey,
+    ],
   );
+  const applyChatOrGenPreset = (p: AiPreset) => {
+    if (useChatTarget) {
+      setSettings({
+        chatProvider: p.provider,
+        chatModel: p.model,
+        chatBaseUrl: p.baseUrl ?? '',
+        reasoningEffort: p.reasoningEffort ?? 'auto',
+      });
+      setChatKey(p.provider === 'local' ? '' : (p.apiKey ?? ''));
+    } else {
+      applyAiPreset(p);
+    }
+  };
+  const [pendingPii, setPendingPii] = useState<{
+    info: PiiGuardPromptInfo;
+    resolve: (d: PiiGuardDecision) => void;
+  } | null>(null);
+  const pendingPiiRef = useRef<{ resolve: (d: PiiGuardDecision) => void } | null>(null);
   const [error, setError] = useState('');
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [savedIdx, setSavedIdx] = useState<Record<number, boolean>>({});
@@ -76,10 +124,32 @@ export function ChatPanel({
   });
 
   useEffect(() => {
+    const unregister = setPiiGuardHandler(
+      (info) =>
+        new Promise<PiiGuardDecision>((resolve) => {
+          pendingPiiRef.current = { resolve };
+          setPendingPii({ info, resolve });
+        }),
+    );
     return () => {
+      unregister();
+      pendingPiiRef.current?.resolve('cancel');
+      pendingPiiRef.current = null;
       abortRef.current?.abort();
     };
   }, []);
+
+  const resolvePiiDecision = (decision: PiiGuardDecision) => {
+    const cur = pendingPii;
+    pendingPiiRef.current = null;
+    setPendingPii(null);
+    if (decision === 'switch-local') {
+      notify('Wechsle zu Merkora Lokal (0 € & 100 % lokal)');
+    } else if (decision === 'anonymize') {
+      notify('Persönliche Daten lokal anonymisiert');
+    }
+    cur?.resolve(decision);
+  };
 
   const handleChatScroll = () => {
     const el = scrollRef.current;
@@ -213,7 +283,7 @@ export function ChatPanel({
             </button>
             {presetMenu && (
               <PortalMenu className="ai-preset-pop" align="right" onClose={() => setPresetMenu(false)}>
-                <div className="ai-preset-pop-head">KI-Preset wechseln</div>
+                <div className="ai-preset-pop-head">{useChatTarget ? 'Chat-Preset wechseln' : 'KI-Preset wechseln'}</div>
                 <div className="ai-preset-pop-list">
                   {presets.map((p) => {
                     const isOn = activePreset?.id === p.id;
@@ -225,9 +295,9 @@ export function ChatPanel({
                         aria-checked={isOn}
                         className={`ai-preset-pop-item${isOn ? ' on' : ''}`}
                         onClick={() => {
-                          applyAiPreset(p);
+                          applyChatOrGenPreset(p);
                           setPresetMenu(false);
-                          notify(`KI-Preset: ${p.name}`);
+                          notify(useChatTarget ? `Chat-Preset: ${p.name}` : `KI-Preset: ${p.name}`);
                         }}
                       >
                         <span className="ai-preset-pop-check" aria-hidden="true">
@@ -339,6 +409,31 @@ export function ChatPanel({
                 <span />
               </div>
             )}
+          </div>
+        )}
+        {pendingPii && (
+          <div className="panel" role="alertdialog" aria-label="Datenschutz-Schleuse" style={{ margin: '8px 0', padding: '10px 12px' }}>
+            <div className="row-gap" style={{ alignItems: 'center', marginBottom: 4 }}>
+              <IconShield size={15} />
+              <b>Datenschutz-Schleuse: Persönliche Daten erkannt</b>
+            </div>
+            <p className="muted small" style={{ margin: '0 0 8px' }}>
+              Vor dem Senden an die Cloud ({pendingPii.info.model}) wurden gefunden: <b>{pendingPii.info.summary}</b>.
+            </p>
+            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+              <button type="button" className="btn primary sm" onClick={() => resolvePiiDecision('anonymize')}>
+                Anonymisiert senden
+              </button>
+              <button type="button" className="btn outline sm" onClick={() => resolvePiiDecision('switch-local')}>
+                Zu Merkora Lokal wechseln
+              </button>
+              <button type="button" className="btn ghost sm" onClick={() => resolvePiiDecision('send-raw')}>
+                Trotzdem senden
+              </button>
+              <button type="button" className="btn ghost sm" onClick={() => resolvePiiDecision('cancel')}>
+                Abbrechen
+              </button>
+            </div>
           </div>
         )}
         {error && (

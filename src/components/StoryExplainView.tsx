@@ -169,6 +169,29 @@ export function StoryExplainView({
           </div>
         )}
 
+        {/* Detected misconception vs. reality contrast */}
+        {slide.contrast && (
+          <div className="br-contrast-card story-contrast" role="region" aria-label="Irrtum vs. Wirklichkeit">
+            <div className="br-contrast-col is-myth">
+              <span className="br-contrast-head">Irrtum</span>
+              <div className="br-contrast-body">
+                <Markdown text={slide.contrast.myth} />
+              </div>
+            </div>
+            <div className="br-contrast-col is-reality is-open">
+              <span className="br-contrast-head">Tatsächlich</span>
+              <div className="br-contrast-body">
+                <Markdown text={slide.contrast.reality} />
+                {slide.contrast.why && (
+                  <div className="br-contrast-why">
+                    <Markdown text={slide.contrast.why} />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Progressive step-by-step reveal */}
         {totalSteps > 0 && (
           <div className="story-steps">

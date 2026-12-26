@@ -27,6 +27,7 @@ export const examCovers = (e: Pick<Exam, 'deckIds' | 'courseIds' | 'folderIds'>,
 
 export function examsForDeck(data: Pick<Data, 'exams' | 'decks'>, deckId: string, now = Date.now()) {
   const deck = data.decks.find((d) => d.id === deckId);
+  if (deck?.archived) return [];
   return upcomingExams(data, now).filter((e) => (deck ? examCovers(e, deck) : e.deckIds.includes(deckId)));
 }
 export const nextExamForDeck = (data: Pick<Data, 'exams' | 'decks'>, deckId: string, now = Date.now()) => examsForDeck(data, deckId, now)[0];
@@ -48,8 +49,10 @@ export function capForExam(s: Srs, exam: number | undefined, now = Date.now()): 
   return s.due > latest ? { ...s, due: latest } : s;
 }
 
-export const examDecks = (data: Pick<Data, 'decks'>, e: Exam): Deck[] => data.decks.filter((d) => examCovers(e, d));
-export const examCards = (data: Pick<Data, 'decks'>, e: Exam): Card[] => examDecks(data, e).flatMap((d) => d.cards);
+export const examDecks = (data: Pick<Data, 'decks'>, e: Exam): Deck[] =>
+  data.decks.filter((d) => !d.archived && examCovers(e, d));
+export const examCards = (data: Pick<Data, 'decks'>, e: Exam): Card[] =>
+  examDecks(data, e).flatMap((d) => d.cards.filter((c) => !c.suspended));
 
 /** Whole days until the exam day (0 = today). */
 export const daysUntil = (e: Exam, now = Date.now()) => Math.round((startOfDay(examAt(e)) - startOfDay(now)) / DAY);
@@ -95,7 +98,7 @@ const icsDate = (t: number) => {
 export function toIcs(exams: Exam[], decks: Deck[]): string {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Merkora//Pruefungskalender//DE', 'CALSCALE:GREGORIAN'];
   for (const e of exams) {
-    const names = decks.filter((d) => examCovers(e, d)).map((d) => d.name);
+    const names = decks.filter((d) => !d.archived && examCovers(e, d)).map((d) => d.name);
     const desc = [names.length ? `Decks: ${names.join(', ')}` : '', e.note ?? ''].filter(Boolean).join('\n');
     lines.push('BEGIN:VEVENT', `UID:${e.id}@merkora`, `DTSTAMP:${icsDate(Date.now())}`);
     if (e.time) {
@@ -127,10 +130,16 @@ export type Forecast =
  * Rough forecast from the recent pace: reviews of the exam's cards per day (last 14 days, or since the first
  * study day if that is more recent) against the reviews still needed. "late" when it ends after the exam.
  */
-export function examForecast(cards: Pick<Card, 'id' | 'srs'>[], reviews: { cardId: string; at: number }[], examTime: number, now = Date.now()): Forecast {
-  const work = cards.reduce((a, c) => a + WORK[levelOf(c.srs)], 0);
+export function examForecast(
+  cards: (Pick<Card, 'id' | 'srs'> & { suspended?: boolean })[],
+  reviews: { cardId: string; at: number }[],
+  examTime: number,
+  now = Date.now(),
+): Forecast {
+  const activeCards = cards.filter((c) => !c.suspended);
+  const work = activeCards.reduce((a, c) => a + WORK[levelOf(c.srs)], 0);
   if (!work) return { kind: 'done' };
-  const ids = new Set(cards.map((c) => c.id));
+  const ids = new Set(activeCards.map((c) => c.id));
   const from = startOfDay(now) - (WINDOW - 1) * DAY;
   const recent = reviews.filter((r) => ids.has(r.cardId) && r.at >= from && r.at <= now);
   if (!recent.length) return { kind: 'none' };

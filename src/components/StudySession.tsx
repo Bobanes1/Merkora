@@ -9,9 +9,12 @@ import { useT } from '../lib/i18n';
 import { SpeakButton } from './SpeakButton';
 import { usePhone } from '../lib/phone';
 import {
+  adaptiveAnswerMode,
+  CrackedLapseCapsulePrompt,
   loadPreferredAnswerMode,
   PhoneFullscreen,
   savePreferredAnswerMode,
+  VoiceCapsuleControl,
   type AnswerMode,
 } from '../pages/tabs/LearnTab';
 import { CardEditor } from '../pages/tabs/CardsTab';
@@ -68,6 +71,8 @@ import { cleanCardText, findConfusableCards, resolveCardPage } from '../lib/inte
 import { noteStudyActivity, recordAnswerStudyTime, useTrackStudyTime } from '../lib/studyTime';
 import { htmlToText } from '../lib/content';
 import { playUi } from '../lib/uiSound';
+import { dayKey } from '../lib/util';
+import { canRecordVoiceCapsule, getVoiceCapsule } from '../lib/voiceCapsules';
 
 const VALID_SPEECH_LANGS = new Set<string>(['de', 'en', 'fr', 'es', 'it']);
 
@@ -158,17 +163,27 @@ function clearPausedSession(key: string): void {
 
 /** Offline comparison fallback for typed answers when no AI key is configured. */
 function compareTypedOffline(expected: string, actual: string): { score: Rating; verdict: string; feedback: string } {
-  const clean = (s: string) =>
-    s
+  const tokenize = (s: string) => {
+    const all = s
       .toLowerCase()
       .replace(/[^\p{L}\p{N}\s]/gu, ' ')
       .split(/\s+/)
-      .filter((w) => w.length > 2);
-  const exp = new Set(clean(expected));
-  const act = clean(actual);
-  if (!act.length) return { score: 1, verdict: 'Keine Antwort', feedback: 'Schau dir die Musterlösung an und probier es gleich nochmal.' };
-  const hits = act.filter((w) => exp.has(w)).length;
-  const ratio = exp.size ? hits / exp.size : 0;
+      .filter(Boolean);
+    const long = all.filter((w) => w.length > 2);
+    return long.length ? long : all;
+  };
+  const expTokens = tokenize(expected);
+  const actTokens = tokenize(actual);
+  if (!actTokens.length) return { score: 1, verdict: 'Keine Antwort', feedback: 'Schau dir die Musterlösung an und probier es gleich nochmal.' };
+  const expFreq = new Map<string, number>();
+  for (const w of expTokens) expFreq.set(w, (expFreq.get(w) ?? 0) + 1);
+  const actFreq = new Map<string, number>();
+  for (const w of actTokens) actFreq.set(w, (actFreq.get(w) ?? 0) + 1);
+  let hits = 0;
+  for (const [w, needed] of expFreq) {
+    hits += Math.min(needed, actFreq.get(w) ?? 0);
+  }
+  const ratio = expTokens.length ? hits / expTokens.length : 0;
   if (ratio >= 0.7) return { score: 3, verdict: 'Sitzt gut!', feedback: 'Deine Schlüsselbegriffe stimmen mit der Antwort überein.' };
   if (ratio >= 0.35) return { score: 2, verdict: 'Teilweise richtig', feedback: 'Ein paar wichtige Details haben noch gefehlt.' };
   return { score: 1, verdict: 'Noch unsicher', feedback: 'Vergleiche deine Eingabe in Ruhe mit der Lösung unten.' };
@@ -278,8 +293,7 @@ export function StudySession({
     },
     [singleDeckId],
   );
-  const typeMode = answerMode === 'type';
-  const mcMode = answerMode === 'mc';
+  const [crackedCapsule, setCrackedCapsule] = useState<{ deckId: string; cardId: string; front: string } | null>(null);
   const [mcPick, setMcPick] = useState<number | null>(null);
   const [typed, setTyped] = useState('');
   const [grade, setGrade] = useState<{ score: Rating; verdict: string; feedback: string } | null>(null);
@@ -296,9 +310,22 @@ export function StudySession({
   const [xpEarned, setXpEarned] = useState(0);
   const [xpFloat, setXpFloat] = useState<{ xp: number; rating: Rating; k: number } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const runStats = useRef({ streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0 });
+  const runStats = useRef({ streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0, seen: new Set<string>() });
   const phone = usePhone();
-  const [undo, setUndo] = useState<{ deckId: string; cardId: string; prevSrs: Card['srs']; at: number; xp: number; queue: SessionItem[]; done: number } | null>(null);
+  const [undo, setUndo] = useState<{
+    deckId: string;
+    cardId: string;
+    prevSrs: Card['srs'];
+    at: number;
+    xp: number;
+    queue: SessionItem[];
+    done: number;
+    missed: SessionItem[];
+    runStats: { streak: number; bestStreak: number; misses: number; firstTry: number; xpEarned: number; seen: string[] };
+    mood: Mood;
+    moodSay: string;
+    unburySiblings: { cardId: string; prevBuriedUntil: string | undefined }[];
+  } | null>(null);
   const [side, setSide] = useState<AskSide>('front');
   const [seed] = useState(() => Date.now());
   const [zen, setZen] = useState(false);
@@ -374,6 +401,17 @@ export function StudySession({
     if (answerMode === 'mc' && !canMcSession) setAnswerMode('flip');
   }, [answerMode, canMcSession]);
 
+  const adaptive = useMemo(
+    () => (answerMode === 'auto' && card ? adaptiveAnswerMode(card, { canMc: canMcSession }) : null),
+    [answerMode, card, canMcSession],
+  );
+  const typeMode = answerMode === 'type' || (answerMode === 'auto' && adaptive?.mode === 'type');
+  const mcMode = answerMode === 'mc' || (answerMode === 'auto' && adaptive?.mode === 'mc');
+  const activeTransfer = useMemo(
+    () => (adaptive?.useTransfer && card?.transferQ && (card.srs.mem?.s ?? card.srs.interval) >= 7 ? card.transferQ : null),
+    [adaptive, card],
+  );
+
   const resetCardExtras = () => {
     setFlipped(false);
     setShowHint(false);
@@ -397,10 +435,11 @@ export function StudySession({
   }, [deck, items, data.decks]);
 
   const mcChoices = useMemo(() => {
-    if (!card || !mcMode) return null;
-    const fromBack = asksBack(side, card.id, seed);
+    if (!card || !mcMode || activeTransfer) return null;
+    const baseFromBack = asksBack(side, card.id, seed);
+    const fromBack = adaptive?.reverseSide ? !baseFromBack : baseFromBack;
     return buildOfflineChoices(card, mcPool, fromBack, seed + card.id.length * 13);
-  }, [card, mcMode, mcPool, side, seed]);
+  }, [card, mcMode, activeTransfer, mcPool, side, seed, adaptive?.reverseSide]);
 
   const pickMc = useCallback(
     (idx: number) => {
@@ -428,16 +467,25 @@ export function StudySession({
         setRateHit(null);
       }, 80);
 
-      const due = card.srs.due <= Date.now();
+      const now = Date.now();
+      const due = card.srs.due <= now;
+      const nextSrs = due ? schedule(card.srs, r, now) : null;
       const at = due ? reviewCard(deck.id, card.id, r) : logReview(deck.id, card.id, r);
 
       // Automatic sibling separation: bury siblings for today so related cloze/occlusion cards don't appear back-to-back
       const siblingIdsToSkip = new Set<string>();
+      const unburySiblings: { cardId: string; prevBuriedUntil: string | undefined }[] = [];
       if (card.siblingGroup) {
-        burySiblingsToday(deck.id, card.siblingGroup, card.id);
+        const today = dayKey(now);
         for (const c of deck.cards) {
-          if (c.id !== card.id && c.siblingGroup === card.siblingGroup) siblingIdsToSkip.add(c.id);
+          if (c.id !== card.id && c.siblingGroup === card.siblingGroup) {
+            siblingIdsToSkip.add(c.id);
+            if (c.buriedUntil !== today) {
+              unburySiblings.push({ cardId: c.id, prevBuriedUntil: c.buriedUntil });
+            }
+          }
         }
+        burySiblingsToday(deck.id, card.siblingGroup, card.id);
       }
 
       const prevTodayXp = xpToday(data);
@@ -445,19 +493,54 @@ export function StudySession({
       const xp = r === 1 ? 2 : r === 2 ? 5 : r === 3 ? 8 : 10;
       addXp(xp);
       setXpFloat({ xp, rating: r, k: Date.now() });
-      setUndo({ deckId: deck.id, cardId: card.id, prevSrs: card.srs, at, xp, queue, done });
+      const prevRunStatsSnapshot = {
+        streak: runStats.current.streak,
+        bestStreak: runStats.current.bestStreak,
+        misses: runStats.current.misses,
+        firstTry: runStats.current.firstTry,
+        xpEarned: runStats.current.xpEarned,
+        seen: [...runStats.current.seen],
+      };
+      setUndo({
+        deckId: deck.id,
+        cardId: card.id,
+        prevSrs: card.srs,
+        at,
+        xp,
+        queue,
+        done,
+        missed,
+        runStats: prevRunStatsSnapshot,
+        mood,
+        moodSay,
+        unburySiblings,
+      });
       recordAnswerStudyTime();
-      const back = r === 1;
+
+      const cardKeyId = `${deck.id}:${card.id}`;
+      const isFirstSeen = !runStats.current.seen.has(cardKeyId);
+      runStats.current.seen.add(cardKeyId);
+
+      // Highlight "Liebes Zukunfts-Ich" Aha!-Zeitkapsel when a card with lapses finally gets rated Gut/Einfach
+      if (r >= 3 && card.srs.lapses >= 1 && !getVoiceCapsule(card.id) && canRecordVoiceCapsule()) {
+        setCrackedCapsule({
+          deckId: deck.id,
+          cardId: card.id,
+          front: cleanCardText(card.front).slice(0, 68),
+        });
+      }
+
+      const isAgain = r === 1;
       const hadMissed = missed.some((x) => x.deckId === deck.id && x.cardId === card.id);
-      if (back) {
+      if (isAgain) {
         if (!hadMissed) setMissed((m) => [...m, { deckId: deck.id, cardId: card.id }]);
         runStats.current.streak = 0;
         runStats.current.misses += 1;
         const afterCard = getState().data.decks.find((d) => d.id === deck.id)?.cards.find((c) => c.id === card.id);
         if (afterCard && becomesLeech(card, afterCard)) setLeechBanner(true);
       } else {
-        if (!hadMissed) runStats.current.firstTry += 1;
-        runStats.current.streak += 1;
+        if (!hadMissed && isFirstSeen && r >= 3) runStats.current.firstTry += 1;
+        runStats.current.streak = r >= 3 ? runStats.current.streak + 1 : 0;
         runStats.current.bestStreak = Math.max(runStats.current.bestStreak, runStats.current.streak);
         runStats.current.misses = 0;
       }
@@ -472,12 +555,14 @@ export function StudySession({
       setLiveStreak(runStats.current.streak);
       setBestStreak(runStats.current.bestStreak);
       setXpEarned(runStats.current.xpEarned);
-      playUi(r === 1 ? 'wrong' : runStats.current.streak >= 2 ? 'combo' : 'right');
+      playUi(isAgain ? 'wrong' : runStats.current.streak >= 2 ? 'combo' : 'right');
 
-      const nextQueue = (back ? [...queue.slice(1), queue[0]] : queue.slice(1)).filter(
+      // Re-queue learning/relearning cards whose next due step is <= 60 min (matching LearnTab.tsx)
+      const comesBack = isAgain || (due && nextSrs !== null && nextSrs.due - now <= 60 * 60 * 1000);
+      const nextQueue = (comesBack ? [...queue.slice(1), queue[0]] : queue.slice(1)).filter(
         (x) => !(x.deckId === deck.id && siblingIdsToSkip.has(x.cardId)),
       );
-      const nextDone = back ? done : done + 1;
+      const nextDone = comesBack ? done : done + 1;
       const remaining = nextQueue.length;
       const say = pipReaction({
         rating: r,
@@ -489,14 +574,14 @@ export function StudySession({
         total: nextDone + remaining,
         pipName,
       });
-      setMood(r === 1 ? 'wave' : r >= 3 ? (runStats.current.streak >= 5 ? 'cheer' : 'happy') : 'idle');
+      setMood(isAgain ? 'wave' : r >= 3 ? (runStats.current.streak >= 5 ? 'cheer' : 'happy') : 'idle');
       setMoodSay(say ?? '');
 
       const applyAdvance = () => {
         setExitDir(null);
         setCardKey((k) => k + 1);
         setQueue(nextQueue);
-        if (!back) {
+        if (!comesBack) {
           setDone(nextDone);
           if (remaining === 0) onFinish?.(nextDone);
         }
@@ -511,7 +596,7 @@ export function StudySession({
       if (skipMotion) {
         applyAdvance();
       } else {
-        setExitDir(back ? 'left' : 'right');
+        setExitDir(isAgain ? 'left' : 'right');
         pendingAdvanceRef.current = applyAdvance;
         exitTimerRef.current = window.setTimeout(() => {
           exitTimerRef.current = null;
@@ -521,7 +606,7 @@ export function StudySession({
         }, 110);
       }
     },
-    [card, deck, data, queue, done, missed, onFinish, flushPendingAdvance],
+    [card, deck, data, queue, done, missed, mood, moodSay, pipName, onFinish, flushPendingAdvance],
   );
   const swipeProps = useSwipe(phone && flipped && !editing && !scratch && !typeMode, rate);
 
@@ -535,6 +620,19 @@ export function StudySession({
     setExitDir(null);
     setCardKey((k) => k + 1);
     undoReview(undo.deckId, undo.cardId, undo.prevSrs, undo.at, undo.xp);
+    if (undo.unburySiblings.length > 0) {
+      const prevMap = new Map(undo.unburySiblings.map((u) => [u.cardId, u.prevBuriedUntil]));
+      updateDeck(undo.deckId, (d) => ({
+        cards: d.cards.map((c) => (prevMap.has(c.id) ? { ...c, buriedUntil: prevMap.get(c.id) } : c)),
+      }));
+    }
+    runStats.current = { ...undo.runStats, seen: new Set(undo.runStats.seen) };
+    setLiveStreak(undo.runStats.streak);
+    setBestStreak(undo.runStats.bestStreak);
+    setXpEarned(undo.runStats.xpEarned);
+    setMissed(undo.missed);
+    setMood(undo.mood);
+    setMoodSay(undo.moodSay);
     setQueue(undo.queue);
     setDone(undo.done);
     resetCardExtras();
@@ -753,7 +851,7 @@ export function StudySession({
                 setQueue(missedCards.map((x) => x.item));
                 setDone(0);
                 setMissed([]);
-                runStats.current = { streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0 };
+                runStats.current = { streak: 0, bestStreak: 0, misses: 0, firstTry: 0, xpEarned: 0, seen: new Set<string>() };
                 setLiveStreak(0);
                 setBestStreak(0);
                 setXpEarned(0);
@@ -794,7 +892,11 @@ export function StudySession({
   }
 
   const look = lookOf(deck, card);
-  const fromBack = asksBack(side, card.id, seed);
+  const baseFromBack = asksBack(side, card.id, seed);
+  const fromBack = adaptive?.reverseSide ? !baseFromBack : baseFromBack;
+  const upcomingExamMs = nextExamAt(data, deck.id);
+  const adaptiveBadgeText =
+    adaptive && adaptive.mode === 'mc' && !mcChoices ? 'Auto · Neu → Aufdecken' : adaptive?.badge;
   const qLang = fromBack ? deck.backLang : deck.frontLang;
   const aLang = fromBack ? deck.frontLang : deck.backLang;
   const resolvedQLang = qLang && VALID_SPEECH_LANGS.has(qLang) ? (qLang as SpeechLang) : undefined;
@@ -1007,6 +1109,14 @@ export function StudySession({
         </div>
       )}
       <Mascot className="learn-mascot" who="pip" mood={mood} pulse={done + queue.length} size={56} say={moodSay || undefined} />
+      {crackedCapsule && (
+        <CrackedLapseCapsulePrompt
+          deckId={crackedCapsule.deckId}
+          cardId={crackedCapsule.cardId}
+          frontPreview={crackedCapsule.front}
+          onClose={() => setCrackedCapsule(null)}
+        />
+      )}
       <div ref={stageRef} className={`fc-stage${liveStreak >= 5 ? ' is-fire' : liveStreak >= 3 ? ' is-hot' : ''}`}>
         {xpFloat && (
           <span key={xpFloat.k} className={`fc-xp-float r-${xpFloat.rating}`} aria-hidden="true">
@@ -1024,10 +1134,26 @@ export function StudySession({
         >
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
-          {l('Frage', 'Question', 'Question')} <SpeakButton text={say(displayQ)} lang={qLang} label={l('Frage vorlesen', 'Read question', 'Lire la question')} className="icon-btn fc-speak" />
+          {activeTransfer
+            ? activeTransfer.kind === 'spot_error'
+              ? 'Transfer · Finde den Fehler'
+              : 'Transfer · Anwendung'
+            : l('Frage', 'Question', 'Question')}{' '}
+          {adaptive && adaptiveBadgeText && (
+            <span className="badge" style={{ marginLeft: 4, fontSize: 11, fontWeight: 600 }} title={adaptive.reason}>
+              ✨ {adaptiveBadgeText}
+            </span>
+          )}{' '}
+          <SpeakButton text={activeTransfer ? activeTransfer.q : say(displayQ)} lang={qLang} label={l('Frage vorlesen', 'Read question', 'Lire la question')} className="icon-btn fc-speak" />
           <RateChip />
         </small>
-        <CardContent text={displayQ} html={card.html || qHasCloze} look={look} className="fc-front" />
+        {activeTransfer ? (
+          <div className="fc-front transfer-q">
+            <Markdown text={activeTransfer.q} />
+          </div>
+        ) : (
+          <CardContent text={displayQ} html={card.html || qHasCloze} look={look} className="fc-front" />
+        )}
         {card.action && (
           <ActionCardEmbed
             action={card.action}
@@ -1054,15 +1180,23 @@ export function StudySession({
           <div className="fc-answer-reveal">
             <hr />
             <small className="fc-label">
-              {l('Antwort', 'Answer', 'Réponse')} <SpeakButton text={say(displayA)} lang={aLang} label={l('Antwort vorlesen', 'Read answer', 'Lire la réponse')} className="icon-btn fc-speak" />
+              {activeTransfer ? 'Transfer-Lösung' : l('Antwort', 'Answer', 'Réponse')}{' '}
+              <SpeakButton text={activeTransfer ? activeTransfer.a : say(displayA)} lang={aLang} label={l('Antwort vorlesen', 'Read answer', 'Lire la réponse')} className="icon-btn fc-speak" />
               <RateChip />
             </small>
-            <CardContent text={displayA} html={card.html || qHasCloze || aHasCloze} look={look} className="fc-back" />
+            {activeTransfer ? (
+              <div className="fc-back">
+                <Markdown text={activeTransfer.a} />
+              </div>
+            ) : (
+              <CardContent text={displayA} html={card.html || qHasCloze || aHasCloze} look={look} className="fc-back" />
+            )}
             {card.hint && !quickHintOpen && (
               <div className="fc-clue-box after">
                 <IconBulb size={13} /> <b>Hinweis:</b> {card.hint}
               </div>
             )}
+            <VoiceCapsuleControl card={card} deckId={deck.id} upcomingExamMs={upcomingExamMs} />
             <div className="fc-quick-tools" onClick={(e) => e.stopPropagation()}>
               {quickHintOpen ? (
                 <form
@@ -1320,6 +1454,20 @@ export function StudySession({
             </button>
           )}
           <div className="seg compact learn-mode-bar" role="radiogroup" aria-label={l('Antwortmodus', 'Answer mode', 'Mode de réponse')}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={answerMode === 'auto'}
+              className={answerMode === 'auto' ? 'on' : ''}
+              title={l(
+                'Automatische Schwierigkeits-Stufen: Neu → Auswahl, Festigen → Tippen/Lückentext, Reif → Transfer oder Umgedreht',
+                'Adaptive difficulty: New → Choices, Consolidate → Type/Cloze, Mature → Transfer or Reversed',
+                'Difficulté adaptative : Nouveau → Choix, Consolider → Saisir, Maîtrisé → Transfert',
+              )}
+              onClick={() => changeAnswerMode('auto')}
+            >
+              Auto (adaptiv)
+            </button>
             <button type="button" role="radio" aria-checked={answerMode === 'flip'} className={answerMode === 'flip' ? 'on' : ''} onClick={() => changeAnswerMode('flip')}>
               {l('Umdrehen', 'Flip', 'Retourner')}
             </button>

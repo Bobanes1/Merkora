@@ -2,16 +2,24 @@
  * Builds step-aware context and quick-question suggestions for the in-lesson AI Tutor (Pip).
  * Pure – tested in scripts/test-srs.mts.
  */
+import { parseAnnotateMarkup } from './annotateTask';
 import { langRuleFor, pickLang, type UiLang } from './i18n';
+import type { TerminalCheck } from './linuxSim';
 import { DOMAIN_LABEL, type PracticeSet, type SkillDepth, type Task } from './practice';
 import { spreadClip } from './sample';
+import { diagramClickableParts } from './tasks';
 
-export type LessonTutorFocus =
+type LessonTutorFocusBase =
   | { kind: 'hook'; label: string; title: string; text: string; analogy?: string; takeaway?: string }
   | { kind: 'concept'; label: string; title: string; text: string; analogy?: string; pitfall?: string; takeaway?: string }
   | { kind: 'example'; label: string; problem?: string; steps?: string[]; answer?: string; code?: string }
   | { kind: 'task'; label: string; taskIndex: number; task: Task; settled: boolean; solved: boolean; lastWrong?: string }
   | { kind: 'overview'; label: string };
+
+export type LessonTutorFocus = LessonTutorFocusBase & {
+  /** Optional learner-blueprint style hint forwarded into the system prompt. */
+  tutorStyleHint?: string;
+};
 
 export type LessonTutorContextInput = {
   set: PracticeSet;
@@ -22,10 +30,21 @@ export type LessonTutorContextInput = {
   focus?: LessonTutorFocus;
   uiLang?: UiLang;
   displayName?: string;
+  tutorStyleHint?: string;
 };
 
+function formatTerminalCheck(c: TerminalCheck): string {
+  const prefix = c.label ? `${c.label}: ` : '';
+  if (c.kind === 'fileExists') return `${prefix}Datei existiert (${c.path})`;
+  if (c.kind === 'dirExists') return `${prefix}Ordner existiert (${c.path})`;
+  if (c.kind === 'fileContains') return `${prefix}Datei ${c.path} enthält „${c.text}“`;
+  if (c.kind === 'cwdIs') return `${prefix}Arbeitsverzeichnis ist ${c.path}`;
+  if (c.kind === 'commandRan') return `${prefix}Befehl passt zu /${c.pattern}/`;
+  return `${prefix}Ausgabe enthält „${c.text}“`;
+}
+
 /** Compact readable summary of any active or classic PracticeSet task for the tutor prompt. */
-export function describeTaskForTutor(task: Task, includeSolution: boolean): string {
+export function describeTaskForTutor(task: Task, includeSolution: boolean, lastAttempt?: string): string {
   const lines: string[] = [`Typ: ${task.type}`];
   if (task.type === 'calc') {
     lines.push(`Aufgabe: ${task.problem}`);
@@ -90,9 +109,175 @@ export function describeTaskForTutor(task: Task, includeSolution: boolean): stri
     if (includeSolution && task.translation) lines.push(`Übersetzung: ${task.translation}`);
   } else if (task.type === 'music') {
     lines.push(`Musik-Aufgabe: ${task.prompt}`);
+  } else if (task.type === 'hotspot') {
+    const modeLabel = task.mode === 'bug' ? 'Fehlersuche im Diagramm' : task.mode === 'path' ? 'Pfad im Diagramm' : 'Element im Diagramm finden';
+    lines.push(`Hotspot-Aufgabe (${modeLabel}): ${task.prompt}`);
+    const parts = diagramClickableParts(task.diagram);
+    if (task.diagram.title) lines.push(`Grafik: ${task.diagram.title} (${task.diagram.type})`);
+    if (parts.length) {
+      lines.push(`Klickbare Elemente: ${parts.map((pt) => `${pt.id}="${pt.label}"${pt.note ? ` (${pt.note})` : ''}`).join('; ')}`);
+    }
+    if (task.fixes?.length) lines.push(`Korrektur-Optionen: ${task.fixes.join(' | ')}`);
+    if (includeSolution) {
+      const labelOf = (id: string) => {
+        const hit = parts.find((pt) => pt.id === id);
+        return hit ? `${hit.label} (${id})` : id;
+      };
+      if (task.mode === 'path' && task.targetPath?.length) {
+        lines.push(`Erwarteter Pfad: ${task.targetPath.map(labelOf).join(' -> ')}`);
+      } else {
+        const extras = task.acceptIds?.length ? ` | auch akzeptiert: ${task.acceptIds.map(labelOf).join(', ')}` : '';
+        lines.push(`Gesuchtes Element: ${labelOf(task.targetId)}${extras}`);
+      }
+      if (task.fixes?.length && task.correctFix !== undefined && task.fixes[task.correctFix]) {
+        lines.push(`Richtige Korrektur: ${task.fixes[task.correctFix]}`);
+      }
+    }
+  } else if (task.type === 'shortcut') {
+    lines.push(`Shortcut-Aufgabe (${task.mode === 'palette' ? 'Befehlspalette' : 'Tastenkombination'}): ${task.prompt}`);
+    if (task.context) lines.push(`Kontext: ${task.context}`);
+    if (task.paletteOptions?.length) lines.push(`Befehls-Optionen: ${task.paletteOptions.join(' | ')}`);
+    if (includeSolution) {
+      if (task.command) lines.push(`Erwarteter Befehl: ${task.command}`);
+      if (task.keys?.length) {
+        const mac = task.macKeys?.length ? ` (macOS: ${task.macKeys.join('+')})` : '';
+        lines.push(`Tastenkombination: ${task.keys.join('+')}${mac}`);
+      }
+      if (task.altKeys?.length) {
+        lines.push(`Alternative Shortcuts: ${task.altKeys.map((a) => a.join('+')).join(' | ')}`);
+      }
+    }
+  } else if (task.type === 'terminal') {
+    lines.push(`Terminal-Aufgabe: ${task.prompt}`);
+    if (task.cwd) lines.push(`Startverzeichnis: ${task.cwd}`);
+    if (task.files && Object.keys(task.files).length) {
+      lines.push(`Vorhandene Dateien: ${Object.keys(task.files).join(', ')}`);
+    }
+    if (task.checks.length) {
+      const checkLines = includeSolution
+        ? task.checks.map(formatTerminalCheck)
+        : task.checks.map((c) => c.label || c.kind);
+      lines.push(`Prüfbedingungen: ${checkLines.join(' | ')}`);
+    }
+    if (includeSolution && task.solution) {
+      lines.push(`Musterlösung (Befehl):\n\`\`\`bash\n${task.solution}\n\`\`\``);
+    }
+  } else if (task.type === 'tune') {
+    lines.push(`Formel-/Regler-Aufgabe: ${task.prompt}`);
+    lines.push(`Formel: ${task.result.label} = ${task.expr}${task.result.unit ? ` (${task.result.unit})` : ''}`);
+    lines.push(
+      `Regler-Variablen: ${task.vars
+        .map((v) => `${v.name}${v.label ? ` (${v.label})` : ''}: ${v.min}..${v.max}, Start ${v.init}${v.unit ? ' ' + v.unit : ''}`)
+        .join('; ')}`,
+    );
+    const goalTxt =
+      task.goal.kind === 'above'
+        ? `> ${task.goal.value}`
+        : task.goal.kind === 'below'
+          ? `< ${task.goal.value}`
+          : `≈ ${task.goal.value}${task.goal.tolerance ? ` (±${task.goal.tolerance})` : ''}`;
+    lines.push(
+      `Zielbereich: ${task.result.label} ${goalTxt}${task.result.unit ? ' ' + task.result.unit : ''}${task.goal.claim ? ` – ${task.goal.claim}` : ''}`,
+    );
+    if (task.predictFirst) {
+      lines.push(`Vorhersagefrage: ${task.predictFirst.q} | Optionen: ${task.predictFirst.options.join(' | ')}`);
+      if (includeSolution && task.predictFirst.options[task.predictFirst.correct]) {
+        lines.push(`Richtige Vorhersage: ${task.predictFirst.options[task.predictFirst.correct]}`);
+      }
+    }
+  } else if (task.type === 'trace') {
+    lines.push(`Code-Trace-Aufgabe: ${task.prompt}`);
+    lines.push(`Code:\n\`\`\`${task.lang || 'javascript'}\n${task.code}\n\`\`\``);
+    if (task.checkpoints.length) {
+      lines.push(
+        'Checkpoints:\n' +
+          task.checkpoints
+            .map((cp, k) => {
+              const askTxt = cp.ask === 'nextLine' ? 'Nächste ausgeführte Zeile?' : `Wert von ${cp.varName ?? 'Variable'}?`;
+              const optsTxt = cp.options?.length ? ` (Optionen: ${cp.options.join(' | ')})` : '';
+              const expTxt = includeSolution ? ` -> Erwartet: ${cp.expected}` : '';
+              return `${k + 1}. Schritt ${cp.stepIndex + 1}: ${askTxt}${optsTxt}${expTxt}`;
+            })
+            .join('\n'),
+      );
+    }
+    if (includeSolution && task.steps.length) {
+      lines.push(
+        `Ablaufspur: ${task.steps
+          .slice(0, 12)
+          .map(
+            (st, idx) =>
+              `#${idx + 1} Z.${st.line} (${Object.entries(st.vars)
+                .map(([k, v]) => `${k}=${String(v)}`)
+                .join(', ')}${st.output ? `, out=${st.output}` : ''})`,
+          )
+          .join(' -> ')}`,
+      );
+    }
+  } else if (task.type === 'breakCode') {
+    lines.push(`Gegenbeispiel-Aufgabe (Break-the-Code, ${task.lang}): ${task.prompt}`);
+    lines.push(`Aufruf-Muster: ${task.callTemplate}${task.inputHint ? ` (Eingabe-Hinweis: ${task.inputHint})` : ''}`);
+    lines.push(`Fehlerhafter Code:\n\`\`\`${task.lang}\n${task.buggyCode}\n\`\`\``);
+    if (includeSolution) {
+      if (task.solutionCode) {
+        lines.push(`Korrekter Referenzcode:\n\`\`\`${task.lang}\n${task.solutionCode}\n\`\`\``);
+      }
+      if (task.exampleInput) {
+        lines.push(`Beispiel-Gegenbeispiel: ${task.exampleInput}`);
+      }
+    }
+  } else if (task.type === 'connect') {
+    lines.push(`Verbindungs-Aufgabe: ${task.prompt}`);
+    lines.push(`Knoten: ${task.nodes.map((nd) => `${nd.id}="${nd.label}"${nd.role ? ` (${nd.role})` : ''}`).join(', ')}`);
+    lines.push(`Beziehungstypen: ${task.edgeKinds.map((ek) => `${ek.id}="${ek.label}"`).join(', ')}`);
+    if (includeSolution && task.expected.length) {
+      const nodeLabel = (id: string) => task.nodes.find((nd) => nd.id === id)?.label ?? id;
+      const kindLabel = (id: string) => task.edgeKinds.find((ek) => ek.id === id)?.label ?? id;
+      lines.push(
+        `Erwartete Verbindungen: ${task.expected
+          .map((e) => `${nodeLabel(e.from)} --[${kindLabel(e.kind)}]--> ${nodeLabel(e.to)}`)
+          .join('; ')}`,
+      );
+    }
+  } else if (task.type === 'annotate') {
+    const modeLabel = task.mode === 'rewrite' ? 'Stil-Optimierung / Umformulieren' : 'Textstellen markieren';
+    lines.push(`Text-Analyse-Aufgabe (${modeLabel}): ${task.prompt}`);
+    if (task.sourceTitle) lines.push(`Quelle/Titel: ${task.sourceTitle}`);
+    const parsed = parseAnnotateMarkup(task.markup, task.tags, task.mode);
+    if (parsed.plainText.trim()) lines.push(`Text:\n${parsed.plainText.trim()}`);
+    if (parsed.tags.length) {
+      lines.push(`Tags/Kategorien: ${parsed.tags.map((tg) => `${tg.id} (${tg.label})`).join(', ')}`);
+    }
+    if (includeSolution) {
+      if (parsed.spans.length) {
+        const tagLabel = (id: string) => parsed.tags.find((tg) => tg.id === id)?.label ?? id;
+        if (task.mode === 'rewrite') {
+          lines.push(
+            `Erwartete Verbesserungen: ${parsed.spans
+              .map((sp) => {
+                const best = sp.alts?.[sp.bestAlt ?? 0] ?? '';
+                const alts = sp.alts && sp.alts.length > 1 ? ` (Optionen: ${sp.alts.join(' | ')})` : '';
+                return `"${sp.text}" -> optimal: "${best}"${alts}`;
+              })
+              .join('; ')}`,
+          );
+        } else {
+          lines.push(
+            `Erwartete Markierungen: ${parsed.spans
+              .map((sp) => `"${sp.text}" -> ${tagLabel(sp.tagId)}${sp.note ? ` (${sp.note})` : ''}`)
+              .join('; ')}`,
+          );
+        }
+      } else if (task.markup.trim()) {
+        lines.push(`Markup: ${task.markup.trim()}`);
+      }
+    }
   }
   if (includeSolution && 'explain' in task && task.explain) {
     lines.push(`Erklärung: ${task.explain}`);
+  }
+  if (lastAttempt?.trim()) {
+    lines.push(`Letzte Eingabe des Lernenden: ${lastAttempt.trim()}`);
   }
   return lines.join('\n');
 }
@@ -167,7 +352,7 @@ function describeFocus(focus?: LessonTutorFocus): string {
  * Builds the system prompt for the in-lesson AI Tutor (Pip), anchored on the active lesson & step.
  * Pure – tested in scripts/test-srs.mts.
  */
-export function buildLessonTutorSystem({ set, lessonTitle, skillTitle, level, depth = 'beginner', focus, uiLang = 'de', displayName }: LessonTutorContextInput): string {
+export function buildLessonTutorSystem({ set, lessonTitle, skillTitle, level, depth = 'beginner', focus, uiLang = 'de', displayName, tutorStyleHint }: LessonTutorContextInput): string {
   const depthTone =
     depth === 'advanced'
       ? 'Niveau-Ton: hohes Fachniveau – erkläre präzise mit Fachbegriffen, Modellen, Trade-offs und Grenzfällen (keine kindlichen Analogien).'
@@ -185,6 +370,7 @@ export function buildLessonTutorSystem({ set, lessonTitle, skillTitle, level, de
     .filter(Boolean)
     .join(' · ');
 
+  const styleHint = (tutorStyleHint ?? focus?.tutorStyleHint ?? '').trim().slice(0, 500);
   const theory = summarizeTheory(set);
   const focusBlock = describeFocus(focus);
   const cleanName = (displayName ?? '').trim().slice(0, 32);
@@ -193,6 +379,7 @@ export function buildLessonTutorSystem({ set, lessonTitle, skillTitle, level, de
     `Du bist „Pip“, ein hilfsbereiter KI-Lerntutor direkt in einer interaktiven Lernlektion.${cleanName ? ` Du hilfst ${cleanName}.` : ''}`,
     `Antworte gezielt auf die konkrete Frage des Lernenden, bleib eng am Thema dieser Lektion, nutze klares Markdown (Codeblöcke mit \`\`\`sprache, Formeln mit $…$ oder $$…$$) und halte Antworten kompakt und gut lesbar. ${langRuleFor(uiLang)}`,
     header,
+    styleHint ? `LERNSTIL & FACH-FOKUS DES LERNENDEN:\n${styleHint}` : '',
     theory ? `LEKTIONSINHALT:\n${theory}` : '',
     focusBlock ? `AKTUELL GEÖFFNETER SCHRITT:\n${focusBlock}` : '',
   ]

@@ -28,6 +28,7 @@ export function MindmapView({ map, deck, onCards }: { map: Map; deck: Deck; onCa
   const view = useRef<View>({ x: 0, y: 0, k: 0.8 });
   const goal = useRef<View>({ x: 0, y: 0, k: 0.8 });
   const [t, setT] = useState(0);
+  const [fitTick, setFitTick] = useState(0);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -37,17 +38,23 @@ export function MindmapView({ map, deck, onCards }: { map: Map; deck: Deck; onCa
     return () => ro.disconnect();
   }, []);
 
-  /** Camera goal that shows everything that is open. */
-  const fit = () => {
+  /** Computes the camera goal that shows everything that is open. */
+  const computeFitGoal = () => {
     const shown = nodes.filter((n) => n.shown);
+    if (!shown.length) return;
     const xs = shown.flatMap((n) => [n.home.x - n.w / 2, n.home.x + n.w / 2]);
     const ys = shown.flatMap((n) => [n.home.y - n.h / 2, n.home.y + n.h / 2]);
     const bw = Math.max(...xs) - Math.min(...xs) + 60, bh = Math.max(...ys) - Math.min(...ys) + 60;
     const k = Math.min(1.15, Math.max(0.3, Math.min(size.w / bw, size.h / bh)));
     goal.current = { k, x: -((Math.max(...xs) + Math.min(...xs)) / 2) * k, y: -((Math.max(...ys) + Math.min(...ys)) / 2) * k };
   };
+  /** Camera goal + restart animation loop so clicking „Einpassen“ always smoothly centers/fits. */
+  const fit = () => {
+    computeFitGoal();
+    setFitTick((n) => n + 1);
+  };
   // the camera follows when branches open or close (and on resize)
-  useEffect(fit, [nodes, size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(computeFitGoal, [nodes, size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // one loop while something moves: gliding to new places and fading in/out
   useEffect(() => {
@@ -75,7 +82,7 @@ export function MindmapView({ map, deck, onCards }: { map: Map; deck: Deck; onCa
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [nodes, still, size.w, size.h]);
+  }, [nodes, still, size.w, size.h, fitTick]);
 
   void t; // redraw trigger of the loop
   const place = (n: Node) => cur.current.get(n.id) ?? { x: n.home.x, y: n.home.y, o: n.shown ? 1 : 0 };

@@ -6,10 +6,15 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ExamDialog } from '../components/ExamDialog';
 import { countdownText, daysUntil, nextExamForDeck } from '../lib/exams';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
-import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconChevronDown, IconDoc, IconFlame, IconGrid, IconHeadphones, IconMatch, IconMic, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget } from '../components/Icons';
+import { IconBulb, IconCalendar, IconCards, IconChart, IconChat, IconChevronDown, IconDoc, IconDownload, IconFlame, IconGrid, IconHeadphones, IconMatch, IconMic, IconMindmap, IconNote, IconPath, IconPlay, IconPractice, IconQuiz, IconSettings, IconTarget, IconTrash } from '../components/Icons';
 import { Modal } from '../components/Modal';
 import { hasKey, type TutorFocus } from '../lib/ai';
-import { deckUrl, dueCards, findPath, setSettings, useData } from '../lib/store';
+import { mediaPutMany } from '../lib/db';
+import { inTauri } from '../lib/desktop';
+import { addCards, deckUrl, dueCards, findPath, setSettings, useData } from '../lib/store';
+import { onLanSnapReceived, type LanSnap } from '../lib/sync';
+import { notify } from '../lib/undo';
+import { uid } from '../lib/util';
 import { shortName } from '../lib/deckNames';
 import { masteryPercent } from '../lib/stats';
 import { useT } from '../lib/i18n';
@@ -21,8 +26,16 @@ import { Mascot } from '../components/Mascot';
 import { PortalMenu } from '../components/PortalMenu';
 import CardsTab from './tabs/CardsTab';
 import LearnTab from './tabs/LearnTab';
+import {
+  buildExamEveMixtape,
+  deleteVoiceCapsule,
+  listDeckVoiceCapsules,
+  subscribeVoiceCapsules,
+  type ExamEveMixtape,
+} from '../lib/voiceCapsules';
 
 const BossRushModal = lazy(() => import('../components/BossRushModal').then((m) => ({ default: m.BossRushModal })));
+const EscapeRoomModal = lazy(() => import('../components/EscapeRoomModal').then((m) => ({ default: m.EscapeRoomModal })));
 const CheatSheetModal = lazy(() => import('../components/CheatSheetModal').then((m) => ({ default: m.CheatSheetModal })));
 const ConfusionMatrixModal = lazy(() => import('../components/ConfusionMatrixModal').then((m) => ({ default: m.ConfusionMatrixModal })));
 const PresentationCoachTool = lazy(() => import('../components/tools/PresentationCoachTool').then((m) => ({ default: m.PresentationCoachTool })));
@@ -104,12 +117,83 @@ export default function DeckPage() {
   const [coverDialog, setCoverDialog] = useState(false);
   const [deckSettings, setDeckSettings] = useState(false);
   const [bossOpen, setBossOpen] = useState(false);
+  const [escapeOpen, setEscapeOpen] = useState(false);
+  const [mixtapeOpen, setMixtapeOpen] = useState(false);
+  const [pendingSnap, setPendingSnap] = useState<{
+    mediaId: string;
+    previewUrl: string;
+    caption: string;
+    receivedAt: number;
+  } | null>(null);
+  const pendingSnapUrlRef = useRef<string | null>(null);
+  const [capsuleRev, setCapsuleRev] = useState(0);
   const [deckTool, setDeckTool] = useState<'cheatsheet' | 'confusion' | 'presentation' | null>(null);
   const [customRound, setCustomRound] = useState<{ ids: string[]; label: string } | null>(null);
   const [chatFocus, setChatFocus] = useState<TutorFocus | undefined>(undefined);
   const tabsRef = useRef<HTMLDivElement>(null);
   const tabBodyRef = useRef<HTMLDivElement>(null);
   const checkTabs = useCallback(() => undefined, []);
+
+  useEffect(() => subscribeVoiceCapsules(() => setCapsuleRev((n) => n + 1)), []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingSnapUrlRef.current) {
+        URL.revokeObjectURL(pendingSnapUrlRef.current);
+        pendingSnapUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  // Listen to Snap-to-Desktop photos arriving over local LAN while this deck is open on PC
+  useEffect(() => {
+    if (phone || !inTauri || !deck?.id) return;
+    let active = true;
+    let unsub: (() => void) | null = null;
+    const currentDeckId = deck.id;
+
+    const handleSnap = async (snap: LanSnap) => {
+      if (!active) return;
+      if (snap.deckId && snap.deckId !== currentDeckId) return;
+      try {
+        const cleanB64 = snap.dataBase64.includes(',')
+          ? snap.dataBase64.slice(snap.dataBase64.indexOf(',') + 1)
+          : snap.dataBase64;
+        const bin = atob(cleanB64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const mime = snap.mime || 'image/jpeg';
+        const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+        const blob = new Blob([bytes], { type: mime });
+        const mediaId = `snap-${uid()}`;
+        await mediaPutMany([{ id: mediaId, rec: { blob, name: `snap-${snap.id || mediaId}.${ext}`, type: mime } }]);
+        if (!active) return;
+        if (pendingSnapUrlRef.current) URL.revokeObjectURL(pendingSnapUrlRef.current);
+        const previewUrl = URL.createObjectURL(blob);
+        pendingSnapUrlRef.current = previewUrl;
+        setPendingSnap({
+          mediaId,
+          previewUrl,
+          caption: (snap.caption ?? '').trim(),
+          receivedAt: snap.receivedAt || Date.now(),
+        });
+      } catch {
+        /* ignore malformed incoming snap payload */
+      }
+    };
+
+    void onLanSnapReceived((snap) => {
+      void handleSnap(snap);
+    }).then((fn) => {
+      if (!active) fn();
+      else unsub = fn;
+    });
+
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [phone, deck?.id]);
 
   useEffect(() => {
     if (deck) {
@@ -268,12 +352,37 @@ export default function DeckPage() {
   const exam = nextExamForDeck(data, deck.id);
   const canBossDeck = deck.cards.filter((c) => !c.suspended).length >= 2;
   const examSoon = !!exam && daysUntil(exam) <= 14;
+  const deckCapsules = (void capsuleRev, listDeckVoiceCapsules(deck.id));
   const aiAvailable = hasKey();
   const chatAvailable = hasKey('chat');
 
   const launchCustom = (ids: string[], label: string) => {
     setCustomRound({ ids, label });
     setTab('learn');
+  };
+
+  const dismissPendingSnap = () => {
+    if (pendingSnapUrlRef.current) {
+      URL.revokeObjectURL(pendingSnapUrlRef.current);
+      pendingSnapUrlRef.current = null;
+    }
+    setPendingSnap(null);
+  };
+
+  const addPendingSnapAsCard = () => {
+    if (!pendingSnap) return;
+    const esc = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const title = pendingSnap.caption || l('Foto vom Handy', 'Phone photo', 'Photo du téléphone');
+    addCards(deck.id, [
+      {
+        front: esc(title),
+        back: `<div class="card-img"><img data-media="${pendingSnap.mediaId}" alt="${esc(title)}"></div>`,
+        html: true,
+      },
+    ]);
+    dismissPendingSnap();
+    notify(l('Foto als neue Karte hinzugefügt.', 'Photo added as a new card.', 'Photo ajoutée comme nouvelle carte.'));
   };
 
   return (
@@ -322,6 +431,28 @@ export default function DeckPage() {
                 onClick={() => setBossOpen(true)}
               >
                 <IconFlame size={14} /> {l('Bosskampf', 'Boss Rush', 'Défi Boss')}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn ghost sm"
+              title={l('Prüfungs-Ausbruch (Escape Room) für dieses Deck starten', 'Start Exam Escape Room for this deck', 'Lancer l’Escape Room pour ce paquet')}
+              onClick={() => setEscapeOpen(true)}
+            >
+              <span aria-hidden="true">🤿</span> <span className="act-label">{l('Prüfungs-Ausbruch', 'Escape Room', 'Escape Room')}</span>
+            </button>
+            {deckCapsules.length >= 1 && (
+              <button
+                type="button"
+                className="exam-chip"
+                title={l(
+                  `Prüfungsabend-Mixtape aus deinen ${deckCapsules.length} Aha!-Zeitkapseln abspielen & herunterladen`,
+                  `Play & download Exam-Eve Mixtape from your ${deckCapsules.length} voice capsules`,
+                  `Écouter & télécharger le mixtape de veille d’examen (${deckCapsules.length} capsules)`,
+                )}
+                onClick={() => setMixtapeOpen(true)}
+              >
+                <IconHeadphones size={14} /> 🎧 {l('Prüfungsabend-Mixtape', 'Exam-Eve Mixtape', 'Mixtape d’examen')} ({deckCapsules.length})
               </button>
             )}
             <button type="button" className={`btn ${chat ? 'soft' : 'ghost'} sm`} aria-pressed={chat} aria-label="Tutor" title="Tutor Pip" onClick={() => setChat(!chat)}>
@@ -508,21 +639,36 @@ export default function DeckPage() {
                         {hasContent(t.id) && <i className="tab-presence-dot" title="Inhalt vorhanden" />}
                       </button>
                     ))}
-                    {canBoss && (
+                    {grp.key === 'practice' && (
                       <>
                         <div className="tab-menu-sep" />
+                        {canBoss && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="mode-exam"
+                            onClick={() => (setOpenGroup(null), setBossOpen(true))}
+                          >
+                            <span className="tab-menu-ico">
+                              <IconFlame size={15} />
+                            </span>
+                            <span className="tab-menu-copy">
+                              <b>Prüfungs-Bosskampf</b>
+                              <small>5-Minuten-Sprint mit Pip</small>
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           role="menuitem"
-                          className="mode-exam"
-                          onClick={() => (setOpenGroup(null), setBossOpen(true))}
+                          onClick={() => (setOpenGroup(null), setEscapeOpen(true))}
                         >
-                          <span className="tab-menu-ico">
-                            <IconFlame size={15} />
+                          <span className="tab-menu-ico" aria-hidden="true">
+                            🤿
                           </span>
                           <span className="tab-menu-copy">
-                            <b>Prüfungs-Bosskampf</b>
-                            <small>5-Minuten-Sprint mit Pip</small>
+                            <b>{l('Prüfungs-Ausbruch', 'Escape Room', 'Escape Room')}</b>
+                            <small>{l('4-Kammern Tiefsee-Spiel zu diesem Deck', '4-chamber deep-sea game for this deck', 'Jeu d’évasion en 4 chambres')}</small>
                           </span>
                         </button>
                       </>
@@ -598,6 +744,31 @@ export default function DeckPage() {
             ))}
           </div>
         )}
+        {pendingSnap && (
+          <div
+            className="deck-tip"
+            role="status"
+            style={{ alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
+          >
+            <img
+              src={pendingSnap.previewUrl}
+              alt={pendingSnap.caption || 'Foto vom Handy'}
+              style={{ width: 46, height: 46, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }}
+            />
+            <span className="grow">
+              <b>📷 {l('Foto vom Handy empfangen', 'Photo received from phone', 'Photo reçue du téléphone')}</b>
+              {pendingSnap.caption ? <> · {pendingSnap.caption}</> : null}
+            </span>
+            <div className="row-gap">
+              <button type="button" className="btn primary sm" onClick={addPendingSnapAsCard}>
+                {l('Als Karte hinzufügen', 'Add as card', 'Ajouter comme carte')}
+              </button>
+              <button type="button" className="btn ghost sm" onClick={dismissPendingSnap}>
+                {l('Verwerfen', 'Dismiss', 'Ignorer')}
+              </button>
+            </div>
+          </div>
+        )}
         {!data.settings.seenDeckTip && (
           <div className="deck-tip" role="status">
             <Mascot who="pip" mood="wave" size={44} />
@@ -665,6 +836,14 @@ export default function DeckPage() {
                 <IconFlame size={20} /> Prüfungs-Bosskampf
               </button>
             )}
+            <button type="button" onClick={() => (setMenu(false), setEscapeOpen(true))}>
+              <span style={{ fontSize: 18 }} aria-hidden="true">🤿</span> {l('Prüfungs-Ausbruch', 'Escape Room', 'Escape Room')}
+            </button>
+            {deckCapsules.length >= 1 && (
+              <button type="button" onClick={() => (setMenu(false), setMixtapeOpen(true))}>
+                <IconHeadphones size={20} /> 🎧 Prüfungsabend-Mixtape ({deckCapsules.length})
+              </button>
+            )}
             <button type="button" onClick={() => (setMenu(false), setDeckTool('cheatsheet'))}>
               <IconDoc size={20} /> A4-Spickzettel
             </button>
@@ -709,6 +888,11 @@ export default function DeckPage() {
           />
         </Suspense>
       )}
+      {escapeOpen && (
+        <Suspense fallback={null}>
+          <EscapeRoomModal initialDeckId={deck.id} onClose={() => setEscapeOpen(false)} />
+        </Suspense>
+      )}
       {deckTool === 'cheatsheet' && (
         <Suspense fallback={null}>
           <CheatSheetModal initialDeckId={deck.id} onClose={() => setDeckTool(null)} />
@@ -726,6 +910,193 @@ export default function DeckPage() {
           </Suspense>
         </Modal>
       )}
+      {mixtapeOpen && (
+        <ExamEveMixtapeModal
+          deckId={deck.id}
+          deckName={deck.name}
+          deckSlug={deck.slug}
+          cards={deck.cards}
+          onClose={() => setMixtapeOpen(false)}
+        />
+      )}
     </div>
+  );
+}
+
+function fmtMixTime(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function ExamEveMixtapeModal({
+  deckId,
+  deckName,
+  deckSlug,
+  cards,
+  onClose,
+}: {
+  deckId: string;
+  deckName: string;
+  deckSlug: string;
+  cards: import('../lib/store').Card[];
+  onClose: () => void;
+}) {
+  const [mixtape, setMixtape] = useState<ExamEveMixtape | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const [buildTick, setBuildTick] = useState(0);
+  const audioRef = useRef<HTMLAudioElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    let built: ExamEveMixtape | null = null;
+    setLoading(true);
+    setErr('');
+    void buildExamEveMixtape([deckId], cards)
+      .then((res) => {
+        if (!active) {
+          res?.revoke();
+          return;
+        }
+        built = res;
+        setMixtape(res);
+      })
+      .catch((e) => {
+        if (active) setErr((e as Error).message || 'Mixtape konnte nicht erstellt werden.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      built?.revoke();
+    };
+  }, [deckId, cards, buildTick]);
+
+  const jumpToTrack = (startSec: number) => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.currentTime = Math.max(0, startSec);
+    void el.play().catch(() => undefined);
+  };
+
+  const removeTrack = async (cardId: string) => {
+    await deleteVoiceCapsule(cardId);
+    setBuildTick((n) => n + 1);
+  };
+
+  return (
+    <Modal
+      wide
+      title={`🎧 Prüfungsabend-Mixtape · ${deckName}`}
+      onClose={onClose}
+      footer={
+        <div className="row-gap" style={{ justifyContent: 'space-between', width: '100%', flexWrap: 'wrap' }}>
+          {mixtape ? (
+            <a
+              className="btn primary"
+              href={mixtape.url}
+              download={`Pruefungsabend-Mixtape-${deckSlug || 'deck'}.wav`}
+            >
+              <IconDownload size={14} /> Mixtape als WAV herunterladen
+            </a>
+          ) : (
+            <span />
+          )}
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Schließen
+          </button>
+        </div>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <p className="muted small" style={{ margin: 0 }}>
+          Deine persönlichen „Liebes Zukunfts-Ich“-Aha!-Zeitkapseln aus diesem Deck – mit sanftem Klangübergang zu einer
+          einzigen Audio-Spur für den Abend vor der Prüfung zusammengeschnitten.
+        </p>
+
+        {loading && <p className="muted small">Mixtape wird lokal zusammengeschnitten …</p>}
+        {err && <p className="err small">{err}</p>}
+
+        {!loading && !err && !mixtape && (
+          <p className="muted small">Keine spielbaren Zeitkapseln in diesem Deck vorhanden.</p>
+        )}
+
+        {mixtape && (
+          <>
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 'var(--r-md, 12px)',
+                background: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div className="row-between" style={{ gap: 8 }}>
+                <b>
+                  {mixtape.tracks.length} {mixtape.tracks.length === 1 ? 'Zeitkapsel' : 'Zeitkapseln'} · Gesamtdauer{' '}
+                  {fmtMixTime(mixtape.totalDurationSec)}
+                </b>
+                <small className="muted">100 % offline · WAV</small>
+              </div>
+              <audio ref={audioRef} controls src={mixtape.url} style={{ width: '100%' }} />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <small className="muted" style={{ fontWeight: 700 }}>
+                Track-Liste (klicken zum direkt Anspringen):
+              </small>
+              {mixtape.tracks.map((tr, i) => (
+                <div
+                  key={`${tr.cardId}-${tr.createdAt}`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '7px 10px',
+                    borderRadius: 'var(--r-sm, 8px)',
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    style={{ minWidth: 58, justifyContent: 'flex-start' }}
+                    onClick={() => jumpToTrack(tr.startSec)}
+                    title={`Ab ${fmtMixTime(tr.startSec)} abspielen`}
+                  >
+                    <IconPlay size={12} /> {fmtMixTime(tr.startSec)}
+                  </button>
+                  <div className="min0 grow">
+                    <div className="ellipsis-line" style={{ fontSize: 13, fontWeight: 600 }}>
+                      {i + 1}. {tr.label}
+                    </div>
+                    <small className="muted">
+                      {fmtMixTime(tr.durationSec)} · aufgenommen am{' '}
+                      {new Date(tr.createdAt).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    title="Diese Zeitkapsel entfernen"
+                    aria-label="Zeitkapsel entfernen"
+                    onClick={() => void removeTrack(tr.cardId)}
+                  >
+                    <IconTrash size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }

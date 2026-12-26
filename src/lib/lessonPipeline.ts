@@ -7,6 +7,7 @@
  * Pure – Node-safe and testable without DOM/network.
  */
 import { FORMULA_RULE, LANG_RULE, type Prompt } from './aiRules';
+import { enrichDuolingoSet, type PriorVocabItem } from './duolingoFlow';
 import { repairJsonInfo } from './jsonRepair';
 import {
   ADVANCED_RULE,
@@ -47,6 +48,7 @@ import {
   type Stage,
 } from './skills';
 import { explanationOf } from './taskCheck';
+import { ALL_SPEECH_LANGS } from './speechLang';
 import { presetPromptHint } from './visualPresets';
 
 const JSON_ONLY = 'Antworte ausschließlich mit gültigem JSON, ohne Erklärtext und ohne Markdown-Codeblock.';
@@ -63,14 +65,28 @@ const BITE_DOMAIN_HINT: Record<Domain, string> = {
   general: 'Häppchen-Checks: bevorzugt "gap", "choice" oder "reveal" – kein blindes Zahlen-Raten.',
 };
 
-const DOMAIN_THEORY_EXTRA: Partial<Record<Domain, string>> = {
+const ALL_LANG_CODES = ALL_SPEECH_LANGS.join('|');
+
+export const PHASE_1_DOMAIN_HINTS: Partial<Record<Domain, string>> = {
   language:
-    'SPRACHLERN-KONZEPT: Spiele die Lektion in EINER konkreten Alltagssituation. Setze "targetLang" ("es"|"fr"|"en"|"it"|"de") und "vocab" (5–8 Schlüsselwörter/Phrasen mit "term","translation","example","note") sowie bei Bedarf "syntax"/"tables".',
+    `SPRACHMODUS-RUNDE (SCHLANKE PHASE 1 FÜR AUDIO-EINSTIEG & TIPP-DRAWER): Spiele die Lektion in EINER konkreten Alltagssituation. Liefere 6–8 klar eingeführte "vocab"-Einträge ("term","translation","example","note") als Basis für den Audio-Einstieg (in Phase 2 dürfen keine uneingeführten Wörter überraschend abgefragt werden!), 1–2 ultra-kompakte Tipp-Häppchen in "bites" (kurzer Grammatik-/Alltagstipp + Merksatz statt langer Theorie-Aufsätze), setze "targetLang" (beliebiger Code aus: ${ALL_LANG_CODES}) sowie optional kompakte Konjugations-/Muster-"tables" und "syntax". Bei nicht-lateinischen Schriften ("ja","ko","zh","ru","ar","el") IMMER lesbare Lautschrift/Romanisierung (z. B. Romaji, Pinyin, Umschrift) in "vocab[].note" und "glossary" angeben!`,
   software:
     'SOFTWARE-DIDAKTIK: Zeige die Oberfläche als "workspace"-Diagramm in "figures" und sammle neue Befehle/Shortcuts in "commands". Erkläre JEDES UI-Panel, JEDES Tastenkürzel und JEDEN Befehl im "text" oder "takeaway" der "bites".',
   music:
     'MUSIK-PRAXIS: PFLICHT-NOTENBLATT – gib in jeder Musik-Lektion das Feld "score" an (4–12 Noten/Akkorde mit "clef","key","time","items","caption"). Für Tasten, Töne, Halbtöne, Intervalle, Akkorde & Tonleitern in "figures" IMMER "type":"piano" (echte spielbare Klaviatur) statt Text-Flussdiagramm nutzen!',
 };
+
+const PHASE_2_LANGUAGE_RULE = `SPRACHMODUS-RUNDE (7–8 progressive "lang"-Übungen · echtes Anfänger-Scaffolding!):
+- PROGRESSIVES SCAFFOLDING (PFLICHT): Teste NIEMALS ein fremdsprachiges Wort, das nicht zuerst in "vocab" eingeführt wurde (oder aus einer früheren Lektion stammt)!
+- Erstelle 7–8 abwechslungsreiche "type":"lang"-Aufgaben (verschiedene "lang"-Modi zählen als unterschiedliche Formate und DÜRFEN direkt aufeinander folgen!) mit "lang" passend zu "targetLang" (alle 23 Codes: ${ALL_LANG_CODES}):
+  1) "hearChoice": Hör-Auswahl ("sentence" + 3–4 "options" + "correct")
+  2) "pairs": 4–5 Wortpaare {"term":"…","match":"…"} aus den Vokabeln der Lektion
+  3) "sentence": Wortbank ("words" + 1–2 plausible "distractors")
+  4) "listen": Hörverstehen (gehörten Satz bauen/tippen)
+  5) "speak": Nachsprechen & Aussprache-Coach ("sentence" + "translation")
+  6) "conjugate": Grammatik-Lücke ___ im Satz ("cloze" + "options"/"accept" + "grammarNote")
+  7) "dialog": Mini-Gespräch über 2–3 Runden ("turns") als Finale ("bossIndex")
+- Nutze "glossary" für einzelne Wörter im Satz. Bei nicht-lateinischen Schriften ("ja","ko","zh","ru","ar","el") IMMER lesbare Lautschrift/Romanisierung (z. B. Romaji, Pinyin, Umschrift) in "glossary" angeben!`;
 
 function compactSkillContext(skill: Skill, materialBudget = 12000): string {
   const levels = skill.levels ?? [];
@@ -137,7 +153,7 @@ export function lessonTheoryPrompt(
   const visualRule = VISUAL_RULES[skill.domain];
   const topicHint = `${skill.title} ${skill.topic} ${stage.name} ${lesson.title} ${lesson.goal}`;
   const labRule = labsRuleFor(skill.domain, topicHint);
-  const domainExtra = DOMAIN_THEORY_EXTRA[skill.domain] ?? '';
+  const domainExtra = PHASE_1_DOMAIN_HINTS[skill.domain] ?? '';
 
   const extraFields =
     skill.domain === 'java'
@@ -196,7 +212,10 @@ export function lessonTasksPrompt(
   theorySet: PracticeSet,
   opts?: { count?: number; compact?: boolean },
 ): Prompt {
-  const count = Math.max(3, Math.min(6, opts?.count ?? lessonTaskCount(skill)));
+  const isLang = skill.domain === 'language';
+  const count = isLang
+    ? Math.max(7, Math.min(8, opts?.count ?? (skill.mini ? 7 : 8)))
+    : Math.max(3, Math.min(6, opts?.count ?? lessonTaskCount(skill)));
   const { all, lessonIndex, stageIndex, variety, depth } = locateLesson(skill, stage, lesson);
   const plainNonNumeric = skill.domain === 'general' && !numericTopic(skill);
   const fmtRule =
@@ -207,8 +226,9 @@ export function lessonTasksPrompt(
         : '';
   const pace = paceOf(skill);
 
-  const rampRule =
-    skill.mini || depth === 'advanced'
+  const rampRule = isLang
+    ? 'AUFGABEN-BOGEN (Sprachmodus): Einstieg mit "hearChoice" & "pairs" ("level": 1) → Satzbau & Hören ("sentence", "listen", "level": 2) → Grammatik & Sprechen ("conjugate", "speak", "level": 2) → Mini-Gespräch ("dialog", "level": 3) als Boss-Finale.'
+    : skill.mini || depth === 'advanced'
       ? 'AUFGABEN-BOGEN: KEINE leichten "level": 1-Aufwärmfragen! Starte direkt auf "level": 2 (echte Anwendung) und steigere auf "level": 3.'
       : depth === 'intermediate' || pace === 'fast'
         ? 'AUFGABEN-BOGEN: Starte solide auf "level": 2 und steigere auf "level": 3 (keine trivialen Aufwärmfragen).'
@@ -217,8 +237,9 @@ export function lessonTasksPrompt(
           : 'AUFGABEN-BOGEN: Gestuft steigern ("level": 1 → 2 → 2 → 3). Hinweise helfen schrittweise, ohne die Lösung zu verraten.';
 
   const bites = theorySet.bites ?? [];
-  const afterBiteRule =
-    bites.length >= 2 && theorySet.style !== 'sprint'
+  const afterBiteRule = isLang
+    ? '- Lass "afterBite" weg (Sprach-Lektionen starten mit dem Audio-Wörter-Einstieg direkt in die Sprachmodus-Übungsrunde; der Tipp ist im Tipp-Drawer abrufbar).'
+    : bites.length >= 2 && theorySet.style !== 'sprint'
       ? `- Verzahnung ("afterBite"): Den ersten 1–2 schnellen Aufgaben optional "afterBite": 0 bis ${Math.min(1, bites.length - 1)} geben – NUR wenn die Aufgabe ausschließlich Wissen bis einschließlich dieses Häppchens nutzt (KEIN "afterBite" bei "order", "case", "explain" oder der Boss-Aufgabe!).`
       : '- Lass "afterBite" weg (alle Aufgaben kommen nach der Erklärung).';
 
@@ -226,7 +247,7 @@ export function lessonTasksPrompt(
     `## 1. Rolle (Phase 2: NUR Übungsaufgaben zur fertigen Erklärung!)
 Du erstellst genau ${count} abwechslungsreiche, praxisnahe Übungsaufgaben ("problems") passend zur unten stehenden FERTIGEN ERKLÄRUNG der Lektion.
 ${LANG_RULE}${fmtRule ? `\n${fmtRule}` : ''}${plainNonNumeric ? `\n${NO_NUMBERS_RULE}` : ''}${skill.domain === 'law' && skill.jurisdiction ? `\n${JURISDICTION_RULE[skill.jurisdiction]}` : ''}
-${CREATIVE_TASK_RULE}
+${CREATIVE_TASK_RULE}${isLang ? `\n${PHASE_2_LANGUAGE_RULE}` : ''}
 ${rampRule}`,
     `## 2. Erlaubte Aufgabentypen & Dramaturgie
 ${taskRules(skill.domain, {
@@ -261,9 +282,25 @@ ${JSON_ONLY}`,
   const commandsBlock = theorySet.commands?.length
     ? `\nEINGEFÜHRTE BEFEHLE / SHORTCUTS:\n${theorySet.commands.map((c) => `- ${c.cmd}${c.shortcut ? ` (${c.shortcut})` : ''}: ${c.desc}`).join('\n')}`
     : '';
+  const resolvedTargetLang = theorySet.targetLang ?? skill.targetLang;
+  const langLine = isLang && resolvedTargetLang ? `\nZIELSPRACHE-CODE: "${resolvedTargetLang}" (für alle "lang"-Aufgaben verwenden).` : '';
   const vocabBlock = theorySet.vocab?.length
-    ? `\nVOKABELN DER LEKTION (${theorySet.targetLang ?? skill.targetLang ?? ''}):\n${theorySet.vocab.map((v) => `- ${v.term} = ${v.translation}`).join('\n')}`
+    ? `\nVOKABELN DER LEKTION (${resolvedTargetLang ?? ''}):\n${theorySet.vocab
+        .map((v) => `- ${v.term} = ${v.translation}${v.note ? ` (${v.note})` : ''}${v.example ? ` · Bsp: ${v.example}` : ''}`)
+        .join('\n')}`
     : '';
+  const tablesBlock =
+    isLang && theorySet.tables?.length
+      ? `\nGRAMMATIK- / KONJUGATIONSTABELLEN:\n${theorySet.tables
+          .map((tb) => `- ${tb.title || 'Tabelle'}: ${tb.head.join(' | ')} → ${tb.rows.slice(0, 6).map((r) => r.join(' | ')).join(' ; ')}`)
+          .join('\n')}`
+      : '';
+  const syntaxBlock =
+    isLang && theorySet.syntax?.length
+      ? `\nSATZMUSTER DER LEKTION:\n${theorySet.syntax
+          .map((sx) => `- ${sx.sentence}${sx.translation ? ` = ${sx.translation}` : ''}`)
+          .join('\n')}`
+      : '';
   const missionBlock = theorySet.mission
     ? `\nMISSION / ROTER FADEN: „${theorySet.mission.title}“ · Rolle: ${theorySet.mission.role} · Schauplatz: ${theorySet.mission.setting} · Ziel: ${theorySet.mission.goal}`
     : '';
@@ -272,6 +309,7 @@ ${JSON_ONLY}`,
     `SKILL: ${skill.title || skill.topic} (${skill.domain}) · Niveau: ${skill.level || 'unbekannt'}`,
     `STUFE: ${stage.name} – ${stage.goal}`,
     `LEKTION ${lessonIndex + 1}/${all.length}: ${lesson.title} – Ziel: ${lesson.goal}`,
+    langLine,
     missionBlock,
     `\nFERTIGE ERKLÄRUNG DER LEKTION (nur das wurde erklärt):\n${explained || theorySet.intro || lesson.goal}`,
     biteOutline,
@@ -279,11 +317,16 @@ ${JSON_ONLY}`,
     figuresBlock,
     commandsBlock,
     vocabBlock,
+    tablesBlock,
+    syntaxBlock,
   ]
     .filter(Boolean)
     .join('\n');
 
-  const maxTokens = Math.min(5200, 3500 + count * (skill.domain === 'java' || skill.domain === 'law' ? 350 : 250));
+  const maxTokens = Math.min(
+    isLang ? 6000 : 5200,
+    3500 + count * (skill.domain === 'java' || skill.domain === 'law' ? 350 : isLang ? 300 : 250),
+  );
   return { system, user, maxTokens, json: true };
 }
 
@@ -321,7 +364,9 @@ export function parsePartialTheory(
   const set = parsePractice(seeded, id, Date.now(), { allowNoTasks: true, partial: true });
   if (!set) return null;
   const bites = set.bites ?? [];
-  if (bites.length < 1 || !bites.some((b) => b.text.trim().length >= 12)) return null;
+  const hasBite = bites.length >= 1 && bites.some((b) => b.text.trim().length >= 12);
+  const hasLangVocab = set.kind === 'language' && (set.vocab?.length ?? 0) >= 3;
+  if (!hasBite && !hasLangVocab) return null;
   return {
     ...set,
     topic: set.topic || fallbackTitle,
@@ -350,7 +395,11 @@ export function parseTheorySet(
   };
   const set = parsePractice(seeded, id, now, { allowNoTasks: true });
   if (!set) return null;
-  const hasContent = (set.bites?.length ?? 0) >= 1 || set.intro.trim().length >= 20 || !!set.example?.problem;
+  const hasContent =
+    (set.bites?.length ?? 0) >= 1 ||
+    (set.kind === 'language' && (set.vocab?.length ?? 0) >= 3) ||
+    set.intro.trim().length >= 20 ||
+    !!set.example?.problem;
   if (!hasContent) return null;
   return {
     ...set,
@@ -381,12 +430,18 @@ export function parseTasksPhase(raw: unknown): { tasks: Task[]; bossIndex?: numb
 /**
  * Atomically merges completed & verified Phase 2 tasks into the current live `PracticeSet`
  * without clobbering any reading progress (`step`, `seenSteps`, `bite`, `phase`, `chat`, `simple`, bite `simpler`).
- * Pure – tested.
+ * For language sets, preserves `pairs` & `hearChoice` and cleanly enriches via `enrichDuolingoSet`
+ * while keeping task-aligned progress intact. Pure – tested.
  */
 export function mergeLessonTasks(
   current: PracticeSet,
   tasks: Task[],
-  opts?: { bossIndex?: number; progress?: ProblemProgress[]; checked?: PracticeSet['checked'] },
+  opts?: {
+    bossIndex?: number;
+    progress?: ProblemProgress[];
+    checked?: PracticeSet['checked'];
+    priorVocab?: PriorVocabItem[];
+  },
 ): PracticeSet {
   const progress = opts?.progress && opts.progress.length === tasks.length ? opts.progress : tasks.map(() => ({ tries: 0, hints: 0 }));
   const bossIndex =
@@ -395,7 +450,7 @@ export function mergeLessonTasks(
       : tasks.length > 0
         ? tasks.length - 1
         : undefined;
-  return {
+  const merged: PracticeSet = {
     ...current,
     tasks,
     progress,
@@ -404,4 +459,29 @@ export function mergeLessonTasks(
     tasksPending: false,
     streamingPartial: false,
   };
+  if (current.kind === 'language') {
+    const enriched = enrichDuolingoSet(merged, opts?.priorVocab);
+    const taskSig = (t: Task) =>
+      t.type === 'lang'
+        ? `${t.mode}|${t.prompt}|${t.sentence ?? t.cloze ?? ''}`
+        : `${t.type}|${JSON.stringify(t).slice(0, 80)}`;
+    const progByTask = new Map<Task, ProblemProgress>();
+    const progBySig = new Map<string, ProblemProgress>();
+    if (opts?.progress && opts.progress.length === tasks.length) {
+      tasks.forEach((t, idx) => {
+        progByTask.set(t, opts.progress![idx]);
+        const sig = taskSig(t);
+        if (!progBySig.has(sig)) progBySig.set(sig, opts.progress![idx]);
+      });
+    }
+    return {
+      ...enriched,
+      progress: (enriched.tasks ?? []).map(
+        (t) => progByTask.get(t) ?? progBySig.get(taskSig(t)) ?? { tries: 0, hints: 0 },
+      ),
+      tasksPending: false,
+      streamingPartial: false,
+    };
+  }
+  return merged;
 }

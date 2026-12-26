@@ -283,12 +283,13 @@ export function plannedDays<T extends { due?: string; doneAt?: number }>(todos: 
  * The to-dos the Arbeitsplanung offers as a checklist: first today's and overdue ones, then the ones without
  * a date or for later. Done ones are left out. Pure – tested.
  */
-export function planCandidates<T extends Pick<Todo, 'due' | 'doneAt' | 'order' | 'priority' | 'createdAt'>>(todos: T[], now = Date.now()): { today: T[]; later: T[] } {
+export function planCandidates<T extends Pick<Todo, 'due' | 'myDay' | 'doneAt' | 'order' | 'priority' | 'createdAt'>>(todos: T[], now = Date.now()): { today: T[]; later: T[] } {
   const today = dayKey(now);
   const open = todos.filter((t) => !t.doneAt);
+  const isToday = (t: T) => t.myDay === today || (!!t.due && t.due <= today);
   return {
-    today: sortTodos(open.filter((t) => !!t.due && t.due <= today)),
-    later: sortTodos(open.filter((t) => !t.due || t.due > today)),
+    today: sortTodos(open.filter(isToday)),
+    later: sortTodos(open.filter((t) => !isToday(t))),
   };
 }
 

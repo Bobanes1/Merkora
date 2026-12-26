@@ -173,3 +173,56 @@ export function concatWavPcm(buffers: Uint8Array[], pauseMs = 280): Uint8Array {
   }
   return out;
 }
+
+/** Encodes mono Float32 samples ([-1, 1]) into a valid 16-bit PCM WAV buffer. */
+export function encodeWavPcm16(samples: Float32Array, sampleRate = 22050): Uint8Array {
+  const channels = 1;
+  const bitsPerSample = 16;
+  const bytesPerSample = bitsPerSample / 8;
+  const dataSize = samples.length * bytesPerSample;
+  const out = new Uint8Array(44 + dataSize);
+  const view = new DataView(out.buffer);
+  const writeStr = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i++) out[off + i] = s.charCodeAt(i);
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * channels * bytesPerSample, true);
+  view.setUint16(32, channels * bytesPerSample, true);
+  view.setUint16(34, bitsPerSample, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff), true);
+  }
+  return out;
+}
+
+/** Generates a soft warm 2-note transition chime as a 16-bit PCM WAV buffer (for mixtapes & audio intros). */
+export function generateChimeWav(sampleRate = 22050, durationMs = 320): Uint8Array {
+  const total = Math.max(1, Math.round((sampleRate * durationMs) / 1000));
+  const half = Math.floor(total * 0.45);
+  const samples = new Float32Array(total);
+  const f1 = 523.25; // C5
+  const f2 = 659.25; // E5
+  for (let i = 0; i < total; i++) {
+    const t = i / sampleRate;
+    const isSecond = i >= half;
+    const localIdx = isSecond ? i - half : i;
+    const localLen = isSecond ? total - half : half;
+    const progress = localLen > 0 ? localIdx / localLen : 1;
+    const attack = Math.min(1, localIdx / Math.max(1, sampleRate * 0.015));
+    const decay = Math.exp(-3.4 * progress);
+    const freq = isSecond ? f2 : f1;
+    const tone = Math.sin(2 * Math.PI * freq * t) + 0.25 * Math.sin(2 * Math.PI * freq * 2 * t);
+    samples[i] = tone * 0.18 * attack * decay;
+  }
+  return encodeWavPcm16(samples, sampleRate);
+}

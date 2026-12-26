@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
+import { effectiveModuleGrade } from '../lib/grades';
 import { masteryPercent } from '../lib/stats';
 import { levelOf } from '../lib/srs';
 import type { Course, CourseArchiveSummary, Data } from '../lib/store';
@@ -10,16 +11,22 @@ export function buildArchiveSummary(data: Data, course: Course): CourseArchiveSu
   const decks = data.decks.filter((d) => d.courseId === course.id);
   const deckIds = new Set(decks.map((d) => d.id));
   const cards = decks.flatMap((d) => d.cards);
-  const cardsLearned = cards.filter((c) => levelOf(c.srs) !== 'new').length;
+  const activeCards = cards.filter((c) => !c.suspended);
+  const cardsLearned = activeCards.filter((c) => levelOf(c.srs) !== 'new').length;
   const reviewsCount = data.reviews.filter((r) => deckIds.has(r.deckId)).length;
   const studyMinutes = Math.round(estimateStudyMinutes(reviewsCount, data.reviews));
   const mocksPassed = decks.reduce((a, d) => a + (d.mockHistory ?? []).filter((m) => m.passed).length, 0);
-  const linkedGrade = data.grades?.items.find((g) => g.courseId === course.id || g.name.toLowerCase() === course.name.toLowerCase())?.grade ?? null;
+  const matchedGrade = data.grades?.items.find(
+    (g) => g.courseId === course.id || g.name.trim().toLowerCase() === course.name.trim().toLowerCase(),
+  );
+  const linkedGrade = matchedGrade
+    ? effectiveModuleGrade(matchedGrade, data.grades?.rounding ?? 'exact')
+    : null;
   return {
     archivedAt: Date.now(),
-    cardsTotal: cards.length,
+    cardsTotal: activeCards.length,
     cardsLearned,
-    mastery: masteryPercent(cards),
+    mastery: masteryPercent(activeCards),
     studyMinutes,
     mocksPassed,
     grade: linkedGrade,

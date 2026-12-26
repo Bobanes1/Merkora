@@ -110,6 +110,18 @@ export function PlannerCalendarTab() {
   const [selectedDay, setSelectedDay] = useState<string>(today);
   const [filter, setFilter] = useState<CalFilter>('all');
   const [showPast, setShowPast] = useState(false);
+
+  useEffect(() => {
+    const examId = params.get('exam');
+    if (!examId) return;
+    const hit = data.exams.find((e) => e.id === examId);
+    if (!hit) return;
+    setSelectedDay(hit.date);
+    const [y, m] = hit.date.split('-').map(Number);
+    if (y && m) setMonth(new Date(y, m - 1, 1));
+    if (hit.date < today) setShowPast(true);
+    setFilter('all');
+  }, [params, data.exams, today]);
   const [blockSound, setBlockSound] = useState(() => !!data.settings.pomodoroAutoSound);
 
   // Universal entry modal (event / exam / todo / hw)

@@ -45,6 +45,8 @@ export type SetHost = {
   /** Parent skill title & depth (optional, for the in-lesson AI tutor). */
   skillTitle?: string;
   depth?: SkillDepth;
+  /** Learner blueprint tutor style guidance (optional, for the in-lesson AI tutor). */
+  tutorStyleHint?: string;
 };
 
 /** Shared by all task views: progress of this task, saving it, going on. */
@@ -243,9 +245,12 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
       if (r.similar && ctx.host.updateSet && !ctx.prog.extra && !ctx.prog.mistake) {
         const similar = r.similar;
         ctx.host.updateSet((cur) => {
+          const at = Math.min(ctx.i + 2, taskList(cur).length);
           const next = insertTaskLater(cur, ctx.i, similar);
           next.progress[ctx.i] = { ...next.progress[ctx.i], ...explainPatch };
-          return next;
+          const nextBoss =
+            typeof cur.bossIndex === 'number' && cur.bossIndex >= at ? cur.bossIndex + 1 : cur.bossIndex;
+          return { ...next, ...(nextBoss !== undefined ? { bossIndex: nextBoss } : {}) };
         });
       }
       ctx.host.progress(ctx.i, explainPatch);
@@ -289,9 +294,12 @@ export function TaskFooter({ ctx, solution, card, canShow, noNext }: { ctx: Task
       if (!t) throw new Error('Pip konnte gerade keine Bonus-Aufgabe erstellen.');
       ctx.host.updateSet((cur) => {
         const curTask = taskList(cur)[ctx.i] ?? task;
+        const at = ctx.i + 1;
         const next = insertTaskAfter(cur, ctx.i, { ...t, level: Math.min(3, (curTask.level ?? 2) + 1) });
-        next.progress[ctx.i + 1] = { ...next.progress[ctx.i + 1], extra: true, bonus: true };
-        return { ...next, bonusAsked: true };
+        next.progress[at] = { ...next.progress[at], extra: true, bonus: true };
+        const nextBoss =
+          typeof cur.bossIndex === 'number' && cur.bossIndex >= at ? cur.bossIndex + 1 : cur.bossIndex;
+        return { ...next, ...(nextBoss !== undefined ? { bossIndex: nextBoss } : {}), bonusAsked: true };
       });
       setBonus('');
     } catch (e) {

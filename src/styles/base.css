@@ -22,6 +22,8 @@
   --warn-ink: #9a5b00;
   --bad-ink: #a12a2a;
   --primary-ink: #044847;
+  --grad-end: #0a6e8a;
+  --focus-ring: color-mix(in srgb, var(--primary) 20%, transparent);
   color-scheme: light;
   --danger: #d93f3f;
   --ok: #029894;
@@ -203,7 +205,7 @@ select.input.placeholder {
 }
 .input:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(16, 114, 111, 0.15);
+  box-shadow: 0 0 0 3px var(--focus-ring, color-mix(in srgb, var(--primary) 20%, transparent));
 }
 .input.mono {
   font-family: ui-monospace, Consolas, monospace;
@@ -1164,6 +1166,7 @@ select.input.placeholder {
   align-items: center;
   justify-content: center;
   padding: 16px;
+  overscroll-behavior: contain;
   animation: fade 0.15s ease-out;
 }
 @keyframes fade {
@@ -2158,7 +2161,7 @@ a.deck-row:hover {
 }
 .level-tile.on {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(16, 114, 111, 0.12);
+  box-shadow: 0 0 0 3px var(--focus-ring, color-mix(in srgb, var(--primary) 16%, transparent));
 }
 .level-tile .dot {
   grid-row: span 2;
@@ -5404,7 +5407,7 @@ a.deck-row:hover {
   border-radius: 2px;
 }
 .occl-rect.draft {
-  background: rgba(16, 114, 111, 0.25);
+  background: color-mix(in srgb, var(--primary) 25%, transparent);
   border-style: dashed;
 }
 .occl-rect span {
@@ -5440,6 +5443,8 @@ a.deck-row:hover {
   --primary-hover: #17a9a5;
   --primary-soft: #002f2e;
   --primary-ink: #9ae1dd;
+  --grad-end: #13809e;
+  --focus-ring: color-mix(in srgb, var(--primary) 30%, transparent);
   --bg: #0b1313;
   --line: #1f2e2d;
   --line-strong: #014e4c;
@@ -7034,13 +7039,22 @@ a.deck-row:hover {
 .no-anim .scene-bubbles i,
 .no-anim .node-decor,
 .no-anim .node-decor svg,
-.no-anim .scene .path-node.current {
+.no-anim .path-node.current,
+.no-anim .scene .path-node.current,
+.no-anim .biome-edge .sway,
+.no-anim .biome-abyss i {
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
   .scene-bubbles i,
   .node-decor,
-  .node-decor svg {
+  .node-decor svg,
+  .path-node.current,
+  .scene .path-node.current,
+  .floor-decor .sway,
+  .floor-decor .scuttle,
+  .biome-edge .sway,
+  .biome-abyss i {
     animation: none !important;
   }
 }
@@ -8554,15 +8568,11 @@ a.deck-row:hover {
 }
 .modal-backdrop.search-backdrop {
   align-items: flex-start;
-  padding-top: min(11vh, 88px);
-}
-html.phone .modal-backdrop.search-backdrop {
-  align-items: flex-start;
-  padding-top: max(12px, env(safe-area-inset-top));
+  padding-top: min(11dvh, 88px);
 }
 .search-modal {
   width: min(640px, 100%);
-  max-height: calc(100vh - min(11vh, 88px) - 24px);
+  max-height: calc(100dvh - min(11dvh, 88px) - 24px);
 }
 .search-field {
   display: flex;

@@ -4,10 +4,12 @@ import {
   createTaskHomework,
   formatDueLabel,
   homeworkChecklistProgress,
+  nextRecurringHomework,
   sortHomeworkDocs,
 } from '../../lib/homework';
 import { useHomeworkDocs } from '../../lib/useHomework';
 import { useData } from '../../lib/store';
+import { notify } from '../../lib/undo';
 import { dayKey } from '../../lib/util';
 import Todos from '../../pages/Todos';
 import { DatePicker } from '../DatePicker';
@@ -54,9 +56,27 @@ export function PlannerTasksTab() {
   };
 
   const toggleHwDone = (id: string, isDone: boolean) => {
-    persistHw((prev) =>
-      prev.map((x) => (x.id === id ? { ...x, status: isDone ? 'open' : 'done', updatedAt: Date.now() } : x)),
-    );
+    const now = Date.now();
+    let spawned: { title: string; dueDate?: string } | null = null;
+    persistHw((prev) => {
+      const target = prev.find((x) => x.id === id);
+      const updated = prev.map((x) =>
+        x.id === id ? { ...x, status: isDone ? ('open' as const) : ('done' as const), updatedAt: now } : x,
+      );
+      if (isDone || !target) return updated;
+      const fol = nextRecurringHomework(target, now);
+      if (!fol) return updated;
+      const alreadyExists = updated.some(
+        (x) => x.seriesId && fol.seriesId && x.seriesId === fol.seriesId && x.seriesNumber === fol.seriesNumber,
+      );
+      if (alreadyExists) return updated;
+      spawned = { title: fol.title, dueDate: fol.dueDate };
+      return [fol, ...updated];
+    });
+    if (spawned) {
+      const info = spawned as { title: string; dueDate?: string };
+      notify(`Nächste Folge angelegt: ${info.title}${info.dueDate ? ` (${info.dueDate})` : ''}`);
+    }
   };
 
   return (

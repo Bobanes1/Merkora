@@ -1,16 +1,51 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { addCards, addCourseNote, addExam, addQuickLink, addStudyBlock, addTodo, useStore } from '../lib/store';
+import { addCards, addCourseNote, addExam, addQuickLink, addStudyBlock, addTodo, setScratchNotes, useStore, type ScratchNote } from '../lib/store';
 import { detectClipboardSuggestion, dueText, parseQuickEvent, parseQuickTodo, type TodoPriority, type TodoRepeat } from '../lib/todos';
 import { normalizeQuickLinkUrl } from '../lib/quickLinks';
 import { fmtMin } from '../lib/timetable';
-import { dayKey } from '../lib/util';
+import { dayKey, uid } from '../lib/util';
 import { IconCalendar, IconCards, IconCheck, IconChecklist, IconCopy, IconGlobe, IconNote } from './Icons';
 import { Modal } from './Modal';
 
 export type CaptureKind = 'todo' | 'event' | 'card' | 'note';
 
-const SCRATCH_KEY = 'merkora.scratchpad.v1';
+const LEGACY_SCRATCH_KEY = 'merkora.scratchpad.v1';
+
+/** One-time migration of any orphaned notes still sitting in legacy localStorage into synced `data.scratchNotes`. */
+function migrateOrphanedScratchNotes() {
+  try {
+    const raw = localStorage.getItem(LEGACY_SCRATCH_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    localStorage.removeItem(LEGACY_SCRATCH_KEY);
+    if (!Array.isArray(parsed) || parsed.length === 0) return;
+    const migrated: ScratchNote[] = [];
+    for (let i = 0; i < parsed.length; i++) {
+      const item = parsed[i] as Partial<ScratchNote> | null;
+      if (!item || typeof item !== 'object') continue;
+      const body = typeof item.body === 'string' ? item.body : '';
+      const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim() : 'Schnellnotiz';
+      // Skip blank placeholder scratchpad entries
+      if (!body.trim() && title === 'Schmierzettel') continue;
+      migrated.push({
+        id: typeof item.id === 'string' && item.id.trim() ? item.id : `legacy_${uid()}_${i}`,
+        title,
+        body,
+        ...(typeof item.courseId === 'string' && item.courseId ? { courseId: item.courseId } : {}),
+        updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : Date.now(),
+      });
+    }
+    if (!migrated.length) return;
+    setScratchNotes((prev) => {
+      const existingIds = new Set(prev.map((n) => n.id));
+      const fresh = migrated.filter((n) => !existingIds.has(n.id));
+      return fresh.length ? [...fresh, ...prev] : prev;
+    });
+  } catch {
+    /* ignore malformed or unavailable localStorage */
+  }
+}
 const CAPTURE_KINDS: readonly CaptureKind[] = ['todo', 'event', 'card', 'note'];
 const PRIORITY_LABEL: Record<TodoPriority, string> = { high: 'Priorität: Hoch', mid: 'Priorität: Mittel', low: 'Priorität: Niedrig' };
 const REPEAT_LABEL: Record<TodoRepeat, string> = { daily: 'Täglich', weekdays: 'Werktags', weekly: 'Wöchentlich', monthly: 'Monatlich' };
@@ -93,6 +128,10 @@ export function QuickCaptureModal({
   const [savedMsg, setSavedMsg] = useState('');
 
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    migrateOrphanedScratchNotes();
+  }, []);
 
   useEffect(() => {
     requestAnimationFrame(() => inputRef.current?.focus());
@@ -206,19 +245,14 @@ export function QuickCaptureModal({
       flashSaved(`In Kurs-Notizen (${cName}) gespeichert!`);
       return;
     }
-    try {
-      const prev = JSON.parse(localStorage.getItem(SCRATCH_KEY) ?? '[]');
-      const list = Array.isArray(prev) ? prev : [];
-      list.unshift({
-        id: 'n_' + Math.random().toString(36).slice(2, 8),
-        title: noteTitle.trim() || `Schnellnotiz`,
-        body: noteBody.trim(),
-        updatedAt: Date.now(),
-      });
-      localStorage.setItem(SCRATCH_KEY, JSON.stringify(list));
-    } catch {
-      /* ignore */
-    }
+    migrateOrphanedScratchNotes();
+    const created: ScratchNote = {
+      id: `n_${uid()}`,
+      title: noteTitle.trim() || 'Schnellnotiz',
+      body: noteBody.trim(),
+      updatedAt: Date.now(),
+    };
+    setScratchNotes((prev) => [created, ...prev]);
     setNoteTitle('');
     setNoteBody('');
     if (closeAfter) {

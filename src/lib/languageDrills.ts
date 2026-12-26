@@ -447,16 +447,33 @@ function levenshtein(a: string, b: string): number {
   return dp[m][n];
 }
 
-/** Checks a learner's typed answer with exact and accent/1-typo tolerance. */
+const LANG_PUNCT_RE = /[¿¡.,!?;:„“"()–—…«»]+/g;
+
+/** Normalizes casing, outer/inline punctuation, typographic apostrophes, and whitespace for fair grading. */
+function normalizeLanguageAnswer(s: string): string {
+  return s
+    .trim()
+    .toLowerCase()
+    .replace(/[’‘`]/g, "'")
+    .replace(LANG_PUNCT_RE, ' ')
+    .replace(/(^|\s)'+|'+(\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Checks a learner's typed, chip-assembled, or spoken answer with punctuation-insensitive exact and accent/1-typo tolerance. */
 export function checkLanguageAnswer(
   expected: string,
   actual: string,
 ): { ok: boolean; almost: boolean; expected: string } {
   const exp = expected.trim();
   const act = actual.trim();
-  const normExp = exp.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ');
-  const normAct = act.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ');
+  const normExp = normalizeLanguageAnswer(exp);
+  const normAct = normalizeLanguageAnswer(act);
   if (!normAct) return { ok: false, almost: false, expected: exp };
+  if (!normExp) {
+    return { ok: act.toLowerCase() === exp.toLowerCase(), almost: false, expected: exp };
+  }
   if (normAct === normExp) return { ok: true, almost: false, expected: exp };
 
   const foldExp = stripDiacritics(normExp);
@@ -468,12 +485,23 @@ export function checkLanguageAnswer(
   return { ok: false, almost: false, expected: exp };
 }
 
-const ACCENT_BAR_CHARS: Record<SpeechLang, string[]> = {
+const ACCENT_BAR_CHARS: Partial<Record<SpeechLang, string[]>> = {
   es: ['á', 'é', 'í', 'ó', 'ú', 'ñ', 'ü', '¿', '¡'],
   fr: ['é', 'è', 'ê', 'ë', 'ç', 'à', 'ù', 'ô', 'î', 'œ'],
   it: ['à', 'è', 'é', 'ì', 'ò', 'ù'],
   de: ['ä', 'ö', 'ü', 'ß'],
   en: [],
+  pt: ['á', 'à', 'â', 'ã', 'ç', 'é', 'ê', 'í', 'ó', 'ô', 'õ', 'ú'],
+  nl: ['é', 'ë', 'ï', 'ö', 'ü'],
+  sv: ['å', 'ä', 'ö'],
+  no: ['æ', 'ø', 'å'],
+  da: ['æ', 'ø', 'å'],
+  pl: ['ą', 'ć', 'ę', 'ł', 'ń', 'ó', 'ś', 'ź', 'ż'],
+  cs: ['á', 'č', 'ď', 'é', 'ě', 'í', 'ň', 'ó', 'ř', 'š', 'ť', 'ú', 'ů', 'ý', 'ž'],
+  tr: ['ç', 'ğ', 'ı', 'İ', 'ö', 'ş', 'ü'],
+  fi: ['ä', 'ö', 'å'],
+  hu: ['á', 'é', 'í', 'ó', 'ö', 'ő', 'ú', 'ü', 'ű'],
+  ro: ['ă', 'â', 'î', 'ș', 'ț'],
 };
 
 /** Returns quick-insert diacritic/punctuation characters for interactive language inputs. Pure – tested. */
@@ -488,51 +516,81 @@ function normSpeechToken(s: string): string {
     .trim();
 }
 
-/**
- * Compares spoken STT transcript against a target phrase, returning word-by-word hit feedback.
- * Tolerates punctuation, casing, diacritics, and minor STT filler words. Pure – tested.
- */
-export function checkSpeakMatch(
-  spoken: string,
-  target: string,
-): { ok: boolean; score: number; words: { word: string; hit: boolean }[] } {
-  const targetTokens = target
-    .trim()
+export type SpeakMatchWord = { word: string; hit: boolean; near?: boolean };
+
+export type SpeakMatchResult = {
+  ok: boolean;
+  score: number;
+  ratio: number;
+  accuracyPct: number;
+  words: SpeakMatchWord[];
+};
+
+function tokenizeSpeak(text: string): { raw: string; clean: string }[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  // Support CJK phrases without spaces by tokenizing per character
+  if (!/\s/.test(trimmed) && /[\u3040-\u30ff\u4e00-\u9fff]/.test(trimmed)) {
+    return [...trimmed]
+      .map((ch) => ({ raw: ch, clean: normSpeechToken(ch) }))
+      .filter((w) => w.clean.length > 0);
+  }
+  return trimmed
     .split(/\s+/)
     .map((w) => ({ raw: w, clean: normSpeechToken(w) }))
     .filter((w) => w.clean.length > 0);
-  if (!targetTokens.length) return { ok: false, score: 0, words: [] };
+}
 
-  const spokenTokens = spoken
-    .trim()
-    .split(/\s+/)
-    .map(normSpeechToken)
-    .filter(Boolean);
+/**
+ * Compares spoken STT transcript against a target phrase, returning word-by-word hit/near feedback.
+ * Tolerates punctuation, casing, diacritics, and minor STT filler words. Pure – tested.
+ */
+export function checkSpeakMatch(spoken: string, target: string): SpeakMatchResult {
+  const targetTokens = tokenizeSpeak(target);
+  if (!targetTokens.length) return { ok: false, score: 0, ratio: 0, accuracyPct: 0, words: [] };
+
+  const spokenTokens = tokenizeSpeak(spoken).map((t) => t.clean);
   if (!spokenTokens.length) {
-    return { ok: false, score: 0, words: targetTokens.map((w) => ({ word: w.raw, hit: false })) };
+    return {
+      ok: false,
+      score: 0,
+      ratio: 0,
+      accuracyPct: 0,
+      words: targetTokens.map((w) => ({ word: w.raw, hit: false })),
+    };
   }
 
   const remaining = [...spokenTokens];
   let hits = 0;
-  const words = targetTokens.map((t) => {
+  const words: SpeakMatchWord[] = targetTokens.map((t) => {
     const exactIdx = remaining.findIndex((s) => s === t.clean);
     if (exactIdx >= 0) {
       remaining.splice(exactIdx, 1);
       hits++;
       return { word: t.raw, hit: true };
     }
-    const nearIdx =
-      t.clean.length >= 4
-        ? remaining.findIndex((s) => levenshtein(s, t.clean) <= 1)
+    const maxHitDist = t.clean.length >= 7 ? 2 : t.clean.length >= 4 ? 1 : 0;
+    const nearHitIdx =
+      maxHitDist > 0
+        ? remaining.findIndex((s) => levenshtein(s, t.clean) <= maxHitDist)
         : -1;
-    if (nearIdx >= 0) {
-      remaining.splice(nearIdx, 1);
+    if (nearHitIdx >= 0) {
+      remaining.splice(nearHitIdx, 1);
       hits++;
-      return { word: t.raw, hit: true };
+      return { word: t.raw, hit: true, near: true };
+    }
+    // Close miss (still not counted as a hit, but flagged `near: true` for gentle coaching)
+    const closeMissIdx =
+      t.clean.length >= 4
+        ? remaining.findIndex((s) => levenshtein(s, t.clean) <= 2)
+        : -1;
+    if (closeMissIdx >= 0) {
+      return { word: t.raw, hit: false, near: true };
     }
     return { word: t.raw, hit: false };
   });
 
   const score = hits / targetTokens.length;
-  return { ok: score >= 0.72, score, words };
+  const accuracyPct = Math.round(score * 100);
+  return { ok: score >= 0.72, score, ratio: score, accuracyPct, words };
 }

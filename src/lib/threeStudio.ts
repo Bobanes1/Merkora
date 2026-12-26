@@ -18,6 +18,13 @@ export type ThreeViewState = {
   autoSpin: boolean;
   isDark: boolean;
   activeSpot: string | null;
+  highlightPart?: { partId: string; tone: 'ok' | 'bad' | 'focus' } | null;
+};
+
+export type RaycastPartHit = {
+  partId: string;
+  hotspotId: string | null;
+  point: Vec3;
 };
 
 export type ProjectedHotspot = Hotspot3D & { x: number; y: number; visible: boolean };
@@ -33,6 +40,7 @@ type MaterialMeta = {
   baseOpacity: number;
   baseTransparent: boolean;
   baseDepthWrite: boolean;
+  baseEmissiveHex: number;
   baseEmissiveIntensity: number;
   isWire?: boolean;
 };
@@ -240,6 +248,11 @@ type BuildContext = {
   bondMeshes: THREE.Object3D[];
 };
 
+function tagPart<T extends THREE.Object3D>(obj: T, partId: string): T {
+  obj.userData.partId = partId;
+  return obj;
+}
+
 function regMat(ctx: BuildContext, mat: THREE.Material, clippable = true): THREE.Material {
   const m = mat as THREE.MeshPhysicalMaterial;
   if (clippable) {
@@ -251,6 +264,7 @@ function regMat(ctx: BuildContext, mat: THREE.Material, clippable = true): THREE
     baseOpacity: m.opacity ?? 1,
     baseTransparent: !!m.transparent,
     baseDepthWrite: m.depthWrite ?? true,
+    baseEmissiveHex: m.emissive ? m.emissive.getHex() : 0x000000,
     baseEmissiveIntensity: m.emissiveIntensity ?? 0,
   });
   return mat;
@@ -258,6 +272,8 @@ function regMat(ctx: BuildContext, mat: THREE.Material, clippable = true): THREE
 
 function addLayerGroup(ctx: BuildContext, layerKey: string, explodeDir: Vec3 = [0, 0, 0]): THREE.Group {
   const group = new THREE.Group();
+  group.userData.layerKey = layerKey;
+  group.userData.partId = layerKey;
   ctx.root.add(group);
   ctx.layers.push({ group, layerKey, explodeDir });
   return group;
@@ -527,7 +543,7 @@ function buildHighMotor(ctx: BuildContext, scene: Model3DScene) {
   // Magnetic B-Field lines (N -> S)
   for (const y of [-0.52, 0, 0.52]) {
     for (const z of [-0.45, 0.45]) {
-      gField.add(makeArrowBetween([-1.2, y, z], [1.2, y, z], 0.022, mField));
+      gField.add(tagPart(makeArrowBetween([-1.2, y, z], [1.2, y, z], 0.022, mField), 'lorentz'));
     }
   }
 
@@ -565,7 +581,7 @@ function buildHighMotor(ctx: BuildContext, scene: Model3DScene) {
   gComm.add(bL, bR);
 
   // Lorentz Force Vectors spinning with rotor
-  const forceGroup = new THREE.Group();
+  const forceGroup = tagPart(new THREE.Group(), 'lorentz');
   gField.add(forceGroup);
   forceGroup.add(makeArrowBetween([0.78, 0, 0], [0.78, 0.65, 0], 0.042, mForce));
   forceGroup.add(makeArrowBetween([-0.78, 0, 0], [-0.78, -0.65, 0], 0.042, mForce));
@@ -615,45 +631,45 @@ function buildHighSolar(ctx: BuildContext) {
   const gRoot = addLayerGroup(ctx, 'solar');
   const mSun = regMat(ctx, pbr('#f59e0b', { roughness: 0.2, emissive: '#f97316', emissiveIntensity: 1.0 }));
   const mOrbit = regMat(ctx, pbr('#94a3b8', { opacity: 0.32, roughness: 0.5 }));
-  gRoot.add(new THREE.Mesh(new THREE.SphereGeometry(0.38, 36, 28), mSun));
+  gRoot.add(tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.38, 36, 28), mSun), 'sun'));
 
   const planetSpecs = [
-    { r: 0.62, sz: 0.078, speed: 1.6, inc: 0.12, tex: makePlanetTexture('mercury'), col: '#94a3b8' },
-    { r: 0.88, sz: 0.115, speed: 1.15, inc: 0.06, tex: makePlanetTexture('venus'), col: '#fbbf24' },
-    { r: 1.18, sz: 0.13, speed: 0.85, inc: 0.0, tex: makePlanetTexture('earth'), col: '#38bdf8', hasMoon: true },
-    { r: 1.48, sz: 0.098, speed: 0.62, inc: -0.05, tex: makePlanetTexture('mars'), col: '#ef4444' },
-    { r: 1.92, sz: 0.21, speed: 0.36, inc: 0.08, tex: makePlanetTexture('saturn'), col: '#eab308', ringed: true },
+    { id: 'merkur', r: 0.62, sz: 0.078, speed: 1.6, inc: 0.12, tex: makePlanetTexture('mercury'), col: '#94a3b8' },
+    { id: 'venus', r: 0.88, sz: 0.115, speed: 1.15, inc: 0.06, tex: makePlanetTexture('venus'), col: '#fbbf24' },
+    { id: 'erde', r: 1.18, sz: 0.13, speed: 0.85, inc: 0.0, tex: makePlanetTexture('earth'), col: '#38bdf8', hasMoon: true },
+    { id: 'mars', r: 1.48, sz: 0.098, speed: 0.62, inc: -0.05, tex: makePlanetTexture('mars'), col: '#ef4444' },
+    { id: 'saturn', r: 1.92, sz: 0.21, speed: 0.36, inc: 0.08, tex: makePlanetTexture('saturn'), col: '#eab308', ringed: true },
   ];
 
   const mMoon = regMat(ctx, pbr('#e2e8f0', { roughness: 0.65 }));
   const mRing = regMat(ctx, pbr('#fde047', { opacity: 0.72, roughness: 0.35, side: THREE.DoubleSide }));
 
-  const movers: { group: THREE.Group; r: number; speed: number; inc: number; moon?: THREE.Mesh }[] = [];
+  const movers: { id: string; group: THREE.Group; r: number; speed: number; inc: number; moon?: THREE.Mesh }[] = [];
   for (const pl of planetSpecs) {
     const orbPts: Vec3[] = [];
     for (let i = 0; i <= 56; i++) {
       const a = (i / 56) * Math.PI * 2;
       orbPts.push([Math.cos(a) * pl.r, Math.sin(a) * pl.r * pl.inc, Math.sin(a) * pl.r]);
     }
-    gRoot.add(makeTube(orbPts, 0.01, mOrbit, 56, 6, true));
+    gRoot.add(tagPart(makeTube(orbPts, 0.01, mOrbit, 56, 6, true), pl.id));
 
-    const pGrp = new THREE.Group();
+    const pGrp = tagPart(new THREE.Group(), pl.id);
     const pMat = regMat(ctx, pbr(pl.tex ? '#ffffff' : pl.col, { map: pl.tex, roughness: 0.5 }));
-    const body = new THREE.Mesh(new THREE.SphereGeometry(pl.sz, 32, 24), pMat);
+    const body = tagPart(new THREE.Mesh(new THREE.SphereGeometry(pl.sz, 32, 24), pMat), pl.id);
     pGrp.add(body);
 
     let moon: THREE.Mesh | undefined;
     if (pl.hasMoon) {
-      moon = new THREE.Mesh(new THREE.SphereGeometry(0.042, 16, 12), mMoon);
+      moon = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.042, 16, 12), mMoon), pl.id);
       pGrp.add(moon);
     }
     if (pl.ringed) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.27, 0.43, 56), mRing);
+      const ring = tagPart(new THREE.Mesh(new THREE.RingGeometry(0.27, 0.43, 56), mRing), pl.id);
       ring.rotation.x = Math.PI / 2 - 0.42;
       pGrp.add(ring);
     }
     gRoot.add(pGrp);
-    movers.push({ group: pGrp, r: pl.r, speed: pl.speed, inc: pl.inc, moon });
+    movers.push({ id: pl.id, group: pGrp, r: pl.r, speed: pl.speed, inc: pl.inc, moon });
   }
 
   ctx.dynamicHooks.push((t) => {
@@ -780,7 +796,7 @@ function buildHighAtom(ctx: BuildContext, scene: Model3DScene, variantId = 'orbi
       [[0.85, -0.85, 0], mMinus],
     ];
     for (const [dir, mat] of lobes) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.46, 32, 24), mat);
+      const m = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.46, 32, 24), mat), 'd3');
       m.scale.set(0.68, 1.38, 0.68);
       m.position.set(dir[0] * 0.85, dir[1] * 0.85, 0);
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...dir).normalize());
@@ -788,7 +804,7 @@ function buildHighAtom(ctx: BuildContext, scene: Model3DScene, variantId = 'orbi
     }
   } else {
     const mS1 = regMat(ctx, pbr('#14b8a6', { opacity: 0.34, roughness: 0.2, emissive: '#0d9488', emissiveIntensity: 0.28 }));
-    gS1.add(new THREE.Mesh(new THREE.SphereGeometry(0.54, 32, 24), mS1));
+    gS1.add(tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.54, 32, 24), mS1), 's1'));
     const axes: [Vec3, string][] = [
       [[1, 0, 0], '#38bdf8'],
       [[0, 1, 0], '#f43f5e'],
@@ -798,7 +814,7 @@ function buildHighAtom(ctx: BuildContext, scene: Model3DScene, variantId = 'orbi
       const mat = regMat(ctx, pbr(col, { opacity: 0.48, roughness: 0.22, emissive: col, emissiveIntensity: 0.35 }));
       const u = new THREE.Vector3(...dir).normalize();
       for (const sign of [-1, 1]) {
-        const lobe = new THREE.Mesh(new THREE.SphereGeometry(0.42, 28, 22), mat);
+        const lobe = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.42, 28, 22), mat), 'p2');
         lobe.scale.set(0.68, 1.38, 0.68);
         lobe.position.set(dir[0] * sign * 0.85, dir[1] * sign * 0.85, dir[2] * sign * 0.85);
         lobe.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), u);
@@ -862,9 +878,9 @@ function buildHighSurface(ctx: BuildContext, variantId = 'saddle') {
     side: THREE.DoubleSide,
   });
   regMat(ctx, surfMat, false);
-  const mesh = new THREE.Mesh(geom, surfMat);
+  const mesh = tagPart(new THREE.Mesh(geom, surfMat), 'surface');
   const wireMat = new THREE.MeshBasicMaterial({ color: '#0f172a', wireframe: true, transparent: true, opacity: 0.16 });
-  ctx.materials.push({ mat: wireMat, baseOpacity: 0.16, baseTransparent: true, baseDepthWrite: false, baseEmissiveIntensity: 0, isWire: true });
+  ctx.materials.push({ mat: wireMat, baseOpacity: 0.16, baseTransparent: true, baseDepthWrite: false, baseEmissiveHex: 0x000000, baseEmissiveIntensity: 0, isWire: true });
   const wireMesh = new THREE.Mesh(geom, wireMat);
   grp.add(mesh, wireMesh);
 
@@ -873,9 +889,9 @@ function buildHighSurface(ctx: BuildContext, variantId = 'saddle') {
   const mAxY = regMat(ctx, pbr('#22c55e', { roughness: 0.3 }), false);
   const mAxZ = regMat(ctx, pbr('#3b82f6', { roughness: 0.3 }), false);
   grp.add(
-    makeArrowBetween([-1.75, 0, 0], [1.75, 0, 0], 0.022, mAxX),
-    makeArrowBetween([0, -1.1, 0], [0, 1.4, 0], 0.022, mAxY),
-    makeArrowBetween([0, 0, -1.75], [0, 0, 1.75], 0.022, mAxZ),
+    tagPart(makeArrowBetween([-1.75, 0, 0], [1.75, 0, 0], 0.022, mAxX), 'axes'),
+    tagPart(makeArrowBetween([0, -1.1, 0], [0, 1.4, 0], 0.022, mAxY), 'axes'),
+    tagPart(makeArrowBetween([0, 0, -1.75], [0, 0, 1.75], 0.022, mAxZ), 'axes'),
   );
 
   if (variantId === 'wave') {
@@ -967,7 +983,8 @@ function buildHighKidney(ctx: BuildContext, scene: Model3DScene) {
     28,
     12,
   );
-  gVessels.add(artery, vein);
+  gVessels.userData.partId = 'artery';
+  gVessels.add(tagPart(artery, 'artery'), tagPart(vein, 'artery'));
 
   ctx.dynamicHooks.push((t) => {
     const s = 1 + Math.sin(t * 2.6) * 0.045;
@@ -992,44 +1009,50 @@ function buildHighEye(ctx: BuildContext, scene: Model3DScene) {
   const mNerve = regMat(ctx, pbr('#facc15', { roughness: 0.38, clearcoat: 0.3 }));
 
   // Outer sclera globe & anterior transparent cornea dome
-  const sclera = new THREE.Mesh(new THREE.SphereGeometry(1.06, 36, 28), mSclera);
-  const cornea = new THREE.Mesh(new THREE.SphereGeometry(0.48, 28, 22), mCornea);
+  const sclera = tagPart(new THREE.Mesh(new THREE.SphereGeometry(1.06, 36, 28), mSclera), 'sclera');
+  const cornea = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.48, 28, 22), mCornea), 'cornea');
   cornea.position.set(0, 0, 0.92);
   cornea.scale.set(1, 1, 0.62);
   gSclera.add(sclera, cornea);
 
   // Optical apparatus: Iris torus ring, dark pupil & accommodating biconvex lens
-  const irisRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.12, 18, 40), mIris);
+  const irisRing = tagPart(new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.12, 18, 40), mIris), 'cornea');
   irisRing.position.set(0, 0, 0.86);
   irisRing.scale.set(1, 1, 0.28);
-  const pupil = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 28), mPupil);
+  const pupil = tagPart(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 28), mPupil), 'cornea');
   pupil.rotation.x = Math.PI / 2;
   pupil.position.set(0, 0, 0.865);
-  const lens = new THREE.Mesh(new THREE.SphereGeometry(0.32, 28, 22), mLens);
+  const lens = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.32, 28, 22), mLens), 'lens');
   lens.position.set(0, 0, 0.6);
   lens.scale.set(1, 1, 0.52);
   gOptics.add(irisRing, pupil, lens);
 
   // Inner vitreous humor, hemispherical retina lining, macula & optic nerve
-  const vitreous = new THREE.Mesh(new THREE.SphereGeometry(0.86, 28, 22), mVitreous);
+  const vitreous = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.86, 28, 22), mVitreous), 'retina');
   vitreous.position.set(0, 0, -0.04);
-  const retinaCup = new THREE.Mesh(
-    new THREE.SphereGeometry(0.9, 36, 24, 0, Math.PI * 2, 0.32 * Math.PI, 0.68 * Math.PI),
-    mRetina,
+  const retinaCup = tagPart(
+    new THREE.Mesh(
+      new THREE.SphereGeometry(0.9, 36, 24, 0, Math.PI * 2, 0.32 * Math.PI, 0.68 * Math.PI),
+      mRetina,
+    ),
+    'retina',
   );
   retinaCup.rotation.x = Math.PI / 2;
-  const fovea = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 14), mFovea);
+  const fovea = tagPart(new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 14), mFovea), 'retina');
   fovea.position.set(-0.08, 0.06, -0.86);
-  const nerve = makeTube(
-    [
-      [0.2, -0.1, -0.88],
-      [0.3, -0.16, -1.28],
-      [0.42, -0.24, -1.68],
-    ],
-    0.135,
-    mNerve,
-    24,
-    14,
+  const nerve = tagPart(
+    makeTube(
+      [
+        [0.2, -0.1, -0.88],
+        [0.3, -0.16, -1.28],
+        [0.42, -0.24, -1.68],
+      ],
+      0.135,
+      mNerve,
+      24,
+      14,
+    ),
+    'nerve',
   );
   gRetina.add(vitreous, retinaCup, fovea, nerve);
 
@@ -1153,11 +1176,15 @@ function buildFromScenePrimitives(ctx: BuildContext, scene: Model3DScene, isMole
   };
 
   for (const pr of scene.primitives) {
+    const pTag = pr.partId ?? pr.layer ?? 'base';
     const grp = layerOf(pr.layer ?? pr.partId);
     if (pr.kind === 'sphere') {
-      const m = new THREE.Mesh(
-        new THREE.SphereGeometry(pr.r, pr.r > 0.35 ? 36 : 24, pr.r > 0.35 ? 26 : 18),
-        getMat(pr.color, pr.alpha ?? 1, pr.glow),
+      const m = tagPart(
+        new THREE.Mesh(
+          new THREE.SphereGeometry(pr.r, pr.r > 0.35 ? 36 : 24, pr.r > 0.35 ? 26 : 18),
+          getMat(pr.color, pr.alpha ?? 1, pr.glow),
+        ),
+        pTag,
       );
       m.position.set(...pr.pos);
       if (isMolecular && (pr.alpha ?? 1) > 0.8) {
@@ -1165,9 +1192,12 @@ function buildFromScenePrimitives(ctx: BuildContext, scene: Model3DScene, isMole
       }
       grp.add(m);
       if (pr.ring) {
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(pr.ring.rInner, pr.ring.rOuter, 48),
-          getMat(pr.ring.color, 0.72),
+        const ring = tagPart(
+          new THREE.Mesh(
+            new THREE.RingGeometry(pr.ring.rInner, pr.ring.rOuter, 48),
+            getMat(pr.ring.color, 0.72),
+          ),
+          pTag,
         );
         ring.position.set(...pr.pos);
         ring.rotation.x = Math.PI / 2 - pr.ring.tilt;
@@ -1187,6 +1217,7 @@ function buildFromScenePrimitives(ctx: BuildContext, scene: Model3DScene, isMole
           const p2: Vec3 = [vb.x + perp.x * sgn, vb.y + perp.y * sgn, vb.z + perp.z * sgn];
           const c = makeCylinderBetween(p1, p2, pr.radius * 0.72, mat, 12);
           if (c) {
+            tagPart(c, pTag);
             grp.add(c);
             if (isMolecular) ctx.bondMeshes.push(c);
           }
@@ -1194,13 +1225,14 @@ function buildFromScenePrimitives(ctx: BuildContext, scene: Model3DScene, isMole
       } else {
         const c = makeCylinderBetween(pr.a, pr.b, pr.radius, mat, 14);
         if (c) {
+          tagPart(c, pTag);
           grp.add(c);
           if (isMolecular) ctx.bondMeshes.push(c);
         }
       }
     } else if (pr.kind === 'curve' && pr.pts.length >= 2) {
       const mat = getMat(pr.color, pr.alpha ?? 1, false);
-      const tube = makeTube(pr.pts, Math.max(0.012, pr.width * 0.008), mat, Math.min(64, pr.pts.length * 2), 10);
+      const tube = tagPart(makeTube(pr.pts, Math.max(0.012, pr.width * 0.008), mat, Math.min(64, pr.pts.length * 2), 10), pTag);
       grp.add(tube);
     } else if (pr.kind === 'face' && pr.pts.length >= 3) {
       const positions: number[] = [];
@@ -1214,7 +1246,7 @@ function buildFromScenePrimitives(ctx: BuildContext, scene: Model3DScene, isMole
         ctx,
         pbr(pr.fill, { opacity: pr.alpha ?? 0.65, roughness: 0.25, clearcoat: 0.6, side: THREE.DoubleSide }),
       );
-      const mesh = new THREE.Mesh(geom, mat);
+      const mesh = tagPart(new THREE.Mesh(geom, mat), pTag);
       grp.add(mesh);
       if (pr.stroke) {
         const edgeMat = new THREE.LineBasicMaterial({ color: pr.stroke, transparent: true, opacity: 0.75 });
@@ -1341,9 +1373,15 @@ export class ThreeStudioEngine {
   private atomMeshes: { mesh: THREE.Mesh; baseR: number }[] = [];
   private bondMeshes: THREE.Object3D[] = [];
   private currentHotspots: Hotspot3D[] = [];
+  private lastProjected: ProjectedHotspot[] = [];
   private currentModelKey = '';
   private currentCustomId = '';
   private targetCameraLook: THREE.Vector3 | null = null;
+  private raycaster = new THREE.Raycaster();
+  private highlightBeacon: THREE.Mesh;
+  private highlightBeaconMat: THREE.MeshBasicMaterial;
+  private highlightActive = false;
+  private xrayActive = false;
   private raf = 0;
   private disposed = false;
   private dirty = true;
@@ -1426,6 +1464,18 @@ export class ThreeStudioEngine {
     this.root = new THREE.Group();
     this.scene.add(this.root);
 
+    this.highlightBeaconMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.highlightBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 24, 18), this.highlightBeaconMat);
+    this.highlightBeacon.visible = false;
+    this.highlightBeacon.renderOrder = 20;
+    this.scene.add(this.highlightBeacon);
+
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableRotate = true;
     this.controls.enableZoom = true;
@@ -1466,10 +1516,18 @@ export class ThreeStudioEngine {
     this.raf = 0;
     if (this.disposed) return;
     const t = this.reducedMotion ? 0 : (nowMs - this.startMs) / 1000;
-    const continuous = (this.autoSpin && !this.reducedMotion) || (this.dynamicHooks.length > 0 && !this.reducedMotion);
+    const continuous =
+      (this.autoSpin && !this.reducedMotion) ||
+      (this.dynamicHooks.length > 0 && !this.reducedMotion) ||
+      (this.highlightActive && !this.reducedMotion);
 
     if (this.dynamicHooks.length > 0) {
       for (const hook of this.dynamicHooks) hook(t);
+    }
+    if (this.highlightActive) {
+      const pulse = 1 + Math.sin(t * 7.5) * 0.24;
+      this.highlightBeacon.scale.setScalar(pulse);
+      this.highlightBeaconMat.opacity = 0.28 + Math.sin(t * 7.5) * 0.16;
     }
     if (this.targetCameraLook) {
       this.controls.target.lerp(this.targetCameraLook, 0.1);
@@ -1538,6 +1596,134 @@ export class ThreeStudioEngine {
     this.markDirty();
   }
 
+  /** Resolves a clicked 3D mesh's raw partId (e.g. "planet-0", "ureter", "iris") to a matching hotspot id if present. */
+  private resolveHotspotId(rawPartId: string, hitWorld: THREE.Vector3): string | null {
+    const spots = this.currentHotspots;
+    const direct = spots.find((h) => h.id === rawPartId);
+    if (direct) return direct.id;
+
+    const aliases: Record<string, string> = {
+      'sun-tooth': 'sun',
+      ureter: 'pelvis',
+      vein: 'artery',
+      vessels: 'artery',
+      iris: 'cornea',
+      pupil: 'cornea',
+      vitreous: 'retina',
+      stem: 'cerebellum',
+      field: 'lorentz',
+      axis: 'core',
+    };
+    const mapped = rawPartId.startsWith('planet-') || rawPartId.startsWith('arm-') ? 'planets' : aliases[rawPartId];
+    if (mapped && spots.some((h) => h.id === mapped)) return mapped;
+
+    // Fallback: closest visible hotspot in 3D world space (within generous 1.35 unit radius)
+    let bestId: string | null = null;
+    let bestDist = 1.35;
+    const v = new THREE.Vector3();
+    for (const hs of spots) {
+      const layer = this.layers.find((l) => l.layerKey === (hs.layer ?? hs.id));
+      if (layer && !layer.group.visible) continue;
+      v.set(hs.pos[0], hs.pos[1], hs.pos[2]);
+      if (layer) v.add(layer.group.position);
+      v.applyMatrix4(this.root.matrixWorld);
+      const d = v.distanceTo(hitWorld);
+      if (d < bestDist) {
+        bestDist = d;
+        bestId = hs.id;
+      }
+    }
+    return bestId;
+  }
+
+  /** Checks whether an object and all its ancestors up to root are visible. */
+  private isObjectVisible(obj: THREE.Object3D): boolean {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
+  }
+
+  /** Finds the nearest userData.partId walking up from a hit mesh. */
+  private findPartIdOnObject(obj: THREE.Object3D): string | null {
+    let cur: THREE.Object3D | null = obj;
+    while (cur && cur !== this.scene) {
+      if (typeof cur.userData?.partId === 'string' && cur.userData.partId) {
+        return cur.userData.partId as string;
+      }
+      cur = cur.parent;
+    }
+    return null;
+  }
+
+  /**
+   * Raycasts a screen pointer click directly against 3D meshes in the scene (respecting hidden layers,
+   * live cross-section clipping plane, and X-Ray pass-through), falling back to 2D projected hotspots.
+   */
+  raycastPart(clientX: number, clientY: number): RaycastPartHit | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return null;
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    const ndc = new THREE.Vector2((mx / rect.width) * 2 - 1, -(my / rect.height) * 2 + 1);
+
+    this.root.updateMatrixWorld(true);
+    this.camera.updateMatrixWorld(true);
+    this.raycaster.setFromCamera(ndc, this.camera);
+
+    const hits = this.raycaster.intersectObjects(this.root.children, true);
+    const validHits = hits.filter((hit) => {
+      const mesh = hit.object as THREE.Mesh;
+      if (!mesh.isMesh || !this.isObjectVisible(mesh)) return false;
+      const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      if (mat && (mat as THREE.MeshBasicMaterial).wireframe) return false;
+      if (this.renderer.localClippingEnabled && this.clipPlane.distanceToPoint(hit.point) < -1e-3) {
+        return false;
+      }
+      return true;
+    });
+
+    if (validHits.length > 0) {
+      // In X-Ray mode, prefer hitting an inner solid/non-shell mesh behind a translucent shell
+      let chosen = validHits[0];
+      if (this.xrayActive && validHits.length > 1) {
+        const inner = validHits.find((h) => {
+          const m = (h.object as THREE.Mesh).material;
+          const mat = (Array.isArray(m) ? m[0] : m) as THREE.MeshPhysicalMaterial | undefined;
+          const pId = this.findPartIdOnObject(h.object);
+          const isShell = pId === 'sclera' || pId === 'membrane' || pId === 'crust' || pId === 'cortex';
+          return !isShell && (!mat || mat.opacity > 0.15);
+        });
+        if (inner) chosen = inner;
+      }
+      const rawPart = this.findPartIdOnObject(chosen.object) ?? 'base';
+      const hotspotId = this.resolveHotspotId(rawPart, chosen.point);
+      return {
+        partId: hotspotId ?? rawPart,
+        hotspotId,
+        point: [chosen.point.x, chosen.point.y, chosen.point.z],
+      };
+    }
+
+    // Fallback: 2D projected hotspot proximity (for thin tubes / small planets)
+    let bestSpot: ProjectedHotspot | null = null;
+    let bestD = 28;
+    for (const s of this.lastProjected) {
+      if (!s.visible) continue;
+      const d = Math.hypot(s.x - mx, s.y - my);
+      if (d < bestD) {
+        bestD = d;
+        bestSpot = s;
+      }
+    }
+    if (bestSpot) {
+      return { partId: bestSpot.id, hotspotId: bestSpot.id, point: bestSpot.pos };
+    }
+    return null;
+  }
+
   private clearRoot() {
     this.root.rotation.set(0, 0, 0);
     for (const m of this.materials) {
@@ -1580,6 +1766,7 @@ export class ThreeStudioEngine {
                 baseOpacity: mat.opacity ?? 1,
                 baseTransparent: !!mat.transparent,
                 baseDepthWrite: mat.depthWrite ?? true,
+                baseEmissiveHex: (mat as THREE.MeshStandardMaterial).emissive?.getHex() ?? 0x000000,
                 baseEmissiveIntensity: (mat as THREE.MeshStandardMaterial).emissiveIntensity ?? 0,
               });
             }
@@ -1666,25 +1853,76 @@ export class ThreeStudioEngine {
       );
     }
 
-    // Apply X-Ray translucency & Space-Filling (Kalotten) mode
+    this.xrayActive = st.xray;
+
+    // Collect materials belonging to highlighted partId (for 3D-Chirurg green/red emissive feedback)
+    const highlightedMats = new Set<THREE.Material>();
+    if (st.highlightPart?.partId) {
+      const targetId = st.highlightPart.partId;
+      this.root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const pId = this.findPartIdOnObject(mesh);
+        if (pId === targetId) {
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mt of mats) highlightedMats.add(mt);
+        }
+      });
+    }
+
+    const hiHex =
+      st.highlightPart?.tone === 'ok'
+        ? 0x22c55e
+        : st.highlightPart?.tone === 'bad'
+          ? 0xef4444
+          : 0x38bdf8;
+
+    // Apply X-Ray translucency, 3D-Chirurg glow highlight & Space-Filling (Kalotten) mode
     for (const meta of this.materials) {
       if (meta.isWire) continue;
       const m = meta.mat as THREE.MeshPhysicalMaterial;
       const prevTransparent = m.transparent;
-      if (st.xray && meta.baseOpacity > 0.45) {
+      const isHi = highlightedMats.has(meta.mat);
+      if (st.xray && meta.baseOpacity > 0.45 && !isHi) {
         m.transparent = true;
         m.opacity = 0.24;
         m.depthWrite = false;
+        if (m.emissive) m.emissive.setHex(meta.baseEmissiveHex);
         m.emissiveIntensity = Math.max(meta.baseEmissiveIntensity, 0.22);
       } else {
         m.transparent = meta.baseTransparent;
         m.opacity = meta.baseOpacity;
         m.depthWrite = meta.baseDepthWrite;
-        m.emissiveIntensity = meta.baseEmissiveIntensity;
+        if (m.emissive) {
+          m.emissive.setHex(isHi ? hiHex : meta.baseEmissiveHex);
+        }
+        m.emissiveIntensity = isHi ? 0.88 : meta.baseEmissiveIntensity;
       }
       if (m.transparent !== prevTransparent) {
         m.needsUpdate = true;
       }
+    }
+
+    // Position pulsing 3D glow beacon at highlighted hotspot (works even when materials are shared)
+    if (st.highlightPart?.partId) {
+      const hs = this.currentHotspots.find((h) => h.id === st.highlightPart!.partId);
+      if (hs) {
+        const layer = this.layers.find((l) => l.layerKey === (hs.layer ?? hs.id));
+        const pos = new THREE.Vector3(hs.pos[0], hs.pos[1], hs.pos[2]);
+        if (layer) pos.add(layer.group.position);
+        this.root.updateMatrixWorld(true);
+        pos.applyMatrix4(this.root.matrixWorld);
+        this.highlightBeacon.position.copy(pos);
+        this.highlightBeaconMat.color.setHex(hiHex);
+        this.highlightBeacon.visible = true;
+        this.highlightActive = true;
+      } else {
+        this.highlightBeacon.visible = false;
+        this.highlightActive = false;
+      }
+    } else {
+      this.highlightBeacon.visible = false;
+      this.highlightActive = false;
     }
 
     for (const am of this.atomMeshes) {
@@ -1724,6 +1962,7 @@ export class ThreeStudioEngine {
         visible,
       });
     }
+    this.lastProjected = out;
     this.onHotspotsProjected(out, w, h);
   }
 
@@ -1734,6 +1973,8 @@ export class ThreeStudioEngine {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.clearRoot();
+    this.highlightBeacon.geometry.dispose();
+    this.highlightBeaconMat.dispose();
     this.controls.dispose();
     this.envRT.dispose();
     this.pmrem.dispose();

@@ -32,25 +32,25 @@ export const PALETTES: PaletteMeta[] = [
     id: 'wald',
     label: { de: 'Wald', en: 'Forest', fr: 'Forêt' },
     desc: { de: 'Ruhiges Smaragdgrün – sanft für lange Sessions', en: 'Calm emerald – easy on the eyes', fr: 'Émeraude apaisant – doux pour les yeux' },
-    swatches: { light: ['#15803d', '#e7f7ec', '#14532d'], dark: ['#22a55b', '#0b1410', '#a7f3c5'] },
+    swatches: { light: ['#15803d', '#e7f7ec', '#14532d'], dark: ['#1e9e54', '#0b1410', '#9bf0bd'] },
   },
   {
     id: 'sonne',
     label: { de: 'Sonne', en: 'Amber', fr: 'Ambre' },
     desc: { de: 'Warmes Bernstein – gemütliche Leseatmosphäre', en: 'Warm amber – cozy study paper feel', fr: 'Ambre chaleureux – ambiance lecture' },
-    swatches: { light: ['#b45309', '#fef3c7', '#78350f'], dark: ['#d9822b', '#14100b', '#fcd69a'] },
+    swatches: { light: ['#b45309', '#fef3c7', '#78350f'], dark: ['#c97316', '#14100b', '#fcd69a'] },
   },
   {
     id: 'beere',
     label: { de: 'Beere', en: 'Berry', fr: 'Baie' },
     desc: { de: 'Lebendiges Rosé & Pflaume – frisch & klar', en: 'Vibrant rose & plum – fresh and bold', fr: 'Rose & prune – frais et affirmé' },
-    swatches: { light: ['#be185d', '#fce7f3', '#831843'], dark: ['#db4683', '#150d12', '#fbcfe8'] },
+    swatches: { light: ['#be185d', '#fce7f3', '#831843'], dark: ['#c9336d', '#150d12', '#fbcfe8'] },
   },
   {
     id: 'graphit',
     label: { de: 'Graphit', en: 'Graphite', fr: 'Graphite' },
     desc: { de: 'Minimalistisches Schiefergrau – maximal ruhig', en: 'Minimalist slate – ultra calm focus', fr: 'Ardoise minimaliste – calme absolu' },
-    swatches: { light: ['#334155', '#eef2f6', '#0f172a'], dark: ['#475569', '#0d1015', '#e2e8f0'] },
+    swatches: { light: ['#334155', '#eef2f6', '#0f172a'], dark: ['#8294ab', '#0d1015', '#e2e8f0'] },
   },
 ];
 
@@ -84,6 +84,7 @@ export function useApplyTheme() {
   const glass = useStore((s) => s.data.settings.glass !== false);
   const palette = useStore((s) => normalizePalette(s.data.settings.palette));
   const experience: CanonicalExperienceMode = useStore((s) => normalizeExperienceMode(s.data.settings.experienceMode));
+  const fontScale = useStore((s) => s.data.settings.fontScale ?? 'normal');
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
@@ -93,6 +94,9 @@ export function useApplyTheme() {
   useEffect(() => {
     document.documentElement.dataset.experience = experience;
   }, [experience]);
+  useEffect(() => {
+    document.documentElement.dataset.fontScale = fontScale;
+  }, [fontScale]);
   useEffect(() => {
     document.documentElement.classList.toggle('glass', glass);
   }, [glass]);

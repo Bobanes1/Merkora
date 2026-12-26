@@ -506,6 +506,7 @@ pub async fn install_voice(voice_id: &str, on_progress: impl Fn(TtsProgress)) ->
 #[cfg(desktop)]
 pub fn remove_voice(voice_id: &str) -> Result<TtsStatus, String> {
     voice_info(voice_id).ok_or_else(|| format!("Unbekannte Stimme: {voice_id}"))?;
+    shutdown();
     let vdir = voices_dir();
     let _ = std::fs::remove_file(vdir.join(format!("{voice_id}.onnx")));
     let _ = std::fs::remove_file(vdir.join(format!("{voice_id}.onnx.json")));
@@ -514,6 +515,7 @@ pub fn remove_voice(voice_id: &str) -> Result<TtsStatus, String> {
 
 #[cfg(desktop)]
 pub fn uninstall_all() -> Result<TtsStatus, String> {
+    shutdown();
     let root = tts_root();
     if root.exists() {
         std::fs::remove_dir_all(&root).map_err(|e| format!("Konnte Sprachdaten nicht entfernen: {e}"))?;
@@ -550,46 +552,279 @@ fn prune_cache(dir: &Path) {
 #[cfg(desktop)]
 static SYNTH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Serializes Piper synthesis so duplicate concurrent cold-spawns for the same text/voice cannot occur.
+#[cfg(desktop)]
+static SYNTH_LOCK: once_cell::sync::Lazy<std::sync::Mutex<()>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(()));
+
+/// Small in-memory WAV LRU cache (up to 48 clips) for zero-latency flashcard replay.
+#[cfg(desktop)]
+static WAV_MEM_CACHE: once_cell::sync::Lazy<std::sync::Mutex<std::collections::VecDeque<(String, Vec<u8>)>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(std::collections::VecDeque::new()));
+
+#[cfg(desktop)]
+struct WarmPiper {
+    voice_id: String,
+    scale_pct: u32,
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout_rx: std::sync::mpsc::Receiver<String>,
+    last_used: std::time::Instant,
+}
+
+#[cfg(desktop)]
+impl WarmPiper {
+    fn kill(mut self) {
+        drop(self.stdin);
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(desktop)]
+static WARM_PIPER: once_cell::sync::Lazy<std::sync::Mutex<Option<WarmPiper>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+
+#[cfg(desktop)]
+fn mem_cache_get(key: &str) -> Option<Vec<u8>> {
+    let guard = WAV_MEM_CACHE.lock().ok()?;
+    guard.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+}
+
+#[cfg(desktop)]
+fn mem_cache_put(key: String, bytes: Vec<u8>) {
+    if let Ok(mut guard) = WAV_MEM_CACHE.lock() {
+        if let Some(pos) = guard.iter().position(|(k, _)| k == &key) {
+            guard.remove(pos);
+        }
+        if guard.len() >= 48 {
+            guard.pop_front();
+        }
+        guard.push_back((key, bytes));
+    }
+}
+
+/// Stops any warm Piper daemon cleanly (called on app exit or voice removal).
+#[cfg(desktop)]
+pub fn shutdown() {
+    if let Ok(mut guard) = WARM_PIPER.lock() {
+        if let Some(w) = guard.take() {
+            w.kill();
+        }
+    }
+}
+
 /// Cancels any currently running Piper synthesis process (called when the user stops or skips speech).
 #[cfg(desktop)]
 pub fn cancel_pending() {
     SYNTH_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Synthesizes `text` using the installed Piper voice and returns raw WAV bytes (cached on disk).
 #[cfg(desktop)]
-pub fn synthesize(voice_id: &str, raw_text: &str, length_scale: Option<f32>) -> Result<Vec<u8>, String> {
+fn spawn_warm_piper(
+    piper: &Path,
+    voice_id: &str,
+    onnx: &Path,
+    cfg: &Path,
+    scale: f32,
+    cdir: &Path,
+) -> Option<WarmPiper> {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::{Command, Stdio};
+
+    let bin_dir = piper.parent().unwrap_or_else(|| Path::new("."));
+    let mut cmd = Command::new(piper);
+    cmd.arg("--model")
+        .arg(onnx)
+        .arg("--config")
+        .arg(cfg)
+        .arg("--sentence_silence")
+        .arg("0.22")
+        .arg("--json-input")
+        .arg("--output_dir")
+        .arg(cdir);
+    if let Some(sid) = voice_info(voice_id).and_then(|v| v.speaker_id) {
+        cmd.arg("--speaker").arg(sid.to_string());
+    }
+    if (scale - 1.0).abs() >= 0.03 {
+        cmd.arg("--length_scale").arg(format!("{scale:.2}"));
+    }
+    let espeak = bin_dir.join("espeak-ng-data");
+    if espeak.is_dir() {
+        cmd.arg("--espeak_data").arg(&espeak);
+    }
+    cmd.current_dir(bin_dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    #[cfg(target_os = "macos")]
+    {
+        cmd.env("DYLD_LIBRARY_PATH", bin_dir);
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        cmd.env("LD_LIBRARY_PATH", bin_dir);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+
+    let mut child = cmd.spawn().ok()?;
+    let stdin = child.stdin.take()?;
+    let stdout = child.stdout.take()?;
+    if let Some(mut se) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut sink = [0u8; 1024];
+            while let Ok(n) = se.read(&mut sink) {
+                if n == 0 {
+                    break;
+                }
+            }
+        });
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        let reader = BufReader::new(stdout);
+        for line in reader.lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let scale_pct = (scale.clamp(0.55, 1.8) * 100.0).round() as u32;
+    Some(WarmPiper {
+        voice_id: voice_id.to_string(),
+        scale_pct,
+        child,
+        stdin,
+        stdout_rx: rx,
+        last_used: std::time::Instant::now(),
+    })
+}
+
+/// Attempts synthesis using a warm reusable Piper process (`--json-input`).
+/// Returns `None` if warm mode is unavailable or fails so caller falls back to one-shot spawn.
+#[cfg(desktop)]
+fn try_warm_synthesize(
+    piper: &Path,
+    voice_id: &str,
+    onnx: &Path,
+    cfg: &Path,
+    scale: f32,
+    cdir: &Path,
+    tmp_wav: &Path,
+    clean: &str,
+    my_gen: u64,
+) -> Option<Result<Vec<u8>, String>> {
+    use std::io::Write;
+    use std::sync::atomic::Ordering;
+
+    let scale_pct = (scale.clamp(0.55, 1.8) * 100.0).round() as u32;
+    let mut guard = WARM_PIPER.lock().ok()?;
+
+    let need_spawn = match guard.as_mut() {
+        Some(w) => {
+            let alive = matches!(w.child.try_wait(), Ok(None));
+            !alive
+                || w.voice_id != voice_id
+                || w.scale_pct != scale_pct
+                || w.last_used.elapsed() > std::time::Duration::from_secs(180)
+        }
+        None => true,
+    };
+    if need_spawn {
+        if let Some(old) = guard.take() {
+            old.kill();
+        }
+        *guard = spawn_warm_piper(piper, voice_id, onnx, cfg, scale, cdir);
+    }
+
+    let worker = guard.as_mut()?;
+    let line = serde_json::json!({
+        "text": clean,
+        "output_file": tmp_wav.to_string_lossy(),
+    })
+    .to_string();
+
+    if worker.stdin.write_all(line.as_bytes()).is_err()
+        || worker.stdin.write_all(b"\n").is_err()
+        || worker.stdin.flush().is_err()
+    {
+        if let Some(bad) = guard.take() {
+            bad.kill();
+        }
+        let _ = std::fs::remove_file(tmp_wav);
+        return None;
+    }
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        if SYNTH_GEN.load(Ordering::SeqCst) != my_gen {
+            if let Some(w) = guard.take() {
+                w.kill();
+            }
+            let _ = std::fs::remove_file(tmp_wav);
+            return Some(Err("Vorlesen abgebrochen.".into()));
+        }
+        match worker.stdout_rx.recv_timeout(std::time::Duration::from_millis(20)) {
+            Ok(_out_line) => {
+                worker.last_used = std::time::Instant::now();
+                if let Ok(bytes) = std::fs::read(tmp_wav) {
+                    if bytes.len() > 44 && &bytes[..4] == b"RIFF" {
+                        return Some(Ok(bytes));
+                    }
+                }
+                // Warm worker returned unexpected output — drop and fall back to one-shot.
+                if let Some(bad) = guard.take() {
+                    bad.kill();
+                }
+                let _ = std::fs::remove_file(tmp_wav);
+                return None;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if std::time::Instant::now() >= deadline {
+                    if let Some(bad) = guard.take() {
+                        bad.kill();
+                    }
+                    let _ = std::fs::remove_file(tmp_wav);
+                    return None;
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                if let Some(bad) = guard.take() {
+                    bad.kill();
+                }
+                let _ = std::fs::remove_file(tmp_wav);
+                return None;
+            }
+        }
+    }
+}
+
+#[cfg(desktop)]
+fn synthesize_oneshot(
+    piper: &Path,
+    voice_id: &str,
+    onnx: &Path,
+    cfg: &Path,
+    scale: f32,
+    tmp_wav: &Path,
+    clean: &str,
+    my_gen: u64,
+) -> Result<Vec<u8>, String> {
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
     use std::sync::atomic::Ordering;
 
-    let my_gen = SYNTH_GEN.load(Ordering::SeqCst);
-    let clean: String = raw_text.trim().replace('\r', " ").replace('\n', " ").chars().take(4000).collect();
-    if clean.is_empty() {
-        return Err("Kein Text zum Vorlesen.".into());
-    }
-    let piper = bundled_piper().ok_or("Neural-TTS-Engine ist nicht installiert.")?;
-    let (onnx, cfg) = voice_files(voice_id).ok_or_else(|| format!("Stimme {voice_id} ist nicht installiert."))?;
-
-    let scale = length_scale.unwrap_or(1.0).clamp(0.55, 1.8);
-    let cdir = cache_dir();
-    std::fs::create_dir_all(&cdir).map_err(|e| e.to_string())?;
-    let key = cache_key_scaled(voice_id, &clean, scale);
-    let cached = cdir.join(format!("{key}.wav"));
-    if let Ok(bytes) = std::fs::read(&cached) {
-        if bytes.len() > 44 && &bytes[..4] == b"RIFF" {
-            return Ok(bytes);
-        }
-    }
-
-    let tmp_wav = cdir.join(format!("{key}.{}.tmp.wav", uuid::Uuid::new_v4().simple()));
     let bin_dir = piper.parent().unwrap_or_else(|| Path::new("."));
-
-    let mut cmd = Command::new(&piper);
+    let mut cmd = Command::new(piper);
     cmd.arg("--model")
-        .arg(&onnx)
+        .arg(onnx)
         .arg("--config")
-        .arg(&cfg)
+        .arg(cfg)
         .arg("--sentence_silence")
         .arg("0.22");
     if let Some(sid) = voice_info(voice_id).and_then(|v| v.speaker_id) {
@@ -599,7 +834,7 @@ pub fn synthesize(voice_id: &str, raw_text: &str, length_scale: Option<f32>) -> 
         cmd.arg("--length_scale").arg(format!("{scale:.2}"));
     }
     cmd.arg("--output_file")
-        .arg(&tmp_wav)
+        .arg(tmp_wav)
         .current_dir(bin_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -650,7 +885,7 @@ pub fn synthesize(voice_id: &str, raw_text: &str, length_scale: Option<f32>) -> 
             if let Some(h) = stderr_handle.take() {
                 let _ = h.join();
             }
-            let _ = std::fs::remove_file(&tmp_wav);
+            let _ = std::fs::remove_file(tmp_wav);
             return Err("Vorlesen abgebrochen.".into());
         }
         match child.try_wait() {
@@ -662,7 +897,7 @@ pub fn synthesize(voice_id: &str, raw_text: &str, length_scale: Option<f32>) -> 
                     if let Some(h) = stderr_handle.take() {
                         let _ = h.join();
                     }
-                    let _ = std::fs::remove_file(&tmp_wav);
+                    let _ = std::fs::remove_file(tmp_wav);
                     return Err("Sprachausgabe hat zu lange gedauert.".into());
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -673,7 +908,7 @@ pub fn synthesize(voice_id: &str, raw_text: &str, length_scale: Option<f32>) -> 
                 if let Some(h) = stderr_handle.take() {
                     let _ = h.join();
                 }
-                let _ = std::fs::remove_file(&tmp_wav);
+                let _ = std::fs::remove_file(tmp_wav);
                 return Err(e.to_string());
             }
         }
@@ -682,18 +917,76 @@ pub fn synthesize(voice_id: &str, raw_text: &str, length_scale: Option<f32>) -> 
     let err_out = stderr_handle.take().and_then(|h| h.join().ok()).unwrap_or_default();
 
     if !status.success() {
-        let _ = std::fs::remove_file(&tmp_wav);
+        let _ = std::fs::remove_file(tmp_wav);
         return Err(format!("Piper-Fehler: {}", err_out.trim()));
     }
 
-    let bytes = std::fs::read(&tmp_wav).map_err(|e| format!("WAV-Datei konnte nicht gelesen werden: {e}"))?;
-    let _ = std::fs::rename(&tmp_wav, &cached);
-    let _ = std::fs::remove_file(&tmp_wav);
-    prune_cache(&cdir);
-
+    let bytes = std::fs::read(tmp_wav).map_err(|e| format!("WAV-Datei konnte nicht gelesen werden: {e}"))?;
     if bytes.len() <= 44 {
+        let _ = std::fs::remove_file(tmp_wav);
         return Err("Keine Audiodaten erzeugt.".into());
     }
+    Ok(bytes)
+}
+
+/// Synthesizes `text` using the installed Piper voice and returns raw WAV bytes (cached in RAM & on disk).
+/// Uses a warm reusable Piper worker + serialization mutex so concurrent requests for the same text/voice
+/// never trigger duplicate cold spawns.
+#[cfg(desktop)]
+pub fn synthesize(voice_id: &str, raw_text: &str, length_scale: Option<f32>) -> Result<Vec<u8>, String> {
+    use std::sync::atomic::Ordering;
+
+    let my_gen = SYNTH_GEN.load(Ordering::SeqCst);
+    let clean: String = raw_text.trim().replace('\r', " ").replace('\n', " ").chars().take(4000).collect();
+    if clean.is_empty() {
+        return Err("Kein Text zum Vorlesen.".into());
+    }
+    let piper = bundled_piper().ok_or("Neural-TTS-Engine ist nicht installiert.")?;
+    let (onnx, cfg) = voice_files(voice_id).ok_or_else(|| format!("Stimme {voice_id} ist nicht installiert."))?;
+
+    let scale = length_scale.unwrap_or(1.0).clamp(0.55, 1.8);
+    let cdir = cache_dir();
+    std::fs::create_dir_all(&cdir).map_err(|e| e.to_string())?;
+    let key = cache_key_scaled(voice_id, &clean, scale);
+    let cached = cdir.join(format!("{key}.wav"));
+
+    // Fast path: in-memory or on-disk cache hit without locking.
+    if let Some(bytes) = mem_cache_get(&key) {
+        return Ok(bytes);
+    }
+    if let Ok(bytes) = std::fs::read(&cached) {
+        if bytes.len() > 44 && &bytes[..4] == b"RIFF" {
+            mem_cache_put(key, bytes.clone());
+            return Ok(bytes);
+        }
+    }
+
+    // Serialize synthesis to prevent duplicate concurrent cold-spawns for the same voice/text.
+    let _synth_guard = SYNTH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if SYNTH_GEN.load(Ordering::SeqCst) != my_gen {
+        return Err("Vorlesen abgebrochen.".into());
+    }
+    // Re-check cache after acquiring lock (another thread may have just synthesized the same clip).
+    if let Some(bytes) = mem_cache_get(&key) {
+        return Ok(bytes);
+    }
+    if let Ok(bytes) = std::fs::read(&cached) {
+        if bytes.len() > 44 && &bytes[..4] == b"RIFF" {
+            mem_cache_put(key, bytes.clone());
+            return Ok(bytes);
+        }
+    }
+
+    let tmp_wav = cdir.join(format!("{key}.{}.tmp.wav", uuid::Uuid::new_v4().simple()));
+    let bytes = match try_warm_synthesize(&piper, voice_id, &onnx, &cfg, scale, &cdir, &tmp_wav, &clean, my_gen) {
+        Some(res) => res?,
+        None => synthesize_oneshot(&piper, voice_id, &onnx, &cfg, scale, &tmp_wav, &clean, my_gen)?,
+    };
+
+    let _ = std::fs::rename(&tmp_wav, &cached);
+    let _ = std::fs::remove_file(&tmp_wav);
+    mem_cache_put(key, bytes.clone());
+    prune_cache(&cdir);
     Ok(bytes)
 }
 

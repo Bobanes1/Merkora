@@ -68,6 +68,7 @@ import { canGoBackNow, canGoForwardNow, useNavHistory } from '../lib/navHistory'
 import { refreshLocalAiStatus, useLocalAiStore } from '../lib/localAiStore';
 import { useSync } from '../lib/sync';
 import { notify } from '../lib/undo';
+import { useFocusTrap } from './useFocusTrap';
 
 const LazyCreateWithAI = lazy(() => import('./CreateWithAI').then((m) => ({ default: m.CreateWithAI })));
 const LazyToolWindows = lazy(() => import('./tools/ToolWindows').then((m) => ({ default: m.ToolWindows })));
@@ -457,6 +458,32 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const ready = useStore((s) => aiReady(s));
   const connected = !!apiKey || provider === 'custom' || provider === 'local';
   const phone = usePhone();
+  const sidebarRef = useRef<HTMLElement>(null);
+  const [drawerMode, setDrawerMode] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 1023px)').matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setDrawerMode(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  const drawerActive = drawerMode && !phone && open;
+  const sidebarInert = (drawerMode || phone) && !open;
+  useFocusTrap(sidebarRef, drawerActive, () => setOpen(false), {
+    isTop: () => !document.querySelector('.modal-backdrop'),
+  });
+  useEffect(() => {
+    const el = sidebarRef.current as (HTMLElement & { inert: boolean }) | null;
+    if (!el) return;
+    el.inert = sidebarInert;
+    if (sidebarInert) el.setAttribute('inert', '');
+    else el.removeAttribute('inert');
+  }, [sidebarInert]);
 
   return (
     <div className="app-shell">
@@ -474,14 +501,28 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </header>
       ) : (
         <header className="mobile-bar">
-          <button type="button" className="icon-btn" aria-label={l('Menü öffnen', 'Open menu', 'Ouvrir le menu')} onClick={() => setOpen(true)}>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={l('Menü öffnen', 'Open menu', 'Ouvrir le menu')}
+            aria-expanded={open}
+            onClick={() => setOpen(true)}
+          >
             <IconMenu size={22} />
           </button>
           <Logo className="small" />
           <span style={{ width: 36 }} aria-hidden="true" />
         </header>
       )}
-      <nav className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`} aria-label={l('Hauptnavigation', 'Main navigation', 'Navigation principale')}>
+      <nav
+        ref={sidebarRef}
+        className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`}
+        aria-label={l('Hauptnavigation', 'Main navigation', 'Navigation principale')}
+        aria-hidden={sidebarInert || undefined}
+        role={drawerActive ? 'dialog' : undefined}
+        aria-modal={drawerActive ? true : undefined}
+        tabIndex={drawerActive ? -1 : undefined}
+      >
         <div className="sidebar-top">
           <Logo className="small" />
           <div className="sidebar-top-actions">

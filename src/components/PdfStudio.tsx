@@ -5,6 +5,7 @@
  * FSRS mastery heatmap per page.
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   aiConfig,
   complete,
@@ -15,6 +16,7 @@ import {
   parseJson,
   supportsImages,
 } from '../lib/ai';
+import { mediaPutMany } from '../lib/db';
 import { deckFileBlob, pdfFiles, removeDeckFile } from '../lib/deckFiles';
 import { toBase64 } from '../lib/desktop';
 import { openPdf, type PdfTextSpan } from '../lib/files';
@@ -28,14 +30,112 @@ import {
   type Deck,
 } from '../lib/store';
 import { notify } from '../lib/undo';
+import { uid } from '../lib/util';
 import { IconBulb, IconCards, IconCheck, IconChevron, IconClose, IconDoc, IconNote, IconPlus, IconSidebar, IconSparkle, IconTrash } from './Icons';
 import { Markdown } from './Markdown';
 import { Modal } from './Modal';
 import { OcclusionEditor } from './OcclusionEditor';
 import { storeImage } from './RichField';
+import { RsvpOverlay } from './RsvpOverlay';
 
 type OpenedPdf = Awaited<ReturnType<typeof openPdf>>;
 type Rect = { x: number; y: number; w: number; h: number };
+type HighlightEntry = NonNullable<Deck['highlights']>[number];
+type HighlightBand = { key: string; x: number; y: number; w: number; h: number; color: string; text: string };
+
+const WHITEBOARD_HANDOFF_KEY = 'merkora.whiteboard.handoff';
+const WHITEBOARD_HANDOFF_EVENT = 'merkora:whiteboard-handoff';
+
+const HL_STYLES: Record<string, { bg: string; glow: string; line: string }> = {
+  yellow: { bg: 'rgba(250, 204, 21, 0.34)', glow: '0 0 8px rgba(250, 204, 21, 0.42)', line: 'rgba(234, 179, 8, 0.78)' },
+  green: { bg: 'rgba(34, 197, 94, 0.28)', glow: '0 0 8px rgba(34, 197, 94, 0.36)', line: 'rgba(22, 163, 74, 0.72)' },
+  blue: { bg: 'rgba(59, 130, 246, 0.26)', glow: '0 0 8px rgba(59, 130, 246, 0.36)', line: 'rgba(37, 99, 235, 0.72)' },
+  pink: { bg: 'rgba(236, 72, 153, 0.26)', glow: '0 0 8px rgba(236, 72, 153, 0.36)', line: 'rgba(219, 39, 119, 0.72)' },
+};
+
+function normMatchText(s: string): string {
+  return s.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Projects saved text highlights onto PDF text-layer spans and merges adjacent spans per line into glowing bands. */
+function computeHighlightBands(spans: PdfTextSpan[], highlights: HighlightEntry[]): HighlightBand[] {
+  if (!spans.length || !highlights.length) return [];
+
+  const indexed: Array<{ sp: PdfTextSpan; start: number; end: number; norm: string }> = [];
+  let cursor = 0;
+  for (const sp of spans) {
+    const norm = normMatchText(sp.str);
+    if (!norm) continue;
+    if (cursor > 0) cursor += 1;
+    const start = cursor;
+    cursor += norm.length;
+    indexed.push({ sp, start, end: cursor, norm });
+  }
+  const full = indexed.map((it) => it.norm).join(' ');
+  if (!full) return [];
+
+  const out: HighlightBand[] = [];
+  for (const hl of highlights) {
+    const needle = normMatchText(hl.text);
+    if (needle.length < 2) continue;
+
+    let matchedSpans: PdfTextSpan[] = [];
+    let pos = full.indexOf(needle);
+    let matchLen = needle.length;
+
+    if (pos < 0 && needle.length > 36) {
+      const prefix = needle.slice(0, 36);
+      pos = full.indexOf(prefix);
+      matchLen = Math.min(needle.length, full.length - Math.max(0, pos));
+    }
+
+    if (pos >= 0) {
+      const matchEnd = pos + matchLen;
+      matchedSpans = indexed
+        .filter((it) => it.end > pos && it.start < matchEnd)
+        .map((it) => it.sp);
+    } else {
+      const tokens = needle.split(' ').filter((t) => t.length >= 4);
+      if (tokens.length > 0) {
+        const tokenSet = new Set(tokens.slice(0, 12));
+        matchedSpans = indexed
+          .filter((it) => it.norm.split(' ').some((w) => tokenSet.has(w)))
+          .map((it) => it.sp);
+      }
+    }
+
+    if (!matchedSpans.length) continue;
+
+    const sorted = [...matchedSpans].sort((a, b) => (Math.abs(a.y - b.y) < 0.012 ? a.x - b.x : a.y - b.y));
+    const merged: Rect[] = [];
+    for (const sp of sorted) {
+      const prev = merged[merged.length - 1];
+      if (prev && Math.abs(sp.y - prev.y) <= Math.max(0.015, prev.h * 0.85)) {
+        const right = Math.max(prev.x + prev.w, sp.x + sp.w);
+        const bottom = Math.max(prev.y + prev.h, sp.y + sp.h);
+        prev.x = Math.min(prev.x, sp.x);
+        prev.y = Math.min(prev.y, sp.y);
+        prev.w = right - prev.x;
+        prev.h = bottom - prev.y;
+      } else {
+        merged.push({ x: sp.x, y: sp.y, w: sp.w, h: sp.h });
+      }
+    }
+
+    merged.forEach((box, idx) => {
+      out.push({
+        key: `${hl.id}-${idx}`,
+        x: Math.max(0, box.x - 0.003),
+        y: Math.max(0, box.y - 0.002),
+        w: Math.min(1, box.w + 0.006),
+        h: Math.min(1, Math.max(0.014, box.h + 0.004)),
+        color: hl.color || 'yellow',
+        text: hl.text,
+      });
+    });
+  }
+  return out;
+}
 
 const HEAT_LABEL: Record<PageHeat['level'], string> = {
   none: 'Noch keine Karten',
@@ -57,6 +157,7 @@ export function PdfStudio({
   onStudyCards?: (ids: string[], label: string) => void;
   onBack?: () => void;
 }) {
+  const navigate = useNavigate();
   const files = pdfFiles(deck.files);
   const [curId, setCurId] = useState(initialFileId ?? files[0]?.id);
   const file = files.find((f) => f.id === curId) ?? files[0];
@@ -75,6 +176,10 @@ export function PdfStudio({
   const [pageSpans, setPageSpans] = useState<Record<number, PdfTextSpan[]>>({});
   const [tool, setTool] = useState<'select' | 'snip'>('select');
   const [onlyWeak, setOnlyWeak] = useState(false);
+  const [showAllCards, setShowAllCards] = useState(false);
+  const [rsvpSession, setRsvpSession] = useState<{ text: string; startPage: number } | null>(null);
+  const [rsvpBusy, setRsvpBusy] = useState(false);
+  const [wbBusy, setWbBusy] = useState(false);
 
   // Multi-page selection & quick actions
   const [selected, setSelected] = useState<{ text: string; page: number } | null>(null);
@@ -260,6 +365,21 @@ export function PdfStudio({
     [deck.highlights, file?.id, page, sideScope],
   );
 
+  const highlightsByPage = useMemo(() => {
+    const map = new Map<number, HighlightEntry[]>();
+    for (const h of deck.highlights ?? []) {
+      if (h.fileId !== file?.id) continue;
+      const list = map.get(h.page);
+      if (list) list.push(h);
+      else map.set(h.page, [h]);
+    }
+    return map;
+  }, [deck.highlights, file?.id]);
+
+  useEffect(() => {
+    setShowAllCards(false);
+  }, [file?.id, sideScope, page]);
+
   if (!file) return null;
 
   const scrollToPage = (n: number) => {
@@ -421,6 +541,80 @@ export function PdfStudio({
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 1800);
+
+  const openRsvpFromPage = async () => {
+    if (!pdf || rsvpBusy) return;
+    setRsvpBusy(true);
+    try {
+      const startP = Math.max(1, Math.min(totalPages, page));
+      const endP = Math.min(totalPages, startP + 9);
+      const chunks: string[] = [];
+      for (let p = startP; p <= endP; p++) {
+        let spans = pageSpans[p];
+        if (!spans) {
+          spans = await pdf.getPageTextItems(p).catch(() => []);
+          if (spans.length) setPageSpans((prev) => (prev[p] ? prev : { ...prev, [p]: spans! }));
+        }
+        const txt = spans.map((s) => s.str).join(' ').replace(/\s+/g, ' ').trim();
+        if (txt) chunks.push(txt);
+      }
+      const joined = chunks.join('\n\n').trim();
+      if (!joined) {
+        notify(`Auf Seite ${startP} wurde kein lesbarer Text für den RSVP-Modus gefunden.`);
+        return;
+      }
+      setRsvpSession({ text: joined, startPage: startP });
+    } finally {
+      setRsvpBusy(false);
+    }
+  };
+
+  const sendToWhiteboard = async (opts?: { dataUrl?: string; page?: number; label?: string }) => {
+    if (!pdf || wbBusy) return;
+    const targetPage = opts?.page ?? page;
+    setWbBusy(true);
+    try {
+      let blob: Blob;
+      if (opts?.dataUrl) {
+        blob = await (await fetch(opts.dataUrl)).blob();
+      } else {
+        blob = await pdf.render(targetPage, 1400);
+      }
+      const mediaId = `wb_pdf_${uid()}`;
+      const baseTitle = file.name.replace(/\.pdf$/i, '');
+      const title = opts?.label ?? `${baseTitle} (S. ${targetPage})`;
+      await mediaPutMany([
+        {
+          id: mediaId,
+          rec: {
+            blob,
+            name: `pdf-s${targetPage}.jpg`,
+            type: blob.type || 'image/jpeg',
+          },
+        },
+      ]);
+      const payload = {
+        mediaId,
+        title,
+        deckId: deck.id,
+        fileName: file.name,
+        page: targetPage,
+        createdAt: Date.now(),
+      };
+      try {
+        sessionStorage.setItem(WHITEBOARD_HANDOFF_KEY, JSON.stringify(payload));
+      } catch {
+        /* ignore storage quota errors */
+      }
+      window.dispatchEvent(new CustomEvent(WHITEBOARD_HANDOFF_EVENT, { detail: payload }));
+      notify(`Seite ${targetPage} ans Whiteboard übergeben …`);
+      navigate('/tools?tab=whiteboard');
+    } catch (e) {
+      notify(`Whiteboard-Übergabe fehlgeschlagen: ${(e as Error).message}`);
+    } finally {
+      setWbBusy(false);
+    }
+  };
 
   const askPipSnip = async () => {
     if (!snipReady || !hasKey('chat')) return;
@@ -601,6 +795,29 @@ Rückseite ("back"): klare, vollständige Antwort (2–4 Sätze oder knappe Stic
 
         <span className="grow" />
 
+        {status === 'ok' && totalPages > 0 && (
+          <>
+            <button
+              type="button"
+              className="btn outline sm"
+              disabled={rsvpBusy}
+              onClick={() => void openRsvpFromPage()}
+              title={`Text ab Seite ${page} im fokussierten RSVP-Lesemodus lesen`}
+            >
+              ⚡ {rsvpBusy ? 'Lädt …' : `Ab S. ${page} im RSVP lesen`}
+            </button>
+            <button
+              type="button"
+              className="btn outline sm"
+              disabled={wbBusy}
+              onClick={() => void sendToWhiteboard({ page })}
+              title={`Aktuelle Seite ${page} als annotierbaren Hintergrund ins Whiteboard senden`}
+            >
+              🎨 {wbBusy ? 'Sendet …' : 'Ausschnitt aufs Whiteboard'}
+            </button>
+          </>
+        )}
+
         {weakCardIds.length > 0 && onStudyCards && (
           <button
             type="button"
@@ -759,6 +976,20 @@ Rückseite ("back"): klare, vollständige Antwort (2–4 Sätze oder knappe Stic
             </button>
             <button
               type="button"
+              className="btn outline sm"
+              disabled={wbBusy}
+              onClick={() =>
+                void sendToWhiteboard({
+                  dataUrl: snipReady.dataUrl,
+                  page: snipReady.page,
+                  label: `${file.name.replace(/\.pdf$/i, '')} · Ausschnitt S. ${snipReady.page}`,
+                })
+              }
+            >
+              🎨 Ausschnitt aufs Whiteboard
+            </button>
+            <button
+              type="button"
               className="btn ghost sm"
               onClick={() =>
                 setQuickCard({
@@ -835,6 +1066,8 @@ Rückseite ("back"): klare, vollständige Antwort (2–4 Sätze oder knappe Stic
                   const pUrl = pageUrls[p];
                   const pSpans = pageSpans[p] ?? [];
                   const pDraft = snipDraft?.page === p ? snipDraft.rect : null;
+                  const pHlList = highlightsByPage.get(p) ?? [];
+                  const pHlBands = pHlList.length > 0 && pSpans.length > 0 ? computeHighlightBands(pSpans, pHlList) : [];
                   return (
                     <div key={p} data-page={p} className="pdf-page-slot">
                       <span className="pdf-page-badge">Seite {p} / {totalPages}</span>
@@ -850,6 +1083,36 @@ Rückseite ("back"): klare, vollständige Antwort (2–4 Sätze oder knappe Stic
                         ) : (
                           <div className="pdf-stage-loading pdf-page-placeholder">
                             <span className="spinner" />
+                          </div>
+                        )}
+
+                        {pHlBands.length > 0 && (
+                          <div
+                            className="pdf-hl-overlay"
+                            aria-hidden="true"
+                            style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 1 }}
+                          >
+                            {pHlBands.map((band) => {
+                              const st = HL_STYLES[band.color] ?? HL_STYLES.yellow;
+                              return (
+                                <span
+                                  key={band.key}
+                                  title={band.text}
+                                  style={{
+                                    position: 'absolute',
+                                    left: `${band.x * 100}%`,
+                                    top: `${band.y * 100}%`,
+                                    width: `${band.w * 100}%`,
+                                    height: `${band.h * 100}%`,
+                                    background: st.bg,
+                                    boxShadow: st.glow,
+                                    borderBottom: `1.5px solid ${st.line}`,
+                                    borderRadius: 3,
+                                    mixBlendMode: 'multiply',
+                                  }}
+                                />
+                              );
+                            })}
                           </div>
                         )}
 
@@ -927,21 +1190,32 @@ Rückseite ("back"): klare, vollständige Antwort (2–4 Sätze oder knappe Stic
                 )}
 
                 {shownCards.length ? (
-                  <ul className="pdf-card-list">
-                    {shownCards.slice(0, 12).map((c) => (
-                      <li key={c.id} className="pdf-card-item">
-                        <button
-                          type="button"
-                          className="pdf-card-jump"
-                          onClick={() => c.sourceRef?.page && scrollToPage(c.sourceRef.page)}
-                          title={c.sourceRef?.page ? `Zu Seite ${c.sourceRef.page} springen` : undefined}
-                        >
-                          {sideScope === 'all' && c.sourceRef?.page ? <b>S. {c.sourceRef.page} · </b> : null}
-                          {cleanCardText(c.front).slice(0, 72)}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    <ul className="pdf-card-list">
+                      {(showAllCards ? shownCards : shownCards.slice(0, 12)).map((c) => (
+                        <li key={c.id} className="pdf-card-item">
+                          <button
+                            type="button"
+                            className="pdf-card-jump"
+                            onClick={() => c.sourceRef?.page && scrollToPage(c.sourceRef.page)}
+                            title={c.sourceRef?.page ? `Zu Seite ${c.sourceRef.page} springen` : undefined}
+                          >
+                            {sideScope === 'all' && c.sourceRef?.page ? <b>S. {c.sourceRef.page} · </b> : null}
+                            {cleanCardText(c.front).slice(0, 72)}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {shownCards.length > 12 && (
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={() => setShowAllCards((v) => !v)}
+                      >
+                        {showAllCards ? 'Weniger anzeigen' : `Alle ${shownCards.length} anzeigen`}
+                      </button>
+                    )}
+                  </>
                 ) : (
                   <p className="muted small">Markiere Text auf beliebiger Seite oder ziehe einen Ausschnitt, um direkt verknüpfte Karten zu erstellen.</p>
                 )}
@@ -1147,6 +1421,19 @@ Rückseite ("back"): klare, vollständige Antwort (2–4 Sätze oder knappe Stic
             setOcclusionImg(null);
             setSnipReady(null);
           }}
+        />
+      )}
+
+      {/* RSVP Speed-Reader directly from current PDF page */}
+      {rsvpSession && (
+        <RsvpOverlay
+          fileId={file.id}
+          fileName={`${file.name} (ab S. ${rsvpSession.startPage})`}
+          text={rsvpSession.text}
+          pageHint={rsvpSession.startPage}
+          courseId={deck.courseId}
+          deck={deck}
+          onClose={() => setRsvpSession(null)}
         />
       )}
     </div>

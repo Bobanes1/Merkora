@@ -76,6 +76,7 @@ html.phone textarea {
   padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
   background: var(--white);
   border-top: 1px solid var(--line);
+  touch-action: pan-y;
 }
 .pn-item {
   display: flex;
@@ -110,16 +111,30 @@ html.phone textarea {
   display: flex;
   align-items: flex-end;
   background: rgba(0, 24, 23, 0.45);
+  overscroll-behavior: contain;
   animation: fade 0.15s ease-out;
 }
 .sheet {
   width: 100%;
-  max-height: 85vh;
+  max-height: 85dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
   border-radius: 20px 20px 0 0;
   background: var(--white);
   animation: sheet-up 0.2s ease-out;
+}
+.sheet.is-dragging {
+  user-select: none;
+  will-change: transform;
+}
+.sheet-drag-handle {
+  touch-action: none;
+  cursor: grab;
+  padding-top: 2px;
+}
+.sheet-drag-handle:active {
+  cursor: grabbing;
 }
 @keyframes sheet-up {
   from {
@@ -187,10 +202,23 @@ html.phone .modal-backdrop {
 html.phone .modal,
 html.phone .modal.wide {
   width: 100%;
-  max-height: 92vh;
+  max-height: 92dvh;
+  overscroll-behavior: contain;
   padding-bottom: env(safe-area-inset-bottom);
   border-radius: 20px 20px 0 0;
   animation: sheet-up 0.2s ease-out;
+}
+html.phone .modal-backdrop.search-backdrop {
+  align-items: flex-start;
+  padding: max(12px, env(safe-area-inset-top)) 10px 12px;
+}
+html.phone .modal-backdrop.search-backdrop .search-modal {
+  max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 24px);
+  border-radius: 18px;
+  padding-bottom: 0;
+}
+html.phone .modal-backdrop.search-backdrop .search-list {
+  max-height: min(52dvh, 420px);
 }
 
 /* start page */
@@ -236,7 +264,7 @@ html.phone .stats-tab {
   padding: 7px 10px;
   font-size: 12.5px;
 }
-html.phone[data-font-scale='large'] .pn-item > span:last-child {
+html.phone[data-font-scale='large'] .pn-item > span:last-child:not(.pn-fab-circle) {
   font-size: 10.5px;
 }
 html.phone .hero-banner > div:not(.mascot-wrap) {
@@ -309,19 +337,38 @@ html.phone .cfolder-toggle {
 }
 .tabs.phone-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   flex-wrap: nowrap;
-  gap: 0;
+  gap: 2px;
+  width: 100%;
+  max-width: 100%;
   margin: 4px 0 12px;
 }
-.phone-tabs .tab {
+.tabs.phone-tabs .tab,
+.tabs.phone-tabs .tab[class*='mode-'] {
+  min-width: 0;
+  max-width: 100%;
   justify-content: center;
-  padding: 0 4px;
-  font-size: 14px;
+  gap: 4px;
+  padding: 4px 4px;
+  font-size: 13px;
 }
-.phone-tabs .tab span {
+.tabs.phone-tabs .tab span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 400px) {
+  .tabs.phone-tabs .tab,
+  .tabs.phone-tabs .tab[class*='mode-'] {
+    gap: 3px;
+    padding: 4px 2px;
+    font-size: 12px;
+  }
+  .tabs.phone-tabs .tab[class*='mode-'] svg:not(.tab-chev) {
+    padding: 3px;
+  }
 }
 .phone-learn {
   position: fixed;
@@ -488,9 +535,9 @@ html.phone .course-title .grow {
 :focus:not(:focus-visible) {
   outline: none;
 }
-html.phone button:focus,
-html.phone a:focus,
-html.phone [role='tab']:focus {
+html.phone button:focus:not(:focus-visible),
+html.phone a:focus:not(:focus-visible),
+html.phone [role='tab']:focus:not(:focus-visible) {
   outline: none;
   box-shadow: none;
 }
@@ -2311,6 +2358,8 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
   justify-content: center;
   width: 44px;
   height: 44px;
+  padding: 0;
+  overflow: visible;
   border-radius: 999px;
   background: var(--primary);
   color: #fff;
@@ -2387,6 +2436,118 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
 .phone-tile.on {
   border-color: var(--primary);
   background: var(--primary-soft);
+}
+
+/* ---------- PhoneNav Quick-Look & AI-Preset Strip ---------- */
+.phone-quick-strip {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.pqs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.pqs-row .seg {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pqs-row .seg button {
+  min-height: 36px;
+  padding: 4px 6px;
+  font-size: 12px;
+  justify-content: center;
+}
+.pqs-font-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--white);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+.pqs-font-btn.on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+}
+.pqs-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.pqs-swatch {
+  min-height: 32px;
+  border-radius: 9px;
+  border: 2px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+.pqs-swatch.on {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px var(--white);
+}
+.pqs-ai {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.pqs-ai-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pqs-ai-chips::-webkit-scrollbar {
+  display: none;
+}
+.pqs-ai-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  max-width: 180px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pqs-ai-chip.on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
 }
 
 /* ---------- Brilliant-Upgrade: Dock Feedback, Why-Drawer, Retry & Mastery ---------- */
@@ -3013,13 +3174,24 @@ html.phone .todos-bar .input.sm { flex: 1; min-width: 120px; }
 }
 .search-shortcut-code {
   margin-left: auto;
+  max-width: min(46%, 160px);
   padding: 2px 7px;
   border-radius: 6px;
   border: 1px solid var(--line);
   background: var(--surface-2);
   font-size: 11.5px;
   font-weight: 600;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+@media (max-width: 400px) {
+  .search-hit-row {
+    flex-wrap: wrap;
+  }
+  .search-shortcut-code {
+    max-width: 100%;
+  }
 }
 .search-shortcut-copy {
   flex-shrink: 0;

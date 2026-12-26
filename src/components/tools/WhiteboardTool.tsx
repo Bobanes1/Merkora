@@ -8,16 +8,30 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import katex from 'katex';
+import { mediaGet, mediaPutMany } from '../../lib/db';
 import { addCards, useStore } from '../../lib/store';
+import { uid } from '../../lib/util';
 import { IconCheck, IconDownload, IconPlus, IconRefresh, IconTrash, IconUpload } from '../Icons';
 
 const STORE_KEY_V1 = 'merkora.whiteboard.v1';
 const STORE_KEY_V2 = 'merkora.whiteboard.v2';
+const WHITEBOARD_HANDOFF_KEY = 'merkora.whiteboard.handoff';
+const WHITEBOARD_HANDOFF_EVENT = 'merkora:whiteboard-handoff';
 const BASE_W = 960;
 const BASE_H = 520;
 const GRID_SIZE = 20;
 const MAX_UNDO = 40;
 const COLORS = ['#0f9390', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#64748b'];
+
+interface WhiteboardHandoffPayload {
+  mediaId?: string;
+  dataUrl?: string;
+  title?: string;
+  deckId?: string;
+  fileName?: string;
+  page?: number;
+  createdAt?: number;
+}
 
 type DrawTool =
   | 'select'
@@ -39,7 +53,7 @@ type BoardItem =
   | { id: string; kind: 'sticky'; x: number; y: number; text: string; color: string }
   | { id: string; kind: 'text'; x: number; y: number; text: string; color: string }
   | { id: string; kind: 'formula'; x: number; y: number; text: string; color: string }
-  | { id: string; kind: 'image'; x: number; y: number; w: number; h: number; src: string; alt?: string };
+  | { id: string; kind: 'image'; x: number; y: number; w: number; h: number; src: string; alt?: string; background?: boolean };
 
 interface BoardDoc {
   id: string;
@@ -138,13 +152,16 @@ function hitTestItem(it: BoardItem, x: number, y: number): boolean {
   return x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2;
 }
 
-function resizeImageFile(file: Blob): Promise<{ src: string; w: number; h: number } | null> {
+function resizeImageFile(
+  file: Blob,
+  opts?: { maxSide?: number; fitBox?: { w: number; h: number } },
+): Promise<{ src: string; w: number; h: number } | null> {
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const maxSide = 900;
+        const maxSide = opts?.maxSide ?? 900;
         const scale = Math.min(1, maxSide / Math.max(img.width, img.height, 1));
         const cw = Math.max(1, Math.round(img.width * scale));
         const ch = Math.max(1, Math.round(img.height * scale));
@@ -157,9 +174,11 @@ function resizeImageFile(file: Blob): Promise<{ src: string; w: number; h: numbe
           return;
         }
         ctx.drawImage(img, 0, 0, cw, ch);
-        let src = canvas.toDataURL('image/webp', 0.85);
+        let src = canvas.toDataURL('image/webp', 0.86);
         if (!src.startsWith('data:image/webp')) src = canvas.toDataURL('image/png');
-        const dispScale = Math.min(1, 340 / Math.max(cw, ch));
+        const dispScale = opts?.fitBox
+          ? Math.min(opts.fitBox.w / Math.max(1, cw), opts.fitBox.h / Math.max(1, ch))
+          : Math.min(1, 340 / Math.max(cw, ch));
         resolve({ src, w: Math.round(cw * dispScale), h: Math.round(ch * dispScale) });
       };
       img.onerror = () => resolve(null);
@@ -190,6 +209,8 @@ export function WhiteboardTool() {
   const [deckId, setDeckId] = useState(() => decks[0]?.id ?? '');
   const [cardTitle, setCardTitle] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
+  const [savingCard, setSavingCard] = useState(false);
+  const [lockBackground, setLockBackground] = useState(true);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -302,6 +323,93 @@ export function WhiteboardTool() {
     [setActiveItems, view],
   );
 
+  // Accept incoming PDF page / snip snapshots from PdfStudio as an annotatable background board
+  const applyPdfHandoff = useCallback(
+    async (payload: WhiteboardHandoffPayload) => {
+      let blob: Blob | null = null;
+      if (payload.mediaId) {
+        const rec = await mediaGet(payload.mediaId).catch(() => undefined);
+        if (rec?.blob) blob = rec.blob;
+      }
+      if (!blob && payload.dataUrl) {
+        blob = await fetch(payload.dataUrl)
+          .then((r) => r.blob())
+          .catch(() => null);
+      }
+      if (!blob) return;
+
+      const res = await resizeImageFile(blob, {
+        maxSide: 1200,
+        fitBox: { w: BASE_W - 36, h: BASE_H - 28 },
+      });
+      if (!res) return;
+
+      const bgItem: BoardItem = {
+        id: uidItem('pdfbg'),
+        kind: 'image',
+        x: Math.round((BASE_W - res.w) / 2),
+        y: Math.round((BASE_H - res.h) / 2),
+        w: res.w,
+        h: res.h,
+        src: res.src,
+        alt: payload.title || 'PDF-Ausschnitt',
+        background: true,
+      };
+      const boardId = uidItem('board');
+      const shortTitle =
+        payload.page && payload.fileName
+          ? `S. ${payload.page} · ${payload.fileName.replace(/\.pdf$/i, '').slice(0, 18)}`
+          : (payload.title || 'PDF-Skizze').slice(0, 26);
+
+      setStore((prev) => ({
+        activeId: boardId,
+        boards: [...prev.boards, { id: boardId, title: shortTitle, items: [bgItem], updatedAt: Date.now() }],
+      }));
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedId(null);
+      setView({ x: 0, y: 0, zoom: 1 });
+      setTool('pen');
+      setLockBackground(true);
+      if (payload.deckId) setDeckId(payload.deckId);
+      if (payload.title) setCardTitle(payload.title);
+      setSavedMsg(`PDF-Vorlage „${shortTitle}“ geladen – jetzt frei annotieren & als Karte sichern!`);
+      window.setTimeout(() => setSavedMsg(''), 4200);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const consumeStored = () => {
+      try {
+        const raw = sessionStorage.getItem(WHITEBOARD_HANDOFF_KEY);
+        if (!raw) return;
+        sessionStorage.removeItem(WHITEBOARD_HANDOFF_KEY);
+        const parsed = JSON.parse(raw) as WhiteboardHandoffPayload;
+        if (parsed && (parsed.mediaId || parsed.dataUrl)) {
+          void applyPdfHandoff(parsed);
+        }
+      } catch {
+        /* ignore malformed handoff */
+      }
+    };
+    consumeStored();
+
+    const onHandoff = (ev: Event) => {
+      const detail = (ev as CustomEvent<WhiteboardHandoffPayload>).detail;
+      if (detail && (detail.mediaId || detail.dataUrl)) {
+        try {
+          sessionStorage.removeItem(WHITEBOARD_HANDOFF_KEY);
+        } catch {
+          /* ignore */
+        }
+        void applyPdfHandoff(detail);
+      }
+    };
+    window.addEventListener(WHITEBOARD_HANDOFF_EVENT, onHandoff);
+    return () => window.removeEventListener(WHITEBOARD_HANDOFF_EVENT, onHandoff);
+  }, [applyPdfHandoff]);
+
   // Keyboard shortcuts: Undo/Redo, Delete, Space pan
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -394,7 +502,9 @@ export function WhiteboardTool() {
   };
 
   const eraseAt = (x: number, y: number, pushSnapshot = false) => {
-    const hit = [...items].reverse().find((it) => hitTestItem(it, x, y));
+    const hit = [...items]
+      .reverse()
+      .find((it) => !(it.kind === 'image' && it.background && lockBackground) && hitTestItem(it, x, y));
     if (!hit) return;
     if (pushSnapshot) pushUndoSnapshot(items);
     setActiveItems((list) => list.filter((it) => it.id !== hit.id), false);
@@ -509,7 +619,7 @@ export function WhiteboardTool() {
     await insertImageBlob(file);
   };
 
-  const renderSvgDataUrl = (): string | null => {
+  const renderSvgXml = (): string | null => {
     const svg = svgRef.current;
     if (!svg) return null;
     const clone = svg.cloneNode(true) as SVGSVGElement;
@@ -535,28 +645,55 @@ export function WhiteboardTool() {
       'style',
       isDark ? 'background:#0f172a;color:#e2f4f3;' : 'background:#ffffff;color:#0f172a;',
     );
-    const xml = new XMLSerializer().serializeToString(clone);
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
+    return new XMLSerializer().serializeToString(clone);
   };
 
   const exportSvg = () => {
-    const url = renderSvgDataUrl();
-    if (!url) return;
+    const xml = renderSvgXml();
+    if (!xml) return;
+    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
     const a = document.createElement('a');
     a.href = url;
     a.download = `merkora-${activeBoard.title.toLowerCase().replace(/[^a-z0-9]+/gi, '-') || 'whiteboard'}-${Date.now()}.svg`;
     a.click();
   };
 
-  const saveAsCard = () => {
+  const saveAsCard = async () => {
     const targetDeck = deckId || decks[0]?.id;
-    const url = renderSvgDataUrl();
-    if (!targetDeck || !url || items.length === 0) return;
-    const front = cardTitle.trim() || activeBoard.title || 'Whiteboard-Skizze';
-    addCards(targetDeck, [{ front, back: `![${front}](${url})` }]);
-    const dName = decks.find((d) => d.id === targetDeck)?.name ?? 'Deck';
-    setSavedMsg(`Als Karte in „${dName}“ gespeichert!`);
-    setTimeout(() => setSavedMsg(''), 2600);
+    const xml = renderSvgXml();
+    if (!targetDeck || !xml || items.length === 0 || savingCard) return;
+    setSavingCard(true);
+    try {
+      const front = cardTitle.trim() || activeBoard.title || 'Whiteboard-Skizze';
+      const slug = front.toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'whiteboard';
+      const mediaId = `wb_${uid()}`;
+      const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+      await mediaPutMany([
+        {
+          id: mediaId,
+          rec: {
+            blob: svgBlob,
+            name: `${slug}.svg`,
+            type: 'image/svg+xml',
+          },
+        },
+      ]);
+      const safeAlt = front.replace(/[&<>"']/g, (ch) =>
+        ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '"' ? '&quot;' : '&#39;',
+      );
+      addCards(targetDeck, [
+        {
+          front,
+          back: `<div class="card-img"><img data-media="${mediaId}" alt="${safeAlt}"></div>`,
+          html: true,
+        },
+      ]);
+      const dName = decks.find((d) => d.id === targetDeck)?.name ?? 'Deck';
+      setSavedMsg(`Als Karte in „${dName}“ gespeichert!`);
+      setTimeout(() => setSavedMsg(''), 2600);
+    } finally {
+      setSavingCard(false);
+    }
   };
 
   const switchBoard = (id: string) => {
@@ -613,6 +750,7 @@ export function WhiteboardTool() {
   };
 
   const allItems = draft ? [...items, draft] : items;
+  const hasBackground = items.some((i) => i.kind === 'image' && i.background);
   const selectedItem = items.find((i) => i.id === selectedId);
   const vbW = BASE_W / view.zoom;
   const vbH = BASE_H / view.zoom;
@@ -649,6 +787,16 @@ export function WhiteboardTool() {
           >
             Raster {snapToGrid ? 'An' : 'Aus'}
           </button>
+          {hasBackground && (
+            <button
+              type="button"
+              className={`chip${lockBackground ? ' on' : ''}`}
+              onClick={() => setLockBackground((v) => !v)}
+              title="PDF-Hintergrund vor versehentlichem Verschieben oder Radieren schützen"
+            >
+              PDF-Ebene {lockBackground ? 'Fixiert' : 'Frei'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -1026,10 +1174,24 @@ export function WhiteboardTool() {
               );
             }
             if (it.kind === 'image') {
+              const lockedBg = Boolean(it.background && lockBackground);
+              const imgGrab = lockedBg ? { style: { pointerEvents: 'none' as const } } : grabProps;
               return (
-                <g key={it.id} {...grabProps}>
+                <g key={it.id} {...imgGrab}>
                   <image href={it.src} x={it.x} y={it.y} width={it.w} height={it.h} preserveAspectRatio="xMidYMid meet" />
-                  {isSel && (
+                  {it.background && (
+                    <rect
+                      x={it.x}
+                      y={it.y}
+                      width={it.w}
+                      height={it.h}
+                      fill="none"
+                      stroke="var(--border)"
+                      strokeWidth={1.2}
+                      pointerEvents="none"
+                    />
+                  )}
+                  {isSel && !lockedBg && (
                     <rect
                       x={it.x - 2}
                       y={it.y - 2}
@@ -1067,8 +1229,8 @@ export function WhiteboardTool() {
               <option key={d.id} value={d.id}>{d.name}</option>
             ))}
           </select>
-          <button type="button" className="btn outline sm" disabled={items.length === 0} onClick={saveAsCard}>
-            <IconCheck size={13} /> Als Karte speichern
+          <button type="button" className="btn outline sm" disabled={items.length === 0 || savingCard} onClick={() => void saveAsCard()}>
+            <IconCheck size={13} /> {savingCard ? 'Speichert …' : 'Als Karte speichern'}
           </button>
           {savedMsg && <small className="form-ok">{savedMsg}</small>}
         </div>

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   buildElementQuizQuestion,
   ELEMENT_CAT_LABEL,
@@ -28,10 +28,35 @@ const HEATMAP_OPTIONS: Array<{ id: HeatmapMetric; label: string }> = [
 
 /** Interactive 118-element Periodic Table 2.0 with orbital config, heatmaps, cross-tool links & XP quiz. */
 export function PeriodicTableTool() {
+  const [searchParams] = useSearchParams();
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<ElementCat | 'all'>('all');
   const [heatmap, setHeatmap] = useState<HeatmapMetric>('category');
-  const [selectedZ, setSelectedZ] = useState<number>(6);
+  const [selectedZ, setSelectedZ] = useState<number>(() => {
+    const paramEl = searchParams.get('el')?.trim();
+    if (paramEl) {
+      const hit = ELEMENTS.find(
+        (e) =>
+          e.sym.toLowerCase() === paramEl.toLowerCase() ||
+          String(e.z) === paramEl ||
+          e.name.toLowerCase() === paramEl.toLowerCase(),
+      );
+      if (hit) return hit.z;
+    }
+    return 6;
+  });
+
+  useEffect(() => {
+    const paramEl = searchParams.get('el')?.trim();
+    if (!paramEl) return;
+    const hit = ELEMENTS.find(
+      (e) =>
+        e.sym.toLowerCase() === paramEl.toLowerCase() ||
+        String(e.z) === paramEl ||
+        e.name.toLowerCase() === paramEl.toLowerCase(),
+    );
+    if (hit) setSelectedZ(hit.z);
+  }, [searchParams]);
 
   // Interactive Quiz state
   const [quizActive, setQuizActive] = useState(false);
@@ -187,10 +212,16 @@ export function PeriodicTableTool() {
                 back={`Ordnungszahl Z = ${selected.z} · Atommasse: ${selected.mass.toString().replace('.', ',')} u · Gruppe: ${ELEMENT_CAT_LABEL[selected.cat]} · Zustand: ${selected.state}${selected.en !== undefined ? ` · EN: ${selected.en.toString().replace('.', ',')}` : ''} · Konfig: ${nobleCfg}\n${selected.note}`}
                 hint={`Schalen: ${selected.shells.join(' · ')}`}
               />
-              <Link className="btn outline sm" to="/tools?tab=models3d">
+              <Link
+                className="btn outline sm"
+                to={`/tools?tab=models3d&model=atom&el=${encodeURIComponent(selected.sym)}`}
+              >
                 <IconSparkle size={13} /> 3D-Atommodell
               </Link>
-              <Link className="btn outline sm" to="/tools?tab=chemistry">
+              <Link
+                className="btn outline sm"
+                to={`/tools?tab=science&sub=chemistry&el=${encodeURIComponent(selected.sym)}`}
+              >
                 Chemie-Labor
               </Link>
             </div>

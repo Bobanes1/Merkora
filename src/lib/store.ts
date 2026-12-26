@@ -373,6 +373,8 @@ export type Settings = {
   homeHidden?: HomeWidgetId[];
   /** Custom display order of Dashboard widgets. */
   homeOrder?: HomeWidgetId[];
+  /** Hides the interactive FSRS coral reef zones and seafloor reef props in the Start banner when true. */
+  hideHomeReef?: boolean;
   /** Custom ordered Quick-Launch items (`app:*`, `tool:*`, `course:*`, `skill:*`) shown in the Cockpit. */
   cockpitItems?: string[];
   /** @deprecated Legacy Cockpit flags kept optional for saved state compatibility. */

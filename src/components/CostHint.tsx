@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
+import { SECOND_MODEL } from '../config';
 import { aiConfig, aiReady, knownOpenRouterPrices, type Purpose } from '../lib/ai';
-import { applyAiPreset, findMatchingPreset, presetSubtitle, useAiPresets } from '../lib/aiPresets';
+import { applyAiPreset, findMatchingPreset, presetSubtitle, useAiPresets, type AiPreset } from '../lib/aiPresets';
 import {
   formatEurAmount,
   formatEurRange,
   getMonthlyBudgetEur,
+  isFreeOrLocalModel,
   monthlyAiUsage,
   usdToEur,
 } from '../lib/aiUsage';
 import { costOf, formatTokens, priceFor, type Estimate } from '../lib/costs';
-import { useStore } from '../lib/store';
+import { setChatKey, setSettings, useStore } from '../lib/store';
 import { notify } from '../lib/undo';
 import { IconCheck, IconChevronDown } from './Icons';
 import { PortalMenu } from './PortalMenu';
@@ -35,26 +37,68 @@ export function CostHint({
   const [presetMenu, setPresetMenu] = useState(false);
   const show = snap.data.settings.showCosts ?? true;
   const st = snap.data.settings;
+  const useChatTarget = purpose === 'chat' && Boolean(SECOND_MODEL && st.chatSeparate);
 
   const activePreset = useMemo(
     () =>
-      findMatchingPreset(presets, {
-        provider: st.provider,
-        model: st.model,
-        baseUrl: st.baseUrl,
-        reasoningEffort: st.reasoningEffort,
-        claudeBatch: st.claudeBatch,
-        apiKey: snap.apiKey,
-      }),
-    [presets, st.provider, st.model, st.baseUrl, st.reasoningEffort, st.claudeBatch, snap.apiKey],
+      findMatchingPreset(
+        presets,
+        useChatTarget
+          ? {
+              provider: st.chatProvider,
+              model: st.chatModel,
+              baseUrl: st.chatBaseUrl,
+              reasoningEffort: st.reasoningEffort,
+              claudeBatch: st.claudeBatch,
+              apiKey: snap.chatKey || (st.chatProvider === st.provider ? snap.apiKey : ''),
+            }
+          : {
+              provider: st.provider,
+              model: st.model,
+              baseUrl: st.baseUrl,
+              reasoningEffort: st.reasoningEffort,
+              claudeBatch: st.claudeBatch,
+              apiKey: snap.apiKey,
+            },
+        useChatTarget ? null : undefined,
+      ),
+    [
+      presets,
+      useChatTarget,
+      st.chatProvider,
+      st.chatModel,
+      st.chatBaseUrl,
+      st.provider,
+      st.model,
+      st.baseUrl,
+      st.reasoningEffort,
+      st.claudeBatch,
+      snap.apiKey,
+      snap.chatKey,
+    ],
   );
+
+  const switchPreset = (p: AiPreset) => {
+    if (useChatTarget) {
+      setSettings({
+        chatProvider: p.provider,
+        chatModel: p.model,
+        chatBaseUrl: p.baseUrl ?? '',
+        reasoningEffort: p.reasoningEffort ?? 'auto',
+      });
+      setChatKey(p.provider === 'local' ? '' : (p.apiKey ?? ''));
+    } else {
+      applyAiPreset(p);
+    }
+  };
 
   if (!show || !aiReady(snap, purpose)) return null;
 
   const cfg = aiConfig(purpose);
-  const hasCustomPrice = st.priceIn !== undefined || st.priceOut !== undefined;
+  const freeOrLocal = isFreeOrLocalModel(cfg.provider, cfg.model);
+  const hasCustomPrice = !freeOrLocal && (st.priceIn !== undefined || st.priceOut !== undefined);
   const price =
-    cfg.provider === 'local' || (cfg.provider === 'custom' && !hasCustomPrice)
+    freeOrLocal || (cfg.provider === 'custom' && !hasCustomPrice)
       ? ({ in: 0, out: 0, source: 'table' } as const)
       : priceFor(cfg.model, {
           ...(hasCustomPrice ? { custom: { in: st.priceIn, out: st.priceOut } } : {}),
@@ -127,8 +171,8 @@ export function CostHint({
                   type="button"
                   className="btn ghost sm"
                   onClick={() => {
-                    applyAiPreset(cheaperPreset);
-                    notify(`KI-Preset gewechselt: ${cheaperPreset.name}`);
+                    switchPreset(cheaperPreset);
+                    notify(useChatTarget ? `Chat-Preset gewechselt: ${cheaperPreset.name}` : `KI-Preset gewechselt: ${cheaperPreset.name}`);
                   }}
                 >
                   Zu „{cheaperPreset.name}“ wechseln
@@ -158,9 +202,9 @@ export function CostHint({
                               aria-checked={isOn}
                               className={`ai-preset-pop-item${isOn ? ' on' : ''}`}
                               onClick={() => {
-                                applyAiPreset(p);
+                                switchPreset(p);
                                 setPresetMenu(false);
-                                notify(`KI-Preset: ${p.name}`);
+                                notify(useChatTarget ? `Chat-Preset: ${p.name}` : `KI-Preset: ${p.name}`);
                               }}
                             >
                               <span className="ai-preset-pop-check" aria-hidden="true">

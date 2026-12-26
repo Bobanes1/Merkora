@@ -86,7 +86,7 @@ impl ApprovedPaths {
                 }
                 if let Some(backup_dir) = storage::extra_backup_dir() {
                     if let Ok(c) = std::fs::canonicalize(&backup_dir) {
-                        if c.is_dir() {
+                        if c.is_dir() && !storage::is_forbidden_system_dir(&c) {
                             inner.dirs.insert(c);
                         }
                     }
@@ -201,6 +201,104 @@ const SAFE_APP_URI_SCHEMES: &[&str] = &[
     "mailto",
 ];
 
+const BLOCKED_SCRIPT_AND_EXEC_EXTS: &[&str] = &[
+    "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "scr", "pif", "com", "msi",
+    "msp", "mst", "reg", "inf", "cpl", "jar", "sh", "bash", "zsh", "command", "py", "rb", "pl", "dll", "sys", "drv",
+    "ocx",
+];
+
+const ALLOWED_LOCAL_APP_EXTS: &[&str] = &["exe", "lnk", "app", "desktop"];
+
+const SAFE_WINDOWS_SYSTEM_TOOLS: &[&str] = &[
+    "calc.exe",
+    "notepad.exe",
+    "mspaint.exe",
+    "charmap.exe",
+    "snippingtool.exe",
+    "write.exe",
+    "wordpad.exe",
+];
+
+pub(crate) fn is_untrusted_staging_path(path_str: &str) -> bool {
+    let norm = path_str.replace('\\', "/").to_ascii_lowercase();
+    const UNTRUSTED_SEGMENTS: &[&str] = &[
+        "/downloads/",
+        "/download/",
+        "/temp/",
+        "/tmp/",
+        "/appdata/local/temp/",
+        "/inetcache/",
+        "/content.ie5/",
+    ];
+    if UNTRUSTED_SEGMENTS.iter().any(|seg| norm.contains(seg)) {
+        return true;
+    }
+    if let Some(dl) = dirs::download_dir() {
+        let dl_norm = dl.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_ascii_lowercase();
+        if !dl_norm.is_empty() && (norm == dl_norm || norm.starts_with(&format!("{dl_norm}/"))) {
+            return true;
+        }
+    }
+    let tmp_norm = std::env::temp_dir()
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    if !tmp_norm.is_empty() && (norm == tmp_norm || norm.starts_with(&format!("{tmp_norm}/"))) {
+        return true;
+    }
+    false
+}
+
+pub(crate) fn is_trusted_installed_app_path(path: &Path) -> bool {
+    let raw = path.to_string_lossy();
+    let norm = raw
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&raw)
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+
+    if is_untrusted_staging_path(&norm) {
+        return false;
+    }
+
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    // Known safe Windows study/utility apps in System32
+    if norm.contains("/windows/system32/") && SAFE_WINDOWS_SYSTEM_TOOLS.contains(&file_name.as_str()) {
+        return true;
+    }
+
+    const TRUSTED_PREFIX_MARKERS: &[&str] = &[
+        ":/program files/",
+        ":/program files (x86)/",
+        "/appdata/local/programs/",
+        "/microsoft/windows/start menu/programs/",
+        "/applications/",
+        "/usr/share/applications/",
+        "/.local/share/applications/",
+        "/usr/bin/",
+        "/opt/",
+    ];
+    TRUSTED_PREFIX_MARKERS.iter().any(|m| norm.contains(m))
+}
+
+pub(crate) fn is_dangerous_download_name(name: &str) -> bool {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext.is_empty() {
+        return false;
+    }
+    ext == "exe" || ext == "lnk" || BLOCKED_SCRIPT_AND_EXEC_EXTS.contains(&ext.as_str())
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum LaunchTarget {
     LocalPath(String),
@@ -234,6 +332,23 @@ pub(crate) fn validate_launch_target(raw: &str) -> Result<LaunchTarget, String> 
             }
             return Err("Dieses URI-Schema ist für Laptop-Apps nicht zulässig.".into());
         }
+    }
+    // Reject path traversal components
+    if clean.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err("Ungültiger App-Pfad (Pfad-Traversal nicht erlaubt).".into());
+    }
+    // Reject arbitrary scripts / installers and executables in Downloads/Temp
+    let p = Path::new(clean);
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if BLOCKED_SCRIPT_AND_EXEC_EXTS.contains(&ext.as_str()) || !ALLOWED_LOCAL_APP_EXTS.contains(&ext.as_str()) {
+        return Err("Nur installierte Programme (.exe, .lnk, .app, .desktop) dürfen gestartet werden – keine Skripte.".into());
+    }
+    if is_untrusted_staging_path(clean) {
+        return Err("Programme aus Downloads oder Temp-Ordnern sind aus Sicherheitsgründen blockiert.".into());
     }
     Ok(LaunchTarget::LocalPath(clean.to_string()))
 }
@@ -728,22 +843,38 @@ fn list_installed_apps() -> Vec<InstalledApp> {
 }
 
 #[tauri::command]
-fn launch_local_app(target: String) -> Result<(), String> {
+fn launch_local_app(state: tauri::State<'_, ApprovedPaths>, target: String) -> Result<(), String> {
     let validated = validate_launch_target(&target)?;
     #[cfg(mobile)]
     {
-        let _ = validated;
+        let _ = (state, validated);
         Err("Laptop-Apps können nur in der Merkora Desktop-App geöffnet werden.".into())
     }
     #[cfg(desktop)]
     {
         match validated {
             LaunchTarget::LocalPath(clean) => {
-                let p = std::path::Path::new(&clean);
-                if p.exists() {
-                    return open::that_detached(p).map_err(|e| format!("App konnte nicht gestartet werden: {e}"));
+                let canon = std::fs::canonicalize(&clean)
+                    .map_err(|_| "Die App oder der Pfad wurde auf diesem Gerät nicht gefunden.".to_string())?;
+                let canon_str = canon.to_string_lossy();
+                if is_untrusted_staging_path(&canon_str) {
+                    return Err("Programme aus Downloads oder Temp-Ordnern dürfen aus Sicherheitsgründen nicht gestartet werden.".into());
                 }
-                Err("Die App oder der Pfad wurde auf diesem Gerät nicht gefunden.".into())
+                let ext = canon
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if BLOCKED_SCRIPT_AND_EXEC_EXTS.contains(&ext.as_str()) || !ALLOWED_LOCAL_APP_EXTS.contains(&ext.as_str()) {
+                    return Err("Dieser Dateityp darf aus Sicherheitsgründen nicht als App gestartet werden.".into());
+                }
+                if !is_trusted_installed_app_path(&canon) && state.check_file(&canon).is_err() {
+                    return Err(
+                        "Nur bekannte installierte Programme oder über den Auswahldialog freigegebene Apps dürfen gestartet werden."
+                            .into(),
+                    );
+                }
+                open::that_detached(&canon).map_err(|e| format!("App konnte nicht gestartet werden: {e}"))
             }
             LaunchTarget::AllowedUri(uri) => {
                 open::that_detached(&uri).map_err(|e| format!("App konnte nicht geöffnet werden: {e}"))
@@ -880,7 +1011,15 @@ async fn import_apkg_path(
 fn save_to_downloads(name: &str, bytes: &[u8]) -> Result<String, String> {
     let dir = dirs::download_dir().or_else(dirs::document_dir).unwrap_or_else(storage::data_dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let clean: String = name.chars().map(|c| if r#"<>:"/|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
+    let clean: String = name
+        .chars()
+        .map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c })
+        .collect();
+    let clean = clean.trim().trim_matches('.').to_string();
+    let clean = if clean.is_empty() { "Merkora-Datei.txt".to_string() } else { clean };
+    if is_dangerous_download_name(&clean) {
+        return Err("Ausführbare Dateien und Skripte können aus Sicherheitsgründen nicht gespeichert werden.".into());
+    }
     let (stem, ext) = match clean.rsplit_once('.') {
         Some((s, e)) => (s.to_string(), format!(".{e}")),
         None => (clean.clone(), String::new()),
@@ -891,7 +1030,7 @@ fn save_to_downloads(name: &str, bytes: &[u8]) -> Result<String, String> {
         path = dir.join(format!("{stem} ({i}){ext}"));
         i += 1;
     }
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    storage::write_atomic(&path, bytes).map_err(|e| e.to_string())?;
     reveal(&path);
     Ok(path.to_string_lossy().into_owned())
 }
@@ -1171,8 +1310,19 @@ fn get_backup_dir() -> Option<String> {
     storage::extra_backup_dir().map(|p| p.to_string_lossy().into_owned())
 }
 #[tauri::command]
-fn set_backup_dir(dir: Option<String>) -> Result<(), String> {
-    storage::set_extra_backup_dir(dir)
+fn set_backup_dir(state: tauri::State<'_, ApprovedPaths>, dir: Option<String>) -> Result<(), String> {
+    if let Some(ref d) = dir {
+        let p = Path::new(d);
+        if storage::is_forbidden_system_dir(p) {
+            return Err("Systemordner oder Laufwerkswurzeln können nicht als Sicherungsordner gewählt werden.".into());
+        }
+        let canon = state.check_dir(p)?;
+        if storage::is_forbidden_system_dir(&canon) {
+            return Err("Systemordner oder Laufwerkswurzeln können nicht als Sicherungsordner gewählt werden.".into());
+        }
+        return storage::set_extra_backup_dir(Some(canon.to_string_lossy().into_owned()));
+    }
+    storage::set_extra_backup_dir(None)
 }
 #[tauri::command]
 fn list_backups() -> Vec<storage::BackupInfo> {
@@ -1185,6 +1335,74 @@ fn read_backup(path: String) -> Result<String, String> {
 #[tauri::command]
 fn backup_now() -> Result<String, String> {
     storage::backup_now()
+}
+
+#[tauri::command]
+async fn export_vault(passphrase: String, data_json: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = storage::build_vault_bytes(&passphrase, data_json.as_deref())?;
+        let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+        save_to_downloads(&format!("merkora-backup-{day}.merkora-vault"), &bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn import_vault(
+    app: AppHandle,
+    state: tauri::State<'_, ApprovedPaths>,
+    passphrase: String,
+    path: Option<String>,
+) -> Result<storage::VaultRestoreResult, String> {
+    let target: PathBuf = match path {
+        Some(p) => state.check_file(Path::new(&p))?,
+        None => {
+            #[cfg(mobile)]
+            {
+                let _ = app;
+                return Err("Bitte die Vault-Datei direkt auswählen.".into());
+            }
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_dialog::DialogExt;
+                let app_clone = app.clone();
+                let picked = tauri::async_runtime::spawn_blocking(move || {
+                    app_clone
+                        .dialog()
+                        .file()
+                        .set_title("Verschlüsseltes Merkora-Backup (.merkora-vault) wählen")
+                        .add_filter("Merkora Vault", &["merkora-vault"])
+                        .blocking_pick_file()
+                        .and_then(|fp| fp.into_path().ok())
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+                let Some(p) = picked else {
+                    return Err("Auswahl abgebrochen.".into());
+                };
+                state.approve_file(&p)?
+            }
+        }
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = std::fs::read(&target).map_err(|e| format!("Vault-Datei konnte nicht gelesen werden: {e}"))?;
+        storage::restore_vault_bytes(&passphrase, &bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn import_vault_bytes(passphrase: String, data_b64: String) -> Result<storage::VaultRestoreResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data_b64.trim())
+            .map_err(|_| "Ungültige Vault-Daten.".to_string())?;
+        storage::restore_vault_bytes(&passphrase, &bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // ---------- .apkg files opened with the app ----------
@@ -1446,7 +1664,7 @@ fn is_allowed_apk_url(url: &str) -> bool {
 }
 
 #[tauri::command]
-async fn download_apk(app: AppHandle, url: String) -> Result<String, String> {
+async fn download_apk(app: AppHandle, url: String, expected_sha256: Option<String>) -> Result<String, String> {
     if !is_allowed_apk_url(&url) {
         return Err("Diese Adresse ist kein Merkora-Update.".into());
     }
@@ -1482,7 +1700,7 @@ async fn download_apk(app: AppHandle, url: String) -> Result<String, String> {
     }
     std::io::Write::flush(&mut out).map_err(|e| e.to_string())?;
     drop(out);
-    if let Err(e) = check_apk(&part, total) {
+    if let Err(e) = check_apk_with_sha256(&part, total, expected_sha256.as_deref()) {
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
@@ -1517,6 +1735,17 @@ fn check_apk(path: &std::path::Path, expected: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Verifies APK size, PK header, and optional SHA-256 checksum from release metadata.
+fn check_apk_with_sha256(path: &std::path::Path, expected: u64, expected_sha256: Option<&str>) -> Result<(), String> {
+    check_apk(path, expected)?;
+    if let Some(raw) = expected_sha256 {
+        if !raw.trim().is_empty() {
+            storage::verify_sha256_hex(path, raw)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod apk_check_tests {
     #[test]
@@ -1537,6 +1766,24 @@ mod apk_check_tests {
         let tiny = dir.join("tiny.apk");
         std::fs::write(&tiny, b"PK1234").unwrap();
         assert!(super::check_apk(&tiny, 0).is_err());
+
+        // Optional SHA-256 verification
+        let good_hex = crate::storage::sha256_file_hex(&good).unwrap();
+        assert!(super::check_apk_with_sha256(&good, data.len() as u64, Some(&good_hex)).is_ok());
+        assert!(super::check_apk_with_sha256(&good, data.len() as u64, Some(&format!("sha256:{good_hex}"))).is_ok());
+        assert!(super::check_apk_with_sha256(&good, data.len() as u64, Some(&"0".repeat(64))).is_err());
+
+        // Launch & download hardening checks
+        assert!(super::validate_launch_target(r"C:\Users\Jan\Downloads\evil.exe").is_err());
+        assert!(super::validate_launch_target(r"C:\Temp\script.ps1").is_err());
+        assert!(super::validate_launch_target(r"C:\Program Files\App\run.bat").is_err());
+        assert!(super::validate_launch_target(r"C:\Program Files\App\macro.vbs").is_err());
+        assert!(super::is_dangerous_download_name("setup.exe"));
+        assert!(super::is_dangerous_download_name("payload.ps1"));
+        assert!(super::is_dangerous_download_name("run.cmd"));
+        assert!(!super::is_dangerous_download_name("deck.apkg"));
+        assert!(!super::is_dangerous_download_name("merkora-backup.merkora-vault"));
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -1736,6 +1983,8 @@ fn http_abort(request_id: String) {
 #[tauri::command]
 async fn http_fetch(req: FetchReq) -> Result<FetchRes, String> {
     let parsed_url = validate_fetch_url(&req.url)?;
+    #[cfg(desktop)]
+    let _local_ai_guard = local_ai::begin_request_for_url(&parsed_url);
     let origin_is_public = !is_private_or_local_host(parsed_url.host_str().unwrap_or(""));
     let cancelled = Arc::new(AtomicBool::new(false));
     let _guard = if let Some(ref id) = req.request_id {
@@ -1870,10 +2119,15 @@ fn set_global_shortcut(app: AppHandle, shortcut: Option<String>) -> Result<Strin
 // ---------- LAN / QR-code sync ----------
 #[tauri::command]
 fn lan_sync_start(app: AppHandle, snapshot_json: String) -> Result<lan_sync::LanSyncInfo, String> {
+    let app_inc = app.clone();
+    let app_snap = app;
     lan_sync::start(
         snapshot_json,
         std::sync::Arc::new(move || {
-            let _ = app.emit("lan-sync-incoming", ());
+            let _ = app_inc.emit("lan-sync-incoming", ());
+        }),
+        std::sync::Arc::new(move |snap| {
+            let _ = app_snap.emit("merkora:snap-received", snap);
         }),
     )
 }
@@ -1882,6 +2136,17 @@ fn lan_sync_start(app: AppHandle, snapshot_json: String) -> Result<lan_sync::Lan
 fn lan_sync_update_snapshot(snapshot_json: String) -> Result<(), String> {
     lan_sync::update_snapshot(snapshot_json);
     Ok(())
+}
+
+#[tauri::command]
+fn update_lan_state(snapshot_json: String) -> Result<(), String> {
+    lan_sync::update_snapshot(snapshot_json);
+    Ok(())
+}
+
+#[tauri::command]
+fn poll_lan_snaps() -> Vec<lan_sync::LanSnap> {
+    lan_sync::poll_snaps()
 }
 
 #[tauri::command]
@@ -2113,6 +2378,9 @@ pub fn run() {
             list_backups,
             read_backup,
             backup_now,
+            export_vault,
+            import_vault,
+            import_vault_bytes,
             tts_status,
             tts_install_voice,
             tts_remove_voice,
@@ -2139,6 +2407,8 @@ pub fn run() {
             set_global_shortcut,
             lan_sync_start,
             lan_sync_update_snapshot,
+            update_lan_state,
+            poll_lan_snaps,
             lan_sync_take_incoming,
             lan_sync_stop,
             lan_sync_status,
@@ -2249,6 +2519,8 @@ pub fn run() {
         }
         if let tauri::RunEvent::Exit = _event {
             local_ai::shutdown();
+            #[cfg(desktop)]
+            tts_setup::shutdown();
             storage::flush_types();
         }
     });

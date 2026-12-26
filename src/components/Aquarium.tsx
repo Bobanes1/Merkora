@@ -204,26 +204,28 @@ function writeSeenAccessories(set: Set<string>) {
   }
 }
 
-/** Notices new inhabitants & Pip accessories while you learn: saved, a toast and the unlock sound. First start: quietly takes over what is already earned. */
+/** Notices new inhabitants & Pip accessories while you learn: saved, a toast and the unlock sound. First start with legacy data quietly adopts old unlocks, while brand-new learners always celebrate their very first creature! */
 let watching = false;
 export function watchAquarium() {
   if (watching) return;
   watching = true;
   let timer: number | undefined;
   let seenAcc: Set<string> | null = readSeenAccessories();
-  const check = () => {
+  const check = (isInitial = false) => {
     const d = getState().data;
     const stats = aquaStats(d);
     const have = d.game.aquarium;
     const now = unlockedBy(stats);
     const fresh = now.filter((id) => !have?.[id]);
     let unlockedSomething = false;
+    // Only suppress toasts on cold startup when adopting pre-existing legacy progress (!have).
+    // Never suppress after startup so a brand-new user's very first Leuchtfisch always celebrates!
+    const silentAdopt = isInitial && !have;
 
     if (fresh.length) {
       const t = Date.now();
       update((x) => ({ ...x, game: { ...x.game, aquarium: { ...(x.game.aquarium ?? {}), ...Object.fromEntries(fresh.map((id) => [id, t])) } } }));
-      if (have) {
-        // first start (!have): no flood of messages for old successes
+      if (!silentAdopt) {
         for (const id of fresh) {
           const item = AQUA_ITEMS.find((i) => i.id === id);
           if (item && isBannerCreature(item)) {
@@ -265,7 +267,7 @@ export function watchAquarium() {
 
     if (unlockedSomething) playUi('unlock');
   };
-  check();
+  check(true);
   const initial = getState().data;
   let last = {
     reviews: initial.reviews,
@@ -288,7 +290,7 @@ export function watchAquarium() {
     }
     last = { reviews: d.reviews, decks: d.decks, todos: d.todos, skills: d.skills, game: d.game };
     window.clearTimeout(timer);
-    timer = window.setTimeout(check, 2500);
+    timer = window.setTimeout(() => check(false), 2500);
   });
 }
 

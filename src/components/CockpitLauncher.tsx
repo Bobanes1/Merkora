@@ -413,7 +413,7 @@ function CockpitCustomizerModal({
                     aria-label={l(`${item.title} entfernen`, `Remove ${item.title}`, `Retirer ${item.title}`)}
                     onClick={() => onChange(toggleCockpitItem(activeIds, item.id))}
                   >
-                    <IconClose size={12} />
+                    <IconClose size={14} />
                   </button>
                 </div>
               ))}
@@ -514,7 +514,7 @@ function CockpitCustomizerModal({
                         aria-label={l(`${ql.title} bearbeiten`, `Edit ${ql.title}`, `Modifier ${ql.title}`)}
                         onClick={() => onEditLink(ql)}
                       >
-                        <IconEdit size={12} />
+                        <IconEdit size={14} />
                       </button>
                       <button
                         type="button"
@@ -526,7 +526,7 @@ function CockpitCustomizerModal({
                           notify(l('Quicklink gelöscht', 'Quicklink deleted', 'Lien supprimé'));
                         }}
                       >
-                        <IconTrash size={12} />
+                        <IconTrash size={14} />
                       </button>
                     </div>
                   )}

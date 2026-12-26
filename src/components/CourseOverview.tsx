@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { unifiedCourseMaterials } from '../lib/courseDocs';
+import { countdownText, examCovers, upcomingExams } from '../lib/exams';
 import { createTaskHomework, cycleHomeworkStatus, formatDueLabel, sortHomeworkDocs, type HomeworkDoc } from '../lib/homework';
 import { useT } from '../lib/i18n';
+import { atRiskCardIds, buildCourseGraph } from '../lib/knowledgeGraph';
 import { DOMAIN_LABEL } from '../lib/practice';
 import { allAcross, dueAcross } from '../lib/sessions';
 import { nextLesson, skillProgress } from '../lib/skills';
@@ -13,6 +15,7 @@ import { dayKey } from '../lib/util';
 import { type QuickLink } from '../lib/quickLinks';
 import { DatePicker } from './DatePicker';
 import {
+  IconCalendar,
   IconCards,
   IconChevron,
   IconDoc,
@@ -25,6 +28,7 @@ import {
   IconPopout,
   IconPractice,
   IconSparkle,
+  IconTarget,
 } from './Icons';
 import { openQuickLink, QuickLinkDialog, QuickLinkIcon } from './QuickLinks';
 import type { SessionItem } from './StudySession';
@@ -42,7 +46,7 @@ const KIND_LABEL: Record<HomeworkDoc['kind'], string> = {
 type Props = {
   course: Course;
   decks: Deck[];
-  onOpenTab: (tab: CourseTab, extra?: { deckId?: string; docId?: string }) => void;
+  onOpenTab: (tab: CourseTab, extra?: { deckId?: string; docId?: string; gapHunt?: boolean }) => void;
   onStudy: (title: string, items: SessionItem[]) => void;
   onNewDeck: () => void;
   onCreateAi: () => void;
@@ -60,7 +64,17 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
   const [hwTitle, setHwTitle] = useState('');
   const [hwDue, setHwDue] = useState('');
   const [linkDialog, setLinkDialog] = useState<null | { link?: QuickLink }>(null);
+  const [now] = useState(() => Date.now());
   const courseLinks = (data.quickLinks ?? []).filter((ql) => ql.courseId === course.id);
+  const courseGraph = useMemo(() => buildCourseGraph(data, course.id, now), [data, course.id, now]);
+  const atRiskCards = useMemo(() => atRiskCardIds(courseGraph, 65), [courseGraph]);
+  const courseExams = useMemo(
+    () =>
+      upcomingExams(data, now)
+        .filter((e) => e.courseIds?.includes(course.id) || decks.some((d) => examCovers(e, d)))
+        .slice(0, 3),
+    [data, course.id, decks, now],
+  );
 
   const today = dayKey(Date.now());
   const courseHw = sortHomeworkDocs(
@@ -97,6 +111,45 @@ export function CourseOverview({ course, decks, onOpenTab, onStudy, onNewDeck, o
 
   return (
     <div className="course-hub">
+      {(decks.length > 0 || courseExams.length > 0) && (
+        <div
+          className="row-gap"
+          style={{ flexWrap: 'wrap', alignItems: 'center', marginBottom: 12, gap: 8 }}
+          aria-label={l('Vergessens-Radar & Prüfungen', 'Forgetting Radar & Exams', 'Radar & Examens')}
+        >
+          {decks.length > 0 && (
+            <button
+              type="button"
+              className={`chip sm${atRiskCards.length > 0 ? ' on' : ''}`}
+              title={l('Kurs-Graph direkt im Lücken-Jagd-Modus öffnen', 'Open Course Graph directly in Gap-Hunt mode', 'Ouvrir le graphe en mode Chasse aux lacunes')}
+              onClick={() => onOpenTab('graph', { gapHunt: true })}
+            >
+              <IconTarget size={13} />{' '}
+              {atRiskCards.length > 0
+                ? l(
+                    `Vergessens-Radar: ${atRiskCards.length} gefährdete ${atRiskCards.length === 1 ? 'Karte' : 'Karten'} · Lücken-Jagd`,
+                    `Forgetting Radar: ${atRiskCards.length} at-risk ${atRiskCards.length === 1 ? 'card' : 'cards'} · Gap-Hunt`,
+                    `Radar : ${atRiskCards.length} cartes à risque · Lacunes`,
+                  )
+                : l(
+                    `Vergessens-Radar: Stabil (${courseGraph.avgRetention} %)`,
+                    `Forgetting Radar: Stable (${courseGraph.avgRetention}%)`,
+                    `Radar : Stable (${courseGraph.avgRetention} %)`,
+                  )}
+            </button>
+          )}
+          {courseExams.map((ex) => (
+            <Link
+              key={ex.id}
+              to={`/planner?tab=calendar&exam=${encodeURIComponent(ex.id)}`}
+              className="exam-chip small"
+              title={`${ex.title} (${ex.date})`}
+            >
+              <IconCalendar size={12} /> {ex.title} · {countdownText(ex)}
+            </Link>
+          ))}
+        </div>
+      )}
       <div className="course-hub-grid">
         {/* Card 1: Karteikarten */}
         <section className="panel course-hub-col mode-cards" aria-label={l('Karteikarten', 'Flashcards', 'Cartes')}>

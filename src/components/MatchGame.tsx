@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { isLeech } from '../lib/cardLinks';
 import { cardBackText, cardFrontText, cardHasMedia } from '../lib/content';
+import { hasCloze, renderClozeAnswer, renderClozeQuestion } from '../lib/deckTools';
 import { buildMatchRounds, formatTime, isPair, makeTiles, type Tile } from '../lib/match';
 import { emitBurst } from '../lib/sparks';
 import { useTrackStudyTime } from '../lib/studyTime';
 import { playUi } from '../lib/uiSound';
-import { addXp, updateDeck, useStore, type Deck } from '../lib/store';
+import { addXp, boostCardsForRetest, logReview, updateDeck, useStore, type Deck } from '../lib/store';
 import { Confetti } from './Mascot';
 
 const PENALTY = 1000;
@@ -28,14 +29,24 @@ export function MatchGame({
 }) {
   const candidates = useMemo(
     () =>
-      deck.cards.map((c) => ({
-        id: c.id,
-        front: cardFrontText(c),
-        back: cardBackText(c),
-        due: c.srs.due,
-        leech: isLeech(c),
-        media: cardHasMedia(c),
-      })),
+      deck.cards
+        .filter((c) => !c.suspended)
+        .map((c) => {
+          const rawF = cardFrontText(c);
+          const rawB = cardBackText(c);
+          const front = hasCloze(rawF) ? renderClozeQuestion(rawF, false) : rawF;
+          const back = hasCloze(rawB)
+            ? renderClozeAnswer(rawB, false).replace(/\*\*/g, '')
+            : rawB.trim() || (hasCloze(rawF) ? renderClozeAnswer(rawF, false).replace(/\*\*/g, '') : '');
+          return {
+            id: c.id,
+            front,
+            back,
+            due: c.srs.due,
+            leech: isLeech(c),
+            media: cardHasMedia(c),
+          };
+        }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [deck.id, deck.cards.length],
   );
@@ -75,6 +86,7 @@ export function MatchGame({
 
   const wrongTimer = useRef<number>();
   const nextTimer = useRef<number>();
+  const reportedMissesRef = useRef<Set<string>>(new Set());
 
   const totalPairs = rounds.reduce((s, r) => s + r.length, 0);
   const matchedInCurrent = gone.size / 2;
@@ -98,6 +110,7 @@ export function MatchGame({
   const resetRun = (nextMode: MatchMode, nextRetry: string[] | null = null) => {
     window.clearTimeout(wrongTimer.current);
     window.clearTimeout(nextTimer.current);
+    reportedMissesRef.current.clear();
     setMode(nextMode);
     setRetryIds(nextRetry);
     setSessionSeed((s) => s + 1);
@@ -169,6 +182,15 @@ export function MatchGame({
         s.add(t.pairId);
         return [...s];
       });
+      // Feed mismatch gently back into SRS retest queue (once per card per run)
+      const freshMissed = [picked.pairId, t.pairId].filter((id) => !reportedMissesRef.current.has(id));
+      if (freshMissed.length) {
+        for (const id of freshMissed) {
+          reportedMissesRef.current.add(id);
+          logReview(deck.id, id, 1);
+        }
+        boostCardsForRetest(deck.id, freshMissed);
+      }
       setPenalty((p) => p + PENALTY);
       setPicked(null);
       window.clearTimeout(wrongTimer.current);
@@ -262,6 +284,11 @@ export function MatchGame({
             {penalty > 0 ? ` · davon ${penalty / 1000} s Strafzeit` : ''}
             {result!.xp > 0 && <> · <b>+{result!.xp} XP</b></>}
           </p>
+          {missedIds.length > 0 && (
+            <p className="muted small">
+              {missedIds.length} unsichere {missedIds.length === 1 ? 'Karte wurde' : 'Karten wurden'} für deine nächste Lernrunde vorgemerkt.
+            </p>
+          )}
           <div className="row-gap center" style={{ flexWrap: 'wrap' }}>
             {missedIds.length >= 2 && (
               <button type="button" className="btn outline" onClick={() => resetRun('all', missedIds)}>

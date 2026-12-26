@@ -7,17 +7,34 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { gradeAnswer, hasKey } from '../lib/ai';
+import { duckAmbient } from '../lib/ambient';
 import { htmlToText } from '../lib/content';
+import { hasCloze, renderClozeAnswer, renderClozeQuestion } from '../lib/deckTools';
 import { localVoiceMatch, type LocalVoiceResult } from '../lib/interference';
 import { recordAnswerStudyTime, useTrackStudyTime } from '../lib/studyTime';
 import { speak, stopSpeaking } from '../lib/speech';
-import { detectSpeechLang } from '../lib/speechLang';
+import { detectSpeechLang, isSpeechLang, type SpeechLang } from '../lib/speechLang';
 import { htmlSpeech } from '../lib/speechText';
 import { RATINGS, type Rating } from '../lib/srs';
 import { addXp, logReview, reviewCard, type Deck } from '../lib/store';
-import { parseVoiceCommand, useVoiceInput } from '../lib/voiceInput';
+import { parseVoiceCommand, speechLocaleFor, useVoiceInput } from '../lib/voiceInput';
 import { IconClose, IconMic, IconPlay, IconRefresh, IconSparkle, IconStop } from './Icons';
 import { Mascot } from './Mascot';
+
+/** Converts cloze placeholders from `renderClozeQuestion` into natural spoken pauses without ever leaking answers. */
+function clozeQuestionForSpeech(text: string): string {
+  if (!hasCloze(text)) return text;
+  return renderClozeQuestion(text, false)
+    .replace(/\[\s*(?:\d+:\s*)?…\d*\s*\]/g, ' ... ')
+    .replace(/\[\s*(?:\d+:\s*)?[^\]]+\s*\]/g, ' ... ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function revealClozePlain(text: string): string {
+  if (!hasCloze(text)) return text;
+  return renderClozeAnswer(text, false).replace(/\*\*/g, '');
+}
 
 export function VoiceStudyMode({
   deck,
@@ -44,20 +61,87 @@ export function VoiceStudyMode({
 
   const card = useMemo(() => deck.cards.find((c) => c.id === queue[0]), [deck.cards, queue]);
   useTrackStudyTime(Boolean(card));
-  const frontText = card ? (card.html ? htmlSpeech(card.front) : card.front) : '';
-  const backText = card ? (card.html ? htmlSpeech(card.back) : card.back) : '';
-  const lang = useMemo(() => detectSpeechLang(frontText || deck.name, 'de'), [frontText, deck.name]);
+  const rawFront = card ? (card.html ? htmlSpeech(card.front) : card.front) : '';
+  const rawBack = card ? (card.html ? htmlSpeech(card.back) : card.back) : '';
+  const frontHasCloze = hasCloze(rawFront);
+  const frontText = useMemo(
+    () => (frontHasCloze ? renderClozeQuestion(rawFront, false) : rawFront),
+    [frontHasCloze, rawFront],
+  );
+  const frontSpeech = useMemo(() => clozeQuestionForSpeech(rawFront), [rawFront]);
+  const backText = useMemo(() => {
+    if (rawBack.trim()) return revealClozePlain(rawBack);
+    if (frontHasCloze) return revealClozePlain(rawFront);
+    return '';
+  }, [rawBack, rawFront, frontHasCloze]);
+
+  const frontLang: SpeechLang = useMemo(
+    () =>
+      deck.frontLang && isSpeechLang(deck.frontLang)
+        ? deck.frontLang
+        : detectSpeechLang(frontSpeech || deck.name, 'de'),
+    [deck.frontLang, deck.name, frontSpeech],
+  );
+  const backLang: SpeechLang = useMemo(
+    () =>
+      deck.backLang && isSpeechLang(deck.backLang)
+        ? deck.backLang
+        : detectSpeechLang(backText || frontSpeech || deck.name, frontLang),
+    [deck.backLang, deck.name, backText, frontSpeech, frontLang],
+  );
+  const answerLocale = useMemo(() => speechLocaleFor(backLang), [backLang]);
+  const ratingLocale = useMemo(
+    () => speechLocaleFor(frontLang === 'en' && backLang === 'en' ? 'en' : 'de'),
+    [frontLang, backLang],
+  );
 
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const cardRef = useRef(card);
   cardRef.current = card;
+  const autoListenRef = useRef(autoListen);
+  autoListenRef.current = autoListen;
+
+  // Cancellation token & timer ref prevent stale mic restarts after click, Space, stop, or unmount
+  const listenTimerRef = useRef<number | null>(null);
+  const sessionGenRef = useRef(0);
+  const voiceStartRef = useRef<(locale?: string) => void>(() => {});
+  const voiceStopRef = useRef<() => void>(() => {});
+  const voiceSupportedRef = useRef(false);
+
+  const clearListenTimer = useCallback(() => {
+    if (listenTimerRef.current !== null) {
+      window.clearTimeout(listenTimerRef.current);
+      listenTimerRef.current = null;
+    }
+  }, []);
+
+  const cancelPendingVoice = useCallback(() => {
+    sessionGenRef.current += 1;
+    clearListenTimer();
+    stopSpeaking();
+    voiceStopRef.current();
+    setSpeaking(false);
+  }, [clearListenTimer]);
+
+  const scheduleListen = useCallback(
+    (locale: string, gen: number, delayMs = 260) => {
+      clearListenTimer();
+      if (!autoListenRef.current || !voiceSupportedRef.current) return;
+      listenTimerRef.current = window.setTimeout(() => {
+        listenTimerRef.current = null;
+        if (sessionGenRef.current !== gen || !autoListenRef.current) return;
+        voiceStartRef.current(locale);
+      }, delayMs);
+    },
+    [clearListenTimer],
+  );
 
   const rateCard = useCallback(
     (r: Rating) => {
       const c = cardRef.current;
       if (!c) return;
-      stopSpeaking();
+      cancelPendingVoice();
       const scheduled = mode === 'due' || c.srs.due <= Date.now();
       if (scheduled) reviewCard(deck.id, c.id, r);
       else logReview(deck.id, c.id, r);
@@ -71,60 +155,111 @@ export function VoiceStudyMode({
       setLocalRes(null);
       setAiGrade(null);
     },
-    [deck.id, mode],
+    [deck.id, mode, cancelPendingVoice],
   );
 
   const evaluateAnswer = useCallback(
     async (answerText: string) => {
       const c = cardRef.current;
       if (!c) return;
+      const gen = ++sessionGenRef.current;
+      clearListenTimer();
+      voiceStopRef.current();
+      stopSpeaking();
+
       const cleanAns = answerText.trim();
       setSpoken(cleanAns);
-      const expected = c.html ? htmlToText(c.back) : c.back;
+      const rawExpected = c.html ? htmlToText(c.back) : c.back;
+      const expected = rawExpected.trim()
+        ? revealClozePlain(rawExpected)
+        : revealClozePlain(c.html ? htmlToText(c.front) : c.front);
       const local = localVoiceMatch(cleanAns, expected);
       setLocalRes(local);
       setPhase('answer');
 
+      const speakAnswerThenRearm = () => {
+        if (sessionGenRef.current !== gen) return;
+        if (!backText.trim()) {
+          setSpeaking(false);
+          scheduleListen(ratingLocale, gen, 260);
+          return;
+        }
+        setSpeaking(true);
+        speak(
+          backText,
+          () => {
+            if (sessionGenRef.current !== gen) return;
+            setSpeaking(false);
+            scheduleListen(ratingLocale, gen, 260);
+          },
+          { lang: backLang },
+        );
+      };
+
       if (useAiCheck && hasKey('chat') && cleanAns) {
         setBusyAi(true);
         try {
-          const g = await gradeAnswer(c.html ? htmlToText(c.front) : c.front, expected, cleanAns);
+          const promptPlain = clozeQuestionForSpeech(c.html ? htmlToText(c.front) : c.front);
+          const g = await gradeAnswer(promptPlain, expected, cleanAns);
+          if (sessionGenRef.current !== gen) return;
           setAiGrade(g);
           setSpeaking(true);
-          speak(`${g.verdict}. ${g.feedback}`, () => setSpeaking(false));
+          speak(
+            `${g.verdict}. ${g.feedback}`,
+            () => {
+              if (sessionGenRef.current !== gen) return;
+              setSpeaking(false);
+              scheduleListen(ratingLocale, gen, 260);
+            },
+            { lang: 'de' },
+          );
         } catch {
-          setSpeaking(true);
-          speak(backText, () => setSpeaking(false));
+          if (sessionGenRef.current !== gen) return;
+          speakAnswerThenRearm();
         } finally {
           setBusyAi(false);
         }
-      } else {
-        setSpeaking(true);
+      } else if (cleanAns) {
+        // Speak German intro separately from foreign answer so detectSpeechLang never forces German voice on foreign backText
         const intro =
           local.verdict === 'strong'
-            ? 'Super getroffen! Die Lösung lautet: '
+            ? 'Super getroffen! Die Lösung lautet:'
             : local.verdict === 'partial'
-              ? 'Teilweise richtig. Vollständig lautet es: '
-              : 'Lösung: ';
-        speak(cleanAns ? intro + backText : backText, () => setSpeaking(false));
+              ? 'Teilweise richtig. Vollständig lautet es:'
+              : 'Lösung:';
+        setSpeaking(true);
+        speak(intro, speakAnswerThenRearm, { lang: 'de' });
+      } else {
+        speakAnswerThenRearm();
       }
     },
-    [backText, useAiCheck],
+    [backText, backLang, ratingLocale, useAiCheck, clearListenTimer, scheduleListen],
   );
 
   const voice = useVoiceInput({
-    lang,
+    lang: backLang,
     continuous: false,
     onFinal: (text) => {
       const cmd = parseVoiceCommand(text);
       if (cmd?.type === 'stop') {
-        stopSpeaking();
+        cancelPendingVoice();
         onClose();
         return;
       }
       if (cmd?.type === 'repeat') {
+        const gen = ++sessionGenRef.current;
+        clearListenTimer();
+        const isQ = phaseRef.current === 'question';
         setSpeaking(true);
-        speak(phaseRef.current === 'question' ? frontText : backText, () => setSpeaking(false));
+        speak(
+          isQ ? frontSpeech : backText,
+          () => {
+            if (sessionGenRef.current !== gen) return;
+            setSpeaking(false);
+            scheduleListen(isQ ? answerLocale : ratingLocale, gen, 260);
+          },
+          { lang: isQ ? frontLang : backLang },
+        );
         return;
       }
       if (phaseRef.current === 'answer' && cmd?.type === 'rate') {
@@ -141,17 +276,38 @@ export function VoiceStudyMode({
     },
   });
 
-  // Auto-read each new question aloud, then optionally start listening hands-free
+  voiceStartRef.current = voice.start;
+  voiceStopRef.current = voice.stop;
+  voiceSupportedRef.current = voice.supported;
+
+  // Smoothly duck background ambient audio while microphone capture is active
+  useEffect(() => {
+    if (!voice.listening) return;
+    duckAmbient(true);
+    return () => duckAmbient(false);
+  }, [voice.listening]);
+
+  // Auto-read each new question aloud using deck.frontLang, then optionally start listening in deck.backLang
   useEffect(() => {
     if (!card || phase !== 'question') return;
+    const gen = ++sessionGenRef.current;
+    clearListenTimer();
     setSpeaking(true);
-    speak(frontText, () => {
-      setSpeaking(false);
-      if (autoListen && voice.supported) {
-        window.setTimeout(() => voice.start(), 260);
-      }
-    });
-    return () => stopSpeaking();
+    speak(
+      frontSpeech,
+      () => {
+        if (sessionGenRef.current !== gen) return;
+        setSpeaking(false);
+        scheduleListen(answerLocale, gen, 260);
+      },
+      { lang: frontLang },
+    );
+    return () => {
+      sessionGenRef.current += 1;
+      clearListenTimer();
+      stopSpeaking();
+      voiceStopRef.current();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card?.id, phase]);
 
@@ -161,7 +317,7 @@ export function VoiceStudyMode({
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT') return;
       if (e.key === 'Escape') {
-        stopSpeaking();
+        cancelPendingVoice();
         onClose();
       } else if (e.key === ' ' && phase === 'question') {
         e.preventDefault();
@@ -172,9 +328,9 @@ export function VoiceStudyMode({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, typed, evaluateAnswer, rateCard, onClose]);
+  }, [phase, typed, evaluateAnswer, rateCard, onClose, cancelPendingVoice]);
 
-  useEffect(() => () => stopSpeaking(), []);
+  useEffect(() => () => cancelPendingVoice(), [cancelPendingVoice]);
 
   if (!card) {
     return (
@@ -228,8 +384,7 @@ export function VoiceStudyMode({
           className="icon-btn"
           aria-label="Audio-Modus beenden"
           onClick={() => {
-            stopSpeaking();
-            voice.stop();
+            cancelPendingVoice();
             onClose();
           }}
         >
@@ -267,8 +422,18 @@ export function VoiceStudyMode({
             type="button"
             className="btn ghost sm"
             onClick={() => {
+              const gen = ++sessionGenRef.current;
+              clearListenTimer();
+              voice.stop();
               setSpeaking(true);
-              speak(frontText, () => setSpeaking(false));
+              speak(
+                frontSpeech,
+                () => {
+                  if (sessionGenRef.current !== gen) return;
+                  setSpeaking(false);
+                },
+                { lang: frontLang },
+              );
             }}
           >
             <IconRefresh size={13} /> Nochmal vorlesen
@@ -318,8 +483,11 @@ export function VoiceStudyMode({
               type="button"
               className={`btn ${voice.listening ? 'danger' : 'primary'}`}
               onClick={() => {
+                sessionGenRef.current += 1;
+                clearListenTimer();
                 stopSpeaking();
-                voice.toggle();
+                setSpeaking(false);
+                voice.toggle(answerLocale);
               }}
             >
               {voice.listening ? (
@@ -365,7 +533,17 @@ export function VoiceStudyMode({
           </div>
           {voice.supported && (
             <div className="row-gap center">
-              <button type="button" className="btn ghost sm" onClick={() => voice.toggle()}>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => {
+                  sessionGenRef.current += 1;
+                  clearListenTimer();
+                  stopSpeaking();
+                  setSpeaking(false);
+                  voice.toggle(ratingLocale);
+                }}
+              >
                 <IconMic size={14} /> {voice.listening ? 'Höre auf Bewertung …' : 'Bewertung sprechen'}
               </button>
               {useAiCheck && (

@@ -22,7 +22,7 @@ import {
 } from '../../lib/labs';
 import { compileExpr } from '../../lib/plotExpr';
 import { niceTicks } from '../../lib/diagram';
-import { MODELS_3D } from '../../lib/models3d';
+import { findModel3D } from '../../lib/models3d';
 import { withParams, type LabSpec } from '../../lib/practice';
 import { formulaCurve, formulaValue, type FormulaLab as FormulaSpec } from '../../lib/visuals';
 import type { CircuitTemplate } from '../../lib/circuitSim';
@@ -959,7 +959,7 @@ export function Lab({ spec, onSolved }: { spec: LabSpec; onSolved?: () => void }
     spec.type === 'formula'
       ? spec.title
       : spec.type === 'model3d'
-        ? spec.title ?? `3D-Modell: ${MODELS_3D.find((m) => m.id === spec.modelId)?.title ?? LAB_TITLES.model3d}`
+        ? spec.title ?? `3D-Modell: ${findModel3D(spec.modelId)?.title ?? LAB_TITLES.model3d}`
         : spec.type === 'timeline'
           ? spec.title ?? LAB_TITLES.timeline
           : LAB_TITLES[spec.type];

@@ -604,7 +604,18 @@ export function SheetTaskView({ ctx, task }: { ctx: TaskCtx; task: SheetTask }) 
           <CheckButton ctx={ctx} right={false} onCheck={check} disabled={toFill.every((k) => !given[k]?.trim())} />
         </div>
       )}
-      <Verdict ok={marks ? right : null} ctx={ctx} text={marks && !right ? `${Object.values(marks).filter(Boolean).length} von ${toFill.length} Zellen richtig.` : ''} explain={right ? task.explain : undefined} />
+      <Verdict
+        ok={marks ? right : null}
+        ctx={ctx}
+        text={
+          marks && !right
+            ? Object.values(r.cheated).some(Boolean) && r.cheatHint
+              ? r.cheatHint
+              : `${Object.values(marks).filter(Boolean).length} von ${toFill.length} Zellen richtig.`
+            : ''
+        }
+        explain={right ? task.explain : undefined}
+      />
       {hintsOf(ctx, task.hints)}
       <TaskFooter
         noNext

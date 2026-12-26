@@ -1,0 +1,2986 @@
+import type { Skill, Stage } from '../skills';
+import { LEVELS_STD, STARTER_VERSION, makeSet } from './common';
+
+// =====================================================================
+// Der Erste Weltkrieg (1914–1918) — Urkatastrophe des 20. Jahrhunderts
+// =====================================================================
+export function buildHistoryWw1Skill(now: number): Skill {
+  const s1: Stage = {
+    id: 'sww1-st1',
+    name: 'Stufe 1: Pulverfass Europa & der Weg in den Krieg (1871–1914)',
+    goal: 'Die strukturellen Kriegsursachen (Imperialismus, Nationalismus, Bündnissysteme), die Eskalation der Julikrise 1914 und das Scheitern des Schlieffen-Plans an der Marne fundiert erklären.',
+    sheet: `# Der Erste Weltkrieg — Stufe 1: Spickzettel
+
+- **Langfristige Spannungen (1871–1914):** **Imperialismus** (Wettlauf um Kolonien & Einflusssphären), übersteigerter **Nationalismus** (z. B. Revanchismus in Frankreich wegen Elsass-Lothringen, Panslawismus auf dem Balkan), **Militarismus** und **Wettrüsten** (deutsch-britische Flottenrivalität).
+- **Zwei Machtblöcke:** **Dreibund** (1882: Deutsches Reich, Österreich-Ungarn, Italien — Defensivbündnis; 1915 wechselte Italien zur Entente) vs. **Triple Entente** (Frankreich, Russland ab 1894; Großbritannien–Frankreich 1904; Großbritannien–Russland 1907).
+- **Julikrise 1914:** **28. Juni** Attentat von Sarajevo (Franz Ferdinand durch Gavrilo Princip) → **5./6. Juli** deutscher „Blankoscheck“ an Wien → **23. Juli** Ultimatum an Serbien → **28. Juli** Kriegserklärung ÖU an Serbien → **30. Juli** russische Generalmobilmachung → **1.–4. Aug.** Kriegserklärungen DE–RU, DE–FR, Einmarsch in Belgien, GB–DE.
+- **Schlieffen-Plan & Marne (Aug.–Nov. 1914):** Deutscher Plan für den Zweifrontenkrieg (Frankreich binnen ~6 Wochen über das neutrale Belgien schlagen, dann gegen Russland wenden) scheitert an belgischem Widerstand, britischem Eingreifen, rascher russischer Mobilmachung und Nachschubproblemen.
+- **Erstarrung der Westfront:** Nach der **Ersten Marneschlacht** (5.–12. Sept. 1914) und dem „Wettlauf zum Meer“ erstarrt die Westfront auf ~700 km von der Nordsee bis zur Schweizer Grenze — die Illusion „bis Weihnachten wieder zu Hause“ ist zerstört.`,
+    lessons: [
+      {
+        id: 'sww1-l1',
+        title: 'Imperialismus, Nationalismus & die europäischen Bündnissysteme',
+        goal: 'Die langfristigen Krisenherde vor 1914 durchschauen und Dreibund sowie Triple Entente sicher auf der Europakarte verorten.',
+        set: makeSet('sww1-l1-set', now, {
+          kind: 'general',
+          topic: 'Pulverfass Europa: Imperialismus, Nationalismus & Bündnissysteme',
+          intro: 'Lange bevor im Juni 1914 in Sarajevo die tödlichen Schüsse fielen, hatte sich Europa in zwei hochgerüstete Lager gespalten. Wie wurde ein Kontinent im wirtschaftlichen Boom zu einem geopolitischen Pulverfass?',
+          style: 'discovery',
+          format: 'workshop',
+          hook: {
+            title: 'Erst schätzen: Wie lang dauerte Europas brüchiger Frieden vor 1914?',
+            text: 'Nach der deutschen Reichsgründung **1871** (und dem Ende des Deutsch-Französischen Krieges) führten die großen europäischen Mächte untereinander jahrzehntelang keinen großen Krieg mehr — doch unter der Oberfläche brodelten Aufrüstung und Krisen. Wie viele Jahre lagen zwischen **1871** und dem Ausbruch des Ersten Weltkriegs **1914**?',
+            analogy: 'Fast zwei Generationen wuchsen in West- und Mitteleuropa auf, ohne je einen modernen Großkrieg zwischen Industrienationen erlebt zu haben — genau das schürte 1914 fatale Illusionen über einen kurzen „Spaziergang“.',
+            check: {
+              type: 'estimate',
+              q: 'Jahre zwischen der deutschen Reichsgründung (1871) und dem Kriegsausbruch (1914):',
+              min: 10,
+              max: 80,
+              step: 1,
+              unit: 'Jahre',
+              answer: 43,
+              tolerance: 3,
+              why: 'Zwischen **1871 und 1914** lagen **43 Jahre** ohne großen Krieg zwischen den europäischen Großmächten — die „Belle Époque“, die zugleich von massivem Wettrüsten geprägt war.',
+            },
+          },
+          bites: [
+            {
+              title: 'Imperialismus, Nationalismus & das Wettrüsten zur See',
+              text: 'Um 1900 rangen die europäischen Großmächte im Zeitalter des **Imperialismus** um die letzten unverteilten Kolonien, Rohstoffe und Absatzmärkte in Afrika und Asien. Zugleich veränderte sich der **Nationalismus**: Aus einer einst freiheitlichen Einheitsidee wurde oft ein aggressives Überlegenheitsdenken — in Frankreich genährt vom Verlust **Elsass-Lothringens (1871)**, auf dem Balkan vom Konflikt zwischen **Panslawismus** (Serbien/Russland) und dem Vielvölkerstaat **Österreich-Ungarn**. In Deutschland setzte Kaiser **Wilhelm II.** ab den 1890er-Jahren auf „Weltpolitik“ und einen massiven **Flottenbau** (Tirpitz-Plan), der Großbritanniens lebenswichtige Seeherrschaft direkt herausforderte.',
+              analogy: 'Die Großmächte benahmen sich wie Rivalen in einem engen Zimmer, die sich alle gegenseitig aufrüsteten, weil jeder fürchtete, der andere könnte zuerst zuschlagen.',
+              takeaway: 'Imperialismus, aggressiver Nationalismus, Militarismus und das deutsch-britische Flottenwettrüsten luden Europa politisch hoch auf.',
+              pitfall: 'Der Erste Weltkrieg hatte nicht eine einzige Ursache — er entstand aus dem gefährlichen Zusammenspiel von wirtschaftlicher Rivalität, nationalen Konflikten und militärischer Aufrüstung.',
+              figure: 1,
+              check: {
+                type: 'choice',
+                q: 'Welche deutsche Politik belastete das Verhältnis zu Großbritannien vor 1914 besonders stark?',
+                options: [
+                  'Der massive Aufbau einer deutschen Schlachtflotte (Flottenwettrüsten)',
+                  'Die freiwillige Rückgabe Elsass-Lothringens an Frankreich',
+                  'Der vollständige Rückzug aus allen Kolonien in Afrika',
+                ],
+                correct: 0,
+                why: 'Für die Inselmacht Großbritannien war die Seeherrschaft überlebenswichtig — der deutsche **Flottenbau** unter Admiral Tirpitz trieb London an die Seite Frankreichs und Russlands.',
+              },
+            },
+            {
+              title: 'Von Bismarcks Gleichgewicht zur starren Blockbildung',
+              text: 'Reichskanzler **Otto von Bismarck** hatte nach 1871 ein kunstvolles Bündnisnetz geknüpft, um Frankreich zu isolieren und zugleich einen deutschen Zweifrontenkrieg zu verhindern: **1879** schloss er den **Zweibund** mit Österreich-Ungarn, **1882** trat Italien zum **Dreibund** bei, und **1887** sicherte der geheime **Rückversicherungsvertrag** Neutralität gegenüber Russland. Nach Bismarcks Entlassung **1890** verlängerte die deutsche Führung diesen Vertrag mit Russland jedoch nicht. Die Folge war eine diplomatische Wende: Russland und Frankreich näherten sich an (**1892/94**), und Deutschland sah sich bald von einer befürchteten „Einkreisung“ umgeben.',
+              analogy: 'Bismarck jonglierte mit fünf Bällen zugleich, damit kein Nachbar isoliert gegen Deutschland losschlug — seine Nachfolger ließen den russischen Ball fallen.',
+              takeaway: 'Mit dem Ende des Rückversicherungsvertrags (1890) zerbrach Bismarcks Sicherungssystem, und Frankreich fand in Russland seinen zentralen Bündnispartner.',
+              check: {
+                type: 'tf',
+                statement: 'Die Nichtverlängerung des Rückversicherungsvertrags nach Bismarcks Entlassung 1890 ebnete den Weg für ein Bündnis zwischen Frankreich und Russland.',
+                answer: true,
+                why: 'Genau das geschah: Das isolierte Zarenreich schloss ab 1892/94 eine Militärallianz mit Frankreich — das Schreckgespenst des Zweifrontenkriegs für Berlin wurde real.',
+              },
+            },
+            {
+              title: 'Dreibund vs. Triple Entente — und Italiens Sonderweg',
+              text: 'Bis **1907** standen sich in Europa zwei Lager gegenüber: Auf der einen Seite der **Dreibund** (Deutsches Reich, Österreich-Ungarn, Italien), auf der anderen die **Triple Entente**, entstanden aus der französisch-russischen Allianz (**1894**), der britisch-französischen **Entente cordiale (1904)** und dem britisch-russischen Ausgleich (**1907**). Ein entscheidendes Detail wird oft übersehen: Der Dreibund war ein reines **Defensivbündnis**. Als Österreich-Ungarn und Deutschland 1914 offensiv vorgingen, erklärte sich **Italien** zunächst für neutral — und trat im **Mai 1915** (nach territorialen Versprechen im geheimen Londoner Vertrag) sogar auf Seiten der Entente in den Krieg ein. Stattdessen schlossen sich das **Osmanische Reich (1914)** und **Bulgarien (1915)** den **Mittelmächten** an.',
+              takeaway: '1914 standen die Mittelmächte (DE, ÖU, später Osmanisches Reich & Bulgarien) der Triple Entente (FR, GB, RU, später Italien u. a.) gegenüber.',
+              contrast: {
+                myth: 'Italien kämpfte 1914 treu an der Seite Deutschlands und Österreich-Ungarns im Dreibund.',
+                reality: 'Italien blieb 1914 neutral und trat 1915 auf Seiten der Entente gegen Österreich-Ungarn in den Krieg ein.',
+                why: 'Italien erhob selbst Ansprüche auf österreichisch-ungarische Gebiete (Südtirol, Triest, Dalmatien) und sah den Dreibund als reines Verteidigungsbündnis.',
+              },
+              figure: 0,
+              check: {
+                type: 'choice',
+                q: 'Welche drei Großmächte bildeten bis 1907 zusammen die Triple Entente?',
+                options: [
+                  'Deutsches Reich, Österreich-Ungarn und Italien',
+                  'Frankreich, Großbritannien und Russland',
+                  'Frankreich, Spanien und das Osmanische Reich',
+                ],
+                correct: 1,
+                why: '**Frankreich, Großbritannien und Russland** bildeten die Triple Entente (1894, 1904, 1907).',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die beiden großen Bündnisblöcke Europas am Vorabend des Ersten Weltkriegs.',
+              diagram: {
+                type: 'compare',
+                title: 'Dreibund / Mittelmächte vs. Triple Entente (1914/15)',
+                columns: [
+                  {
+                    title: 'Dreibund (1882) → Mittelmächte',
+                    items: [
+                      'Deutsches Reich & Österreich-Ungarn (Kern)',
+                      'Italien 1882 im Dreibund, 1914 neutral, 1915 Entente',
+                      'Osmanisches Reich (ab Herbst 1914)',
+                      'Bulgarien (ab Oktober 1915)',
+                    ],
+                  },
+                  {
+                    title: 'Triple Entente (bis 1907) → Alliierte',
+                    items: [
+                      'Frankreich & Russland (Allianz 1894)',
+                      'Großbritannien (Entente 1904 / 1907)',
+                      'Verbündete 1914: Serbien, Belgien, Japan',
+                      'Später: Italien (1915), Rumänien (1916), USA (1917)',
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              caption: 'Vier zentrale Konfliktherde, die Europa zwischen 1871 und 1914 aufheizten.',
+              diagram: {
+                type: 'table',
+                title: 'Europas Krisenherde vor 1914',
+                headers: ['Krisenherd', 'Beteiligte Mächte', 'Zündstoff'],
+                rows: [
+                  ['Elsass-Lothringen', 'Deutschland vs. Frankreich', 'Annexion 1871 schürte französischen Revanchismus'],
+                  ['Flottenwettrüsten', 'Deutschland vs. Großbritannien', 'Tirpitz-Flottenbau bedrohte britische Seeherrschaft'],
+                  ['Marokkokrisen (1905/11)', 'Deutschland vs. FR & GB', 'Imperialistische Machtproben festigten die Entente'],
+                  ['Balkan („Pulverfass“)', 'Österreich-Ungarn vs. Serbien/RU', 'Bosnien-Annexion 1908 & Balkankriege 1912/13'],
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Warum verwandelte sich eine regionale Balkankrise 1914 in einen europäischen Großkrieg, obwohl der Balkan für Großbritannien oder Frankreich kaum direkt überlebenswichtig war?',
+            steps: [
+              'Die starren **Bündnissysteme** verknüpften regionale Rivalitäten direkt mit dem Gleichgewicht der Großmächte.',
+              'Russland konnte seinen Einfluss auf dem Balkan nicht opfern, ohne als Großmacht unglaubwürdig zu werden — und war militärisch an **Frankreich** gebunden.',
+              'Umgekehrt fürchtete Deutschland den Verlust seines einzigen verlässlichen Verbündeten **Österreich-Ungarn** — und sein Aufmarschplan (über Belgien) zog schließlich **Großbritannien** hinein.',
+            ],
+            answer: 'Durch enge Bündnisverpflichtungen und gegenseitige Angst vor Prestigeverlust wirkte das Bündnissystem nicht mehr abschreckend, sondern als **Konfliktverstärker**.',
+          },
+          labs: [
+            {
+              type: 'map',
+              region: 'europe',
+              mode: 'quiz',
+              focus: 'DE,AT,HU,IT,FR,GB,RU,RS,BE',
+              ask: 'Verorte die Kernstaaten von Dreibund/Mittelmächten (DE, AT/HU, IT) und Triple Entente (FR, GB, RU) sowie Serbien und Belgien auf der Europakarte — und nutze danach auch den Zuordnen-Modus!',
+            },
+            {
+              type: 'timeline',
+              mode: 'quiz',
+              title: 'Weg in die Blockbildung (1871–1914)',
+              events: [
+                { year: 1871, title: 'Deutsche Reichsgründung & Annexion Elsass-Lothringens', summary: 'Dauerhafter Gegensatz zu Frankreich entsteht.' },
+                { year: 1879, title: 'Zweibund (Deutsches Reich & Österreich-Ungarn)', summary: 'Herzstück von Bismarcks Bündnispolitik.' },
+                { year: 1882, title: 'Dreibund (inkl. Italien)', summary: 'Defensivbündnis in Mitteleuropa.' },
+                { year: 1894, title: 'Französisch-Russische Militärallianz', summary: 'Gegengewicht nach dem Ende des Rückversicherungsvertrags.' },
+                { year: 1904, title: 'Entente cordiale (Großbritannien & Frankreich)', summary: 'Kolonialer Ausgleich zwischen London und Paris.' },
+                { year: 1907, title: 'Vertrag von St. Petersburg (Triple Entente komplett)', summary: 'Ausgleich zwischen Großbritannien und Russland.' },
+              ],
+              ask: 'Ordne die sechs diplomatischen Meilensteine von 1871 bis 1907 chronologisch und beobachte, wie sich die beiden Blöcke formten.',
+            },
+          ],
+          tasks: [
+            {
+              type: 'classify',
+              afterBite: 2,
+              prompt: 'Ordne jeden Staat seiner historischen Rolle im europäischen Bündnissystem am Kriegsbeginn 1914/15 zu.',
+              groups: ['Mittelmächte (Kriegspartei)', 'Triple Entente (Kernmächte)', 'Sonderfall / Neutral oder Seitenwechsel'],
+              items: [
+                { text: 'Deutsches Reich', group: 0 },
+                { text: 'Österreich-Ungarn', group: 0 },
+                { text: 'Osmanisches Reich (ab Herbst 1914)', group: 0 },
+                { text: 'Frankreich', group: 1 },
+                { text: 'Großbritannien', group: 1 },
+                { text: 'Russisches Zarenreich', group: 1 },
+                { text: 'Italien (1914 neutral, 1915 Entente)', group: 2 },
+                { text: 'Schweiz (dauerhafte Neutralität)', group: 2 },
+              ],
+              hints: ['Denke an den Unterschied zwischen dem Dreibund von 1882 und den tatsächlichen Kriegsblöcken ab 1914/15.'],
+              explain: 'Deutschland, Österreich-Ungarn und das Osmanische Reich kämpften als Mittelmächte gegen die Triple Entente (FR, GB, RU); Italien wechselte 1915 die Seite, die Schweiz blieb neutral.',
+            },
+            {
+              type: 'order',
+              afterBite: 1,
+              prompt: 'Bringe die Meilensteine der europäischen Bündnisbildung von 1871 bis 1907 in die richtige chronologische Reihenfolge.',
+              items: [
+                'Gründung des Deutschen Reiches in Versailles (1871)',
+                'Abschluss des Dreibunds zwischen DE, Österreich-Ungarn und Italien (1882)',
+                'Entlassung Bismarcks & Ende des Rückversicherungsvertrags (1890)',
+                'Französisch-Russische Militärallianz (1894)',
+                'Entente cordiale zwischen Großbritannien und Frankreich (1904)',
+                'Vollendung der Triple Entente durch britisch-russischen Ausgleich (1907)',
+              ],
+              hints: ['Zuerst Bismarcks Bündnisse (1871–1882), dann der Bruch von 1890, danach die Gegenbündnisse.'],
+              explain: 'Nach Bismarcks Entlassung 1890 formierte sich schrittweise die Triple Entente (1894, 1904, 1907) als Gegengewicht zum Dreibund.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die Schlüsselbegriffe zur Vorgeschichte des Ersten Weltkriegs.',
+              text: 'Durch die Annexion von {{1}} nach dem Krieg 1870/71 entstand eine tiefe Feindschaft zwischen Deutschland und Frankreich. Ab den 1890er-Jahren verschärfte das deutsche {{2}} die Spannungen mit Großbritannien, während der {{3}} als Vielvölkerregion zum „Pulverfass Europas“ wurde.',
+              gaps: [['Elsass-Lothringen'], ['Flottenwettrüsten', 'Flottenbau', 'Wettrüsten'], ['Balkan']],
+              distractors: ['Baltikum', 'Handelsabkommen'],
+              hints: ['Umstrittene deutsch-französische Grenzregion; Rivalität zur See; Südosteuropa.'],
+              explain: 'Elsass-Lothringen (DE–FR), Flottenwettrüsten (DE–GB) und der Balkan (ÖU–Serbien/Russland) bildeten die gefährlichsten Reibungsflächen.',
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Faktoren trugen zwischen 1890 und 1914 maßgeblich zur Verschärfung der internationalen Lage in Europa bei?',
+              options: [
+                'Imperialistisches Ringen um Kolonien und Einflusssphären (z. B. Marokkokrisen)',
+                'Übersteigerter Nationalismus und militärisches Prestigedenken in fast allen Großmächten',
+                'Das deutsch-britische Wettrüsten beim Bau moderner Schlachtschiffe',
+                'Die erfolgreiche Abrüstung sämtlicher europäischer Landheere nach den Haager Konferenzen',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Führten die Haager Friedenskonferenzen (1899/1907) tatsächlich zu einer Abrüstung der Heere?'],
+              explain: 'Trotz der Haager Friedenskonferenzen rüsteten alle Großmächte massiv weiter auf; Imperialismus, Nationalismus und Flottenrivalität heizten die Krise an.',
+            },
+            {
+              type: 'spotError',
+              prompt: 'In dieser Zusammenfassung über die Bündnisse vor 1914 hat sich ein historischer Fehler eingeschlichen. Finde ihn!',
+              steps: [
+                'Bismarck wollte nach 1871 einen deutschen Zweifrontenkrieg verhindern und hielt deshalb lange einen Draht nach Russland offen.',
+                'Durch die Entente cordiale (1904) legten Großbritannien und Frankreich alte koloniale Rivalitäten bei.',
+                'Italien gehörte seit 1882 zum Dreibund und griff im August 1914 sofort an der Seite Deutschlands Frankreich an.',
+              ],
+              errorIndex: 2,
+              fixes: [
+                'Italien blieb 1914 zunächst **neutral** (da es den Dreibund als reines Defensivbündnis wertete) und trat **1915** auf Seiten der **Entente** gegen Österreich-Ungarn in den Krieg ein.',
+                'Bismarck gründete 1871 die Triple Entente zusammen mit Großbritannien.',
+                'Frankreich und Großbritannien schlossen erst 1918 die Entente cordiale.',
+              ],
+              correctFix: 0,
+              hints: ['Auf welcher Seite kämpfte Italien tatsächlich im Ersten Weltkrieg?'],
+              explain: 'Italien verweigerte 1914 den Bündnisfall und wechselte im Mai 1915 nach dem Londoner Vertrag ins Lager der Entente.',
+            },
+          ],
+        }),
+      },
+      {
+        id: 'sww1-l2',
+        title: 'Das Attentat von Sarajevo & die Julikrise 1914',
+        goal: 'Die Kettenreaktion zwischen dem 28. Juni und dem 4. August 1914 lückenlos nachzeichnen und die historische Kriegsschulddebatte differenziert beurteilen.',
+        set: makeSet('sww1-l2-set', now, {
+          kind: 'general',
+          topic: 'Sarajevo & Julikrise 1914: Blankoscheck, Mobilmachung & Kettenreaktion',
+          intro: 'Fünf Wochen zwischen einem sonnigen Sonntagmorgen in Sarajevo und dem Ausbruch eines Weltkriegs: Im Juli 1914 griffen Fehlkalkulationen, geheime Zusagen und starre Mobilmachungspläne wie Zahnräder ineinander.',
+          style: 'classic',
+          format: 'detective',
+          bites: [
+            {
+              title: '28. Juni 1914: Schüsse in Sarajevo',
+              text: 'Am **28. Juni 1914** besuchte der österreichisch-ungarische Thronfolger **Erzherzog Franz Ferdinand** mit seiner Frau **Sophie** die bosnische Hauptstadt **Sarajevo**. Bosnien-Herzegowina war 1908 von Österreich-Ungarn annektiert worden — ein Affront für serbische Nationalisten, die einen südslawischen Staat anstrebten. Nachdem morgens ein Bombenanschlag gescheitert war, bog der offene Wagen des Thronfolgers später versehentlich in eine Nebenstraße ab und hielt genau vor dem 19-jährigen bosnisch-serbischen Nationalisten **Gavrilo Princip** (mit Verbindungen zu geheimen Kreisen der „Schwarzen Hand“). Princip erschoss Franz Ferdinand und Sophie aus nächster Nähe.',
+              analogy: 'Das Attentat war der Funke — aber ein Funke löst nur dann eine Explosion aus, wenn zuvor jahrelang Pulver aufgehäuft wurde.',
+              takeaway: 'Am 28. Juni 1914 ermordete Gavrilo Princip in Sarajevo den habsburgischen Thronfolger Franz Ferdinand — der unmittelbare Auslöser der Julikrise.',
+              check: {
+                type: 'choice',
+                q: 'Warum war der Besuch Franz Ferdinands in Sarajevo 1914 politisch hochbrisant?',
+                options: [
+                  'Bosnien-Herzegowina war 1908 von Österreich-Ungarn annektiert worden, was den Konflikt mit serbischen Nationalisten massiv verschärfte',
+                  'Sarajevo gehörte 1914 zum Deutschen Reich',
+                  'Franz Ferdinand wollte dort den sofortigen Beitritt Österreich-Ungarns zur Triple Entente verkünden',
+                ],
+                correct: 0,
+                why: 'Die Annexion Bosniens 1908 hatte die Spannungen zwischen Österreich-Ungarn und dem Königreich Serbien enorm aufgeladen.',
+              },
+            },
+            {
+              title: 'Blankoscheck & Ultimatum: Die Eskalation im Juli',
+              text: 'Für Hardliner in Wien war das Attentat der lang gesuchte Anlass, Serbien militärisch zu zerschlagen — doch ohne Rückendeckung Berlins wagte Österreich-Ungarn keinen Angriff gegen das von Russland geschützte Serbien. Am **5./6. Juli 1914** erteilten Kaiser Wilhelm II. und Reichskanzler Theobald von Bethmann Hollweg den berühmten **„Blankoscheck“**: Deutschland sicherte Wien bedingungslose Bündnistreue zu, selbst wenn Russland eingreifen sollte. Am **23. Juli** stellte Österreich-Ungarn Serbien ein extrem scharfes **Ultimatum** mit 48 Stunden Frist. Serbien nahm fast alle Forderungen an, lehnte aber k.u.k.-Polizeiermittlungen auf eigenem Staatsgebiet ab — am **28. Juli 1914** erklärte Österreich-Ungarn Serbien den Krieg.',
+              pitfall: 'Viele denken, direkt nach den Schüssen vom 28. Juni sei der Krieg ausgebrochen — tatsächlich verging fast ein ganzer Monat geheimer Diplomatie bis zum Ultimatum am 23. Juli!',
+              takeaway: 'Der deutsche „Blankoscheck“ (5./6. Juli) ermutigte Wien zu einem unannehmbaren Ultimatum (23. Juli) und zur Kriegserklärung an Serbien (28. Juli).',
+              figure: 0,
+              check: {
+                type: 'tf',
+                statement: 'Serbien lehnte im Juli 1914 sämtliche Punkte des österreichisch-ungarischen Ultimatums rundweg ab.',
+                answer: false,
+                why: 'Serbien reagierte erstaunlich entgegenkommend und akzeptierte fast alle Punkte — nur Eingriffe k.u.k.-Beamter in die eigene Justiz- und Polizeisouveränität wies Belgrad zurück.',
+              },
+            },
+            {
+              title: 'Mobilmachung, Kettenreaktion & die Kriegsschuldfrage',
+              text: 'Nun griffen die militärischen Fahrpläne: Am **30. Juli** befahl Zar Nikolaus II. die **russische Generalmobilmachung** zum Schutz Serbiens. Da der deutsche Kriegsplan keinen Aufschub zuließ, erklärte Deutschland am **1. August** Russland und am **3. August** Frankreich den Krieg. In der Nacht zum **4. August** marschierten deutsche Truppen ins neutrale **Belgien** ein — daraufhin erklärte **Großbritannien** am **4. August** dem Deutschen Reich den Krieg. Wer trug die Schuld? Die moderne Forschung urteilt differenziert: Wien und Berlin trugen durch Blankoscheck und kalkuliertes Risiko (Präventivkriegsgedanken) eine **besondere Eskalationsverantwortung** — doch auch Russlands Generalmobilmachung, Frankreichs Rückendeckung („Poincaré“) und Europas starre Militärpläne ließen die Großmächte laut Historiker Christopher Clark teils wie „Schlafwandler“ in den Abgrund taumeln.',
+              analogy: 'Mobilmachungspläne funktionierten wie gigantische Eisenbahnfahrpläne: Einmal gestartet, glaubten die Generäle, man könne den Zug nicht mehr anhalten, ohne die gesamte Verteidigung ins Chaos zu stürzen.',
+              takeaway: 'Zwischen 28. Juli und 4. August eskalierte ein lokaler Balkankonflikt über Mobilmachungen und den Einmarsch in Belgien zum europäischen Großkrieg.',
+              figure: 1,
+              check: {
+                type: 'choice',
+                q: 'Welches Ereignis gab für Großbritannien am 4. August 1914 den unmittelbaren Ausschlag zur Kriegserklärung an Deutschland?',
+                options: [
+                  'Der deutsche Einmarsch in das neutrale Belgien',
+                  'Die österreichisch-ungarische Kriegserklärung an Serbien',
+                  'Der Beitritt Italiens zu den Mittelmächten',
+                ],
+                correct: 0,
+                why: 'Großbritannien hatte Belgiens Neutralität seit 1839 garantiert und wollte keine Großmacht direkt gegenüber der britischen Kanalküste dulden.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die fünf entscheidenden Wochen der Julikrise 1914 im genauen zeitlichen Ablauf.',
+              diagram: {
+                type: 'timeline',
+                title: 'Julikrise 1914: Tag für Tag in den Weltkrieg',
+                events: [
+                  { when: '28. Juni 1914', label: 'Attentat von Sarajevo (Franz Ferdinand ermordet)' },
+                  { when: '5./6. Juli', label: 'Deutscher „Blankoscheck“ an Österreich-Ungarn' },
+                  { when: '23. Juli', label: 'Scharfes 48-Stunden-Ultimatum Wiens an Serbien' },
+                  { when: '28. Juli', label: 'Kriegserklärung Österreich-Ungarns an Serbien' },
+                  { when: '30. Juli', label: 'Russische Generalmobilmachung' },
+                  { when: '1. August', label: 'Deutsche Kriegserklärung an Russland' },
+                  { when: '3./4. August', label: 'Krieg gegen FR, Einmarsch in Belgien, GB erklärt Krieg' },
+                ],
+              },
+            },
+            {
+              caption: 'Wie regionale Politik und starre Militärpläne eine unaufhaltsame Kettenreaktion auslösten.',
+              diagram: {
+                type: 'flow',
+                title: 'Domino-Effekt der Julikrise',
+                steps: [
+                  'Attentat in Sarajevo',
+                  'Blankoscheck Berlins',
+                  'Krieg ÖU → Serbien',
+                  'Russische Mobilmachung',
+                  'DE → RU & FR / Belgien',
+                  'Kriegseintritt Großbritanniens',
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Warum bedeutete die russische Generalmobilmachung am 30. Juli 1914 für die Berliner Führung faktisch schon den Krieg — obwohl noch kein russischer Soldat die deutsche Grenze überschritten hatte?',
+            steps: [
+              'In der Militärdoktrin von 1914 galt „Mobilmachung bedeutet Krieg“, weil der deutsche **Schlieffen-Plan** auf einem extrem knappen Zeitvorsprung beruhte.',
+              'Berlin glaubte, Frankreich rasch besiegen zu müssen, **bevor** das riesige russische Heer voll einsatzbereit war.',
+              'Jeder Tag, den Russland mobilisierte, während Deutschland abwartete, zerstörte nach Ansicht des Generalstabs die einzige Siegeschance — politische Vermittlung verlor gegen militärischen Zeitdruck.',
+            ],
+            answer: 'Starre Offensivpläne verwandelten Mobilmachungen in einen gefährlichen **Automatismus**, der der Diplomatie in den letzten Julitagen den Spielraum nahm.',
+          },
+          labs: [
+            {
+              type: 'map',
+              region: 'europe',
+              mode: 'explore',
+              focus: 'BA,RS,AT,DE,RU,FR,BE,GB',
+              ask: 'Verfolge die Eskalationskette der Julikrise auf der Europakarte: von Bosnien (BA) und Serbien (RS) über Wien (AT), Berlin (DE) und St. Petersburg (RU) bis nach Frankreich (FR), Belgien (BE) und Großbritannien (GB).',
+            },
+          ],
+          tasks: [
+            {
+              type: 'order',
+              afterBite: 2,
+              prompt: 'Bringe die sechs Schlüsselmomente der **Julikrise 1914** in die exakte chronologische Reihenfolge.',
+              items: [
+                'Ermordung Franz Ferdinands in Sarajevo (28. Juni)',
+                'Deutscher „Blankoscheck“ an Österreich-Ungarn (5./6. Juli)',
+                'Österreichisch-ungarisches Ultimatum an Serbien (23. Juli)',
+                'Kriegserklärung Österreich-Ungarns an Serbien (28. Juli)',
+                'Russische Generalmobilmachung (30. Juli)',
+                'Einmarsch in Belgien & britische Kriegserklärung (4. August)',
+              ],
+              hints: ['Starte mit Sarajevo (Juni), gefolgt von geheimer Diplomatie (Juli) und dem Domino-Effekt Anfang August.'],
+              explain: 'In nur 37 Tagen eskalierte das Attentat von Sarajevo über Blankoscheck, Ultimatum und Mobilmachungen zum europäischen Weltkrieg.',
+            },
+            {
+              type: 'connect',
+              afterBite: 2,
+              prompt: 'Verbinde in der Julikrise 1914 jeweils die handelnde Großmacht mit dem richtigen politischen bzw. militärischen Schritt.',
+              nodes: [
+                { id: 'de', label: 'Deutsches Reich' },
+                { id: 'oeu', label: 'Österreich-Ungarn' },
+                { id: 'ru', label: 'Russland' },
+                { id: 'gb', label: 'Großbritannien' },
+                { id: 'serbien', label: 'Serbien' },
+                { id: 'belgien', label: 'Belgien' },
+              ],
+              edgeKinds: [
+                { id: 'blankoscheck', label: 'Blankoscheck', tone: 'warn' },
+                { id: 'ultimatum', label: 'Ultimatum & Krieg (28.7.)', tone: 'bad' },
+                { id: 'schutz', label: 'Mobilmachung zum Schutz', tone: 'primary' },
+                { id: 'einmarsch', label: 'Neutralitätsbruch (4.8.)', tone: 'bad' },
+                { id: 'garantie', label: 'Eintritt wegen Neutralität', tone: 'accent' },
+              ],
+              expected: [
+                { from: 'de', to: 'oeu', kind: 'blankoscheck' },
+                { from: 'oeu', to: 'serbien', kind: 'ultimatum' },
+                { from: 'ru', to: 'serbien', kind: 'schutz' },
+                { from: 'de', to: 'belgien', kind: 'einmarsch' },
+                { from: 'gb', to: 'belgien', kind: 'garantie' },
+              ],
+              hints: ['Berlin stützte Wien und marschierte in Belgien ein; Wien griff Serbien an; Russland schützte Serbien; London reagierte auf Belgien.'],
+              explain: 'Diese fünf Verbindungen zeigen exakt, wie aus einem bilateralen Balkankonflikt ein Fünf-Mächte-Krieg wurde.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Vervollständige die Analyse der Julikrise 1914.',
+              text: 'Mit dem sogenannten {{1}} vom 5./6. Juli 1914 sicherte Berlin der Wiener Regierung bedingungslose Unterstützung zu. Nachdem Österreich-Ungarn am 28. Juli Serbien den Krieg erklärt hatte, löste die russische {{2}} am 30. Juli die militärische Kettenreaktion aus. Der deutsche Einmarsch ins neutrale {{3}} führte schließlich zum Kriegseintritt Großbritanniens.',
+              gaps: [['Blankoscheck'], ['Generalmobilmachung', 'Mobilmachung'], ['Belgien']],
+              distractors: ['Waffenstillstand', 'Schweiz'],
+              hints: ['Bedingungslose Zusage Berlins; Aufgebot der russischen Streitkräfte; neutraler Nachbar westlich Deutschlands.'],
+              explain: 'Blankoscheck, russische Generalmobilmachung und der deutsche Einmarsch in Belgien waren die drei Kipppunkte der Julikrise.',
+            },
+            {
+              type: 'spotError',
+              prompt: 'In dieser Darstellung der Julikrise steckt ein grober historischer Fehler. Finde ihn!',
+              steps: [
+                'Das Attentat auf Erzherzog Franz Ferdinand fand am 28. Juni 1914 in Sarajevo statt.',
+                'Österreich-Ungarn nutzte die Krise, um Serbien ein scharfes Ultimatum zu stellen, das faktisch auf eine Demütigung zielte.',
+                'Als Reaktion auf das Attentat erklärte Frankreich bereits am 1. Juli 1914 dem Deutschen Reich den Krieg.',
+              ],
+              errorIndex: 2,
+              fixes: [
+                'Falsch: Frankreich erklärte nicht am 1. Juli den Krieg — vielmehr erklärte das **Deutsche Reich** am **1. August** Russland und am **3. August** Frankreich den Krieg!',
+                'Das Attentat von Sarajevo fand erst im Oktober 1914 statt.',
+                'Österreich-Ungarn stellte Serbien überhaupt kein Ultimatum.',
+              ],
+              correctFix: 0,
+              hints: ['Wer erklärte wem Anfang August 1914 tatsächlich den Krieg?'],
+              explain: 'Bis Ende Juli herrschte diplomatische Hochspannung ohne Kriegserklärungen zwischen den Westmächten; erst am 1. bzw. 3. August erklärte Deutschland Russland und Frankreich den Krieg.',
+            },
+            {
+              type: 'scenario',
+              prompt: 'Julikrise 1914 — Krisenstab in Europa: Du bist europäischer Spitzendiplomat und versuchst zwischen dem 24. und 31. Juli 1914, eine Eskalation zum Großkrieg abzuwenden.',
+              start: 'jk1',
+              meters: [
+                { id: 'frieden', label: 'Friedenschance', init: 50, min: 0, max: 100 },
+                { id: 'glaubwuerdigkeit', label: 'Diplomatisches Gewicht', init: 50, min: 0, max: 100 },
+              ],
+              nodes: [
+                {
+                  id: 'jk1',
+                  text: '25. Juli 1914: Serbien hat überraschend fast alle Punkte des Wiener Ultimatums akzeptiert. Großbritannien (Außenminister Edward Grey) schlägt eine internationale Botschafterkonferenz in London vor. Was rätst du?',
+                  choices: [
+                    {
+                      text: 'Sofort eine Viermächte-Konferenz (GB, FR, DE, IT) unterstützen und Wien zu einem „Halt in Belgrad“ als Verhandlungspfand statt eines vollen Eroberungskriegs drängen.',
+                      next: 'jk2',
+                      score: 2,
+                      feedback: 'Klug: Eine begrenzte Deeskalation plus Konferenz hätte allen Seiten erlaubt, ihr Gesicht zu wahren — historisch blockierten Wien und lange auch Berlin diesen Weg.',
+                      effects: { frieden: 25, glaubwuerdigkeit: 20 },
+                    },
+                    {
+                      text: 'Jede Vermittlung ablehnen und auf einer kompromisslosen militärischen Bestrafung Serbiens bestehen.',
+                      next: 'jk2',
+                      score: 0,
+                      feedback: 'Riskant! Damit zwingst du Russland zum Handeln und verspielst die letzte Chance, den Konflikt lokal zu begrenzen.',
+                      effects: { frieden: -25, glaubwuerdigkeit: -10 },
+                    },
+                  ],
+                },
+                {
+                  id: 'jk2',
+                  text: '30. Juli 1914: In St. Petersburg drängen die Generäle auf die Generalmobilmachung, während in Berlin der Generalstab auf sofortigen Aufmarsch gegen Frankreich pocht. Wie reagierst du?',
+                  choices: [
+                    {
+                      text: 'Ein sofortiges beidseitiges Moratorium der Generalmobilmachungen vorschlagen, verknüpft mit direktem Telegramm-Austausch zwischen den Monarchen und ziviler Kontrolle über die Generäle.',
+                      score: 2,
+                      feedback: 'Historisch treffende Diagnose: Nur das rechtzeitige Stoppen der Mobilmachungs-Automatik und das Primat der Politik über die Militärpläne hätten den Domino-Effekt brechen können.',
+                      effects: { frieden: 25, glaubwuerdigkeit: 25 },
+                    },
+                    {
+                      text: 'Den Generälen freie Hand lassen — militärische Zeitpläne seien wichtiger als diplomatische Gespräche.',
+                      score: 0,
+                      feedback: 'Genau das geschah im August 1914: Als die zivile Politik vor den Mobilmachungsfahrplänen kapitulierte, war der Weltkrieg nicht mehr aufzuhalten.',
+                      effects: { frieden: -30, glaubwuerdigkeit: -20 },
+                    },
+                  ],
+                },
+              ],
+              hints: ['Denke an die zwei historischen Bremshebel: Vermittlungskonferenz (Grey) und Stopp der Mobilmachungs-Automatik.'],
+              explain: 'In der realen Julikrise scheiterten Vermittlungsversuche an kompromisslosem Prestigedenken, Blankoscheck und dem Vorrang starrer Militärpläne vor der Politik.',
+            },
+          ],
+        }),
+      },
+      {
+        id: 'sww1-l3',
+        title: 'Schlieffen-Plan, Marne-Wunder & das Ende des Bewegungskriegs',
+        goal: 'Erklären, warum Deutschlands Feldzugsplan 1914 scheiterte, was in der Marneschlacht geschah und wie die Westfront zum jahrelangen Stellungskrieg erstarrte.',
+        set: makeSet('sww1-l3-set', now, {
+          kind: 'general',
+          topic: 'Schlieffen-Plan, Marneschlacht & Erstarrung der Westfront (1914)',
+          intro: '„Ehe die Blätter fallen, kehren wir heim“ — im August 1914 glaubten Soldaten und Regierungen fast überall an einen kurzen, glorreichen Feldzug. Doch schon im Herbst 1914 versank der Bewegungskrieg im Schlamm der Schützengräben.',
+          style: 'classic',
+          format: 'story',
+          bites: [
+            {
+              title: 'Der Schlieffen-Plan: Die riskante Wette gegen die Zeit',
+              text: 'Deutschland fürchtete einen **Zweifrontenkrieg** gegen Frankreich im Westen und Russland im Osten. Generalstabschef **Alfred von Schlieffen** entwarf 1905 eine Denkschrift (später abgewandelt von **Helmuth von Moltke d. J.**): Weil man annahm, das riesige Russland brauche viele Wochen für seine Mobilmachung, sollte die Masse des deutschen Heeres in einer riesigen Sichelbewegung durch das **neutrale Belgien** und Nordfrankreich vorstoßen, Paris westlich umfassen und Frankreich binnen etwa **sechs Wochen** besiegen. Danach sollten die Truppen per Eisenbahn nach Osten verlegt werden, um Russland zu schlagen.',
+              analogy: 'Der Plan war wie ein Drahtseilakt auf engstem Zeitplan: Schon eine kleine Verzögerung konnte das gesamte Gleichgewicht zum Einsturz bringen.',
+              takeaway: 'Der Schlieffen-Plan setzte alles auf einen blitzschnellen Sieg über Frankreich durch das neutrale Belgien, bevor Russland voll mobilisiert war.',
+              figure: 0,
+              check: {
+                type: 'choice',
+                q: 'Welche zentrale militärische Gefahr sollte der deutsche Schlieffen-Plan verhindern?',
+                options: [
+                  'Einen langen, gleichzeitigen Zweifrontenkrieg gegen Frankreich und Russland',
+                  'Eine britische Landung in Norwegen',
+                  'Einen Angriff der USA über den Pazifik',
+                ],
+                correct: 0,
+                why: 'Der Plan sollte den gefürchteten **Zweifrontenkrieg** in zwei schnelle, zeitlich getrennte Einzelfeldzüge (erst Frankreich, dann Russland) zerlegen.',
+              },
+            },
+            {
+              title: 'Warum der Plan riss — und das „Wunder an der Marne“',
+              text: 'In der Praxis brachen fast alle Annahmen des Plans weg: Erstens leistete die **belgische Armee** (u. a. bei der Festung Lüttich) unerwartet zähen Widerstand; gleichzeitig verübten deutsche Truppen aus Angst vor angeblichen Freischärlern schwere Kriegsverbrechen an belgischen Zivilisten (z. B. Zerstörung Löwens). Zweitens trat wegen des Neutralitätsbruchs **Großbritannien** sofort mit dem *British Expeditionary Force* (BEF) in den Krieg ein. Drittens mobilisierte **Russland** viel schneller als gedacht und drang in Ostpreußen ein — Moltke zog daraufhin zwei Armeekorps vom rechten Westflügel ab. Erschöpfte Truppen und überdehnte Nachschublinien öffneten nordöstlich von Paris eine Lücke: In der **Ersten Marneschlacht (5.–12. September 1914)** schlugen französische und britische Verbände unter **Joseph Joffre** zurück (berühmt wurden Pariser Taxis, die symbolträchtig Verstärkungen an die Front brachten) und zwangen die Deutschen zum Rückzug hinter die Aisne.',
+              pitfall: 'Die Pariser „Marne-Taxis“ waren ein eindrucksvolles Symbol nationaler Mobilisierung — militärisch entscheidend waren aber vor allem die überdehnten deutschen Nachschublinien, die Erschöpfung der Infanterie und die Lücke zwischen der 1. und 2. deutschen Armee.',
+              takeaway: 'An der Marne (Sept. 1914) scheiterte der Schlieffen-Plan endgültig — der schnelle deutsche Sieg im Westen war verspielt.',
+              check: {
+                type: 'tf',
+                statement: 'Die Erste Marneschlacht im September 1914 beendete die deutsche Hoffnung auf einen raschen Sieg gegen Frankreich nach dem Schlieffen-Plan.',
+                answer: true,
+                why: 'Nach dem Rückzug hinter die Aisne war der schnelle Bewegungskrieg gescheitert — Deutschland steckte nun genau in jenem Zweifrontenkrieg, den es vermeiden wollte.',
+              },
+            },
+            {
+              title: '„Wettlauf zum Meer“ & das Ende der Weihnachts-Illusion',
+              text: 'Nach der Marneschlacht gruben sich beide Seiten hinter der Aisne ein. In den Wochen von September bis November 1914 versuchten Deutsche wie Alliierte immer wieder, die offene nördliche Flanke des Gegners zu umfassen — der sogenannte **„Wettlauf zum Meer“**. Erst an der belgischen Nordseeküste (Yser, Ypern) endete diese Bewegung. Ende 1914 zog sich eine durchgehende, rund **700 Kilometer** lange befestigte Frontlinie von der Nordsee bis zur Schweizer Grenze. Moderne Feuerwaffen (Maschinengewehre, Schnellfeuergeschütze) machten offene Sturmangriffe tödlich: Der Bewegungskrieg war tot, der jahrelange **Stellungskrieg** hatte begonnen.',
+              analogy: 'Wie zwei Boxer, die sich nach einem wilden Schlagabtausch ineinander verkeilen und vier Jahre lang kaum noch einen Schritt nach vorn kommen.',
+              takeaway: 'Nach dem „Wettlauf zum Meer“ erstarrte die Westfront Ende 1914 auf ca. 700 km Länge zum blutigen Stellungskrieg.',
+              figure: 1,
+              check: {
+                type: 'choice',
+                q: 'Was bezeichnet der historische Begriff „Wettlauf zum Meer“ im Herbst 1914?',
+                options: [
+                  'Die gegenseitigen Versuche beider Seiten nach der Marneschlacht, die nördliche Flanke des Gegners bis zur Nordsee zu umfassen',
+                  'Ein friedliches Flottenrennen zwischen britischen und deutschen Passagierschiffen',
+                  'Den Rückzug der russischen Armee bis ans Schwarze Meer',
+                ],
+                correct: 0,
+                why: 'Beide Seiten versuchten nordwärts die Flanke des Gegners zu umgehen — bis an der Nordseeküste kein Raum mehr blieb und die Front erstarrte.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Wie der deutsche Schlieffen-Plan gedacht war — und warum er im September 1914 an der Marne scheiterte.',
+              diagram: {
+                type: 'flow',
+                title: 'Schlieffen-Plan: Vom Aufmarsch zur Marneschlacht',
+                steps: [
+                  'Durchmarsch durch Belgien',
+                  'Belg. Widerstand & GB-Eintritt',
+                  'Russland greift Ostpreußen an',
+                  'Nachschub & Truppen erschöpft',
+                  'Lücke vor Paris → Marneschlacht',
+                  'Rückzug & Eingraben (Aisne)',
+                ],
+              },
+            },
+            {
+              caption: 'Der schockierende Kontrast zwischen der Kriegsbegeisterung im August 1914 und der Realität im Winter 1914.',
+              diagram: {
+                type: 'compare',
+                title: 'Illusion (August 1914) vs. Realität (Winter 1914)',
+                columns: [
+                  {
+                    title: 'Erwartung August 1914',
+                    items: [
+                      'Kurzer Bewegungskrieg („bis Weihnachten heim“)',
+                      'Entscheidung in wenigen großen Feldschlachten',
+                      'Kavallerie und rasche Märsche im Fokus',
+                      'Begrenzte Kosten & rasche Rückkehr zum Alltag',
+                    ],
+                  },
+                  {
+                    title: 'Realität ab November 1914',
+                    items: [
+                      '~700 km befestigte Westfront (Nordsee bis Schweiz)',
+                      'Stellungskrieg in Gräben, Stacheldraht & Schlamm',
+                      'Dominanz von Artillerie und Maschinengewehr',
+                      'Langer, industrialisierter Abnutzungskrieg',
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Warum war der deutsche Einmarsch ins neutrale Belgien nicht nur ein völkerrechtlicher Bruch, sondern auch ein strategisches Eigentor?',
+            steps: [
+              'Militärisch erhoffte sich der Generalstab einen schnellen, fast widerstandslosen Umgehungsweg um die starken französischen Ostfestungen (Verdun–Belfort).',
+              'Politisch löste der Bruch der belgischen Neutralität jedoch sofort den **Kriegseintritt Großbritanniens** aus — samt überlegener Royal Navy und späterer Seeblockade.',
+              'Zudem schadeten die deutschen Gewaltakte gegen belgische Zivilisten (u. a. in Löwen) dem deutschen Ansehen weltweit massiv und lieferten der alliierten Propaganda wirkmächtige Bilder.',
+            ],
+            answer: 'Ein rein militärisch gedachter Umgehungsplan brachte Deutschland mit dem British Empire den wirtschaftlich und maritim mächtigsten Gegner ein.',
+          },
+          labs: [
+            {
+              type: 'map',
+              region: 'europe',
+              mode: 'quiz',
+              focus: 'DE,BE,LU,FR,GB,RU,CH',
+              ask: 'Zeige die Schlüsselstaaten des Herbstes 1914: Deutschland (DE), Belgien (BE), Luxemburg (LU), Frankreich (FR), Großbritannien (GB), Russland (RU) und die neutrale Schweiz (CH) am Südende der Westfront.',
+            },
+          ],
+          tasks: [
+            {
+              type: 'classify',
+              afterBite: 1,
+              prompt: 'Trenne die ursprünglichen Annahmen des Schlieffen-Plans von den tatsächlichen Gründen seines Scheiterns im Herbst 1914.',
+              groups: ['Annahme des Schlieffen-Plans', 'Realität / Grund des Scheiterns 1914'],
+              items: [
+                { text: 'Russland mobilisiert sehr langsam (ca. 6 Wochen Zeitfenster)', group: 0 },
+                { text: 'Schneller Durchmarsch durch Belgien mit umfassendem rechten Flügel', group: 0 },
+                { text: 'Rascher Sieg über Frankreich vor einem langen Zweifrontenkrieg', group: 0 },
+                { text: 'Unerwartet starker belgischer Widerstand & britischer Kriegseintritt', group: 1 },
+                { text: 'Überdehnte Nachschublinien & Abzug von Truppen nach Ostpreußen', group: 1 },
+                { text: 'Alliierter Gegenstoß in der Ersten Marneschlacht', group: 1 },
+              ],
+              hints: ['Frage bei jedem Punkt: Stand das so auf dem Reißbrett (1905) oder geschah es real im August/September 1914?'],
+              explain: 'Der Schlieffen-Plan verließ sich auf optimistische Zeitannahmen, die an logistischen Grenzen, Belgien, Großbritannien und Russland zerbrachen.',
+            },
+            {
+              type: 'order',
+              afterBite: 2,
+              prompt: 'Ordne den Verlauf an der Westfront im Jahr 1914 chronologisch vom August bis November.',
+              items: [
+                'Deutscher Einmarsch in Belgien & Kämpfe um Lüttich (Anfang August)',
+                'Deutscher Vormarsch durch Nordfrankreich bis nahe Paris (Ende August)',
+                'Erste Marneschlacht & deutscher Rückzug hinter die Aisne (5.–12. September)',
+                '„Wettlauf zum Meer“ mit Umfassungsversuchen bis Flandern (Sept.–Nov.)',
+                'Erstarrung zur ~700 km langen Schützengrabenfront (Ende 1914)',
+              ],
+              hints: ['Belgien → Vormarsch → Marne-Wende → Nordwärts zur Küste → Erstarrung.'],
+              explain: 'Innerhalb von vier Monaten wandelte sich der erhoffte Blitzfeldzug in einen festgefahrenen Stellungskrieg von der Nordsee bis zur Schweiz.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die zentralen Fakten zum Herbst 1914 an der Westfront.',
+              text: 'Der deutsche {{1}} sah vor, Frankreich über Belgien rasch zu besiegen, bevor Russland vollständig mobilisiert war. In der Ersten Schlacht an der {{2}} im September 1914 stoppten französische und britische Truppen den deutschen Vormarsch. Nach dem sogenannten {{3}} erstarrte die Westfront endgültig im Stellungskrieg.',
+              gaps: [['Schlieffen-Plan'], ['Marne'], ['Wettlauf zum Meer']],
+              distractors: ['Marshall-Plan', 'Donau'],
+              hints: ['Namensgeber des deutschen Aufmarschplans; Fluss östlich von Paris; Ringen um die offene Nordflanke.'],
+              explain: 'Schlieffen-Plan, Marneschlacht und „Wettlauf zum Meer“ markieren den Übergang vom Bewegungskrieg zum Stellungskrieg.',
+            },
+            {
+              type: 'estimate',
+              prompt: 'Wie lang war die erstarrte **Westfront** Ende 1914 von der belgischen Nordseeküste bis an die Schweizer Grenze ungefähr?',
+              min: 150,
+              max: 1800,
+              step: 50,
+              unit: 'km',
+              answer: 700,
+              tolerance: 150,
+              hints: ['Deutlich länger als die reine Luftlinie (~450 km), weil sich Gräben und Frontbögen durch Belgien und Nordostfrankreich schlängelten.'],
+              explain: 'Die Westfront erstreckte sich über rund **700 km** (etwa 700–750 km je nach Frontbogen) von Nieuwpoort an der Nordsee bis ins Elsass an der Schweizer Grenze.',
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Aussagen über den Kriegsbeginn 1914 und die Marneschlacht treffen historisch zu?',
+              options: [
+                'Die Illusion eines kurzen Krieges („bis Weihnachten zu Hause“) war in fast allen beteiligten Ländern verbreitet',
+                'Die Erste Marneschlacht verhinderte die schnelle Einnahme von Paris durch deutsche Truppen',
+                'Moderne Feuerwaffen begünstigten beim Eingraben ab Herbst 1914 enorm die Verteidigung gegenüber dem offenen Angriff',
+                'Nach der Marneschlacht kapitulierte das Deutsche Reich bereits im November 1914',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Wann endete der Erste Weltkrieg tatsächlich?'],
+              explain: 'Nach der Marne folgten noch vier furchtbare Kriegsjahre — die ersten drei Aussagen fassen den Umbruch des Herbstes 1914 genau zusammen.',
+            },
+          ],
+        }),
+      },
+    ],
+    test: makeSet('sww1-st1-test', now, {
+      kind: 'general',
+      topic: 'Stufentest 1: Pulverfass Europa, Julikrise & 1914',
+      intro: 'Prüfe dein Verständnis zu Bündnissystemen, Julikrise 1914 und dem Scheitern des Schlieffen-Plans.',
+      labs: [],
+      tasks: [
+        {
+          type: 'classify',
+          prompt: 'Ordne jedes Ereignis oder Konzept der passenden Phase zu.',
+          groups: ['Vorgeschichte (1871–1913)', 'Julikrise (Juni–Aug. 1914)', 'Kriegsbeginn & Westfront (Aug.–Nov. 1914)'],
+          items: [
+            { text: 'Flottenwettrüsten & Entente cordiale (1904)', group: 0 },
+            { text: 'Dreibund (1882) & Marokkokrisen', group: 0 },
+            { text: 'Attentat von Sarajevo & deutscher Blankoscheck', group: 1 },
+            { text: 'Wiener Ultimatum & russische Generalmobilmachung', group: 1 },
+            { text: 'Erste Marneschlacht & Rückzug an die Aisne', group: 2 },
+            { text: '„Wettlauf zum Meer“ & Beginn des Stellungskriegs', group: 2 },
+          ],
+          hints: ['Trenne langfristige Ursachen, die 5 Wochen der Julikrise und die ersten Feldzüge.'],
+        },
+        {
+          type: 'order',
+          prompt: 'Ordne diese fünf Schlüsselereignisse des Jahres 1914 chronologisch.',
+          items: [
+            'Attentat von Sarajevo (28. Juni 1914)',
+            'Österreichisch-ungarische Kriegserklärung an Serbien (28. Juli 1914)',
+            'Deutscher Einmarsch in Belgien & Kriegseintritt Großbritanniens (4. August 1914)',
+            'Erste Marneschlacht (5.–12. September 1914)',
+            'Erstarrung der Westfront nach dem „Wettlauf zum Meer“ (November 1914)',
+          ],
+          hints: ['Juni → Ende Juli → Anfang August → September → November.'],
+        },
+        {
+          type: 'cloze',
+          prompt: 'Vervollständige die Kernaussagen aus Stufe 1.',
+          text: 'Die drei Großmächte Frankreich, Großbritannien und Russland bildeten ab 1907 die {{1}}. Am 5./6. Juli 1914 erteilte Berlin Wien den sogenannten {{2}}. Im Westen scheiterte der deutsche {{3}} im September 1914 in der Schlacht an der Marne.',
+          gaps: [['Triple Entente'], ['Blankoscheck'], ['Schlieffen-Plan']],
+          distractors: ['Völkerbund', 'Versailler Vertrag'],
+          hints: ['Westlich-russischer Block; bedingungslose Zusage Berlins; deutscher Aufmarschplan.'],
+        },
+        {
+          type: 'multi',
+          prompt: 'Welche Aussagen zur Vorgeschichte und zum Ausbruch des Ersten Weltkriegs sind sachlich korrekt?',
+          options: [
+            'Die Nichtverlängerung des Rückversicherungsvertrags nach Bismarcks Entlassung begünstigte das französisch-russische Bündnis',
+            'Italien blieb 1914 zunächst neutral und wechselte 1915 auf die Seite der Entente',
+            'Die moderne Geschichtswissenschaft sieht sowohl eine besondere Eskalationsverantwortung Berlins/Wiens als auch verhängnisvolle Fehlkalkulationen aller Großmächte',
+            'Der Schlieffen-Plan sah vor, zuerst Russland zu besiegen und Frankreich nur defensiv zu halten',
+          ],
+          correct: [0, 1, 2],
+          hints: ['Welchen Gegner wollte der Schlieffen-Plan zuerst angreifen?'],
+        },
+        {
+          type: 'spotError',
+          prompt: 'Entlarve den historischen Fehler in dieser Kurzanalyse zu 1914.',
+          steps: [
+            'Nach 1871 schürte die deutsche Annexion Elsass-Lothringens dauerhafte Spannungen mit Frankreich.',
+            'Im Juli 1914 löste das Attentat von Sarajevo über Bündnisse und Mobilmachungen eine Kettenreaktion aus.',
+            'Großbritannien trat am 4. August 1914 in den Krieg ein, weil Russland zuvor in Belgien einmarschiert war.',
+          ],
+          errorIndex: 2,
+          fixes: [
+            'Nicht Russland, sondern das **Deutsche Reich** verletzte am 4. August 1914 gemäß dem Schlieffen-Plan die Neutralität **Belgiens**!',
+            'Elsass-Lothringen gehörte 1871–1914 zu Russland.',
+            'Das Attentat von Sarajevo fand erst nach der Marneschlacht statt.',
+          ],
+          correctFix: 0,
+          hints: ['Welches Land marschierte am 4. August 1914 in Belgien ein?'],
+        },
+      ],
+    }),
+    project: {
+      title: 'Historisches Dossier: Warum schlitterte Europa im Juli 1914 in den Krieg?',
+      brief: 'Verfasse ein strukturiertes historisches Kurzgutachten (ca. 12–16 Sätze) zur Frage: **War der Erste Weltkrieg 1914 ein „unvermeidlicher Automatismus“ oder das Ergebnis bewusster politischer Entscheidungen?**',
+      steps: [
+        'Strukturelle Ursachen: Nenne mindestens drei langfristige Faktoren (z. B. Imperialismus, Nationalismus, Bündnissysteme, Wettrüsten), die das „Pulverfass“ füllten.',
+        'Dynamik der Julikrise: Erkläre am Beispiel von Blankoscheck, Ultimatum, russischer Mobilmachung und Einmarsch in Belgien, wie politische Entscheidungen und Militärpläne ineinandergriffen.',
+        'Multiperspektivisches Urteil: Wäge ab zwischen bewusster Risikobereitschaft (insbesondere Wiens und Berlins) und der kollektiven Fehlkalkulation aller Großmächte („Schlafwandler“-These).',
+        'Ausblick auf Herbst 1914: Zeige knapp, warum das Scheitern des Schlieffen-Plans an der Marne die Illusion eines kurzen Krieges zerstörte.',
+      ],
+      deliverable: 'text',
+      rubric: [
+        { criterion: 'Treffende Trennung zwischen langfristigen Ursachen (1871–1914) und dem Auslöser (Sarajevo)', points: 3 },
+        { criterion: 'Präzise Darstellung der Eskalationsschritte in der Julikrise (Blankoscheck, Mobilmachung, Belgien)', points: 3 },
+        { criterion: 'Differenziertes, sachliches Urteil zur Verantwortungs- bzw. Kriegsschuldfrage', points: 2 },
+        { criterion: 'Stimmige Einordnung des Scheiterns an der Marne als Übergang zum Stellungskrieg', points: 2 },
+      ],
+      solution:
+        'Der Ausbruch des Ersten Weltkriegs 1914 war weder bloßes Schicksal noch das Werk eines einzelnen Verschwörers, sondern das Ergebnis bewusster Risikopolitik in einem hochgespannten System. Langfristig hatten Imperialismus, aggressiver Nationalismus, das deutsch-britische Flottenwettrüsten und die Spaltung in Dreibund und Triple Entente ein europäisches Pulverfass geschaffen. Nach dem Attentat von Sarajevo am 28. Juni 1914 entschieden sich Wien und Berlin mit dem deutschen „Blankoscheck“ und dem scharfen Ultimatum vom 23. Juli bewusst dafür, einen Krieg gegen Serbien selbst um den Preis eines Großkriegs zu riskieren. Zugleich verengten die russische Generalmobilmachung (30. Juli), Frankreichs Bündnistreue und der starre deutsche Schlieffen-Plan den diplomatischen Spielraum radikal: Als deutsche Truppen am 4. August ins neutrale Belgien einmarschierten, trat auch Großbritannien ein. Historisch treffen daher beide Befunde zusammen: Die Mittelmächte trugen eine besondere Eskalationsverantwortung, doch alle Großmächte unterschätzten die Folgen ihrer Machtpolitik. Mit dem Scheitern des Schlieffen-Plans in der Marneschlacht (September 1914) zerplatzte die Illusion eines kurzen Feldzugs — Europa versank in einem vierjährigen industrialisierten Stellungskrieg.',
+    },
+  };
+
+  const s2: Stage = {
+    id: 'sww1-st2',
+    name: 'Stufe 2: Stellungskrieg, West- & Ostfront (1914–1916)',
+    goal: 'Den Alltag und die Psychologie des Schützengrabens, die Revolution der industrialisierten Waffentechnik sowie den Kontrast zwischen den Materialschlachten im Westen (Verdun, Somme) und dem Bewegungskrieg im Osten (Tannenberg, Brussilow) durchdringen.',
+    sheet: `# Der Erste Weltkrieg — Stufe 2: Spickzettel
+
+- **Architektur des Schützengrabens:** Tiefengestaffeltes System im **Zickzack-Verlauf** (Schutz vor Längsbeschuss & Druckwellen): **Niemandsland** (Stacheldraht, Trichter) → vorderer Kampfgraben → Unterstützungsgraben → Reservegraben, verbunden durch Laufgräben.
+- **Alltag & Psyche:** Schlamm, Ratten, Läuse, **Grabenfuß** (*Trench Foot*), lange Phasen zermürbenden Wartens (aber auch informelle Ruhephasen wie der **Weihnachtsfrieden 1914**). **Artillerie** verursachte ca. **60–70 %** aller Gefechtsverluste; psychisches Trauma wurde als **„Kriegszittern“ (*Shell Shock*)** bezeichnet.
+- **Industrialisierte Kriegsführung:**
+  - **Maschinengewehr** (400–600 Schuss/Min.) → übermächtige Defensive.
+  - **Giftgas:** Erster Großangriff mit Chlorgas durch Deutschland bei **Ypern (22. April 1915)**; später Phosgen & Senfgas (Lost).
+  - **Panzer (Tanks):** Britischer Ersteinsatz am **15. Sept. 1916** an der Somme (Mark I) zur Überwindung von Stacheldraht und Gräben.
+  - **Luft- & Seekrieg:** Aufklärer, Jagdflugzeuge, Zeppeline sowie **U-Boote** (Versenkung der *RMS Lusitania* am **7. Mai 1915**).
+- **Materialschlachten 1916 (Westfront):** **Verdun** (Feb.–Dez. 1916, ~300.000 Tote, über 700.000 Gesamtverluste, Nachschub über *Voie Sacrée*) und **Somme** (Juli–Nov. 1916, >1 Mio. Gesamtverluste; 1. Juli 1916 = blutigster Tag der britischen Armee mit ~19.240 Toten).
+- **Ostfront (Bewegungskrieg):** Riesige Frontlänge (~1.600 km) & geringere Truppendichte → **Tannenberg (Aug. 1914)** (Hindenburg/Ludendorff), **Gorlice-Tarnów (Mai 1915)** und **Brussilow-Offensive (Juni–Sept. 1916)** (russischer Durchbruch gegen Österreich-Ungarn).`,
+    lessons: [
+      {
+        id: 'sww1-l4',
+        title: 'Leben und Sterben im Schützengraben',
+        goal: 'Den Aufbau eines Grabensystems, die Realität des Alltags im Niemandsland, die Dominanz der Artillerie und das Phänomen des „Kriegszitterns“ verstehen.',
+        set: makeSet('sww1-l4-set', now, {
+          kind: 'general',
+          topic: 'Schützengraben: Architektur, Niemandsland, Artillerie & Kriegszittern',
+          intro: 'Aus provisorischen Erddeckungen des Herbstes 1914 wuchsen binnen Monaten unterirdische Städte aus Holzbohlen, Sandsäcken, Beton und Stacheldraht. Wie überlebten Millionen Männer in dieser unwirklichen Welt zwischen Schlamm und Trommelfeuer?',
+          style: 'classic',
+          format: 'story',
+          bites: [
+            {
+              title: 'Architektur unter der Erde: Zickzack, Stollen & Niemandsland',
+              text: 'Ein Schützengraben des Ersten Weltkriegs war niemals eine einzelne gerade Linie: Um Soldaten vor Längsbeschuss und den Druckwellen einschlagender Granaten zu schützen, wurden Gräben im **Zickzack-Muster** (Traversen) angelegt. Dahinter lag ein **tiefengestaffeltes System**: vorderer Kampfgraben, Unterstützungsgraben und Reservegraben, verbunden durch Laufgräben sowie tief gegrabene **Unterstände (Stollen)** für Schutz vor Beschuss. Zwischen den feindlichen Linien dehnte sich das **Niemandsland** aus — manchmal nur 50, oft 200 bis 500 Meter breit, zerwühlt von Granattrichtern und durchzogen von dichten **Stacheldrahtverhauen**.',
+              analogy: 'Denk an ein Grabensystem wie an eine unterirdische Burg mit mehreren Verteidigungsringen: Selbst wenn ein Angreifer die erste Mauer überwindet, wartet dahinter bereits die zweite und dritte Linie.',
+              takeaway: 'Tiefengestaffelte Gräben im Zickzack-Muster und stacheldrahtgesichertes Niemandsland machten frontale Durchbrüche fast unmöglich.',
+              figure: 0,
+              check: {
+                type: 'choice',
+                q: 'Warum wurden Schützengräben im Zickzack-Muster statt in einer langen geraden Linie gegraben?',
+                options: [
+                  'Um Splitter, Druckwellen und feindlichen Längsbeschuss auf kurze Grabenabschnitte zu begrenzen',
+                  'Um den Soldaten mehr Auslauf beim Sporttraining zu bieten',
+                  'Weil damals keine geraden Vermessungsschnüre existierten',
+                ],
+                correct: 0,
+                why: 'Die rechtwinkligen Knicke (Traversen) verhinderten, dass ein eingedrungener Gegner oder eine Granatexplosion den gesamten Graben auf einmal bestreichen konnte.',
+              },
+            },
+            {
+              title: 'Alltag zwischen Nässe, Langeweile & Weihnachtsfrieden',
+              text: 'Entgegen vielen Filmen bestanden die Tage an der Front nicht ununterbrochen aus Sturmangriffen: Truppen rotierten regelmäßig zwischen vorderem Graben, Reserve und Ruhequartier in der Etappe. Im Graben herrschten jedoch zermürbende Bedingungen: Dauerregen füllte die Sohlen mit knietiefem Schlamm, was schmerzhafte Gewebeschäden (**„Grabenfuß“ / *Trench Foot***) auslöste; Ratten, Kleiderläuse und eintönige Konservenkost prägten den Alltag. In ruhigen Abschnitten entwickelten Soldaten beider Seiten gelegentlich stillschweigende Regeln nach dem Prinzip **„Leben und leben lassen“** — seinen berühmtesten Ausdruck fand dies im spontanen **Weihnachtsfrieden im Dezember 1914**, als sich vor allem deutsche und britische Soldaten in Flandern im Niemandsland trafen, Lieder sangen und Geschenke tauschten, bevor die Militärführungen solche Kontakte streng verboten.',
+              pitfall: 'Der Weihnachtsfrieden 1914 war real und bewegend, fand aber nur an einzelnen ruhigeren Abschnitten (v. a. zwischen Briten und Deutschen in Flandern) statt und wiederholte sich in den blutigeren Folgejahren kaum noch.',
+              takeaway: 'Grabenalltag hieß vor allem Rotation, Nässe, Krankheiten und endlose Anspannung — unterbrochen von seltenen Momenten menschlicher Nähe wie dem Weihnachtsfrieden 1914.',
+              check: {
+                type: 'tf',
+                statement: 'Soldaten im Ersten Weltkrieg verbrachten in der Regel alle vier Kriegsjahre ununterbrochen im vordersten Schützengraben ohne Ablösung.',
+                answer: false,
+                why: 'Beide Seiten setzten ein **Rotationssystem** ein (vorderer Graben → Unterstützung → Reserve/Ruhe), weil niemand die Belastung vorne dauerhaft durchgestanden hätte.',
+              },
+            },
+            {
+              title: 'Trommelfeuer der Artillerie & „Kriegszittern“ (Shell Shock)',
+              text: 'Die tödlichste Waffe des Stellungskriegs war nicht das Gewehr, sondern die **Artillerie**: Rund **60 bis 70 Prozent** aller Gefechtsverluste gingen auf Granatsplitter, Schrapnelle und Druckwellen zurück. Vor Großangriffen legte ein tagelanges **Trommelfeuer** Millionen Geschosse auf schmale Frontstreifen — der unaufhörliche Lärm und die ohnmächtige Angst, lebendig im Unterstand verschüttet zu werden, brachen zahllose Männer psychisch. Zehntausende Soldaten entwickelten unkontrollierbares Zittern, Lähmungen, Sprachverlust oder Albträume — ein Phänomen, das auf Deutsch **„Kriegszittern“** und auf Englisch ***Shell Shock*** genannt wurde (heute als akute Belastungsreaktion bzw. PTBS verstanden). Viele Militärärzte der Zeit deuteten es jedoch fälschlich als „Willensschwäche“ oder „Simulation“ und wandten teils brutale Elektroschock-Methoden an.',
+              takeaway: 'Die Artillerie verursachte ~60–70 % aller Gefechtsverluste — und ihr pausenloses Trommelfeuer löste bei Zehntausenden schweres psychisches Trauma („Kriegszittern“ / Shell Shock) aus.',
+              contrast: {
+                myth: 'Die meisten Soldaten im Ersten Weltkrieg fielen im Mann-gegen-Mann-Kampf mit Bajonett oder Gewehr.',
+                reality: 'Rund zwei Drittel (60–70 %) aller Gefechtsverluste wurden durch unpersönliches Artilleriefeuer aus kilometerweiter Entfernung verursacht.',
+                why: 'Der Erste Weltkrieg entzauberte das alte Bild vom „ritterlichen Zweikampf“ und machte den Tod industriell und anonym.',
+              },
+              figure: 1,
+              check: {
+                type: 'choice',
+                q: 'Was bezeichnete der zeitgenössische Begriff „Kriegszittern“ (engl. Shell Shock)?',
+                options: [
+                  'Schwere psychische und neurologische Traumafolgen durch Dauerbeschuss und Todesangst',
+                  'Eine technische Fehlfunktion beim Abfeuern schwerer Haubitzen',
+                  'Das Klappern von Pferdehufen bei Kavallerieattacken',
+                ],
+                correct: 0,
+                why: '„Kriegszittern“ / *Shell Shock* war die damalige Bezeichnung für schwere Kriegstraumata (heute im Spektrum der posttraumatischen Belastungsstörung).',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Querschnitt durch ein tiefengestaffeltes Schützengrabensystem an der Westfront.',
+              diagram: {
+                type: 'layers',
+                title: 'Aufbau einer Stellung an der Westfront (Front → Hinterland)',
+                layers: [
+                  { label: '1. Niemandsland', note: '50–500 m breit: Stacheldraht, Granattrichter, Leuchtkugeln' },
+                  { label: '2. Vorderer Kampfgraben', note: 'Zickzack-Verlauf, Feuerstufe, Sandsäcke, Horchposten' },
+                  { label: '3. Unterstützungsgraben', note: 'Verbindungsgräben, tiefe Stollen, Sanitätsunterstände' },
+                  { label: '4. Reservegraben & Artillerie', note: 'Eingreiftruppen, Geschützstellungen, Munitionsdepots' },
+                  { label: '5. Etappe / Hinterland', note: 'Lazarette, Ruhequartiere, Feldbahnen für Nachschub' },
+                ],
+              },
+            },
+            {
+              caption: 'Die drei zentralen Belastungsebenen des Grabenkriegs im Überblick.',
+              diagram: {
+                type: 'table',
+                title: 'Realität des Stellungskriegs (1914–1918)',
+                headers: ['Dimension', 'Konkrete Ausprägung', 'Folge für die Soldaten'],
+                rows: [
+                  ['Physisch', 'Nässe, Kälte, Ratten, Läuse, Grabenfuß', 'Krankheiten, Erfrierungen, permanente Erschöpfung'],
+                  ['Waffentechnisch', 'Trommelfeuer (~60–70 % der Verluste), MG, Gas', 'Anonymer Massentod ohne Sichtkontakt zum Gegner'],
+                  ['Psychisch', 'Ohnmacht im Unterstand, Schlafmangel, Todesangst', '„Kriegszittern“ (Shell Shock), lebenslange Traumata'],
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Warum veränderte der Stellungskrieg das Bild vom „Heldentum“ in Europa für immer?',
+            steps: [
+              'Vor 1914 prägten Gemälde von Kavallerieattacken und individuellem Mut im offenen Feld die Vorstellungen vieler junger Freiwilliger.',
+              'Im Schützengraben entschieden jedoch nicht mehr Körperkraft oder Fechtkunst, sondern Zufall, Betondicke und die Schussfolge ferner **Artillerie** und **Maschinengewehre**.',
+              'Schriftsteller wie Erich Maria Remarque (*Im Westen nichts Neues*) oder Ernst Jünger hielten fest, wie der Soldat zum „Arbeiter des Todes“ in einer anonymen Kriegsmaschinerie wurde.',
+            ],
+            answer: 'Der Stellungskrieg zerstörte das romantische Kriegsideal des 19. Jahrhunderts durch **anonymes, industrialisiertes Massensterben**.',
+          },
+          labs: [
+            {
+              type: 'map',
+              region: 'europe',
+              mode: 'explore',
+              focus: 'BE,FR,DE,CH',
+              ask: 'Betrachte auf der Europakarte den schmalen, aber extrem blutigen Korridor der Westfront von der belgischen Küste (BE) durch Nordostfrankreich (FR) entlang der Grenze zu Deutschland (DE) bis an die Schweiz (CH).',
+            },
+          ],
+          tasks: [
+            {
+              type: 'classify',
+              afterBite: 2,
+              prompt: 'Ordne jeden Begriff der passenden Ebene des Grabenkriegs zu.',
+              groups: ['Graben-Architektur', 'Alltag & Überleben', 'Waffenwirkung & Psychologie'],
+              items: [
+                { text: 'Zickzack-Verlauf (Traversen) & Stacheldrahtverhaue', group: 0 },
+                { text: 'Niemandsland & tief gegrabene Unterstände (Stollen)', group: 0 },
+                { text: 'Rotationssystem zwischen Front und Etappe', group: 1 },
+                { text: 'Grabenfuß (Trench Foot), Ratten & Weihnachtsfrieden 1914', group: 1 },
+                { text: 'Tagelanges Artillerie-Trommelfeuer', group: 2 },
+                { text: '„Kriegszittern“ (Shell Shock / Kriegstrauma)', group: 2 },
+              ],
+              hints: ['Trenne Bauweise der Stellung, tägliches Leben im Graben und die Folgen moderner Feuerkraft.'],
+              explain: 'Grabenbau, zermürbender Alltag und die psychische Wucht des Trommelfeuers machten den Stellungskrieg zu einer völlig neuen Kriegserfahrung.',
+            },
+            {
+              type: 'estimate',
+              afterBite: 2,
+              prompt: 'Wie hoch war der ungefähre Anteil der **Artillerie** (Granaten, Splitter, Schrapnelle) an allen Gefechtsverlusten im Ersten Weltkrieg?',
+              min: 10,
+              max: 95,
+              step: 5,
+              unit: '%',
+              answer: 65,
+              tolerance: 10,
+              hints: ['Deutlich mehr als die Hälfte aller Gefallenen und Verwundeten — der Erste Weltkrieg war vor allem ein Artilleriekrieg.'],
+              explain: 'Rund **60–70 %** aller Gefechtsverluste gingen auf Artilleriebeschuss zurück — weit mehr als auf Handfeuerwaffen oder Bajonette.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Vervollständige den Überblick über Leben und Sterben im Schützengraben.',
+              text: 'Zwischen den feindlichen Linien lag das von Stacheldraht und Kratern geprägte {{1}}. Dauerhafte Nässe im Schlamm führte bei vielen Soldaten zu schmerzhaftem {{2}}. Schwere psychische Traumafolgen nach tagelangem Trommelfeuer nannten Ärzte und Zeitgenossen {{3}}.',
+              gaps: [['Niemandsland'], ['Grabenfuß', 'Trench Foot'], ['Kriegszittern', 'Shell Shock']],
+              distractors: ['Hinterland', 'Heimweh'],
+              hints: ['Raum zwischen den Gräben; Fußerkrankung durch Nässe; zeitgenössischer Name für PTBS/Kriegstrauma.'],
+              explain: 'Niemandsland, Grabenfuß und Kriegszittern (Shell Shock) stehen exemplarisch für die extremen Bedingungen des Stellungskriegs.',
+            },
+            {
+              type: 'spotError',
+              prompt: 'In diesem Lexikoneintrag über den Grabenkrieg steckt ein sachlicher Fehler. Entdecke ihn!',
+              steps: [
+                'Schützengräben wurden im Zickzack angelegt, um Druckwellen und Längsbeschuss einzugrenzen.',
+                'Hinter dem vordersten Kampfgraben folgten Unterstützungs- und Reservegräben als tiefengestaffeltes System.',
+                'Im Ersten Weltkrieg erkannten Militärärzte das „Kriegszittern“ sofort allgemein als normale Traumafolge an und stellten betroffene Soldaten ausnahmslos frei.',
+              ],
+              errorIndex: 2,
+              fixes: [
+                'Im Gegenteil: Viele Militärärzte hielten „Kriegszittern“ (Shell Shock) damals fälschlich für **Simulation oder Willensschwäche** und behandelten Betroffene oft hart (z. B. mit Elektroschocks), um sie rasch wieder an die Front zu schicken.',
+                'Schützengräben wurden immer schnurgerade ohne Knicke gebaut.',
+                'Es gab im Ersten Weltkrieg stets nur eine einzige Grabenreihe ohne Reserven.',
+              ],
+              correctFix: 0,
+              hints: ['Wie gingen Militärpsychiater zwischen 1914 und 1918 tatsächlich mit traumatisierten Soldaten um?'],
+              explain: 'Die Anerkennung psychischer Kriegstraumata als eigenständige Erkrankung (PTBS) dauerte Jahrzehnte; im Ersten Weltkrieg überwogen oft Misstrauen und Stigmatisierung.',
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Aussagen über den Alltag an der Westfront (1914–1918) sind historisch richtig?',
+              options: [
+                'Truppen wechselten im Rotationsverfahren zwischen vorderer Linie, Reserve und Ruhequartieren ab',
+                'Im Dezember 1914 kam es an einzelnen Abschnitten in Flandern zu spontanen Weihnachtsfrieden zwischen verfeindeten Soldaten',
+                'Verbindungs- und Laufgräben sicherten den Nachschub von Munition, Verpflegung und Verwundeten ab',
+                'Das Bajonett verursachte über 80 % aller Todesfälle an der Westfront',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Welche Waffengattung verursachte den größten Teil der Verluste?'],
+              explain: 'Bajonettkämpfe waren im Vergleich zu Artillerie und Maschinengewehr relativ selten; die ersten drei Aussagen beschreiben den Grabenalltag präzise.',
+            },
+          ],
+        }),
+      },
+      {
+        id: 'sww1-l5',
+        title: 'Industrialisierte Kriegsführung: MG, Giftgas, Panzer, Flugzeuge & U-Boote',
+        goal: 'Die fünf prägenden Waffentechnologien des Ersten Weltkriegs nach ihrer Funktion vergleichen und ihre Folgen für Taktik und Völkerrecht bewerten.',
+        set: makeSet('sww1-l5-set', now, {
+          kind: 'general',
+          topic: 'Industrialisierte Kriegsführung: MG, Giftgas, Panzer, Flugzeuge & U-Boote',
+          intro: '1914 zogen Soldaten noch mit farbigen Uniformen, Stoffmützen und Kavallerie in den Krieg — 1918 kämpften sie mit Stahlhelmen, Gasmasken, Panzern, Jagdflugzeugen und U-Booten. Kein Krieg zuvor veränderte die Technik so rasant.',
+          style: 'discovery',
+          format: 'workshop',
+          hook: {
+            title: 'Erst schätzen: Wie viele Schuss pro Minute feuerte ein schweres Maschinengewehr?',
+            text: 'Ein wassergekühltes schweres Maschinengewehr wie das deutsche **MG 08** oder das britische **Vickers** verwandelte eine Handvoll Verteidiger in eine tödliche Feuerwand gegen anstürmende Infanterie. Wie viele Schuss pro Minute konnte ein solches MG theoretisch abgeben?',
+            analogy: 'Ein ausgebildeter Infanterist mit Repetiergewehr schaffte etwa 10–15 gezielte Schuss pro Minute — ein einziges Maschinengewehr ersetzte die Feuerkraft einer ganzen Kompanie!',
+            check: {
+              type: 'estimate',
+              q: 'Theoretische Feuergeschwindigkeit eines schweren Maschinengewehrs (z. B. MG 08 / Vickers) pro Minute:',
+              min: 50,
+              max: 1200,
+              step: 50,
+              unit: 'Schuss/Min',
+              answer: 500,
+              tolerance: 120,
+              why: 'Schwere Maschinengewehre wie das MG 08 oder Vickers erreichten rund **450 bis 600 Schuss pro Minute** — deshalb scheiterten klassische Infanterie-Sturmangriffe so verheerend.',
+            },
+          },
+          bites: [
+            {
+              title: 'Maschinengewehr & Stahlhelm: Die industrielle Feuerwand',
+              text: 'Fabriken und Chemiekonzerne wurden zu entscheidenden Kriegsschauplätzen: **Maschinengewehre** (wie das Maxim-basierte deutsche **MG 08** oder das britische **Vickers** mit 450–600 Schuss pro Minute) und schnellfeuernde **Hinterlader-Artillerie** schufen eine Feuerdichte, gegen die dichte Infanteriewellen chancenlos waren. Selbst die Schutzausrüstung musste industrialisiert werden: Aus Lederpickelhaube und französischer Stoffmütze entstanden ab 1915/16 die modernen **Stahlhelme** (französischer Adrian-, britischer Brodie- und deutscher Stahlhelm M1916), die zumindest vor Granatsplittern schützten.',
+              analogy: 'Taktik des 19. Jahrhunderts traf auf die Industrie des 20. Jahrhunderts — wie wenn ein Holzsegelschiff gegen ein stählernes Dampfschlachtschiff antritt.',
+              takeaway: 'Maschinengewehr und Schnellfeuer-Artillerie machten die Verteidigung dem klassischen Infanterieangriff haushoch überlegen.',
+              check: {
+                type: 'tf',
+                statement: 'Die Einführung des Stahlhelms ab 1915/16 war eine direkte Reaktion auf die enorme Splitterwirkung moderner Artillerie im Stellungskrieg.',
+                answer: true,
+                why: 'Kopfverletzungen durch herabregnende Schrapnelle und Granatsplitter machten einen riesigen Teil der Ausfälle aus — Stahlhelme senkten tödliche Kopfverletzungen deutlich.',
+              },
+            },
+            {
+              title: 'Giftgas (Ypern 1915) & Panzer (Somme 1916): Suche nach dem Durchbruch',
+              text: 'Um die erstarrte Westfront aufzubrechen, griffen beide Seiten zu radikal neuen Mitteln. Am **22. April 1915** setzte die deutsche Armee bei **Ypern** erstmals massiv tödliches **Chlorgas** aus tausenden Druckflaschen frei (unter Beteiligung des Chemikers Fritz Haber) — ein offener Bruch der **Haager Landkriegsordnung**. Bald setzten beide Seiten noch tödlichere Kampfstoffe wie **Phosgen** und das hautätzende **Senfgas (Lost/Yperit)** ein; die Antwort waren immer bessere **Gasmasken**. Eine rein mechanische Antwort auf Stacheldraht und Gräben brachten die Briten am **15. September 1916** an der Somme erstmals aufs Schlachtfeld: den **Panzer (*Tank*, Mark I)**. Anfangs langsam und pannenanfällig, zeigten spätere Masseneinsätze (wie bei **Cambrai 1917** und der französische leichte **Renault FT** mit Drehturm) das Gesicht künftiger Landkriege.',
+              pitfall: 'Giftgas verursachte zwar grauenvolles Leid und psychischen Terror, machte aber wegen Windabhängigkeit und rasch entwickelter Gasmasken nur einen kleinen Bruchteil (ca. 1–3 %) der Kriegstoten aus — strategisch brach es den Stellungskrieg nicht.',
+              takeaway: 'Giftgas (ab April 1915, Ypern) brach das Kriegsvölkerrecht, ohne den Durchbruch zu erzwingen; der Panzer (ab Sept. 1916, Somme) eröffnete einen neuen Weg über Graben und Stacheldraht.',
+              figure: 0,
+              check: {
+                type: 'choice',
+                q: 'Welche neue Waffe kam am 15. September 1916 an der Somme erstmals auf britische Initiative zum Einsatz?',
+                options: [
+                  'Der gepanzerte Kettenwagen (Panzer / Tank Mark I)',
+                  'Die Langstreckenrakete',
+                  'Das erste Düsenjagdflugzeug',
+                ],
+                correct: 0,
+                why: 'Am **15. September 1916** rollten britische **Mark-I-Panzer** erstmals über das Schlachtfeld an der Somme, um Stacheldraht und Schützengräben zu überwinden.',
+              },
+            },
+            {
+              title: 'Die dritte Dimension: Luftkrieg & U-Boot-Krieg (Lusitania 1915)',
+              text: 'Der Krieg eroberte erstmals den Himmel und die Meerestiefe. **Flugzeuge** — 1914 noch zerbrechliche Aufklärer — entwickelten sich binnen vier Jahren zu spezialisierten **Jagdflugzeugen** (mit synchronisiertem Maschinengewehr durch den Propellerkreis) und strategischen **Bombern**; deutsche **Zeppeline** bombardierten sogar London und trugen den Krieg direkt in zivile Städte. Auf See setzte Deutschland gegen Großbritanniens überlegene Überwasserflotte massiv auf **Unterseeboote (U-Boote)**, um britische Versorgungsschiffe zu versenken. Als ein deutsches U-Boot am **7. Mai 1915** den britischen Passagierdampfer ***RMS Lusitania*** vor Irland torpedierte (rund **1.198 Tote**, darunter **128 US-Bürger**; das Schiff transportierte auch Munition), löste dies weltweite Empörung aus und vergiftete das Verhältnis zu den USA dauerhaft.',
+              takeaway: 'Flugzeuge, Zeppeline und U-Boote hoben die Grenze zwischen Front und zivilem Raum auf — die Versenkung der Lusitania (1915) verschärfte die Krise mit den USA massiv.',
+              figure: 1,
+              check: {
+                type: 'choice',
+                q: 'Warum hatte die Versenkung der britischen RMS Lusitania am 7. Mai 1915 enorme politische Folgen?',
+                options: [
+                  'Unter den fast 1.200 zivilen Opfern befanden sich 128 US-Bürger, was die öffentliche Meinung in den USA stark gegen Deutschland aufbrachte',
+                  'Auf der Lusitania befand sich der französische Staatspräsident',
+                  'Die Versenkung führte noch am selben Tag zur Kapitulation Großbritanniens',
+                ],
+                correct: 0,
+                why: 'Der Tod von 128 US-Bürgern auf einem zivilen Passagierschiff schockierte die amerikanische Öffentlichkeit und zwang Berlin vorübergehend zur Einschränkung des U-Boot-Kriegs.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die drei funktionalen Kategorien der industrialisierten Waffentechnik 1914–1918.',
+              diagram: {
+                type: 'compare',
+                title: 'Kriegstechnik 1914–1918 im Funktionsvergleich',
+                columns: [
+                  {
+                    title: 'Abriegelung / Defensive',
+                    items: [
+                      'Schweres Maschinengewehr (450–600 Schuss/Min.)',
+                      'Stacheldrahtverhaue & Betonbunker',
+                      'Schnellfeuer-Artillerie & Sperrfeuer',
+                    ],
+                  },
+                  {
+                    title: 'Durchbruch / Offensive',
+                    items: [
+                      'Giftgas (Chlor, Phosgen, Senfgas — ab 1915)',
+                      'Panzer / Tanks (Mark I, Renault FT — ab 1916)',
+                      'Flammenwerfer & bewegliche Stoßtrupps',
+                    ],
+                  },
+                  {
+                    title: 'Luft- & Seekrieg',
+                    items: [
+                      'Aufklärungs-, Jagd- & Bombenflugzeuge',
+                      'Zeppeline (Luftangriffe auf Städte)',
+                      'U-Boote gegen Handelsschiffe (Handelskrieg)',
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              caption: 'Meilensteine neuer Waffensysteme, ihre Wirkung und die rasch entwickelten Gegenmaßnahmen.',
+              diagram: {
+                type: 'table',
+                title: 'Neue Waffen, Ersteinsatz & Gegenmaßnahmen',
+                headers: ['Waffensystem', 'Wichtiger Einsatz', 'Wirkung & Gegenmaßnahme'],
+                rows: [
+                  ['Maschinengewehr', 'Ab Aug. 1914 (beide Seiten)', 'Sperrt offenes Feld → Zwang zum Eingraben & Panzern'],
+                  ['Chlorgas / Giftgas', '22. April 1915 (Ypern, DE)', 'Verstoß gg. Haager Ordnung → rascher Bau von Gasmasken'],
+                  ['U-Boot-Handelskrieg', '7. Mai 1915 (Lusitania)', 'Bedroht GB-Versorgung → Konvoisystem & Wasserbomben'],
+                  ['Panzer (Tank)', '15. Sept. 1916 (Somme, GB)', 'Überrollt Gräben/Draht → Panzerabwehrkanonen & Minen'],
+                  ['Jagdflugzeug', 'Ab 1915 (Propeller-MG)', 'Luftherrschaft & Artillerielenkung → Flugabwehr (Flak)'],
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Warum führte fast jede neue „Wunderwaffe“ im Ersten Weltkrieg (wie Giftgas oder frühe Panzer) nicht sofort zum schnellen Endsieg?',
+            steps: [
+              'Im industrialisierten Krieg löste jede technische Innovation sofort eine **Gegeninnovation** aus (Rüstungsspirale).',
+              'Auf **Giftgas** (April 1915) folgten binnen Monaten immer effektivere **Gasmasken**; auf frühe **Panzer** (1916) folgten Panzerabwehrgeschütze und breitere Gräben.',
+              'Auf den **U-Boot-Krieg** antworteten die Alliierten ab 1917 erfolgreich mit dem geschützten **Geleitzug- (Konvoi-)System**, Wasserbomben und früher Unterwasserortung.',
+            ],
+            answer: 'Erst das **koordinierte Zusammenspiel** aller Waffengattungen (Infanterie, Artillerie, Panzer, Flugzeuge) — wie bei den alliierten Offensiven 1918 — brachte wieder Bewegung an die Front.',
+          },
+          labs: [
+            {
+              type: 'timeline',
+              mode: 'quiz',
+              title: 'Techniksprünge im Ersten Weltkrieg (1914–1918)',
+              events: [
+                { year: 1914, title: 'Maschinengewehr & Artillerie erzwingen Stellungskrieg', summary: 'Ende des klassischen Bewegungskriegs an der Westfront.' },
+                { year: 1915, title: 'Chlorgas bei Ypern (April) & Lusitania-Versenkung (Mai)', summary: 'Eskalation von Chemie- und U-Boot-Krieg.' },
+                { year: 1916, title: 'Erster Panzereinsatz an der Somme (Mark I)', summary: 'Britische Tanks überqueren erstmals Stacheldraht und Gräben.' },
+                { year: 1917, title: 'Senfgas (Lost) & Panzerschlacht von Cambrai', summary: 'Erster massierter Panzerangriff und neuer Hautkampfstoff.' },
+                { year: 1918, title: 'Verbundenes Gefecht (Panzer, Flugzeuge, Artillerie)', summary: 'Alliierte durchbrechen die Westfront in der Hunderttageoffensive.' },
+              ],
+              ask: 'Trainiere die zeitliche Abfolge der fünf großen technischen Zäsuren zwischen 1914 und 1918.',
+            },
+          ],
+          tasks: [
+            {
+              type: 'classify',
+              afterBite: 2,
+              prompt: 'Ordne jede Technologie ihrer primären Rolle im Ersten Weltkrieg zu.',
+              groups: ['Stärkung der Defensive', 'Durchbruch im Grabenkrieg', 'Krieg in Luft & auf See'],
+              items: [
+                { text: 'Wassergekühltes Maschinengewehr (MG 08 / Vickers)', group: 0 },
+                { text: 'Stacheldrahtverhaue & Stahlhelm gegen Splitter', group: 0 },
+                { text: 'Panzer (Tank Mark I / Renault FT)', group: 1 },
+                { text: 'Giftgas (Chlor, Phosgen, Senfgas)', group: 1 },
+                { text: 'U-Boote im Handelskrieg & Konvoisystem', group: 2 },
+                { text: 'Aufklärungs-, Jagdflugzeuge & Zeppeline', group: 2 },
+              ],
+              hints: ['Frage dich: Hielt diese Technik den Gegner auf, sollte sie Gräben knacken oder verlagerte sie den Krieg in Luft/Meer?'],
+              explain: 'Der Erste Weltkrieg war ein permanentes Duell zwischen übermächtiger Defensive (MG, Draht) und immer neuen Durchbruchs- sowie Luft-/Seewaffen.',
+            },
+            {
+              type: 'order',
+              afterBite: 1,
+              prompt: 'Ordne diese militärtechnischen Premieren des Ersten Weltkriegs in die richtige zeitliche Reihenfolge.',
+              items: [
+                'Massenhafter Einsatz schwerer Maschinengewehre erzwingt Gräben (Herbst 1914)',
+                'Erster deutscher Chlorgas-Großangriff bei Ypern (22. April 1915)',
+                'Versenkung des Passagierdampfers RMS Lusitania durch ein U-Boot (7. Mai 1915)',
+                'Erster britischer Panzereinsatz an der Somme (15. September 1916)',
+                'Erster massierter Panzerangriff bei Cambrai (November 1917)',
+              ],
+              hints: ['Herbst 1914 → April 1915 → Mai 1915 → September 1916 → November 1917.'],
+              explain: 'Erst die Erstarrung 1914 trieb die rasante Entwicklung von Giftgas (1915) und Panzern (1916/17) voran.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die Schlüsseldaten und Begriffe zur industrialisierten Kriegsführung.',
+              text: 'Am 22. April 1915 setzte Deutschland bei {{1}} erstmals massiv Chlorgas ein und brach damit die Haager Landkriegsordnung. Um Stacheldraht und Gräben zu überwinden, brachten die Briten im September 1916 an der Somme erstmals {{2}} zum Einsatz. Im Seekrieg nutzten die Alliierten gegen deutsche U-Boote ab 1917 erfolgreich das {{3}}.',
+              gaps: [['Ypern'], ['Panzer', 'Tanks'], ['Konvoisystem', 'Geleitzugsystem']],
+              distractors: ['Sarajevo', 'Flugzeugträger'],
+              hints: ['Belgische Stadt in Flandern; gepanzerte Kettenfahrzeuge; geschützte Schiffsgruppen.'],
+              explain: 'Ypern (Giftgas 1915), Panzer (Somme 1916) und das Geleitzug-/Konvoisystem (1917) waren zentrale Wendepunkte der Kriegstechnik.',
+            },
+            {
+              type: 'calc',
+              problem: 'Welcher internationale Vertrag hatte bereits **vor** dem Ersten Weltkrieg den Einsatz von giftigen Waffen in der Kriegsführung untersagt — und wurde ab 1915 dennoch massiv gebrochen?',
+              answer: {
+                type: 'choice',
+                value: 'Die Haager Landkriegsordnung (1899/1907)',
+                options: [
+                  'Die Haager Landkriegsordnung (1899/1907)',
+                  'Der Westfälische Frieden (1648)',
+                  'Die Charta der Vereinten Nationen (1945)',
+                  'Der Vertrag von Maastricht (1992)',
+                ],
+              },
+              hints: ['Die Friedenskonferenzen kurz vor der Jahrhundertwende 1900 fanden in den Niederlanden statt.'],
+              steps: [
+                'Die **Haager Abkommen von 1899 und 1907** (Haager Landkriegsordnung) verboten Gift und giftige Waffen.',
+                'Mit dem Chlorgas-Einsatz bei Ypern (April 1915) und dem anschließenden Gaskrieg beider Seiten wurde dieses Verbot systematisch gebrochen — was 1925 zum Genfer Protokoll gegen Chemiewaffen führte.',
+              ],
+            },
+            {
+              type: 'spotError',
+              prompt: 'In diesem Text über die Waffentechnik 1914–1918 steckt ein grober Fehler. Finde ihn!',
+              steps: [
+                'Flugzeuge dienten 1914 zunächst vor allem der Luftaufklärung und Artilleriebeobachtung, bevor Jagdflugzeuge und Bomber hinzukamen.',
+                'Zeppeline trugen den Luftkrieg bis nach London und machten zivile Städte erstmals direkt angreifbar.',
+                'Giftgas war die Haupttodesursache des Ersten Weltkriegs und forderte über die Hälfte aller gefallenen Soldaten.',
+              ],
+              errorIndex: 2,
+              fixes: [
+                'Falsch: Giftgas war grausam und gefürchtet, machte aber dank Gasmasken nur etwa **1–3 %** der Todesopfer aus — die Haupttodesursache war die **Artillerie** (~60–70 %)!',
+                'Flugzeuge wurden im Ersten Weltkrieg überhaupt noch nicht eingesetzt.',
+                'Zeppeline griffen im Ersten Weltkrieg niemals Großbritannien an.',
+              ],
+              correctFix: 0,
+              hints: ['Vergleiche die tatsächlichen Verlustanteile von Artillerie und Giftgas!'],
+              explain: 'So entsetzlich Chemiewaffen waren: Die mit Abstand tödlichste Waffe des Ersten Weltkriegs blieb die konventionelle Artillerie.',
+            },
+          ],
+        }),
+      },
+      {
+        id: 'sww1-l6',
+        title: 'Materialschlachten 1916 (Verdun & Somme) & Bewegungskrieg an der Ostfront',
+        goal: 'Verdun und Somme als Inbegriff der Abnutzungskriegsführung einordnen und begründen, warum der Krieg an der Ostfront (Tannenberg, Gorlice-Tarnów, Brussilow) ganz anders verlief.',
+        set: makeSet('sww1-l6-set', now, {
+          kind: 'general',
+          topic: 'Verdun, Somme & Ostfront (Tannenberg bis Brussilow-Offensive)',
+          intro: '1916 erreichte der Abnutzungskrieg im Westen mit Verdun und der Somme eine unvorstellbare Dimension — während im Osten zwischen Ostsee und Karpaten ganze Armeen über hunderte Kilometer vorstießen und zurückwichen.',
+          style: 'classic',
+          format: 'deepdive',
+          bites: [
+            {
+              title: 'Verdun 1916: Zehn Monate „Blutmühle“ für fast keinen Raumgewinn',
+              text: 'Am **21. Februar 1916** begann die deutsche Großoffensive gegen die französische Festungsstadt **Verdun** — geplant von Generalstabschef **Erich von Falkenhayn**. Später rechtfertigte Falkenhayn die Schlacht berüchtigt als Versuch, Frankreich an einem symbolisch unverzichtbaren Ort „ausbluten“ zu lassen. Zehn Monate lang (bis Dezember 1916) tobte ein beispielloses Inferno um Forts wie Douaumont und Vaux; Frankreich versorgte die eingeschlossene Front über eine einzige, ununterbrochen befahrene Straße, die ***Voie Sacrée*** („Heilige Straße“). Die Bilanz war grauenhaft: Rund **300.000 Tote** und über **700.000 Gesamtverluste** (Tote, Verwundete, Vermisste) auf beiden Seiten — und am Ende verlief die Front fast wieder genau dort, wo sie im Februar begonnen hatte.',
+              analogy: 'Verdun war wie ein riesiger Fleischwolf, in dem beide Seiten Hunderttausende junge Männer und Millionen Granaten für wenige Quadratkilometer verwüsteten Schlamm verheizten.',
+              takeaway: 'Verdun (Feb.–Dez. 1916) wurde mit ~300.000 Toten bei kaum veränderter Front zum europäisch-französisch-deutschen Symbol sinnloser Materialschlachten.',
+              figure: 1,
+              check: {
+                type: 'choice',
+                q: 'Welche Bedeutung hatte die sogenannte „Voie Sacrée“ während der Schlacht um Verdun 1916?',
+                options: [
+                  'Sie war die lebenswichtige Nachschubstraße, über die Frankreich Truppen und Munition nach Verdun transportierte',
+                  'Sie war ein geheimer Tunnel unter dem Ärmelkanal',
+                  'Sie war der Name des Friedensvertrags von 1916',
+                ],
+                correct: 0,
+                why: 'Über die rund 75 km lange *Voie Sacrée* (Bar-le-Duc–Verdun) rollten tausende Lastwagen Tag und Nacht, um Verdun vor dem Fall zu bewahren.',
+              },
+            },
+            {
+              title: 'Die Schlacht an der Somme: Der blutigste Tag der britischen Geschichte',
+              text: 'Um das bedrängte Frankreich bei Verdun zu entlasten, starteten britische und französische Truppen am **1. Juli 1916** die Großoffensive an der **Somme**. Nach einer Woche pausenlosem Artilleriebeschuss glaubte die britische Führung unter Douglas Haig, die deutschen Stellungen seien vernichtet — doch in tiefen Kreide-Stollen hatten die Verteidiger überlebt und bauten blitzschnell ihre Maschinengewehre auf. Allein am **1. Juli 1916** verlor die britische Armee rund **57.000 Soldaten**, davon **19.240 Tote** — der verlustreichste einzelne Tag ihrer gesamten Militärgeschichte. Bis November 1916 kostete die Schlacht über **eine Million Gesamtverluste** auf allen Seiten für etwa 10 Kilometer Raumgewinn.',
+              takeaway: 'An der Somme (Juli–Nov. 1916) traf industrielles Trommelfeuer auf tief ausgebaute Gräben — mit >1 Mio. Gesamtverlusten und 19.240 britischen Toten an einem einzigen Tag.',
+              check: {
+                type: 'tf',
+                statement: 'Die britisch-französische Offensive an der Somme im Sommer 1916 durchbrach die deutsche Westfront innerhalb weniger Tage und beendete den Stellungskrieg.',
+                answer: false,
+                why: 'Im Gegenteil: Die Offensive lief sich blutig fest, dauerte über viereinhalb Monate und brachte nur etwa 10 km Geländegewinn bei über einer Million Gesamtverlusten.',
+              },
+            },
+            {
+              title: 'Die Ostfront: Tannenberg, Gorlice-Tarnów & die Brussilow-Offensive',
+              text: 'An der **Ostfront** (von der Ostsee bis Rumänien, rund **1.600 km** lang) sah der Krieg ganz anders aus: Weil die Front mehr als doppelt so lang war wie im Westen, war die Truppendichte viel geringer — deshalb blieb es dort weitgehend ein blutiger **Bewegungskrieg**. Schon im **August 1914** kesselten deutsche Truppen unter **Paul von Hindenburg** und **Erich Ludendorff** die russische 2. Armee in Ostpreußen ein (**Schlacht bei Tannenberg**) — ein Sieg, der beiden Generälen enormen politischen Ruhm einbrachte. Im **Mai 1915** durchbrachen deutsche und österreichisch-ungarische Truppen bei **Gorlice-Tarnów** die russische Front und drängten das Zarenreich weit aus Galizien und Polen zurück. Doch im **Juni 1916** schlug Russland spektakulär zurück: Mit der **Brussilow-Offensive** (kurzes, gezieltes Feuer und schnelle Stoßangriffe auf breiter Front) zerschlug General Alexei Brussilow große Teile der österreichisch-ungarischen Armee — allerdings um den Preis eigener Verluste, die Russlands Kraft dauerhaft erschöpften.',
+              analogy: 'Im Westen standen die Armeen Schulter an Schulter in einer engen Gasse; im Osten kämpften sie auf einer riesigen Steppe, in der Lücken und Umfassungen immer wieder möglich blieben.',
+              takeaway: 'Wegen der riesigen Entfernungen blieb die Ostfront beweglicher: Tannenberg (1914), Gorlice-Tarnów (1915) und die Brussilow-Offensive (1916) führten zu gewaltigen Frontverschiebungen.',
+              figure: 0,
+              check: {
+                type: 'choice',
+                q: 'Warum blieb der Krieg an der Ostfront deutlich beweglicher als an der Westfront?',
+                options: [
+                  'Weil die Frontlinie im Osten rund 1.600 km lang war und die Truppen- und Befestigungsdichte pro Kilometer viel geringer ausfiel',
+                  'Weil an der Ostfront weder Artillerie noch Maschinengewehre eingesetzt wurden',
+                  'Weil Russland im Osten nur auf dem Wasser kämpfte',
+                ],
+                correct: 0,
+                why: 'Die enorme geografische Weite zwischen Ostsee und Karpaten ließ keine durchgehend so dicht bemannten, betonierten Grabensysteme wie im Westen zu.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Westfront und Ostfront 1914–1916 im strukturellen Vergleich.',
+              diagram: {
+                type: 'compare',
+                title: 'Westfront vs. Ostfront (1914–1916)',
+                columns: [
+                  {
+                    title: 'Westfront (~700 km)',
+                    items: [
+                      'Extrem hohe Truppen- & Artilleriedichte',
+                      'Tief betoniertes Grabensystem (Stellungskrieg)',
+                      'Verdun & Somme 1916: Millionen Opfer für wenige km',
+                      'Hauptgegner: DE vs. FR, GB, BE (ab 1917 USA)',
+                    ],
+                  },
+                  {
+                    title: 'Ostfront (~1.600 km)',
+                    items: [
+                      'Weite Räume, geringere Befestigungsdichte',
+                      'Große Durchbrüche & Frontverschiebungen (Bewegungskrieg)',
+                      'Tannenberg (1914), Gorlice-Tarnów (1915), Brussilow (1916)',
+                      'Hauptgegner: DE & ÖU vs. Russland (ab 1916 auch Rumänien)',
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              caption: 'Die prägenden Großschlachten zwischen 1914 und 1916 auf einen Blick.',
+              diagram: {
+                type: 'table',
+                title: 'Schlüsselschlachten 1914–1916 im Überblick',
+                headers: ['Schlacht', 'Zeitraum / Front', 'Historische Bedeutung'],
+                rows: [
+                  ['Tannenberg', 'Aug. 1914 · Ostfront', 'Einkesselung russ. 2. Armee; Aufstieg Hindenburg/Ludendorff'],
+                  ['Gorlice-Tarnów', 'Mai 1915 · Ostfront', 'Durchbruch der Mittelmächte; Rückzug Russlands aus Polen'],
+                  ['Verdun', 'Feb.–Dez. 1916 · West', '„Blutmühle“ (~300.000 Tote); kaum Frontveränderung'],
+                  ['Brussilow-Offensive', 'Juni–Sept. 1916 · Ost', 'Russischer Großerfolg gegen ÖU, schwächt aber auch Russland'],
+                  ['Somme', 'Juli–Nov. 1916 · West', '>1 Mio. Gesamtverluste; 1. Juli = blutigster Tag der Briten'],
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Wie hingen die drei gewaltigen Schlachten des Jahres 1916 — Verdun, Brussilow-Offensive und Somme — strategisch direkt miteinander zusammen?',
+            steps: [
+              'Als Deutschland im Februar 1916 **Verdun** angriff, geriet Frankreich unter extremen Druck und bat seine Verbündeten um sofortige Entlastung.',
+              'Zuerst schlug Russland im Juni 1916 mit der **Brussilow-Offensive** im Osten los — Deutschland musste eilig Reserven von der Westfront abziehen, um das wankende Österreich-Ungarn zu retten.',
+              'Kurz darauf, am 1. Juli 1916, eröffneten Briten und Franzosen die **Somme-Offensive**, die Deutschland zusätzlich band und den Druck auf Verdun brach — doch das Ergebnis war eine allseitige Erschöpfung.',
+            ],
+            answer: 'Die drei Offensiven von 1916 bildeten einen **koordinierten Koalitionskrieg**, in dem jede Entlastung an einer Front an der anderen neue Hunderttausende Opfer forderte.',
+          },
+          labs: [
+            {
+              type: 'map',
+              region: 'europe',
+              mode: 'quiz',
+              focus: 'FR,BE,DE,PL,UA,RU,AT,HU',
+              ask: 'Vergleiche auf der Europakarte den kompakten Westfront-Raum (FR, BE, DE) mit dem riesigen Ostfront-Gebiet zwischen Deutschland, Österreich-Ungarn (AT/HU), Polen (PL), Ukraine (UA) und Russland (RU).',
+            },
+          ],
+          tasks: [
+            {
+              type: 'classify',
+              afterBite: 2,
+              prompt: 'Ordne jede Schlacht, Taktik oder Persönlichkeit der richtigen Front (Westfront oder Ostfront) zu.',
+              groups: ['Westfront (Stellungskrieg & Materialschlacht)', 'Ostfront (Weite Räume & Bewegungskrieg)'],
+              items: [
+                { text: 'Schlacht um Verdun & Nachschub über die Voie Sacrée (1916)', group: 0 },
+                { text: 'Schlacht an der Somme & 1. Juli 1916 (19.240 britische Tote)', group: 0 },
+                { text: 'Tief betonierte Gräben über ~700 km von Nordsee bis Schweiz', group: 0 },
+                { text: 'Schlacht bei Tannenberg (Aug. 1914, Hindenburg & Ludendorff)', group: 1 },
+                { text: 'Durchbruch von Gorlice-Tarnów (Mai 1915)', group: 1 },
+                { text: 'Brussilow-Offensive gegen Österreich-Ungarn (Juni 1916)', group: 1 },
+              ],
+              hints: ['Frankreich/Belgien = Westfront; Ostpreußen/Galizien/Polen/Ukraine = Ostfront.'],
+              explain: 'Verdun und Somme prägten die erstarrte Westfront, während Tannenberg, Gorlice-Tarnów und Brussilow den weiträumigen Bewegungskrieg im Osten kennzeichneten.',
+            },
+            {
+              type: 'estimate',
+              afterBite: 1,
+              prompt: 'Wie viele britische Soldaten fielen allein am allerersten Tag der **Schlacht an der Somme (1. Juli 1916)** (nur Gefallene, ohne Verwundete)?',
+              min: 2000,
+              max: 45000,
+              step: 1000,
+              unit: 'Tote',
+              answer: 19240,
+              tolerance: 3500,
+              hints: ['Knapp zwanzigtausend Gefallene an einem einzigen Tag (bei insgesamt rund 57.000 britischen Verlusten inkl. Verwundeten).'],
+              explain: 'Rund **19.240 britische Soldaten** starben allein am 1. Juli 1916 — bis heute der verlustreichste Tag der britischen Militärgeschichte.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die Kernfakten zu den Großschlachten 1914–1916.',
+              text: 'Die zehnmonatige Schlacht um {{1}} im Jahr 1916 forderte rund 300.000 Tote bei minimalen Frontverschiebungen. Im August 1914 kesselten Hindenburg und Ludendorff in der Schlacht bei {{2}} die russische 2. Armee ein. Im Sommer 1916 brachte die russische {{3}} die Armee Österreich-Ungarns an den Rand des Zusammenbruchs.',
+              gaps: [['Verdun'], ['Tannenberg'], ['Brussilow-Offensive']],
+              distractors: ['Waterloo', 'Marne'],
+              hints: ['Französische Festungsstadt; Sieg in Ostpreußen; benannt nach dem russischen General.'],
+              explain: 'Verdun (Westen), Tannenberg (1914, Osten) und die Brussilow-Offensive (1916, Osten) markierten zentrale Wendepunkte der Kriegsführung.',
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Aussagen über das Kriegsjahr 1916 und die Ostfront treffen historisch zu?',
+              options: [
+                'Die Somme-Offensive sollte auch den deutschen Druck auf das belagerte Verdun mindern',
+                'Die Brussilow-Offensive zeigte neue Taktiken (kurzes, gezieltes Feuer und rasche Stoßangriffe auf breiter Front)',
+                'Der Sieg bei Tannenberg begründete den politischen Mythos um Hindenburg und Ludendorff, die 1916 die deutsche Oberste Heeresleitung (OHL) übernahmen',
+                'Nach dem Sieg bei Tannenberg kapitulierte Russland sofort im September 1914',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Wann schied Russland tatsächlich aus dem Ersten Weltkrieg aus? (Erst nach der Revolution 1917/18!)'],
+              explain: 'Russland kämpfte nach Tannenberg noch über drei Jahre weiter; die ersten drei Aussagen beleuchten präzise die strategischen Zusammenhänge bis 1916.',
+            },
+            {
+              type: 'spotError',
+              prompt: 'Finde den historischen Fehler in dieser Darstellung des Jahres 1916.',
+              steps: [
+                'Bei Verdun lieferten sich Deutschland und Frankreich von Februar bis Dezember 1916 eine verlustreiche Materialschlacht.',
+                'Am 1. Juli 1916 begann die britisch-französische Großoffensive an der Somme.',
+                'Im Sommer 1916 eroberten deutsche Truppen bei Verdun Paris und zwangen Frankreich zur sofortigen Kapitulation.',
+              ],
+              errorIndex: 2,
+              fixes: [
+                'Weder fiel Verdun noch wurde Paris erobert — nach zehn Monaten und über 700.000 Gesamtverlusten endete die Schlacht bei Verdun nahezu an der **Ausgangsfrontlinie**!',
+                'Die Schlacht an der Somme fand im Jahr 1914 statt.',
+                'Verdun war eine Schlacht zwischen Großbritannien und dem Osmanischen Reich.',
+              ],
+              correctFix: 0,
+              hints: ['Wie endete die Schlacht um Verdun im Dezember 1916 tatsächlich?'],
+              explain: 'Verdun fiel nicht — Frankreich hielt die Festungsregion, und beide Seiten zahlten einen entsetzlichen Blutzoll ohne strategische Entscheidung.',
+            },
+          ],
+        }),
+      },
+    ],
+    test: makeSet('sww1-st2-test', now, {
+      kind: 'general',
+      topic: 'Stufentest 2: Stellungskrieg, Technik & Materialschlachten (1914–1916)',
+      intro: 'Teste dein Wissen zu Schützengraben, industrialisierten Waffen, Verdun, Somme und Ostfront.',
+      labs: [],
+      tasks: [
+        {
+          type: 'classify',
+          prompt: 'Ordne jeden historischen Begriff dem passenden Themenfeld aus Stufe 2 zu.',
+          groups: ['Schützengraben & Psychologie', 'Neue Waffentechnik', 'Großschlachten West & Ost'],
+          items: [
+            { text: 'Niemandsland, Zickzack-Verlauf & Grabenfuß', group: 0 },
+            { text: '„Kriegszittern“ (Shell Shock) & Weihnachtsfrieden 1914', group: 0 },
+            { text: 'Chlorgas bei Ypern (1915) & Mark-I-Panzer (1916)', group: 1 },
+            { text: 'Maschinengewehr (MG 08 / Vickers) & U-Boote', group: 1 },
+            { text: 'Verdun (Voie Sacrée) & 1. Juli 1916 an der Somme', group: 2 },
+            { text: 'Tannenberg (1914) & Brussilow-Offensive (1916)', group: 2 },
+          ],
+          hints: ['Grabenalltag vs. Technik-Innovationen vs. konkrete Schlachten.'],
+        },
+        {
+          type: 'order',
+          prompt: 'Bringe diese fünf Ereignisse der Jahre 1914 bis 1916 in die richtige zeitliche Reihenfolge.',
+          items: [
+            'Schlacht bei Tannenberg in Ostpreußen (August 1914)',
+            'Erster Chlorgas-Großangriff bei Ypern (22. April 1915)',
+            'Versenkung der RMS Lusitania (7. Mai 1915)',
+            'Beginn der Schlacht um Verdun (21. Februar 1916)',
+            'Erster Panzereinsatz an der Somme (15. September 1916)',
+          ],
+          hints: ['Aug. 1914 → April 1915 → Mai 1915 → Feb. 1916 → Sept. 1916.'],
+        },
+        {
+          type: 'cloze',
+          prompt: 'Vervollständige die Kernaussagen aus Stufe 2.',
+          text: 'Rund 60 bis 70 % aller Gefechtsverluste im Ersten Weltkrieg verursachte die {{1}}. Am 22. April 1915 setzte Deutschland bei {{2}} erstmals im großen Stil Chlorgas ein. Im Osten brachte 1916 die russische {{3}} Österreich-Ungarn an den Rand der Niederlage.',
+          gaps: [['Artillerie'], ['Ypern'], ['Brussilow-Offensive']],
+          distractors: ['Kavallerie', 'Versailles'],
+          hints: ['Geschütze/Granaten; Stadt in Flandern; russische Offensive 1916.'],
+        },
+        {
+          type: 'multi',
+          prompt: 'Welche Aussagen über Stellungskrieg und Technik (1914–1916) sind historisch korrekt?',
+          options: [
+            'Der Zickzack-Verlauf von Schützengräben begrenzte die Wirkung von Granatsplittern und Längsbeschuss',
+            'Die Ostfront blieb wegen ihrer großen Ausdehnung (~1.600 km) deutlich beweglicher als die Westfront',
+            'Die Versenkung der Lusitania (1915) kostete 128 US-Bürgern das Leben und belastete die deutsch-amerikanischen Beziehungen schwer',
+            'Panzer wurden bereits in der Ersten Marneschlacht im September 1914 massenhaft eingesetzt',
+          ],
+          correct: [0, 1, 2],
+          hints: ['Wann rollten die allerersten Panzer tatsächlich aufs Schlachtfeld?'],
+        },
+        {
+          type: 'spotError',
+          prompt: 'Entlarve den Fehler in dieser Bilanz der Kriegsführung 1914–1916.',
+          steps: [
+            'Maschinengewehre mit 450–600 Schuss pro Minute machten offene Infanterieangriffe extrem verlustreich.',
+            'Bei Verdun und an der Somme starben 1916 Hunderttausende Soldaten bei kaum verschobenen Frontlinien.',
+            'An der Ostfront verlief der Krieg noch starrer als im Westen, weil die dortige Frontlinie nur 200 Kilometer lang war.',
+          ],
+          errorIndex: 2,
+          fixes: [
+            'Genau umgekehrt: Die Ostfront war rund **1.600 km** lang (mehr als doppelt so lang wie die Westfront) und blieb daher weit stärker von **Bewegungskrieg** geprägt!',
+            'Maschinengewehre spielten im Ersten Weltkrieg noch keine Rolle.',
+            'Bei Verdun gab es weniger als 5.000 Opfer.',
+          ],
+          correctFix: 0,
+          hints: ['Vergleiche die Frontlänge und den Kriegscharakter von West- und Ostfront!'],
+        },
+      ],
+    }),
+    project: {
+      title: 'Vergleichende Analyse: Warum wurde der Erste Weltkrieg zur ersten „industrialisierten Materialschlacht“?',
+      brief: 'Erstelle eine fundierte historische Analyse (ca. 14–18 Sätze), die Technik, Kriegsalltag und den Kontrast zwischen West- und Ostfront in den Jahren 1914–1916 miteinander verknüpft.',
+      steps: [
+        'Technik & Defensive: Erkläre, wie Maschinengewehr, Artillerie und Stacheldraht den Übergang vom Bewegungskrieg zum Stellungskrieg erzwangen.',
+        'Mensch im Graben: Beschreibe knapp die physischen und psychischen Folgen für die Soldaten (Niemandsland, Trommelfeuer, „Kriegszittern“ / Shell Shock).',
+        'Rüstungsspirale: Zeige an zwei Beispielen (Giftgas + Gasmaske oder Panzer + Abwehr / U-Boote + Konvois), wie jede neue Waffe sofort Gegenmaßnahmen auslöste.',
+        'West vs. Ost: Vergleiche die Materialschlachten von Verdun und Somme (1916) mit dem weiträumigeren Bewegungskrieg an der Ostfront (Tannenberg, Brussilow).',
+      ],
+      deliverable: 'text',
+      rubric: [
+        { criterion: 'Präzise Erklärung der Dominanz von Defensive, Artillerie und Maschinengewehr', points: 3 },
+        { criterion: 'Differenzierte Darstellung von Grabenalltag und psychischem Trauma (Shell Shock)', points: 2 },
+        { criterion: 'Stimmige Einordnung neuer Technologien (Giftgas, Panzer, Flugzeuge, U-Boote) und ihrer Gegenmaßnahmen', points: 3 },
+        { criterion: 'Treffender Strukturvergleich zwischen Westfront (Verdun/Somme) und Ostfront (Tannenberg/Brussilow)', points: 2 },
+      ],
+      solution:
+        'Zwischen 1914 und 1916 verwandelte die Industrialisierung den Krieg grundlegend: Wassergekühlte Maschinengewehre mit bis zu 600 Schuss pro Minute, Stacheldrahtverhaue und schnellfeuernde Artillerie machten offene Infanterieangriffe selbstmörderisch und zwangen die Armeen im Westen in ein rund 700 km langes, tiefengestaffeltes Grabensystem im Zickzack-Muster. Für die Soldaten bedeutete dies einen zermürbenden Alltag aus Schlamm, Grabenfuß, Ratten und pausenlosem Trommelfeuer, das rund 60–70 % aller Gefechtsverluste verursachte und bei Zehntausenden schweres psychisches Trauma („Kriegszittern“ / Shell Shock) auslöste. Versuche, die Erstarrung technisch zu brechen, führten zu einer ständigen Rüstungsspirale: Dem völkerrechtswidrigen Chlorgas-Angriff bei Ypern (April 1915) folgten Gasmasken, den ersten britischen Mark-I-Panzern an der Somme (September 1916) Panzerabwehrwaffen, und dem U-Boot-Handelskrieg (u. a. Versenkung der Lusitania 1915) später das Konvoisystem. Ihren grauenvollen Höhepunkt erreichte die Materialschlacht 1916 bei Verdun (~300.000 Tote) und an der Somme (>1 Mio. Gesamtverluste; 19.240 britische Tote allein am 1. Juli) bei kaum veränderten Fronten. An der rund 1.600 km langen Ostfront hingegen blieb wegen der geringeren Truppendichte ein weiträumiger Bewegungskrieg vorherrschend — sichtbar an den großen Umfassungen und Durchbrüchen von Tannenberg (1914), Gorlice-Tarnów (1915) und der Brussilow-Offensive (1916).',
+    },
+  };
+
+  const s3: Stage = {
+    id: 'sww1-st3',
+    name: 'Stufe 3: Globaler Krieg & die Heimatfront (1915–1917)',
+    goal: 'Den Ersten Weltkrieg als wahrhaft globalen Konflikt (Osmanisches Reich, Naher Osten, Kolonien) begreifen, den „Totalen Krieg“ samt Propaganda und Hunger an der Heimatfront durchschauen sowie Kriegsmüdigkeit, Friedensinitiativen und die humanitäre Rolle von Schweiz und IKRK einordnen.',
+    sheet: `# Der Erste Weltkrieg — Stufe 3: Spickzettel
+
+- **Osmanisches Reich & Gallipoli (1915/16):** Eintritt auf Seiten der Mittelmächte (Herbst 1914) sperrt die Dardanellen für Nachschub nach Russland. Alliierte Landung bei **Gallipoli** (inkl. **ANZAC**-Truppen aus Australien & Neuseeland) scheitert an osmanischer Verteidigung (u. a. Mustafa Kemal). Im Schatten des Krieges begeht die jungtürkische Regierung ab 1915 den **Völkermord an den Armeniern**.
+- **Naher Osten & Grenzziehungen:** Arabischer Aufstand gegen osmanische Herrschaft (ab 1916) steht im Widerspruch zum geheimen **Sykes-Picot-Abkommen** (Mai 1916: Aufteilung in britische & französische Einflusszonen) und der britischen **Balfour-Deklaration** (Nov. 1917) — Wurzeln moderner Nahostkonflikte.
+- **Weltweiter Kolonialkrieg:** Über **4 Millionen** Soldaten und Arbeiter aus Afrika, Indien, Kanada, Australien, Neuseeland und Asien im Einsatz; Kämpfe in **Deutsch-Ostafrika (Tansania)**, Namibia, Kamerun, Togo sowie Japans Eroberung von **Tsingtau (China)** und deutschen Pazifikinseln.
+- **Totaler Krieg & Heimatfront:** Staatliche Lenkung der gesamten Wirtschaft, **Frauenarbeit** in Munitionsfabriken, Verkehr und Lazaretten; britische **Seeblockade** führt in Deutschland zu Mangel, Rationierung und dem **Steckrübenwinter 1916/17**; Zensur & **Kriegspropaganda** mobilisieren Feindbilder.
+- **Kriegsmüdigkeit, Schweiz & IKRK (1917):** Massenstreiks, französische **Meutereien** nach der Nivelle-Offensive (Frühjahr 1917), gescheiterte Friedensvorstöße (Friedensresolution des Reichstags Juli 1917, Papst Benedikt XV., Sixtus-Affäre). Die neutrale **Schweiz** wird Drehscheibe für Diplomatie und Humanität: Das **IKRK** (Genf) organisiert Suchdienst & Lagerinspektionen und erhält den **Friedensnobelpreis 1917**.`,
+    lessons: [
+      {
+        id: 'sww1-l7',
+        title: 'Krieg außerhalb Europas: Osmanisches Reich, Naher Osten & Kolonien',
+        goal: 'Nachvollziehen, warum der Konflikt von 1914–1918 ein echter Weltkrieg war und wie Gallipoli, Sykes-Picot und Kolonialkämpfe den Nahen Osten, Afrika und Asien bis heute prägen.',
+        set: makeSet('sww1-l7-set', now, {
+          kind: 'general',
+          topic: 'Globaler Krieg: Osmanisches Reich (Gallipoli), Sykes-Picot & Kolonien',
+          intro: 'Der Erste Weltkrieg tobte nicht nur in Frankreich und Polen — er wurde an den Dardanellen, in den Wüsten Mesopotamiens, im Busch Ostafrikas und an der Küste Chinas gekämpft und zog Millionen Menschen aus den Kolonien in seinen Bann.',
+          style: 'classic',
+          format: 'workshop',
+          bites: [
+            {
+              title: 'Osmanisches Reich, Gallipoli (1915) & der Völkermord an den Armeniern',
+              text: 'Als das **Osmanische Reich** im Herbst **1914** an der Seite der Mittelmächte in den Krieg eintrat, sperrte es die strategischen Meerengen (**Dardanellen und Bosporus**) und schnitt Russland von der wichtigsten eisfreien Nachschubroute über das Schwarze Meer ab. Um Konstantinopel zu erobern und die Meerengen zu öffnen, landeten ab **April 1915** britische, französische sowie australische und neuseeländische Verbände (**ANZAC**) auf der Halbinsel **Gallipoli**. Doch die osmanischen Verteidiger — darunter Oberstleutnant **Mustafa Kemal** (später als *Atatürk* Gründer der Republik Türkei) — stoppten die Angreifer in einem blutigen Stellungskrieg bis zum alliierten Rückzug im Januar 1916. Zugleich eskalierte im Osmanischen Reich die staatliche Gewalt nach innen: Ab **April 1915** organisierte die jungtürkische Führung Massendeportationen und Massaker an der armenischen Minderheit — den **Völkermord an den Armeniern**, dem nach Schätzungen von Historikern zwischen 800.000 und 1,5 Millionen Menschen zum Opfer fielen.',
+              analogy: 'Gallipoli wurde für gleich drei Nationen zum tiefen Gründungsmythos: für die moderne Türkei als Abwehrerfolg und für Australien und Neuseeland (ANZAC Day am 25. April) als schmerzhaftes Erwachen eigener nationaler Identität.',
+              takeaway: 'Die Schlacht von Gallipoli (1915/16) scheiterte für die Entente; im Schatten des Krieges verübte die osmanische Führung ab 1915 den Völkermord an den Armeniern.',
+              check: {
+                type: 'choice',
+                q: 'Welches strategische Ziel verfolgte die Entente mit der Landung auf der Halbinsel Gallipoli (1915)?',
+                options: [
+                  'Die Dardanellen zu öffnen, Konstantinopel zu bedrohen und eine Nachschubroute nach Russland freizukämpfen',
+                  'Die deutschen Kolonien im Pazifik zu besetzen',
+                  'Die Schweiz zum Kriegseintritt zu zwingen',
+                ],
+                correct: 0,
+                why: 'Über die Dardanellen und den Bosporus wollten Großbritannien und Frankreich das Osmanische Reich ausschalten und Russland über das Schwarze Meer versorgen.',
+              },
+            },
+            {
+              title: 'Naher Osten: Arabischer Aufstand, Sykes-Picot & Balfour-Deklaration',
+              text: 'Um das Osmanische Reich von Süden her zu schwächen (und den lebenswichtigen **Suezkanal** in Ägypten zu sichern), unterstützte Großbritannien ab **1916** den **Arabischen Aufstand** unter Scherif Hussein von Mekka (bekannt wurde der britische Verbindungsoffizier **T. E. Lawrence**, „Lawrence von Arabien“) und stellte den Arabern staatliche Unabhängigkeit in Aussicht. Doch gleichzeitig schlossen Großbritannien und Frankreich im **Mai 1916** das geheime **Sykes-Picot-Abkommen**: Mit dem Lineal teilten Diplomaten weite Teile der arabischen Provinzen des Osmanischen Reiches in britische (u. a. Irak, Jordanien) und französische (Syrien, Libanon) Einflusszonen auf. Im **November 1917** versprach London zudem in der **Balfour-Deklaration** Unterstützung für eine „nationale Heimstätte für das jüdische Volk“ in Palästina. Diese sich direkt widersprechenden Versprechen schufen Grenzen und Konflikte, die den Nahen Osten bis heute prägen.',
+              pitfall: 'Sykes-Picot zog noch nicht alle heutigen Grenzen millimetergenau, legte aber die koloniale Mandats-Aufteilung zwischen Frankreich (Syrien/Libanon) und Großbritannien (Irak/Transjordanien/Palästina) grundlegend fest.',
+              takeaway: 'Widersprüchliche Zusagen im Ersten Weltkrieg (Arabischer Aufstand, Sykes-Picot 1916, Balfour-Deklaration 1917) legten den Grundstein für moderne Konflikte im Nahen Osten.',
+              figure: 1,
+              check: {
+                type: 'tf',
+                statement: 'Im geheimen Sykes-Picot-Abkommen von 1916 vereinbarten Großbritannien und Frankreich die Aufteilung weiter Teile der arabischen Provinzen des Osmanischen Reiches in eigene Einflusszonen.',
+                answer: true,
+                why: 'Genau das stand in direktem Widerspruch zu den britischen Unabhängigkeitsversprechen gegenüber arabischen Verbündeten — und prägte die spätere Mandatsordnung.',
+              },
+            },
+            {
+              title: 'Weltkrieg in Afrika, Asien & Millionen Kolonialsoldaten',
+              text: 'Da die europäischen Mächte riesige Kolonialreiche besaßen, wurde der Krieg ab August 1914 sofort global. **Japan** trat auf Seiten der Entente ein und eroberte das deutsche Pachtgebiet **Tsingtau (Qingdao)** in China sowie deutsche Pazifikinseln. In **Afrika** fielen Togo, Kamerun und Deutsch-Südwestafrika (heute **Namibia**) rasch an die Alliierten, während in **Deutsch-Ostafrika** (heute **Tansania**) ein verheerender Guerillakrieg unter Paul von Lettow-Vorbeck mit afrikanischen **Askari-Soldaten** bis November 1918 andauerte — Hunderttausende afrikanische Zivilisten und Träger starben dabei an Hunger, Zwangsarbeit und Seuchen. Zudem mobilisierten Großbritannien und Frankreich über **4 Millionen nicht-europäische Soldaten und Arbeiter** — u. a. aus **Indien** (über 1 Mio. Soldaten!), Nord- und Westafrika (*Tirailleurs sénégalais*), Kanada, Australien, Neuseeland und China (Arbeitskorps hinter der Westfront). Nach dem Krieg stärkte diese Erfahrung das antikoloniale Selbstbewusstsein weltweit.',
+              takeaway: 'Über 4 Millionen Kolonialsoldaten und Arbeiter sowie Kämpfe in Afrika und Ostasien machten 1914–1918 zu einem echten Weltkrieg — und befeuerten spätere Unabhängigkeitsbewegungen.',
+              figure: 0,
+              check: {
+                type: 'choice',
+                q: 'Welche asiatische Großmacht eroberte 1914 auf Seiten der Entente das deutsche Pachtgebiet Tsingtau (China) und deutsche Pazifikinseln?',
+                options: ['Japan', 'Thailand', 'Persien (Iran)'],
+                correct: 0,
+                why: '**Japan** war seit 1902 mit Großbritannien verbündet, trat im August 1914 auf Seiten der Entente ein und nutzte den Krieg zur Expansion im Pazifik und in China.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die wichtigsten außereuropäischen Schauplätze des Ersten Weltkriegs im Überblick.',
+              diagram: {
+                type: 'table',
+                title: 'Globaler Krieg: Schauplätze außerhalb Europas (1914–1918)',
+                headers: ['Region', 'Zentrale Ereignisse', 'Langfristige Folge'],
+                rows: [
+                  ['Dardanellen (TR)', 'Schlacht von Gallipoli (1915/16, ANZAC vs. Osmanen)', 'Aufstieg Mustafa Kemals; ANZAC-Identität'],
+                  ['Naher Osten (IQ/SY/JO)', 'Arabischer Aufstand, Sykes-Picot (1916), Balfour (1917)', 'Brit./franz. Mandate; dauerhafte Grenzkonflikte'],
+                  ['Ostafrika (TZ)', 'Jahrelanger Guerillakrieg (Lettow-Vorbeck & Askari)', 'Hunderttausende afrikanische Opfer (Träger/Zivilisten)'],
+                  ['Ostasien & Pazifik', 'Japan erobert deutsches Tsingtau & Pazifikinseln', 'Aufstieg Japans zur dominanten Pazifikmacht'],
+                  ['Kolonialtruppen', '>4 Mio. Soldaten & Arbeiter (Indien, Afrika, Dominions)', 'Stärkung antikolonialer Unabhängigkeitsbewegungen'],
+                ],
+              },
+            },
+            {
+              caption: 'Wie widersprüchliche Kriegsdiplomatie die politische Landkarte des Nahen Ostens formte.',
+              diagram: {
+                type: 'flow',
+                title: 'Vom Osmanischen Reich zur Mandatsordnung im Nahen Osten',
+                steps: [
+                  'Osmanisches Reich tritt 1914 bei',
+                  'GB fördert Arabischen Aufstand',
+                  'Geheimvertrag Sykes-Picot (1916)',
+                  'Balfour-Deklaration (1917)',
+                  'Zerfall des Osmanischen Reiches',
+                  'Britische & franz. Mandate (1920)',
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Warum veränderte der Erste Weltkrieg das Verhältnis zwischen den europäischen Kolonialmächten und ihren Kolonien unwiderruflich?',
+            steps: [
+              'Großbritannien und Frankreich riefen Millionen Menschen aus **Indien, Afrika und den Dominions** auf, für „Freiheit und Selbstbestimmung“ auf europäischen Schlachtfeldern zu kämpfen.',
+              'Kolonialsoldaten sahen die angeblich „überlegenen“ Europäer in verheerender Selbstzerstörung — der Mythos kolonialer Überlegenheit zerbrach.',
+              'Als nach 1918 das versprochene Selbstbestimmungsrecht nur für Europa galt (nicht aber für Indien, Syrien oder Afrika), gewannen **Unabhängigkeitsbewegungen** (z. B. Gandhi in Indien) gewaltigen Auftrieb.',
+            ],
+            answer: 'Der Erste Weltkrieg erschütterte die moralische und wirtschaftliche Basis der europäischen Kolonialreiche und legte die Saat für die **Dekolonisierung** des 20. Jahrhunderts.',
+          },
+          labs: [
+            {
+              type: 'map',
+              region: 'world',
+              mode: 'quiz',
+              focus: 'TR,EG,IQ,SY,JO,TZ,NA,JP,AU,IN',
+              ask: 'Verorte zehn außereuropäische Schlüsselländer des Ersten Weltkriegs auf der Weltkarte: Türkei/Osmanisches Reich (TR), Ägypten/Suezkanal (EG), Irak (IQ), Syrien (SY), Jordanien (JO), Tansania (TZ), Namibia (NA), Japan (JP), Australien (AU) und Indien (IN).',
+            },
+            {
+              type: 'map',
+              region: 'europe',
+              mode: 'explore',
+              focus: 'TR,GR,BG,RO,RS,RU',
+              ask: 'Sieh dir auf der Europakarte die strategische Engstelle der Dardanellen und des Bosporus an der Türkei (TR) an: Warum war sie für Russlands (RU) Versorgung über das Schwarze Meer so entscheidend?',
+            },
+          ],
+          tasks: [
+            {
+              type: 'classify',
+              afterBite: 2,
+              prompt: 'Ordne jedes Ereignis bzw. Stichwort dem richtigen außereuropäischen Kriegsschauplatz zu.',
+              groups: ['Osmanisches Reich & Naher Osten', 'Afrika (Kolonialkrieg)', 'Asien, Pazifik & Globale Truppen'],
+              items: [
+                { text: 'Schlacht von Gallipoli & Sperrung der Dardanellen', group: 0 },
+                { text: 'Sykes-Picot-Abkommen (1916) & Balfour-Deklaration (1917)', group: 0 },
+                { text: 'Jahrelanger Guerillakrieg in Deutsch-Ostafrika (Tansania)', group: 1 },
+                { text: 'Einsatz afrikanischer Askari-Soldaten und Hunderttausender Träger', group: 1 },
+                { text: 'Japanische Eroberung von Tsingtau (China) & Pazifikinseln', group: 2 },
+                { text: 'Über 1 Million Soldaten aus Britisch-Indien & ANZAC-Truppen', group: 2 },
+              ],
+              hints: ['Trenne Vorderasien/Mittelmeer, den afrikanischen Kontinent und den indisch-pazifischen Raum.'],
+              explain: 'Der Erste Weltkrieg griff über das Osmanische Reich, Afrika und Asien tief in alle Kontinente ein.',
+            },
+            {
+              type: 'connect',
+              afterBite: 1,
+              prompt: 'Verknüpfe die Akteure und Abkommen im Nahen Osten und im Osmanischen Reich mit ihren jeweiligen Rollen.',
+              nodes: [
+                { id: 'anzac', label: 'ANZAC-Truppen' },
+                { id: 'gallipoli', label: 'Halbinsel Gallipoli' },
+                { id: 'sykes', label: 'Sykes-Picot (1916)' },
+                { id: 'mandate', label: 'GB/FR Einflusszonen (Irak/Syrien)' },
+                { id: 'balfour', label: 'Balfour-Deklaration (1917)' },
+                { id: 'palaestina', label: 'Heimstätte in Palästina' },
+              ],
+              edgeKinds: [
+                { id: 'kaempfte', label: 'kämpften 1915 bei', tone: 'bad' },
+                { id: 'teilte', label: 'plante Aufteilung in', tone: 'warn' },
+                { id: 'versprach', label: 'unterstützte jüdische', tone: 'primary' },
+              ],
+              expected: [
+                { from: 'anzac', to: 'gallipoli', kind: 'kaempfte' },
+                { from: 'sykes', to: 'mandate', kind: 'teilte' },
+                { from: 'balfour', to: 'palaestina', kind: 'versprach' },
+              ],
+              hints: ['ANZAC → Gallipoli; Sykes-Picot → GB/FR Einflusszonen; Balfour → Palästina.'],
+              explain: 'Diese drei Verbindungen bündeln die wichtigsten militärischen und diplomatischen Zäsuren im Osmanischen Reich und Nahen Osten.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die Schlüsselbegriffe zum globalen Krieg 1914–1918.',
+              text: 'Die gescheiterte Landung von britischen, französischen und ANZAC-Truppen auf der Halbinsel {{1}} im Jahr 1915 kostete Zehntausende das Leben. Im Mai 1916 teilten Großbritannien und Frankreich im geheimen {{2}} weite Teile des Nahen Ostens unter sich auf. Im heutigen Tansania (damals Deutsch-Ostafrika) kämpften afrikanische {{3}} im jahrelangen Guerillakrieg.',
+              gaps: [['Gallipoli'], ['Sykes-Picot-Abkommen', 'Sykes-Picot-Vertrag'], ['Askari', 'Askari-Soldaten']],
+              distractors: ['Verdun', 'Versailler Vertrag'],
+              hints: ['Halbinsel an den Dardanellen; Geheimabkommen zweier Diplomaten; afrikanische Kolonialsoldaten.'],
+              explain: 'Gallipoli, das Sykes-Picot-Abkommen und die Askari-Kämpfer in Ostafrika zeigen die globale Dimension des Krieges.',
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Aussagen über die globale Dimension des Ersten Weltkriegs sind historisch zutreffend?',
+              options: [
+                'Über 4 Millionen nicht-europäische Soldaten und Arbeiter wurden aus den Kolonien und Dominions mobilisiert',
+                'Ab April 1915 verübte die jungtürkische Regierung im Osmanischen Reich den Völkermord an den Armeniern',
+                'Widersprüchliche britische Versprechen an Araber, Frankreich und die zionistische Bewegung schufen langwirkende Nahostkonflikte',
+                'Außerhalb Europas fanden zwischen 1914 und 1918 keinerlei Kampfhandlungen statt',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Denke an Gallipoli, Ostafrika, Mesopotamien und Tsingtau!'],
+              explain: 'Kämpfe, Zwangsarbeit, Massengewalt und koloniale Mobilisierung machten 1914–1918 zu einem weltweiten Konflikt.',
+            },
+            {
+              type: 'spotError',
+              prompt: 'Finde den historischen Fehler in dieser Darstellung des Nahen Ostens im Ersten Weltkrieg.',
+              steps: [
+                'Das Osmanische Reich kämpfte ab Herbst 1914 auf Seiten der Mittelmächte und sperrte die Dardanellen.',
+                'Großbritannien unterstützte ab 1916 den Arabischen Aufstand gegen die osmanische Herrschaft.',
+                'Nach dem Krieg erhielten alle arabischen Provinzen gemäß dem Sykes-Picot-Abkommen sofort 1918 die vollständige, souveräne Unabhängigkeit ohne europäischen Einfluss.',
+              ],
+              errorIndex: 2,
+              fixes: [
+                'Das Gegenteil geschah: Das Sykes-Picot-Abkommen legte die Grundlage dafür, dass Großbritannien und Frankreich die Region nach dem Krieg als **Völkerbundsmandate** (Syrien/Libanon bzw. Irak/Transjordanien/Palästina) unter ihre Kontrolle stellten!',
+                'Das Osmanische Reich kämpfte auf Seiten Russlands.',
+                'Es gab im Ersten Weltkrieg keinen Arabischen Aufstand.',
+              ],
+              correctFix: 0,
+              hints: ['Was sah das Sykes-Picot-Abkommen tatsächlich vor — Unabhängigkeit oder europäische Einflusszonen?'],
+              explain: 'Statt voller arabischer Unabhängigkeit entstanden nach 1918 britische und französische Mandatsgebiete — ein tief empfundener Wortbruch.',
+            },
+          ],
+        }),
+      },
+      {
+        id: 'sww1-l8',
+        title: 'Totaler Krieg an der Heimatfront: Frauenarbeit, Hunger & Propaganda',
+        goal: 'Das Prinzip des „Totalen Krieges“ erklären, die Folgen von Frauenarbeit und Seeblockade (Steckrübenwinter) bewerten und Propagandatechniken sicher von belegbaren Fakten trennen.',
+        set: makeSet('sww1-l8-set', now, {
+          kind: 'general',
+          topic: 'Heimatfront: Frauen in Fabriken, Seeblockade, Steckrübenwinter & Propaganda',
+          intro: 'Der Erste Weltkrieg wurde nicht nur im Schützengraben entschieden, sondern in Munitionsfabriken, Küchen und Zeitungsredaktionen. Zum ersten Mal in der Geschichte verschmolz die gesamte Zivilgesellschaft zur „Heimatfront“.',
+          style: 'classic',
+          format: 'detective',
+          bites: [
+            {
+              title: 'Totaler Krieg & Frauen in der Kriegswirtschaft',
+              text: 'Ein industrialisierter Millionenkrieg verschlang unvorstellbare Mengen an Stahl, Munition, Uniformen und Lebensmitteln — er wurde zum **Totalen Krieg**, in dem der Staat Wirtschaft, Rohstoffe und Arbeitskräfte zentral lenkte (in Deutschland z. B. durch das **Hindenburg-Programm 1916** und das Vaterländische Hilfsdienstgesetz). Weil Millionen Männer an der Front standen, rückten Millionen **Frauen** in bisher männlich dominierte Berufe nach: Sie drehten Granathülsen in **Munitionsfabriken**, steuerten Straßenbahnen, arbeiteten auf Bauernhöfen, in der Post und als Krankenschwestern in Lazaretten. Obwohl viele Frauen nach 1918 zunächst wieder aus den Fabriken verdrängt wurden, um Platz für heimkehrende Soldaten zu machen, war ihre Unverzichtbarkeit unübersehbar geworden — und beschleunigte in mehreren Ländern die Einführung des **Frauenwahlrechts** (1918 u. a. in Deutschland, Österreich und teilweise Großbritannien).',
+              analogy: 'Ohne die „Heimatfront“ wäre jede Armee an der Front binnen Wochen ohne Munition und Brot kollabiert — Fabrikhalle und Schützengraben waren zwei Hälften derselben Maschine.',
+              takeaway: 'Im Totalen Krieg lenkte der Staat die gesamte Gesellschaft; Frauenarbeit hielt Wirtschaft und Versorgung am Laufen und gab dem Kampf ums Frauenwahlrecht starken Auftrieb.',
+              figure: 0,
+              check: {
+                type: 'choice',
+                q: 'Welche langfristige gesellschaftliche Folge hatte der massive Einsatz von Frauen in Kriegswirtschaft und Gesellschaft (1914–1918) in mehreren europäischen Staaten?',
+                options: [
+                  'Er beschleunigte die politische Anerkennung und die Einführung des Frauenwahlrechts (z. B. 1918 in Deutschland und Österreich)',
+                  'Er führte dazu, dass Fabriken nach 1918 dauerhaft verboten wurden',
+                  'Er bewirkte, dass Frauen fortan keinen Lohn mehr erhielten',
+                ],
+                correct: 0,
+                why: 'Trotz Rückdrängung aus manchen Industriearbeitsplätzen nach 1918 ließ sich das politische Mitspracherecht der Frauen nicht mehr blockieren — 1918 führten u. a. DE, AT und (eingeschränkt) GB das Frauenwahlrecht ein.',
+              },
+            },
+            {
+              title: 'Seeblockade, Rationierung & der Steckrübenwinter 1916/17',
+              text: 'Großbritanniens mächtigste strategische Waffe war kein Geschütz, sondern die **Seeblockade der Nordsee** durch die Royal Navy: Sie schnitt die Mittelmächte von überseeischen Getreide-, Fleisch-, Kaffee- und Düngemittelimporten (Salpeter für Dünger und Sprengstoff!) ab. Während Deutschland Lebensmittelkarten (**Rationierung**) und zahllose „Ersatzprodukte“ (Eichelkaffee, Brot mit Holzmehl oder Kartoffelstreckung) einführte, traf eine verheerende Kartoffelmissernte die ausgezehrte Bevölkerung mit voller Wucht: Im berüchtigten **„Steckrübenwinter“ 1916/17** wurden kohlrabiähnliche Futterrüben zum Hauptnahrungsmittel — morgens als „Kaffee“, mittags als Suppe, abends als „Marmelade“. Schätzungen gehen von mehreren Hunderttausend zivilen Todesopfern in Deutschland und Österreich-Ungarn infolge von Mangelernährung, Kälte und geschwächter Abwehr gegen Krankheiten aus.',
+              pitfall: 'Nicht allein die britische Blockade verursachte den Hunger — auch die Einberufung von Landarbeitern und Zugpferden, fehlender Dünger sowie eine schlecht organisierte deutsche Kriegsernährungswirtschaft (inkl. Schwarzmarkt) verschärften die Krise massiv.',
+              takeaway: 'Die britische Seeblockade, fehlende Arbeitskräfte und Missernten stürzten die Mittelmächte in schwere Hungerkrisen — symbolisiert durch den Steckrübenwinter 1916/17.',
+              check: {
+                type: 'tf',
+                statement: 'Im „Steckrübenwinter“ 1916/17 wurden sonst als Viehfutter genutzte Steckrüben wegen Seeblockade und Kartoffelmissernte zum wichtigsten Nahrungsmittel vieler Menschen in Deutschland.',
+                answer: true,
+                why: 'Die Kombination aus Seeblockade, Düngermangel und Kartoffelfäule machte die Steckrübe zum bitteren Symbol des Hungers an der deutschen Heimatfront.',
+              },
+            },
+            {
+              title: 'Zensur, Feindbilder & die Mechanik der Kriegspropaganda',
+              text: 'Weil ein langer Krieg die Nerven der Bevölkerung zermürbte, griffen alle kriegführenden Staaten systematisch zu **Zensur** und moderner **Kriegspropaganda** — über Zeitungen, Plakate, Postkarten, Schulen und frühe Wochenschauen im Kino. Typische Propaganda-Techniken waren: (1) **Dämonisierung des Gegners** (z. B. alliierte Darstellung Deutscher als blutrünstige „Hunnen“ oder deutsche Parolen wie „Gott strafe England“), (2) **Schwarz-Weiß-Moral** („reiner Verteidigungskrieg“ gegen das absolute Böse), (3) **Verschleierung eigener Verluste** („planmäßige Frontbegradigung“ statt Rückzug) sowie (4) **emotionaler Druck** zum Zeichnen von **Kriegsanleihen** (Finanzierung des Krieges durch Ersparnisse der Bürger). Wer historische Quellen liest, muss genau zwischen belegbaren Fakten und suggestiver Propaganda unterscheiden!',
+              analogy: 'Kriegspropaganda wirkt wie ein Zerrspiegel: Sie nimmt oft ein Körnchen Wahrheit, bläst es moralisch gigantisch auf und blendet alle Gegenbeweise aus.',
+              takeaway: 'Alle Kriegsparteien nutzten Zensur und Propaganda (Feindbilder, Beschönigung von Verlusten, moralischer Druck), um Kriegsbereitschaft und Finanzierung aufrechtzuerhalten.',
+              figure: 1,
+              check: {
+                type: 'choice',
+                q: 'Welches Merkmal ist typisch für Kriegspropaganda im Gegensatz zu sachlicher historischer Berichterstattung?',
+                options: [
+                  'Entmenschlichende Feindbilder, emotionale Schwarz-Weiß-Sprache und das Verschweigen eigener Verluste',
+                  'Die nüchterne Nennung konkreter Daten, Opferzahlen und überprüfbarer Quellen',
+                  'Das offene Abwägen der Perspektiven beider Kriegsparteien',
+                ],
+                correct: 0,
+                why: 'Propaganda arbeitet mit starken Emotionen, pauschalen Feindbildern und selektiver Verschleierung, um Kritik zu ersticken und Loyalität zu erzwingen.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Wie sich Front und Heimatfront im Totalen Krieg gegenseitig bedingten.',
+              diagram: {
+                type: 'compare',
+                title: 'Front vs. Heimatfront im Totalen Krieg',
+                columns: [
+                  {
+                    title: 'Militärische Front',
+                    items: [
+                      'Millionen eingezogene Soldaten im Stellungskrieg',
+                      'Extrem hoher Bedarf an Granaten, Stahl & Nahrung',
+                      'Feldpostzensur gegen „Defätismus“',
+                    ],
+                  },
+                  {
+                    title: 'Zivile Heimatfront',
+                    items: [
+                      'Frauen & Jugendliche in Rüstung, Verkehr, Landwirtschaft',
+                      'Rationierung, Seeblockade & Steckrübenwinter 1916/17',
+                      'Kriegsanleihen, Pressezensur & Feindbild-Propaganda',
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              caption: 'Die vier klassischen Werkzeuge der Kriegspropaganda 1914–1918 und ihre Entlarvung.',
+              diagram: {
+                type: 'table',
+                title: 'Quellenkritik: Propaganda-Techniken 1914–1918 erkennen',
+                headers: ['Technik', 'Typisches Sprachmuster', 'Quellenkritische Frage'],
+                rows: [
+                  ['Dämonisierung', '„Barbaren“, „Hunnen“, „blutrünstige Bestien“', 'Wird eine ganze Nation pauschal entmenschlicht?'],
+                  ['Beschönigung', '„Planmäßige Frontverkürzung“, „heldenhaftes Ausharren“', 'Welche realen Verluste oder Rückzüge werden kaschiert?'],
+                  ['Opfer-Mythos', '„Nur wer Kriegsanleihen zeichnet, liebt sein Vaterland!“', 'Wird moralischer Gruppendruck statt Sachargument genutzt?'],
+                  ['Faktenkern', 'Daten, amtliche Rationen, reale Ereignisse mit Beleg', 'Lässt sich die Aussage unabhängig aus Quellen prüfen?'],
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Wie zerlegst du eine historische Quelle von 1917 (z. B. ein Flugblatt oder einen Zeitungsartikel) sauber in belegbare Fakten und Propaganda?',
+            steps: [
+              'Suche zuerst nach **überprüfbaren Aussagen** (konkrete Daten, Orte, Rationierungsmengen, reale Beschlüsse) — das ist der historische Faktenkern.',
+              'Markiere gezielt **wertende Adjektive, Pauschalurteile und Feindbilder** (z. B. „feiger Feind“, „unbesiegbares Heer“, „unmittelbar bevorstehender Endsieg“).',
+              'Prüfe die **Absicht des Absenders**: Soll die Quelle informieren — oder zu Gehorsam, Kriegsanleihen oder Hass mobilisieren?',
+            ],
+            answer: 'Gute Quellenkritik trennt konsequent zwischen **überprüfbarem Sachverhalt** und **emotionaler Lenkungsabsicht**.',
+          },
+          labs: [
+            {
+              type: 'map',
+              region: 'europe',
+              mode: 'explore',
+              focus: 'GB,DE,NL,DK,NO,FR',
+              ask: 'Betrachte die Nordsee zwischen Großbritannien (GB), Norwegen (NO), Dänemark (DK), den Niederlanden (NL) und Deutschland (DE): Warum konnte die britische Flotte die deutsche Küste so wirksam abriegeln?',
+            },
+          ],
+          tasks: [
+            {
+              type: 'annotate',
+              afterBite: 2,
+              mode: 'mark',
+              sourceTitle: 'Rekonstruierter Zeitungsausschnitt & Quellenmix zur Heimatfront (Winter 1916/17)',
+              prompt: 'Quellenkritik-Labor: Markiere im folgenden Text gezielt alle **Propaganda-/Manipulations-Elemente** und alle **belegbaren historischen Fakten** mit der passenden Farbe!',
+              markup:
+                'Im Winter 1916/17 verschärfte [[die britische Seeblockade der Nordsee|fakt|Historisch belegte Seekriegsmaßnahme der Royal Navy.]] die Versorgungslage im Deutschen Reich erheblich. Ein staatlich zensiertes Flugblatt verkündete dennoch: „[[Unsere unbesiegbaren Helden stehen kurz vor dem sicheren Endsieg|propaganda|Typische Durchhalteparole und Schönfärberei trotz festgefahrener Fronten.]] — [[nur schändliche Verräter klagen über leere Teller!|propaganda|Moralischer Druck und Diffamierung jeder Kritik als Verrat.]]“ In der Realität zwangen [[eine schwere Kartoffelmissernte und streng rationierte Lebensmittelkarten|fakt|Belegbare Ursachen des Steckrübenwinters 1916/17.]] Millionen Familien, sich monatelang fast ausschließlich von Steckrüben zu ernähren. Gleichzeitig hielten [[Millionen Frauen in Munitionsfabriken, Straßenbahnen und Lazaretten|fakt|Historisch gesicherter Wandel der Kriegswirtschaft.]] den Alltag aufrecht, während Plakate die Gegner pauschal als [[blutrünstige Barbaren ohne jede Menschlichkeit|propaganda|Entmenschlichendes Feindbild zur Mobilisierung von Hass.]] darstellten.',
+              tags: [
+                { id: 'propaganda', label: 'Propaganda / Manipulation', color: '#e11d48' },
+                { id: 'fakt', label: 'Belegbarer Fakt', color: '#09817e' },
+              ],
+              hints: [
+                'Es gibt genau 3 Propaganda-Passagen (Durchhalteparole, Verräter-Diffamierung, entmenschlichendes Feindbild) und 3 sachliche Fakten (Seeblockade, Kartoffelmissernte/Rationierung, Frauen in Fabriken).',
+                'Achte auf stark wertende Wörter wie „unbesiegbar“, „schändliche Verräter“ oder „blutrünstige Barbaren“!',
+              ],
+              explain: 'Wer Fakten (Seeblockade, Rationierung, Frauenarbeit) sauber von Propagandamustern (Endsieg-Parole, Diffamierung, Dämonisierung) trennt, durchschaut politische Manipulation bis heute.',
+            },
+            {
+              type: 'classify',
+              afterBite: 1,
+              prompt: 'Ordne jedes Merkmal der Heimatfront der passenden Kategorie zu.',
+              groups: ['Kriegswirtschaft & Frauenarbeit', 'Hunger & Seeblockade', 'Zensur & Propaganda'],
+              items: [
+                { text: 'Hindenburg-Programm & staatliche Rohstofflenkung', group: 0 },
+                { text: 'Frauen in Munitionsfabriken, Post & Straßenbahnen', group: 0 },
+                { text: 'Abriegelung der Nordsee durch die Royal Navy', group: 1 },
+                { text: 'Steckrübenwinter 1916/17 & Lebensmittelmarken', group: 1 },
+                { text: 'Feldpostzensur & Verbot kritischer Zeitungsberichte', group: 2 },
+                { text: 'Feindbild-Plakate („Hunnen“) & Werbung für Kriegsanleihen', group: 2 },
+              ],
+              hints: ['Produktion/Arbeit vs. Ernährung/Blockade vs. Medien/Meinungslenkung.'],
+              explain: 'Erst das Zusammenspiel aus Rüstungsproduktion, Entbehrung und Meinungslenkung machte den Ersten Weltkrieg zum Totalen Krieg.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Vervollständige die Darstellung der Heimatfront im Ersten Weltkrieg.',
+              text: 'Die britische {{1}} schnitt Deutschland von wichtigen Nahrungsmittel- und Düngerimporten ab. Zusammen mit einer Kartoffelmissernte führte dies zum berüchtigten {{2}} 1916/17. Um die enormen Kriegskosten zu decken, warb der Staat mit emotionalen Plakaten um den Kauf von {{3}} durch die Bevölkerung.',
+              gaps: [['Seeblockade', 'Nordseeblockade'], ['Steckrübenwinter'], ['Kriegsanleihen']],
+              distractors: ['Luftbrücke', 'Marshallplan'],
+              hints: ['Absperrung auf See; Winter nach einem Futtergemüse benannt; Staatskredite der Bürger.'],
+              explain: 'Seeblockade, Steckrübenwinter und Kriegsanleihen prägten das Alltagsleben an der deutschen Heimatfront zutiefst.',
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Aussagen über die Rolle der Zivilbevölkerung im Ersten Weltkrieg sind historisch korrekt?',
+              options: [
+                'Millionen Frauen übernahmen kriegswichtige Aufgaben in Rüstungsfabriken, Landwirtschaft, Verkehr und Krankenpflege',
+                'Durch Zensur und Propaganda wurden eigene Niederlagen oft als „planmäßige Frontbegradigungen“ verschleiert',
+                'Mangelernährung und geschwächte Gesundheit führten in den Mittelmächten zu Hunderttausenden zivilen Todesopfern',
+                'Die Zivilbevölkerung blieb im Ersten Weltkrieg wirtschaftlich und finanziell völlig unberührt vom Krieg',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Genau das Gegenteil der letzten Aussage definiert den „Totalen Krieg“!'],
+              explain: 'Der Erste Weltkrieg zog die gesamte Zivilgesellschaft durch Arbeit, Hunger, Steuern, Kriegsanleihen und Propaganda tief in den Konflikt hinein.',
+            },
+            {
+              type: 'spotError',
+              prompt: 'Finde den historischen Fehler in dieser Beschreibung der Heimatfront.',
+              steps: [
+                'Im Totalen Krieg griff der Staat tief in Industrie, Arbeitsmarkt und Lebensmittelverteilung ein.',
+                'In Deutschland, Österreich und Großbritannien erhielten Frauen gegen Ende des Krieges 1918 erstmals (teilweise oder vollständig) das Wahlrecht.',
+                'Die deutsche Kriegsfinanzierung erfolgte fast vollständig aus regulären Friedenssteuern, sodass der Staat nach 1918 schuldenfrei war.',
+              ],
+              errorIndex: 2,
+              fixes: [
+                'Falsch: Das Deutsche Reich finanzierte den Krieg überwiegend über **Kriegsanleihen und Notenpresse (Kredite)** — was zu enormer Staatsverschuldung und späterer **Inflation** führte!',
+                'Frauen arbeiteten während des Ersten Weltkriegs überhaupt nicht in Fabriken.',
+                'Der Staat führte im Ersten Weltkrieg keine Lebensmittelrationierung ein.',
+              ],
+              correctFix: 0,
+              hints: ['Wie finanzierte Deutschland den Krieg — durch Steuern oder durch riesige Schulden/Kriegsanleihen?'],
+              explain: 'In der Hoffnung, die Besiegten würden später alles zahlen, finanzierte Berlin den Krieg auf Pump — mit verheerenden Folgen für die Währung nach 1918.',
+            },
+          ],
+        }),
+      },
+      {
+        id: 'sww1-l9',
+        title: 'Friedensinitiativen, Kriegsmüdigkeit & Meutereien 1917 (Schweiz & IKRK)',
+        goal: 'Die tiefen Krisen des Jahres 1917 (Meutereien, Streiks, gescheiterte Friedensversuche) erklären und die besondere Rolle der neutralen Schweiz sowie des IKRK würdigen.',
+        set: makeSet('sww1-l9-set', now, {
+          kind: 'general',
+          topic: 'Kriegsmüdigkeit, Meutereien 1917, Friedensinitiativen & Schweiz/IKRK',
+          intro: '1917 stand Europa vor dem seelischen und materiellen Zusammenbruch: Soldaten verweigerten sinnlose Angriffe, Arbeiter streikten gegen den Hunger, Diplomaten tasteten nach Frieden — und inmitten des Blutvergießens rettete das Rote Kreuz aus der neutralen Schweiz Millionen Kontakte und Leben.',
+          style: 'classic',
+          format: 'deepdive',
+          bites: [
+            {
+              title: '1917: Kriegsmüdigkeit, Massenstreiks & französische Meutereien',
+              text: 'Nach drei Jahren Massensterben ohne Ende brach 1917 überall die Erschöpfung durch. In Deutschland kam es im **April 1917** (und erneut im Januar 1918) zu großen **Streiks** gegen Brotkürzungen und für einen schnellen Frieden; die SPD spaltete sich über die Frage der Kriegskredite (Gründung der kriegskritischen **USPD**). Am dramatischsten erschütterten die **Meutereien in der französischen Armee** im Frühjahr **1917** die Westfront: Nach dem blutigen Scheitern der **Nivelle-Offensive** am Chemin des Dames verweigerten Zehntausende französische Soldaten den Befehl zu weiteren sinnlosen Sturmangriffen. Entscheidend ist die historische Nuance: Sie liefen **nicht** zum Feind über und waren weiter bereit, ihre Gräben zu verteidigen — sie verweigerten nur noch den sinnlosen Selbstmord im Angriff. General **Philippe Pétain** dämpfte die Krise durch eine Mischung aus harten Kriegsgerichten (Todesurteile) und spürbaren Verbesserungen bei Urlaub, Verpflegung und Verzicht auf aussichtslose Großangriffe.',
+              takeaway: '1917 zeigten Massenstreiks und französische Meutereien (nach der Nivelle-Offensive), dass Soldaten und Zivilbevölkerung am Rande ihrer Belastbarkeit standen.',
+              pitfall: 'Die meuternden französischen Soldaten 1917 waren keine Landesverräter, sondern verzweifelte Verteidiger, die gegen verheizende Offensivbefehle ihrer Generäle protestierten.',
+              check: {
+                type: 'choice',
+                q: 'Wogegen richteten sich die großen Meutereien in der französischen Armee im Frühjahr 1917 vor allem?',
+                options: [
+                  'Gegen weitere aussichtslose, extrem verlustreiche Großoffensiven nach dem Scheitern der Nivelle-Offensive',
+                  'Gegen die Einführung von Stahlhelmen',
+                  'Gegen das Bündnis mit Großbritannien',
+                ],
+                correct: 0,
+                why: 'Die Soldaten weigerten sich, nach dem Debakel der Nivelle-Offensive erneut sinnlos gegen MG-Stellungen anzurennen, hielten aber ihre Verteidigungsgräben weiter.',
+              },
+            },
+            {
+              title: 'Warum die Friedensinitiativen 1916/17 scheiterten',
+              text: 'Mehrere politische und moralische Vorstöße versuchten 1916/17, das Töten am Verhandlungstisch zu beenden: Im **Dezember 1916** veröffentlichten die Mittelmächte ein vages Friedensangebot ohne konkrete Zugeständnisse (etwa zu Belgien) — die Entente wies es als Propaganda zurück. Am **19. Juli 1917** verabschiedete eine Mehrheit im deutschen Reichstag (SPD, Zentrum, Fortschrittspartei) die **Friedensresolution** für einen „Frieden der Verständigung“ ohne gewaltsame Annexionen — doch die mächtige **Oberste Heeresleitung (OHL)** unter Hindenburg und Ludendorff unterlief sie faktisch. Auch der eindringliche Friedensappell von **Papst Benedikt XV. (August 1917)** gegen das „nutzlose Gemetzel“ sowie geheime Sondierungen des jungen österreichischen Kaisers **Karl I.** (die **Sixtus-Affäre**) scheiterten: Nach Millionen Toten fürchtete jede Regierung, ein Kompromissfrieden ohne Sieg würde im eigenen Land Revolution und Sturz auslösen.',
+              analogy: 'Die Regierungen steckten in der psychologischen Falle der „versunkenen Kosten“: Weil schon so unendlich viel Blut geflossen war, glaubte man, nicht ohne vollen Sieg aufhören zu dürfen — und opferte noch mehr.',
+              takeaway: 'Reichstags-Friedensresolution (Juli 1917), Papst-Appell (Aug. 1917) und geheime Sondierungen scheiterten an unvereinbaren Kriegszielen und der Macht der Militärs.',
+              figure: 0,
+              check: {
+                type: 'tf',
+                statement: 'Die Friedensresolution des deutschen Reichstags vom Juli 1917 führte sofort zu erfolgreichen Friedensverhandlungen und beendete den Krieg im Herbst 1917.',
+                answer: false,
+                why: 'Die Resolution blieb politisch wirkungslos, weil die Oberste Heeresleitung (OHL) weiter auf einen Siegfrieden setzte und auch die Entente nach den Opfern von 1916/17 keinen Status-quo-Kompromiss mehr wollte.',
+              },
+            },
+            {
+              title: 'Neutrale Schweiz & die humanitäre Pionierarbeit des IKRK',
+              text: 'Mitten zwischen den Kriegsparteien Deutschland, Österreich-Ungarn, Frankreich und Italien behauptete die **Schweiz** ihre **bewaffnete Neutralität** (Grenzbesetzung durch die Armee unter General Ulrich Wille). Doch auch die neutrale Schweiz blieb nicht unversehrt: Ein kulturell-politischer Riss (**„Graben“ / Röstigraben**) tat sich zwischen sympathisierenden Stimmen in Deutsch- und Westschweiz auf, und Inflation, Lebensmittelknappheit und fehlende Lohnersatzzahlungen für eingezogene Arbeiter führten im **November 1918** zum großen **Landesstreik**. Zugleich wurde die Schweiz zu einer lebensrettenden **humanitären Insel**: Das **Internationale Komitee vom Roten Kreuz (IKRK)** in **Genf** gründete die **Internationale Zentralstelle für Kriegsgefangene**, baute eine gigantische Kartei mit rund **7 Millionen Karteikarten** auf, vermittelte Millionen Briefe und Pakete an Vermisste, inspizierte Gefangenenlager auf beiden Seiten und organisierte die Internierung schwerverwundeter Soldaten in der Schweiz. Für diesen einzigartigen Einsatz erhielt das IKRK den **Friedensnobelpreis 1917** — den einzigen Nobelpreis, der während des gesamten Krieges verliehen wurde.',
+              takeaway: 'Die neutrale Schweiz litt zwar unter inneren Spannungen, wurde aber durch das IKRK in Genf (Friedensnobelpreis 1917) zum weltweiten Zentrum humanitärer Hilfe für Millionen Kriegsgefangene.',
+              figure: 1,
+              check: {
+                type: 'choice',
+                q: 'Welche humanitäre Organisation erhielt als einzige während des Ersten Weltkriegs den Friedensnobelpreis (1917)?',
+                options: [
+                  'Das Internationale Komitee vom Roten Kreuz (IKRK) in Genf',
+                  'Der Völkerbund',
+                  'Die Weltgesundheitsorganisation (WHO)',
+                ],
+                correct: 0,
+                why: 'Das **IKRK** erhielt 1917 den Friedensnobelpreis für seinen unparteiischen Suchdienst, Lagerinspektionen und die Hilfe für Millionen Kriegsgefangene und Familien.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die wichtigsten Friedensvorstöße 1916/17 — und warum keiner das Töten stoppte.',
+              diagram: {
+                type: 'table',
+                title: 'Friedensinitiativen 1916/17 im Überblick',
+                headers: ['Initiative', 'Urheber & Datum', 'Grund des Scheiterns'],
+                rows: [
+                  ['Friedensnote', 'Mittelmächte · Dez. 1916', 'Keine konkreten Zusagen (z. B. Belgien); Ablehnung durch Entente'],
+                  ['Sixtus-Affäre', 'Kaiser Karl I. (ÖU) · 1917', 'Geheimkontakte zu FR scheiterten an Italien & deutschem Druck'],
+                  ['Friedensresolution', 'Reichstagsmehrheit · Juli 1917', 'Von OHL (Hindenburg/Ludendorff) faktisch ignoriert'],
+                  ['Friedensappell', 'Papst Benedikt XV. · Aug. 1917', 'Aufruf gegen „nutzloses Gemetzel“ stieß auf taube Ohren'],
+                ],
+              },
+            },
+            {
+              caption: 'Staatliche Neutralität der Schweiz und humanitäre Neutralität des IKRK im Zusammenspiel.',
+              diagram: {
+                type: 'compare',
+                title: 'Neutrale Schweiz & IKRK im Ersten Weltkrieg',
+                columns: [
+                  {
+                    title: 'Schweiz (Staatliche Neutralität)',
+                    items: [
+                      'Bewaffnete Grenzbesetzung zwischen 4 Kriegsparteien',
+                      'Innere Spannungen (Deutsch-/Westschweiz, soziale Not)',
+                      'Aufnahme & Internierung zigtausender Verwundeter',
+                      'Landesstreik Nov. 1918 wegen Armut & fehlendem Lohnausgleich',
+                    ],
+                  },
+                  {
+                    title: 'IKRK Genf (Humanitäre Hilfe)',
+                    items: [
+                      'Internationale Zentralstelle für Kriegsgefangene',
+                      '~7 Mio. Karteikarten zur Suche nach Vermissten',
+                      'Unparteiische Inspektion von Lagern beider Seiten',
+                      'Friedensnobelpreis 1917 (einziger im Krieg verliehen)',
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Warum verknüpfte das IKRK seine humanitäre Arbeit im Ersten Weltkrieg so strikt mit unbedingter Neutralität?',
+            steps: [
+              'Um Kriegsgefangenenlager sowohl in Deutschland und Österreich-Ungarn als auch in Frankreich, Großbritannien und Russland inspizieren zu dürfen, brauchte das IKRK das **Vertrauen beider Seiten**.',
+              'Hätte es politisch Partei ergriffen, hätten Regierungen den Zugang zu Lagern sofort gesperrt und den Post- und Paketverkehr für Millionen Gefangene gekappt.',
+              'Durch strikte Unparteilichkeit schuf das IKRK einen weltweiten Standard des **humanitären Völkerrechts**, der später in den Genfer Konventionen (1929/1949) ausgebaut wurde.',
+            ],
+            answer: 'Humanitäre Neutralität war kein Wegschauen, sondern die **Voraussetzung**, um mitten im Totalen Krieg Millionen Menschen praktisch zu helfen.',
+          },
+          labs: [
+            {
+              type: 'map',
+              region: 'europe',
+              mode: 'explore',
+              focus: 'CH,FR,DE,AT,IT',
+              ask: 'Betrachte die geostrategische Lage der neutralen Schweiz (CH) auf der Europakarte: Ab Italiens Kriegseintritt 1915 war sie vollständig von vier kriegführenden Großmächten (FR, DE, AT, IT) umschlossen!',
+            },
+          ],
+          tasks: [
+            {
+              type: 'classify',
+              afterBite: 2,
+              prompt: 'Ordne jedes historische Ereignis bzw. jede Leistung der richtigen Kategorie zu.',
+              groups: ['Kriegsmüdigkeit & Protest', 'Gescheiterte Friedensinitiativen', 'Neutralität (Schweiz) & IKRK'],
+              items: [
+                { text: 'Französische Meutereien nach der Nivelle-Offensive (1917)', group: 0 },
+                { text: 'Massenstreiks in Deutschland & Spaltung der SPD (USPD)', group: 0 },
+                { text: 'Friedensresolution des Reichstags (19. Juli 1917)', group: 1 },
+                { text: 'Papst-Appell (Aug. 1917) & Sixtus-Affäre Kaiser Karls I.', group: 1 },
+                { text: 'Bewaffnete Grenzbesetzung & Landesstreik (Nov. 1918)', group: 2 },
+                { text: 'Genfer Suchkartei (~7 Mio. Karten) & Friedensnobelpreis 1917', group: 2 },
+              ],
+              hints: ['Trenne Protest/Erschöpfung, politische Friedensvorstöße und den schweizerisch-humanitären Raum.'],
+              explain: 'Das Jahr 1917 war zugleich das Jahr tiefster Kriegsmüdigkeit, vergeblicher Friedenssuche und bahnbrechender humanitärer Hilfe aus Genf.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die Schlüsselbegriffe zu Kriegsmüdigkeit, Frieden und Humanität 1917.',
+              text: 'Im Juli 1917 forderte die Mehrheit des deutschen Reichstags in der {{1}} einen Verständigungsfrieden ohne Annexionen. Nach der verlustreichen {{2}} im Frühjahr 1917 verweigerten Zehntausende französische Soldaten weitere Sturmangriffe. Für seine Hilfe für Millionen Kriegsgefangene erhielt das {{3}} in Genf den Friedensnobelpreis 1917.',
+              gaps: [['Friedensresolution'], ['Nivelle-Offensive'], ['IKRK', 'Internationale Komitee vom Roten Kreuz', 'Rote Kreuz']],
+              distractors: ['Schlieffen-Offensive', 'NATO'],
+              hints: ['Beschluss des Reichstags; gescheiterte französische Offensive; Genfer Hilfsorganisation.'],
+              explain: 'Friedensresolution, Nivelle-Offensive und IKRK stehen für die dramatische Zuspitzung und den humanitären Lichtblick des Jahres 1917.',
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Aussagen über die neutrale Schweiz und das IKRK im Ersten Weltkrieg sind historisch richtig?',
+              options: [
+                'Die Schweiz war ab Mai 1915 vollständig von kriegführenden Mächten (DE, ÖU, FR, IT) umgeben',
+                'Das IKRK baute in Genf eine Zentralstelle auf, die Millionen Vermisstenanfragen und Kriegsgefangenen-Kontakte bearbeitete',
+                'Wirtschaftliche Not, Teuerung und fehlender Lohnausgleich für Wehrmänner führten in der Schweiz im November 1918 zum Landesstreik',
+                'Die Schweiz trat 1917 militärisch auf Seiten der Entente in den Ersten Weltkrieg ein',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Blieb die Schweiz während des gesamten Ersten Weltkriegs neutral?'],
+              explain: 'Die Schweiz blieb den gesamten Krieg über neutral, erlebte jedoch schwere soziale Spannungen — und beherbergte die weltweite humanitäre Zentrale des IKRK.',
+            },
+            {
+              type: 'calc',
+              problem: 'Welcher **Friedensnobelpreis** war der einzige Nobelpreis überhaupt, der während der Kriegsjahre 1914–1918 verliehen wurde?',
+              answer: {
+                type: 'choice',
+                value: 'Der Friedensnobelpreis 1917 an das Internationale Komitee vom Roten Kreuz (IKRK)',
+                options: [
+                  'Der Friedensnobelpreis 1917 an das Internationale Komitee vom Roten Kreuz (IKRK)',
+                  'Der Friedensnobelpreis 1915 an Kaiser Wilhelm II.',
+                  'Der Friedensnobelpreis 1916 an die Generäle von Verdun',
+                  'Der Friedensnobelpreis 1918 an den Vertrag von Brest-Litowsk',
+                ],
+              },
+              hints: ['Er ehrte unparteiische humanitäre Hilfe für Kriegsgefangene und Verwundete aus dem neutralen Genf.'],
+              steps: [
+                'In den Jahren 1914, 1915, 1916 und 1918 wurde kein Friedensnobelpreis vergeben.',
+                'Allein **1917** zeichnete das Nobelkomitee das **IKRK** für seinen unermüdlichen Einsatz für Kriegsgefangene und Familien auf allen Seiten aus.',
+              ],
+            },
+            {
+              type: 'spotError',
+              prompt: 'In diesem Text über das Jahr 1917 steckt ein historischer Fehler. Finde ihn!',
+              steps: [
+                'Im Frühjahr 1917 brachen nach der gescheiterten Nivelle-Offensive Meutereien in großen Teilen des französischen Heeres aus.',
+                'Im August 1917 appellierte Papst Benedikt XV. eindringlich an alle Mächte, das „nutzlose Gemetzel“ zu beenden.',
+                'Die deutsche Oberste Heeresleitung (Hindenburg und Ludendorff) unterstützte 1917 begeistert die Friedensresolution des Reichstags und verzichtete auf alle Eroberungsziele.',
+              ],
+              errorIndex: 2,
+              fixes: [
+                'Genau das Gegenteil: **Hindenburg und Ludendorff (OHL)** lehnten einen Verständigungsfrieden strikt ab, setzten weiter auf einen militärischen „Siegfrieden“ und unterliefen die Reichstagsresolution!',
+                'Papst Benedikt XV. forderte 1917 eine Ausweitung des Krieges auf die Schweiz.',
+                'In der französischen Armee gab es im gesamten Krieg niemals Meutereien.',
+              ],
+              correctFix: 0,
+              hints: ['Wie stand die deutsche Oberste Heeresleitung (OHL) zu einem Verständigungsfrieden ohne Annexionen?'],
+              explain: 'Die OHL dominierte ab 1916 faktisch die deutsche Politik und blockierte jeden realistischen Verständigungsfrieden — wie sich 1918 im harten Diktat von Brest-Litowsk deutlich zeigte.',
+            },
+          ],
+        }),
+      },
+    ],
+    test: makeSet('sww1-st3-test', now, {
+      kind: 'general',
+      topic: 'Stufentest 3: Globaler Krieg, Heimatfront & 1917',
+      intro: 'Prüfe dein Wissen zu Gallipoli, Sykes-Picot, Kolonien, Heimatfront, Propaganda, Friedensinitiativen und dem IKRK.',
+      labs: [],
+      tasks: [
+        {
+          type: 'classify',
+          prompt: 'Ordne jedes Stichwort der passenden Lektion aus Stufe 3 zu.',
+          groups: ['Globaler Krieg (Osmanen, Nahost, Kolonien)', 'Heimatfront, Hunger & Propaganda', '1917: Protest, Frieden & IKRK'],
+          items: [
+            { text: 'Gallipoli (ANZAC) & Völkermord an den Armeniern', group: 0 },
+            { text: 'Sykes-Picot (1916), Balfour (1917) & Askari in Ostafrika', group: 0 },
+            { text: 'Frauen in Munitionsfabriken & Steckrübenwinter 1916/17', group: 1 },
+            { text: 'Britische Seeblockade, Zensur & Feindbild-Plakate', group: 1 },
+            { text: 'Französische Meutereien (1917) & Reichstags-Friedensresolution', group: 2 },
+            { text: 'Neutrale Schweiz & IKRK-Friedensnobelpreis 1917', group: 2 },
+          ],
+          hints: ['Weltkrieg außerhalb Europas vs. Zivilgesellschaft/Propaganda vs. Friedenssuche/Humanität.'],
+        },
+        {
+          type: 'order',
+          prompt: 'Ordne diese fünf Entwicklungen der Jahre 1914 bis 1918 chronologisch.',
+          items: [
+            'Eintritt des Osmanischen Reiches & Sperrung der Dardanellen (Herbst 1914)',
+            'Alliierte Landung auf der Halbinsel Gallipoli (April 1915)',
+            'Geheimes Sykes-Picot-Abkommen zwischen GB und FR (Mai 1916)',
+            'Steckrübenwinter in Deutschland (Winter 1916/17)',
+            'Friedensresolution des Reichstags & Friedensnobelpreis ans IKRK (1917)',
+          ],
+          hints: ['Herbst 1914 → April 1915 → Mai 1916 → Winter 1916/17 → 1917.'],
+        },
+        {
+          type: 'cloze',
+          prompt: 'Vervollständige die Kernaussagen aus Stufe 3.',
+          text: 'Mit dem geheimen {{1}} von 1916 teilten Großbritannien und Frankreich arabische Provinzen des Osmanischen Reiches in Einflusszonen auf. In Deutschland führte die britische Seeblockade gemeinsam mit Missernten zum {{2}} 1916/17. In Genf baute das {{3}} eine riesige Suchkartei für Millionen Kriegsgefangene auf.',
+          gaps: [['Sykes-Picot-Abkommen', 'Sykes-Picot-Vertrag'], ['Steckrübenwinter'], ['IKRK', 'Internationale Komitee vom Roten Kreuz', 'Rote Kreuz']],
+          distractors: ['Trianon-Vertrag', 'Goldene Zwanziger'],
+          hints: ['Geheimvertrag im Nahen Osten; Hungerwinter; Genfer Hilfsorganisation.'],
+        },
+        {
+          type: 'multi',
+          prompt: 'Welche Aussagen über Stufe 3 sind historisch korrekt?',
+          options: [
+            'Über 4 Millionen Soldaten und Arbeiter aus Kolonien und Dominions waren im Ersten Weltkrieg im Einsatz',
+            'Kriegspropaganda arbeitete systematisch mit Feindbildern, Beschönigung eigener Verluste und moralischem Druck',
+            'Die französischen Meutereien 1917 richteten sich gegen sinnlose Großangriffe, nicht gegen die Verteidigung des Landes',
+            'Japan kämpfte im Ersten Weltkrieg auf Seiten der Mittelmächte gegen Großbritannien',
+          ],
+          correct: [0, 1, 2],
+          hints: ['Auf welcher Seite trat Japan 1914 in den Krieg ein? (Entente!)'],
+        },
+        {
+          type: 'spotError',
+          prompt: 'Entlarve den Fehler in dieser Zusammenfassung zu Stufe 3.',
+          steps: [
+            'Die britische Seeblockade traf die Lebensmittel- und Rohstoffversorgung der Mittelmächte schwer.',
+            'Frauen übernahmen während des Krieges millionenfach Arbeitsplätze in Industrie, Landwirtschaft und Verkehr.',
+            'Die Landung bei Gallipoli 1915 war ein schneller Triumph der Entente, der das Osmanische Reich binnen zwei Wochen zur Kapitulation zwang.',
+          ],
+          errorIndex: 2,
+          fixes: [
+            'Im Gegenteil: **Gallipoli (1915/16)** war eine schwere Niederlage der Entente und endete im Januar 1916 mit dem vollständigen Rückzug — das Osmanische Reich kämpfte bis Oktober 1918 weiter!',
+            'Die Royal Navy verhängte im Ersten Weltkrieg niemals eine Seeblockade.',
+            'Frauen waren während des Ersten Weltkriegs gesetzlich von jeder Fabrikarbeit ausgeschlossen.',
+          ],
+          correctFix: 0,
+          hints: ['Wie ging der Feldzug auf der Halbinsel Gallipoli 1915/16 aus?'],
+        },
+      ],
+    }),
+    project: {
+      title: 'Quellenkritik-Werkstatt: Heimatfront, Propaganda & globale Perspektive',
+      brief: 'Wähle eine der beiden Perspektiven — **(A) Kritische Analyse von Kriegspropaganda & Heimatfront 1916/17** oder **(B) Globale Folgen des Ersten Weltkriegs (Naher Osten & Kolonien)** — und verfasse eine strukturierte historische Ausarbeitung (ca. 14–18 Sätze).',
+      steps: [
+        'Historischer Kontext: Ordne dein Thema präzise zeitlich und räumlich ein (z. B. Totaler Krieg / Steckrübenwinter oder Osmanisches Reich / Sykes-Picot / Kolonialtruppen).',
+        'Akteure & Spannungsfelder: Zeige mindestens zwei gegensätzliche Interessen oder Erfahrungen (z. B. staatliche Propaganda vs. realer Hunger; arabische Unabhängigkeitshoffnungen vs. europäische Kolonialpläne).',
+        'Methodischer Kern: Arbeite konkret heraus, wie Propaganda wirkt (bei A) bzw. wie widersprüchliche Kriegsverträge Langzeitfolgen schaffen (bei B).',
+        'Humanitärer Gegenpol / Fazit: Ziehe ein knappes Fazit zur Bedeutung von Zivilgesellschaft, Neutralität (IKRK) oder langfristigem Erbe für das 20. Jahrhundert.',
+      ],
+      deliverable: 'text',
+      rubric: [
+        { criterion: 'Historisch präzise Einordnung von Daten, Orten und Schlüsselbegriffen', points: 3 },
+        { criterion: 'Differenzierte Darstellung gegensätzlicher Interessen und Alltagserfahrungen', points: 3 },
+        { criterion: 'Klare quellenkritische bzw. kausale Analyse (Propagandamechanik oder Vertragsfolgen)', points: 2 },
+        { criterion: 'Überzeugendes historisches Fazit mit Blick auf Langzeitfolgen', points: 2 },
+      ],
+      solution:
+        'Beispiel Perspektive A (Heimatfront & Propaganda): Zwischen 1915 und 1917 verwandelte der „Totale Krieg“ die zivile Gesellschaft zu einem zentralen Faktor der Kriegsführung. Während Millionen Männer an der Front standen, hielten Frauen in Munitionsfabriken, im Verkehr und in der Landwirtschaft die Wirtschaft am Laufen — eine Erfahrung, die 1918 maßgeblich zur Durchsetzung des Frauenwahlrechts in Ländern wie Deutschland und Österreich beitrug. Gleichzeitig schnitt die britische Seeblockade die Mittelmächte von Nahrungs- und Düngerimporten ab; zusammen mit Missernten und Arbeitskräftemangel gipfelte dies im „Steckrübenwinter“ 1916/17 mit schwerem Hunger und Hunderttausenden indirekten zivilen Todesopfern. Um Kriegsmüdigkeit und Streiks einzudämmen, setzten alle Kriegsparteien auf strenge Zensur und gezielte Propaganda: Durch entmenschlichende Feindbilder („Hunnen“), beschönigende Frontberichte („Frontbegradigung“) und moralischen Druck beim Zeichnen von Kriegsanleihen wurde Kritik als Verrat abgestempelt. Dennoch brach 1917 die Erschöpfung in Streiks und französischen Meutereien durch — während das IKRK aus der neutralen Schweiz (Friedensnobelpreis 1917) bewies, dass unparteiische Menschlichkeit selbst im Totalen Krieg möglich blieb.',
+    },
+  };
+
+  const s4: Stage = {
+    id: 'sww1-st4',
+    name: 'Stufe 4: Zeitenwende 1917/18 & das Erbe des Krieges',
+    goal: 'Das doppelte Epochenjahr 1917 (Russische Revolution & US-Kriegseintritt), den Zusammenbruch der Mittelmächte samt Novemberrevolution und Waffenstillstand (11.11.1918) sowie die Neuordnung durch Versailles, Völkerbund und den Zerfall der vier Kaiserreiche kritisch beurteilen.',
+    sheet: `# Der Erste Weltkrieg — Stufe 4: Spickzettel
+
+- **Zeitenwende 1917 (Russland & USA):**
+  - **Russland:** **Februarrevolution** (März 1917 greg.: Sturz Zar Nikolaus II.) → **Oktoberrevolution** (Nov. 1917 greg.: Bolschewiki unter **Lenin** übernehmen die Macht) → harter Diktatfrieden von **Brest-Litowsk** (3. März 1918: Russland verliert Polen, Baltikum, Finnland, Ukraine).
+  - **USA:** Deutscher **uneingeschränkter U-Boot-Krieg** (ab 1. Feb. 1917) & abgefangene **Zimmermann-Depesche** (Jan. 1917: deutsches Bündnisangebot an Mexiko) lösen am **6. April 1917** den US-Kriegseintritt aus; Präsident **Woodrow Wilson** verkündet im Jan. 1918 seine **14 Punkte**.
+- **Entscheidung & Ende 1918:** Deutsche **Frühjahrsoffensive** (März–Juli 1918) erschöpft sich → Alliierte **Hunderttageoffensive** (ab **8. Aug. 1918**, „Schwarzer Tag des deutschen Heeres“) → Zusammenbruch Bulgariens, des Osmanischen Reiches & Österreich-Ungarns.
+- **Novemberrevolution & 11.11.1918:** OHL fordert selbst Waffenstillstand (Ende Sept. 1918) — legt aber den Grundstein zur falschen **Dolchstoßlegende**. **Kieler Matrosenaufstand** → **9. Nov. 1918** Abdankung Wilhelms II. & Ausrufung der Republik (Scheidemann/Liebknecht) → **Waffenstillstand von Compiègne** am **11.11.1918 (11:00 Uhr)**.
+- **Pariser Vorortverträge & 4 gefallene Kaiserreiche:** **Vertrag von Versailles** (28. Juni 1919: ~13 % Gebietsverlust, 100.000-Mann-Heer, **Art. 231** „Kriegsschuldartikel“, Reparationen) + Saint-Germain (AT), Trianon (HU), Neuilly (BG), Sèvres/Lausanne (TR). Vier Kaiserreiche zerfallen: **Deutsches Reich, Österreich-Ungarn, Zarenreich, Osmanisches Reich**.
+- **Völkerbund (1920, Genf) & Erbe:** Erste globale Friedensorganisation, aber geschwächt durch Fernbleiben der USA, Einstimmigkeitsprinzip und fehlende eigene Streitkräfte. ~17–20 Mio. Tote, Minderheitenkonflikte und Revisionismus säen den Boden für neue Krisen.`,
+    lessons: [
+      {
+        id: 'sww1-l10',
+        title: '1917: Russische Revolution, Brest-Litowsk & Kriegseintritt der USA',
+        goal: 'Die beiden weltgeschichtlichen Zäsuren des Jahres 1917 erklären und abwägen, warum der US-Kriegseintritt das Ausscheiden Russlands strategisch mehr als ausglich.',
+        set: makeSet('sww1-l10-set', now, {
+          kind: 'general',
+          topic: 'Epochenjahr 1917: Russische Revolution, Brest-Litowsk & USA',
+          intro: '1917 veränderte das Gesicht des 20. Jahrhunderts für immer: Im Osten stürzte das russische Zarenreich in zwei Revolutionen und schied aus dem Krieg aus — im Westen betrat die junge Weltmacht USA das europäische Spielfeld.',
+          style: 'discovery',
+          format: 'story',
+          hook: {
+            title: 'Erst schätzen: Wie viele US-Soldaten erreichten Europa bis November 1918?',
+            text: 'Als die USA am **6. April 1917** in den Ersten Weltkrieg eintraten, besaßen sie nur ein kleines Berufsheer von rund 130.000 Mann — die deutsche Führung glaubte, Amerika komme viel zu spät. Wie viele Millionen US-Soldaten überquerten bis November 1918 tatsächlich den Atlantik nach Frankreich?',
+            analogy: 'Im Sommer 1918 landeten jeden Monat rund 250.000 frische, gut ausgerüstete amerikanische Soldaten an der französischen Küste — ein unaufhaltsamer Nachschubstrom.',
+            check: {
+              type: 'estimate',
+              q: 'Anzahl der US-Soldaten, die bis November 1918 nach Europa verschifft wurden (in Millionen):',
+              min: 0.2,
+              max: 5.0,
+              step: 0.2,
+              unit: 'Mio.',
+              answer: 2.0,
+              tolerance: 0.4,
+              why: 'Rund **2 Millionen US-Soldaten** (die *American Expeditionary Forces* unter General Pershing) erreichten Europa bis November 1918 — und gaben der erschöpften Entente den entscheidenden Ausschlag.',
+            },
+          },
+          bites: [
+            {
+              title: 'Russische Revolution 1917: Vom Zarensturz zu den Bolschewiki',
+              text: 'Kein Land war 1917 stärker erschöpft als das **Russische Zarenreich**: Millionen Gefallene, zusammengebrochene Eisenbahnen und Hunger in den Städten lösten in Petrograd (St. Petersburg) im **März 1917** (nach altem russischem Kalender: **Februarrevolution**) Massenstreiks und Meutereien aus — Zar **Nikolaus II.** dankte ab. Doch die neue bürgerliche Provisorische Regierung führte den verhassten Krieg fort. Um Russland endgültig auszuschalten, schleuste die deutsche Regierung im April 1917 den im Schweizer Exil lebenden Revolutionär **Wladimir Lenin** in einem „plombierten Zug“ durch Deutschland nach Russland. Mit der zündenden Parole **„Frieden, Land, Brot!“** stürzten Lenins **Bolschewiki** im **November 1917** (**Oktoberrevolution**) die Provisorische Regierung und errichteten die erste kommunistische Herrschaft der Weltgeschichte.',
+              analogy: 'Die deutsche Führung setzte Lenin wie ein politisches „Bazillus“ gegen das Zarenreich ein — ohne zu ahnen, dass der neue Sowjetstaat bald ganz Osteuropa und später auch Deutschland revolutionär erschüttern würde.',
+              takeaway: 'Februarrevolution (Sturz des Zaren) und Oktoberrevolution (Machtübernahme der Bolschewiki unter Lenin) beendeten 1917 das russische Zarenreich.',
+              figure: 0,
+              check: {
+                type: 'choice',
+                q: 'Mit welcher zentralen politischen Forderung gewannen die Bolschewiki unter Lenin im Herbst 1917 massive Unterstützung?',
+                options: [
+                  '„Frieden, Land, Brot!“ (sofortiges Kriegsende, Landverteilung und Versorgung)',
+                  '„Weiterkämpfen bis zum Sieg in Berlin!“',
+                  '„Wiedereinsetzung des Zaren und Eintritt in den Dreibund!“',
+                ],
+                correct: 0,
+                why: 'Während die Provisorische Regierung den Krieg fortsetzte, versprachen die Bolschewiki der erschöpften Bevölkerung sofortigen Frieden, Land für Bauern und Brot für die Städte.',
+              },
+            },
+            {
+              title: 'Der Diktatfrieden von Brest-Litowsk (3. März 1918)',
+              text: 'Um ihre junge Revolution im ausbrechenden russischen Bürgerkrieg zu retten, mussten die Bolschewiki am **3. März 1918** den extrem harten **Friedensvertrag von Brest-Litowsk** mit den Mittelmächten unterschreiben. Sowjetrussland verlor gewaltige Gebiete im Westen — darunter **Polen, das Baltikum, Finnland, Belarus und die Ukraine** — mit rund einem Drittel seiner Bevölkerung und riesigen Industrie- und Agrarflächen. Für Deutschland schien sich ein Traum zu erfüllen: Der **Zweifrontenkrieg war beendet**, und die OHL konnte rund eine Million Soldaten nach Westen verlegen. Doch historisch war Brest-Litowsk ein zweischneidiges Schwert: Der gnadenlose deutsche Diktatfrieden überzeugte die Westmächte endgültig davon, dass mit der deutschen Militärführung kein fairer Kompromiss möglich sei — und lieferte später ein Vorbild für die Härte von Versailles.',
+              pitfall: 'Brest-Litowsk widerlegt das spätere Klischee, nur die Westmächte hätten „harte Diktatfrieden“ geschlossen: Wo Deutschland 1918 siegte, diktierte es Sowjetrussland gewaltige Gebietsabtretungen.',
+              takeaway: 'Im Frieden von Brest-Litowsk (3. März 1918) schied Russland gegen enorme Gebietsverluste aus dem Krieg aus — Deutschland gewann freie Hand für eine letzte Westoffensive.',
+              check: {
+                type: 'tf',
+                statement: 'Im Friedensvertrag von Brest-Litowsk (März 1918) behielt Sowjetrussland alle seine Vorkriegsgebiete im Westen einschließlich Polens und des Baltikums.',
+                answer: false,
+                why: 'Im Gegenteil: Sowjetrussland musste gewaltige Westgebiete (Polen, Baltikum, Finnland, Ukraine u. a.) abtreten, um überhaupt Frieden zu erkaufen.',
+              },
+            },
+            {
+              title: 'Uneingeschränkter U-Boot-Krieg, Zimmermann-Depesche & USA (April 1917)',
+              text: 'Noch bevor Russland ausschied, unterlief Berlin die wohl folgenschwerste Fehlkalkulation des gesamten Krieges: Am **1. Februar 1917** eröffnete Deutschland den **uneingeschränkten U-Boot-Krieg** gegen alle — auch neutrale — Schiffe rund um Großbritannien, in der irrigen Hoffnung, London binnen fünf bis sechs Monaten auszuhungern, bevor Amerika eingreifen könnte. Kurz darauf enthüllte der britische Geheimdienst die abgefangene **Zimmermann-Depesche** (Januar 1917): Darin bot das deutsche Auswärtige Amt **Mexiko** ein Militärbündnis gegen die USA an und stellte die Rückgewinnung von Texas, New Mexico und Arizona in Aussicht! Empört über versenkte US-Schiffe, die Depesche und besorgt um riesige US-Kredite an die Entente erklärten die **USA** am **6. April 1917** Deutschland den Krieg. Im **Januar 1918** formulierte US-Präsident **Woodrow Wilson** seine visionären **14 Punkte** (Selbstbestimmungsrecht der Völker, offene Diplomatie, Gründung eines **Völkerbundes**).',
+              takeaway: 'Uneingeschränkter U-Boot-Krieg und Zimmermann-Depesche trieben am 6. April 1917 die USA in den Krieg — Amerikas Wirtschaftsmacht und 2 Mio. Soldaten entschieden das Kräfteverhältnis.',
+              figure: 1,
+              check: {
+                type: 'choice',
+                q: 'Welches geheime deutsche Telegramm vom Januar 1917 löste in den USA enorme Empörung aus und beschleunigte den amerikanischen Kriegseintritt?',
+                options: [
+                  'Die Zimmermann-Depesche mit einem deutschen Bündnisangebot an Mexiko gegen die USA',
+                  'Die Emser Depesche von 1870',
+                  'Der Blankoscheck an Österreich-Ungarn',
+                ],
+                correct: 0,
+                why: 'Die vom britischen Geheimdienst entschlüsselte **Zimmermann-Depesche** bot Mexiko im Falle eines US-Kriegseintritts ein Bündnis und US-Territorien an.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die doppelte Zeitenwende 1917/18: Revolution im Osten, Weltmacht USA im Westen.',
+              diagram: {
+                type: 'timeline',
+                title: 'Schicksalsjahr 1917/18: Russland raus, USA rein',
+                events: [
+                  { when: 'Jan./Feb. 1917', label: 'Zimmermann-Depesche & uneingeschränkter U-Boot-Krieg' },
+                  { when: 'März 1917', label: 'Russische Februarrevolution (Sturz Zar Nikolaus II.)' },
+                  { when: '6. April 1917', label: 'Kriegseintritt der USA gegen das Deutsche Reich' },
+                  { when: 'Nov. 1917', label: 'Oktoberrevolution: Bolschewiki unter Lenin an der Macht' },
+                  { when: 'Jan. 1918', label: 'US-Präsident Wilson verkündet seine 14 Punkte' },
+                  { when: '3. März 1918', label: 'Diktatfrieden von Brest-Litowsk (Russland scheidet aus)' },
+                ],
+              },
+            },
+            {
+              caption: 'Warum der Kriegseintritt der USA den Ausfall Russlands strategisch mehr als aufwog.',
+              diagram: {
+                type: 'compare',
+                title: 'Strategische Bilanz 1917/18: Ost-Entlastung vs. US-Faktor',
+                columns: [
+                  {
+                    title: 'Ausscheiden Russlands (Osten)',
+                    items: [
+                      'Ende des Zweifrontenkriegs (Brest-Litowsk)',
+                      '~1 Mio. deutsche Soldaten frei für den Westen',
+                      'Aber: Besatzungstruppen im Osten weiter gebunden',
+                      'Rohstoff- & Nahrungshoffnungen erfüllten sich kaum',
+                    ],
+                  },
+                  {
+                    title: 'Kriegseintritt der USA (Westen)',
+                    items: [
+                      'Größte Industriemacht & Finanzquelle der Welt',
+                      '~2 Mio. frische US-Soldaten bis Nov. 1918 in Europa',
+                      'Konvoisystem zerschlägt deutschen U-Boot-Plan',
+                      'Wilsons 14 Punkte bieten ideelle Friedensvision',
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Warum war der uneingeschränkte U-Boot-Krieg ab 1. Februar 1917 ein klassisches Beispiel für strategische Fehlkalkulation?',
+            steps: [
+              'Die deutsche Marineführung versprach der OHL, Großbritannien binnen **5 bis 6 Monaten** durch Versenkung von Handelsschiffen zum Frieden zu zwingen.',
+              'Sie nahm den Kriegseintritt der USA bewusst in Kauf — in der Annahme, amerikanische Truppen würden zu spät eintreffen oder von U-Booten versenkt werden.',
+              'Tatsächlich senkten die Alliierten dank des **Konvoisystems** (geschützte Geleitzüge) ihre Schiffsverluste drastisch — Großbritannien hielt durch, während Hunderttausende US-Soldaten fast verlustfrei über den Atlantik gelangten.',
+            ],
+            answer: 'Statt Großbritannien auszuhungern, holte Berlin die **mächtigste Industrienation der Erde** direkt auf die Schlachtfelder Frankreichs.',
+          },
+          labs: [
+            {
+              type: 'map',
+              region: 'world',
+              mode: 'quiz',
+              focus: 'US,MX,GB,DE,RU,UA,PL,FI',
+              ask: 'Verorte die geostrategischen Pole von 1917/18 auf der Weltkarte: USA (US), Mexiko (MX — Zimmermann-Depesche), Großbritannien (GB), Deutschland (DE) sowie Russland (RU) und die in Brest-Litowsk abgetrennten Räume Ukraine (UA), Polen (PL) und Finnland (FI).',
+            },
+          ],
+          tasks: [
+            {
+              type: 'order',
+              afterBite: 2,
+              prompt: 'Ordne die sechs Schlüsselereignisse der Jahre 1917/18 in die genaue zeitliche Reihenfolge.',
+              items: [
+                'Wiederaufnahme des uneingeschränkten U-Boot-Kriegs durch Deutschland (1. Feb. 1917)',
+                'Russische Februarrevolution & Abdankung von Zar Nikolaus II. (März 1917)',
+                'Kriegseintritt der USA gegen das Deutsche Reich (6. April 1917)',
+                'Oktoberrevolution: Machtübernahme der Bolschewiki unter Lenin (Nov. 1917)',
+                'Verkündung von Präsident Wilsons 14 Punkten (Januar 1918)',
+                'Friedensvertrag von Brest-Litowsk zwischen Mittelmächten & Sowjetrussland (3. März 1918)',
+              ],
+              hints: ['Beachte: Die USA traten schon im April 1917 ein — Monate VOR der Oktoberrevolution und fast ein Jahr vor Brest-Litowsk!'],
+              explain: 'Die Chronologie zeigt das dramatische Wettrennen 1917/18: Als Russland im März 1918 endgültig ausschied, lief die amerikanische Mobilisierung bereits auf Hochtouren.',
+            },
+            {
+              type: 'classify',
+              afterBite: 2,
+              prompt: 'Ordne jedes Stichwort dem richtigen großen Umbruch von 1917/18 zu.',
+              groups: ['Russische Revolution & Brest-Litowsk', 'Kriegseintritt der USA & Wilson'],
+              items: [
+                { text: 'Sturz Zar Nikolaus II. & Parole „Frieden, Land, Brot!“', group: 0 },
+                { text: 'Lenins Reise im „plombierten Zug“ & Bolschewiki', group: 0 },
+                { text: 'Abtretung von Polen, Baltikum, Finnland & Ukraine (3. März 1918)', group: 0 },
+                { text: 'Uneingeschränkter U-Boot-Krieg (1. Feb. 1917)', group: 1 },
+                { text: 'Zimmermann-Depesche mit Bündnisangebot an Mexiko', group: 1 },
+                { text: '14-Punkte-Programm, Selbstbestimmungsrecht & Idee des Völkerbundes', group: 1 },
+              ],
+              hints: ['Osteuropa/Revolution vs. Atlantik/USA.'],
+              explain: 'Der Aufstieg Sowjetrusslands und der USA im Jahr 1917 markierte das Ende der rein europäischen Weltordnung — und legte bereits die Pole des späteren 20. Jahrhunderts an.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die Schlüsselbegriffe zum Epochenjahr 1917/18.',
+              text: 'Die abgefangene {{1}} bot Mexiko ein deutsches Bündnis gegen die USA an und trug zum amerikanischen Kriegseintritt am 6. April 1917 bei. Im Osten zwangen die Mittelmächte Sowjetrussland am 3. März 1918 zum harten Friedensvertrag von {{2}}. US-Präsident Woodrow Wilson entwarf im Januar 1918 in seinen {{3}} die Vision einer neuen Friedensordnung mit Völkerbund.',
+              gaps: [['Zimmermann-Depesche'], ['Brest-Litowsk'], ['14 Punkten', '14 Punkte', 'Vierzehn Punkten']],
+              distractors: ['Versailles', 'Blankoscheck'],
+              hints: ['Geheimtelegramm an Mexiko; weißrussischer Vertragsort; Wilsons Programmzahl.'],
+              explain: 'Zimmermann-Depesche, Brest-Litowsk und Wilsons 14 Punkte sind die drei Eckpfeiler der Zeitenwende 1917/18.',
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Aussagen über 1917/18 treffen historisch zu?',
+              options: [
+                'Die deutsche Führung ermöglichte Lenin 1917 die Rückkehr aus der Schweiz nach Russland, um das Zarenreich weiter zu destabilisieren',
+                'Das alliierte Konvoisystem vereitelte das deutsche Ziel, Großbritannien durch den uneingeschränkten U-Boot-Krieg in wenigen Monaten auszuhungern',
+                'Wilsons 14 Punkte forderten u. a. offene Diplomatie, Selbstbestimmungsrecht der Völker und die Gründung eines Völkerbundes',
+                'Durch den Vertrag von Brest-Litowsk gewann Russland 1918 Ostpreußen und Schlesien hinzu',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Wer verlor in Brest-Litowsk riesige Gebiete — Deutschland oder Sowjetrussland?'],
+              explain: 'Sowjetrussland verlor in Brest-Litowsk gewaltige Gebiete im Westen; die ersten drei Aussagen fassen die Wendepunkte von 1917/18 exakt zusammen.',
+            },
+            {
+              type: 'spotError',
+              prompt: 'Entdecke den historischen Fehler in dieser Übersicht zu 1917.',
+              steps: [
+                'Im März 1917 stürzte die Februarrevolution das russische Zarenreich.',
+                'Im November 1917 übernahmen die Bolschewiki unter Lenin in der Oktoberrevolution die Macht.',
+                'Die USA traten im April 1917 auf Seiten Deutschlands in den Krieg ein, weil Mexiko zuvor New York angegriffen hatte.',
+              ],
+              errorIndex: 2,
+              fixes: [
+                'Falsch: Die USA traten am 6. April 1917 **gegen Deutschland** (als assoziierte Macht der Alliierten) in den Krieg ein — Auslöser waren der deutsche uneingeschränkte U-Boot-Krieg und die **Zimmermann-Depesche** (Mexiko lehnte das deutsche Angebot ab)!',
+                'Zar Nikolaus II. regierte Russland noch bis 1945.',
+                'Lenin war Präsident der Vereinigten Staaten.',
+              ],
+              correctFix: 0,
+              hints: ['Auf welcher Seite kämpften die USA — und was tat Mexiko nach der Zimmermann-Depesche?'],
+              explain: 'Mexiko wies das deutsche Angebot realistisch zurück, während die USA auf Seiten der Alliierten gegen Deutschland in den Krieg eintraten.',
+            },
+          ],
+        }),
+      },
+      {
+        id: 'sww1-l11',
+        title: 'Frühjahrsoffensive 1918, Novemberrevolution & Waffenstillstand (11.11.1918)',
+        goal: 'Den militärischen Zusammenbruch der Mittelmächte 1918, die Entstehung der „Dolchstoßlegende“, den 9. November in Deutschland und den Waffenstillstand von Compiègne präzise erklären.',
+        set: makeSet('sww1-l11-set', now, {
+          kind: 'general',
+          topic: '1918: Frühjahrsoffensive, Zusammenbruch, Novemberrevolution & 11.11.1918',
+          intro: 'Im Frühjahr 1918 warf Deutschland alles in eine letzte Offensive im Westen — sechs Monate später zerfielen sämtliche Mittelmächte, Kronen fielen in ganz Mitteleuropa, und am 11. November 1918 schwiegen endlich die Geschütze.',
+          style: 'classic',
+          format: 'detective',
+          bites: [
+            {
+              title: 'Frühjahrsoffensive & Hunderttageoffensive: Die militärische Niederlage',
+              text: 'Ab dem **21. März 1918** startete Erich Ludendorff mit den aus dem Osten verlegten Divisionen die deutsche **Frühjahrsoffensive** („Kaiserschlacht“ / Unternehmen Michael). Mit neuen beweglichen **Stoßtrupps** erzielte Deutschland spektakuläre taktische Geländegewinne bis nahe an die Marne — doch ohne motorisierten Nachschub, ohne ausreichend Panzer und gegen ständig wachsende amerikanische Verstärkungen lief sich der letzte Angriff bis Juli 1918 völlig tot. Die deutschen Reserven waren aufgebraucht. Nun schlugen die Alliierten unter Marschall **Ferdinand Foch** zurück: Am **8. August 1918** durchbrachen britische, kanadische, australische und französische Verbände bei **Amiens** mit über 400 Panzern und Luftunterstützung die deutsche Front — Ludendorff selbst nannte diesen Tag den **„Schwarzen Tag des deutschen Heeres“**. In der anschließenden **Hunderttageoffensive** wurde das erschöpfte deutsche Heer unaufhaltsam zurückgedrängt.',
+              analogy: 'Die Frühjahrsoffensive 1918 war wie der letzte verzweifelte Sprint eines erschöpften Marathonläufers: kurz vor dem Ziel brach die Kraft komplett weg, und die frischeren Verfolger zogen vorbei.',
+              takeaway: 'Nach dem Scheitern der deutschen Frühjahrsoffensive (März–Juli 1918) besiegelte die alliierte Hunderttageoffensive ab dem 8. August 1918 die militärische Niederlage Deutschlands.',
+              figure: 0,
+              check: {
+                type: 'choice',
+                q: 'Welches Ereignis bezeichnete General Erich Ludendorff selbst als den „Schwarzen Tag des deutschen Heeres“?',
+                options: [
+                  'Den alliierten Panzer- und Infanteriedurchbruch bei Amiens am 8. August 1918',
+                  'Die Schlacht bei Tannenberg im August 1914',
+                  'Die Unterzeichnung des Vertrags von Brest-Litowsk',
+                ],
+                correct: 0,
+                why: 'Am **8. August 1918** bei Amiens erkannte selbst die OHL, dass die Kampfkraft und Moral des deutschen Heeres gebrochen waren und der Krieg militärisch verloren war.',
+              },
+            },
+            {
+              title: 'Zusammenbruch der Mittelmächte & Geburt der „Dolchstoßlegende“',
+              text: 'Im Herbst 1918 fielen die Verbündeten wie Dominosteine: **Bulgarien** schloss am **29. September**, das **Osmanische Reich** am **30. Oktober** (Mudros) und **Österreich-Ungarn** am **3. November 1918** (Villa Giusti) Waffenstillstände — während der habsburgische Vielvölkerstaat bereits in neue Nationalstaaten zerfiel. Schon am **29. September 1918** hatten **Hindenburg und Ludendorff** selbst gegenüber Kaiser und Regierung eingestanden, dass der Krieg verloren sei, und **sofortige Waffenstillstandsverhandlungen** gefordert! Zugleich drängten sie auf die hastige Parlamentarisierung der Regierung (**Oktoberreformen**), damit nicht die Generäle, sondern demokratische Politiker die Verantwortung für die Niederlage tragen sollten. Aus diesem kalkulierten Manöver wuchs nach dem Krieg die vergiftende **„Dolchstoßlegende“**: Rechte Kreise behaupteten wider besseres Wissen, das deutsche Heer sei „im Felde unbesiegt“ geblieben und erst durch Revolutionäre und Demokraten in der Heimat „von hinten erdolcht“ worden.',
+              takeaway: 'Die OHL selbst gestand Ende September 1918 die militärische Niederlage ein — die spätere „Dolchstoßlegende“ war eine bewusste Geschichtslüge zur Abwälzung der Verantwortung.',
+              contrast: {
+                myth: 'Die Novemberrevolution in Deutschland fiel einem noch siegreichen Heer „in den Rücken“ (Dolchstoßlegende).',
+                reality: 'Die militärische Niederlage war bereits im August/September 1918 besiegelt — Wochen VOR der Novemberrevolution verlangte die OHL selbst den sofortigen Waffenstillstand.',
+                why: 'Die Dolchstoßlegende diente antidemokratischen Kräften später als politische Waffe gegen die junge Weimarer Republik.',
+              },
+              figure: 1,
+              check: {
+                type: 'tf',
+                statement: 'Ende September 1918 forderte die deutsche Oberste Heeresleitung (Hindenburg und Ludendorff) selbst von der Reichsregierung sofortige Waffenstillstandsverhandlungen — Wochen vor der Novemberrevolution.',
+                answer: true,
+                why: 'Genau dieser dokumentierte Fakt entlarvt die spätere „Dolchstoßlegende“ eindeutig als historische Lüge.',
+              },
+            },
+            {
+              title: 'Kiel, 9. November & der Waffenstillstand von Compiègne (11.11.1918)',
+              text: 'Als die deutsche Marineführung Ende Oktober 1918 trotz laufender Waffenstillstandsgespräche einen völlig sinnlosen letzten Flottenvorstoß gegen Großbritannien befahl, verweigerten die Matrosen in Wilhelmshaven und **Kiel** den Gehorsam (**Kieler Matrosenaufstand**, Anfang November 1918). Binnen Tagen breitete sich die **Novemberrevolution** mit Arbeiter- und Soldatenräten über ganz Deutschland aus. Am **9. November 1918** wurde die Abdankung Kaiser **Wilhelms II.** verkündet (er floh ins niederländische Exil); vom Reichstag rief der Sozialdemokrat **Philipp Scheidemann** die demokratische **„Deutsche Republik“** aus — nur zwei Stunden später proklamierte der Linke **Karl Liebknecht** am Berliner Stadtschloss eine „freie sozialistische Republik“. Zwei Tage später, im Morgengrauen des **11. November 1918**, unterzeichnete der Zentrumspolitiker **Matthias Erzberger** im Wald von **Compiègne** in einem Eisenbahnwaggon den Waffenstillstand. Um **11:00 Uhr** desselben Tages — am 11. Tag des 11. Monats um 11 Uhr — schwiegen nach vier Jahren endlich die Waffen.',
+              takeaway: 'Matrosenaufstand und Novemberrevolution (9. Nov. 1918) beendeten die Monarchie; am 11.11.1918 um 11:00 Uhr trat der Waffenstillstand von Compiègne in Kraft.',
+              check: {
+                type: 'choice',
+                q: 'Was löste Anfang November 1918 die deutsche Novemberrevolution unmittelbar aus?',
+                options: [
+                  'Die Befehlsverweigerung von Matrosen in Wilhelmshaven und Kiel gegen einen sinnlosen letzten Flottenvorstoß der Marineführung',
+                  'Ein russischer Einmarsch in Berlin',
+                  'Die Weigerung der Schweiz, die Grenzen zu öffnen',
+                ],
+                correct: 0,
+                why: 'Die Matrosen wollten sich nicht nach bereits erbetenem Waffenstillstand für das „Ehrenprestige“ der Admiralität opfern — ihr Aufstand in Kiel löste eine landesweite Revolution aus.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Die dramatische Beschleunigung vom letzten deutschen Großangriff bis zum Waffenstillstand 1918.',
+              diagram: {
+                type: 'timeline',
+                title: 'Das Entscheidungsjahr 1918: Vom Angriff zum Waffenstillstand',
+                events: [
+                  { when: '21. März 1918', label: 'Start der deutschen Frühjahrsoffensive („Kaiserschlacht“)' },
+                  { when: '8. August 1918', label: '„Schwarzer Tag“ bei Amiens → Alliierte Hunderttageoffensive' },
+                  { when: '29. Sept. 1918', label: 'Bulgarien gibt auf; OHL fordert sofortigen Waffenstillstand' },
+                  { when: '30.10. / 3.11.', label: 'Waffenstillstände Osmanisches Reich & Österreich-Ungarn' },
+                  { when: 'Anfang Nov. 1918', label: 'Kieler Matrosenaufstand → Novemberrevolution' },
+                  { when: '9. November 1918', label: 'Abdankung Wilhelms II. & Ausrufung der Republik' },
+                  { when: '11.11.1918, 11 h', label: 'Waffenstillstand von Compiègne tritt in Kraft' },
+                ],
+              },
+            },
+            {
+              caption: 'Wie die historische Kausalkette verlief — und wie die Dolchstoßlegende sie später verdrehte.',
+              diagram: {
+                type: 'flow',
+                title: 'Tatsächliche Kausalkette 1918 (Widerlegung der Dolchstoßlegende)',
+                steps: [
+                  'Frühjahrsoffensive scheitert',
+                  '8.8. Amiens: Front bricht ein',
+                  '29.9. OHL fordert Waffenstillstand',
+                  'Verbündete kapitulieren (Okt./Nov.)',
+                  'Kiel & 9.11. Novemberrevolution',
+                  '11.11. Waffenstillstand (Erzberger)',
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Warum war es für die junge deutsche Demokratie so verhängnisvoll, dass der Zivilpolitiker Matthias Erzberger — und nicht Generalfeldmarschall Hindenburg — den Waffenstillstand in Compiègne unterschrieb?',
+            steps: [
+              'Obwohl **Hindenburg und Ludendorff** den Krieg geleitet und am 29. September 1918 selbst die Niederlage eingestanden hatten, schickte die neue Regierung auf Druck der Umstände den zivilen Abgeordneten **Matthias Erzberger** nach Compiègne.',
+              'Dadurch blieben die Generäle in den Augen vieler Deutscher scheinbar „makellos“, während demokratische Politiker als „Erfüllungsgehilfen“ und „Novemberverbrecher“ diffamiert wurden.',
+              'Rechtsextreme nutzten diese **Dolchstoßlegende** für politischen Terror (Erzberger selbst wurde 1921 ermordet) und untergruben das Vertrauen in die Weimarer Republik von Anfang an.',
+            ],
+            answer: 'Die fehlende Verantwortungsübernahme der alten Militärelite vergiftete die junge Demokratie von ihrem ersten Tag an.',
+          },
+          labs: [
+            {
+              type: 'timeline',
+              mode: 'quiz',
+              title: 'Der Erste Weltkrieg im Gesamtüberblick (1914–1918)',
+              events: [
+                { year: 1914, title: 'Sarajevo, Julikrise, Marneschlacht & Tannenberg', summary: 'Ausbruch des Krieges und Erstarrung der Westfront.' },
+                { year: 1915, title: 'Ypern (Chlorgas), Gallipoli, Lusitania & Italiens Eintritt', summary: 'Ausweitung des Krieges in Technik, See und neue Fronten.' },
+                { year: 1916, title: 'Verdun, Somme, Brussilow-Offensive & Sykes-Picot', summary: 'Höhepunkt der Materialschlachten und geheimer Kriegsdiplomatie.' },
+                { year: 1917, title: 'US-Kriegseintritt, Russische Revolution & IKRK-Nobelpreis', summary: 'Globale Zeitenwende und tiefe Kriegsmüdigkeit.' },
+                { year: 1918, title: 'Brest-Litowsk, Hunderttageoffensive & 11.11. Compiègne', summary: 'Zusammenbruch der Mittelmächte, Revolution und Kriegsende.' },
+              ],
+              ask: 'Teste dein Gesamtverständnis aller fünf Kriegsjahre (1914–1918) im Chronologie-Trainer!',
+            },
+          ],
+          tasks: [
+            {
+              type: 'order',
+              afterBite: 2,
+              prompt: 'Bringe die dramatischen Ereignisse des Jahres **1918** in die exakte zeitliche Reihenfolge.',
+              items: [
+                'Beginn der deutschen Frühjahrsoffensive im Westen (21. März 1918)',
+                '„Schwarzer Tag des deutschen Heeres“ bei Amiens (8. August 1918)',
+                'OHL gesteht Niederlage ein & fordert sofortigen Waffenstillstand (29. September 1918)',
+                'Matrosenaufstand in Wilhelmshaven & Kiel (Anfang November 1918)',
+                'Abdankung Wilhelms II. & Ausrufung der Republik in Berlin (9. November 1918)',
+                'Inkrafttreten des Waffenstillstands von Compiègne (11. November 1918, 11 Uhr)',
+              ],
+              hints: ['März → August → Ende September → Anfang November → 9. November → 11. November.'],
+              explain: 'Die genaue Chronologie beweist schwarz auf weiß: Die militärische Niederlage (Aug./Sept.) ging der Novemberrevolution (Nov.) eindeutig voraus.',
+            },
+            {
+              type: 'spotError',
+              afterBite: 1,
+              prompt: 'Ein historischer Text gibt die Behauptungen der „Dolchstoßlegende“ unkritisch wieder. Identifiziere die historisch falsche Aussage!',
+              steps: [
+                'Im Frühjahr 1918 scheiterte die letzte deutsche Großoffensive an fehlenden Reserven, Nachschubproblemen und wachsender alliierter Überlegenheit.',
+                'Im Oktober und Anfang November 1918 schieden Bulgarien, das Osmanische Reich und Österreich-Ungarn nacheinander aus dem Krieg aus.',
+                'Das deutsche Heer stand Anfang November 1918 kurz vor der Eroberung von Paris und wurde erst durch den Matrosenaufstand in Kiel um seinen sicheren Sieg gebracht.',
+              ],
+              errorIndex: 2,
+              fixes: [
+                'Das ist die widerlegte **Dolchstoßlegende**: Tatsächlich befand sich das deutsche Heer seit August 1918 auf dem ständigen Rückzug, und **Hindenburg/Ludendorff** selbst hatten bereits am 29. September den sofortigen Waffenstillstand gefordert!',
+                'Bulgarien und Österreich-Ungarn kämpften noch bis 1920 weiter.',
+                'Eine deutsche Frühjahrsoffensive 1918 fand nie statt.',
+              ],
+              correctFix: 0,
+              hints: ['Prüfe, wann die OHL selbst die Niederlage eingestand — vor oder nach dem Kieler Aufstand?'],
+              explain: 'Die Dolchstoßlegende verdrehte Ursache und Wirkung: Nicht die Revolution verursachte die Niederlage, sondern die aussichtslose Niederlage und der sinnlose Flottenbefehl lösten die Revolution aus.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die Schlüsselbegriffe zum Kriegsende 1918.',
+              text: 'Nach dem „Schwarzen Tag“ bei Amiens (8. August 1918) drängten die Alliierten Deutschland in der {{1}} zurück. Die antidemokratische Geschichtslüge, das Heer sei „im Felde unbesiegt“ von der Heimat verraten worden, heißt {{2}}. Am 11. November 1918 wurde im Wald von {{3}} der Waffenstillstand unterzeichnet.',
+              gaps: [['Hunderttageoffensive'], ['Dolchstoßlegende'], ['Compiègne', 'Compiegne']],
+              distractors: ['Brussilow-Offensive', 'Sarajevo'],
+              hints: ['Alliierte Schlussoffensive; politische Legende der Rechten; französischer Wald mit Eisenbahnwaggon.'],
+              explain: 'Hunderttageoffensive, Dolchstoßlegende und Compiègne prägten das Kriegsende und die deutsche Nachkriegszeit nachhaltig.',
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Aussagen über den November 1918 in Deutschland sind historisch korrekt?',
+              options: [
+                'Am 9. November 1918 rief Philipp Scheidemann (SPD) die deutsche Republik aus, kurz darauf Karl Liebknecht eine sozialistische Republik',
+                'Kaiser Wilhelm II. dankte ab und floh ins Exil in die Niederlande',
+                'Vor Deutschland hatten bereits Bulgarien, das Osmanische Reich und Österreich-Ungarn Waffenstillstände geschlossen',
+                'Generalfeldmarschall Hindenburg unterzeichnete persönlich den Waffenstillstand in Compiègne',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Wer unterschrieb tatsächlich für Deutschland im Eisenbahnwaggon von Compiègne? (Matthias Erzberger!)'],
+              explain: 'Der Zivilpolitiker Matthias Erzberger unterzeichnete in Compiègne, während sich die militärische Führung aus der Schusslinie zog; die ersten drei Aussagen stimmen exakt.',
+            },
+            {
+              type: 'calc',
+              problem: 'Zu welchem symbolträchtigen Zeitpunkt trat der **Waffenstillstand von Compiègne** an der Westfront in Kraft?',
+              answer: {
+                type: 'choice',
+                value: 'Am 11. November 1918 um 11:00 Uhr',
+                options: [
+                  'Am 11. November 1918 um 11:00 Uhr',
+                  'Am 9. November 1918 um 24:00 Uhr',
+                  'Am 28. Juni 1919 um 12:00 Uhr',
+                  'Am 24. Dezember 1918 um 18:00 Uhr',
+                ],
+              },
+              hints: ['Bis heute wird in Großbritannien, Frankreich, Belgien und dem Commonwealth an diesem Tag um genau diese Uhrzeit („Armistice Day / Remembrance Day“) der Toten gedacht.'],
+              steps: [
+                'Der Vertrag wurde im Morgengrauen des **11. November 1918** unterzeichnet und trat um **11:00 Uhr** desselben Tages in Kraft („am 11. Tag des 11. Monats um 11 Uhr“).',
+                'Der 28. Juni 1919 war erst die Unterzeichnung des späteren Friedensvertrags von Versailles.',
+              ],
+            },
+          ],
+        }),
+      },
+      {
+        id: 'sww1-l12',
+        title: 'Pariser Vorortverträge (Versailles), Völkerbund & Zerfall der 4 Kaiserreiche',
+        goal: 'Die Friedensordnung von 1919/20, den Zerfall der vier Kaiserreiche und die Schwächen des Völkerbundes analysieren — und im großen Abschluss-Szenario bewerten, warum 1918 die Saat für neue Konflikte legte.',
+        set: makeSet('sww1-l12-set', now, {
+          kind: 'general',
+          topic: 'Versailles, Völkerbund, 4 gefallene Kaiserreiche & das Erbe von 1918',
+          intro: 'Als die Waffen schwiegen, zählte die Welt rund 17 bis 20 Millionen Tote und vier zerbrochene Kaiserreiche. Konnten die Sieger in Paris 1919 einen dauerhaften Frieden bauen — oder legten sie unabsichtlich den Zündstoff für eine noch größere Katastrophe?',
+          style: 'classic',
+          format: 'deepdive',
+          bossIndex: 4,
+          bites: [
+            {
+              title: 'Pariser Friedenskonferenz & der Vertrag von Versailles (28. Juni 1919)',
+              text: 'Auf der **Pariser Friedenskonferenz (1919)** dominierten die „Großen Vier“ — **Woodrow Wilson** (USA: demokratische Friedensordnung), **Georges Clemenceau** (Frankreich: maximale Sicherheit & Schwächung Deutschlands), **David Lloyd George** (Großbritannien: Gleichgewicht & Kolonialinteressen) und **Vittorio Orlando** (Italien). Die besiegten Staaten waren von den Verhandlungen ausgeschlossen. Am **28. Juni 1919** — auf den Tag genau fünf Jahre nach Sarajevo — musste Deutschland den **Vertrag von Versailles** unterzeichnen: Verlust von rund **13 % seines Staatsgebiets** (u. a. Elsass-Lothringen an Frankreich, Posen/Westpreußen als „Polnischer Korridor“ an Polen, Danzig als Freie Stadt, Verlust aller Kolonien), Beschränkung des Heeres auf **100.000 Berufssoldaten** (Verbot von Wehrpflicht, Panzern, U-Booten, Luftwaffe), entmilitarisiertes Rheinland, **Artikel 231** (Zuweisung der Alleinverantwortung Deutschlands und seiner Verbündeten für Kriegsschäden — oft als „Kriegsschuldartikel“ wahrgenommen) sowie hohe **Reparationszahlungen**.',
+              pitfall: 'In der historischen Bewertung gilt Versailles heute differenziert: Der Vertrag war hart und verletzte durch den Ausschluss der Besiegten das Prinzip der Gleichberechtigung — er war aber weniger vernichtend als etwa das deutsche Diktat von Brest-Litowsk und ließ Deutschland als wirtschaftlich starken Nationalstaat bestehen. Doch innenpolitisch wurde er in Deutschland als „Schanddiktat“ von Nationalisten massiv ausgeschlachtet.',
+              takeaway: 'Der Versailler Vertrag (28. Juni 1919) brachte Gebietsverluste, Abrüstung auf 100.000 Mann, Artikel 231 und Reparationen — für Frankreich zu milde für absolute Sicherheit, für Deutschland zu hart für echte Versöhnung.',
+              figure: 1,
+              check: {
+                type: 'choice',
+                q: 'Welche Funktion hatte Artikel 231 des Versailler Vertrags vom 28. Juni 1919 juristisch und politisch?',
+                options: [
+                  'Er wies Deutschland und seinen Verbündeten die Verantwortung für alle Kriegsschäden zu und bildete die Rechtsgrundlage für Reparationen — wurde aber emotional als „Kriegsschuldartikel“ bekämpft',
+                  'Er garantierte Deutschland die Rückgabe aller Kolonien bis 1925',
+                  'Er vereinte Deutschland und Österreich zu einem gemeinsamen Staat',
+                ],
+                correct: 0,
+                why: 'Artikel 231 sollte juristisch die **Reparationspflicht** begründen, wirkte aber in Deutschland als tief demütigende moralische Alleinschuldzuweisung.',
+              },
+            },
+            {
+              title: 'Zerfall der 4 Kaiserreiche & die neue Landkarte Europas',
+              text: 'Kein Krieg der Neuzeit zeichnete Europas Grenzen radikaler neu: Gleich **vier jahrhundertealte Kaiserreiche** verschwanden von der Landkarte! (1) Das **Deutsche Kaiserreich** wurde zur demokratischen **Weimarer Republik** (mit Gebietsabtretungen an Polen, Frankreich, Dänemark, Belgien). (2) Die Habsburgermonarchie **Österreich-Ungarn** zerfiel (geregelt in den Vorortverträgen von **Saint-Germain** mit Österreich — inkl. Anschlussverbot an Deutschland — und **Trianon** mit Ungarn, das über zwei Drittel seines früheren Territoriums verlor) in die Republiken **Österreich** und **Ungarn**, die neue **Tschechoslowakei**, das **Königreich SHS (später Jugoslawien)** sowie Gebiete an Polen, Rumänien und Italien. (3) Aus dem **Russischen Zarenreich** gingen Sowjetrussland (ab 1922 UdSSR) sowie die unabhängigen Staaten **Polen, Finnland, Estland, Lettland und Litauen** hervor. (4) Das **Osmanische Reich** zerfiel nach dem zunächst harten Vertrag von **Sèvres (1920)** und dem türkischen Befreiungskrieg unter Mustafa Kemal Atatürk im **Vertrag von Lausanne (1923)** in die moderne **Republik Türkei** plus britisch-französische Mandatsgebiete im Nahen Osten.',
+              analogy: 'Wie ein riesiges Glasfenster, das in Dutzende neue Scherben zersprang — fast jeder neue Nationalstaat schloss Millionen sprachlicher und ethnischer Minderheiten mit ein.',
+              takeaway: 'Vier Kaiserreiche (Deutsches Reich, Österreich-Ungarn, Zarenreich, Osmanisches Reich) zerfielen — und ließen eine völlig neue, aber von Minderheitenkonflikten geprägte Landkarte zurück.',
+              figure: 0,
+              check: {
+                type: 'tf',
+                statement: 'Durch den Zerfall Österreich-Ungarns und des Russischen Zarenreiches entstanden nach 1918 neue bzw. wiederhergestellte Staaten wie Polen, die Tschechoslowakei, Finnland und die baltischen Staaten.',
+                answer: true,
+                why: 'Mittel- und Osteuropa veränderte sich nach 1918 grundlegend: Aus Vielvölker-Kaiserreichen wurde ein Mosaik neuer Nationalstaaten.',
+              },
+            },
+            {
+              title: 'Der Völkerbund (1920) & warum 1918 die Saat für neue Konflikte legte',
+              text: 'Um künftige Weltkriege zu verhindern, gründeten die Staaten 1920 auf Initiative Woodrow Wilsons den **Völkerbund** mit Sitz im neutralen **Genf** — den ersten globalen Versuch kollektiver Friedenssicherung. Doch der Völkerbund war von Beginn an strukturell geschwächt: Der US-Senat lehnte den Vertrag ab, sodass die **USA nie beitraten**; Deutschland (bis 1926) und die Sowjetunion (bis 1934) blieben zunächst ausgeschlossen; zudem lähmten das **Einstimmigkeitsprinzip** und fehlende eigene Durchsetzungsmittel jede harte Sanktion gegen Aggressoren. Insgesamt hinterließ der Krieg rund **17 bis 20 Millionen Tote** (darunter ~9–10 Mio. Soldaten und 7–10 Mio. Zivilisten, verschärft durch die globale **Spanische Grippe 1918–1920**), tief traumatisierte Gesellschaften, ungelöste Minderheitenfragen, hohe Schulden und aggressiven **Revisionismus** (Wunsch nach gewaltsamer Änderung der Nachkriegsgrenzen). Der französische Marschall Foch soll 1919 düster gewarnt haben: „Das ist kein Frieden, das ist ein Waffenstillstand für zwanzig Jahre“ — zwanzig Jahre später, 1939, begann der Zweite Weltkrieg.',
+              takeaway: 'Ein geschwächter Völkerbund (ohne USA), wirtschaftliche Krisen, traumatisierte Gesellschaften und aggressiver Revisionismus ließen den Frieden von 1919 brüchig bleiben.',
+              check: {
+                type: 'choice',
+                q: 'Welche strukturelle Schwäche traf den 1920 in Genf gegründeten Völkerbund von Anfang an besonders schwer?',
+                options: [
+                  'Die USA — obwohl ihr Präsident Wilson der Hauptinitiator war — traten dem Völkerbund nie bei, und es fehlten ihm eigene Durchsetzungsmittel',
+                  'Die Schweiz verbot dem Völkerbund seinen Sitz in Genf',
+                  'Der Völkerbund verbot sämtlichen internationalen Handel zwischen Europa und Asien',
+                ],
+                correct: 0,
+                why: 'Weil der US-Senat zur Isolationspolitik zurückkehrte, fehlte dem Völkerbund die mächtigste Demokratie der Welt; zudem blockierten Einstimmigkeitsprinzip und fehlende Machtmittel wirksame Sanktionen.',
+              },
+            },
+          ],
+          figures: [
+            {
+              caption: 'Der historische Erdrutsch von 1917–1923: Vier große Kaiserreiche verschwinden von der Landkarte.',
+              diagram: {
+                type: 'compare',
+                title: 'Zerfall der 4 Kaiserreiche & ihre Nachfolger',
+                columns: [
+                  {
+                    title: 'Deutsches Reich & ÖU',
+                    items: [
+                      'Deutsches Reich → Weimarer Republik (Verlust ~13 % Fläche)',
+                      'Österreich-Ungarn → Österreich, Ungarn, Tschechoslowakei',
+                      'Südslawische Gebiete → Königreich SHS (Jugoslawien)',
+                      'Weitere Teile an Polen, Rumänien & Italien',
+                    ],
+                  },
+                  {
+                    title: 'Russisches Zarenreich',
+                    items: [
+                      'Kernland → Sowjetrussland (ab 1922 Sowjetunion)',
+                      'Unabhängigkeit: Polen (wiederhergestellt) & Finnland',
+                      'Baltikum: Estland, Lettland, Litauen unabhängig',
+                      'Blutiger Russischer Bürgerkrieg (1918–1922)',
+                    ],
+                  },
+                  {
+                    title: 'Osmanisches Reich',
+                    items: [
+                      'Anatolien/Thrakien → Republik Türkei (1923, Atatürk)',
+                      'Britische Mandate: Irak, Transjordanien, Palästina',
+                      'Französische Mandate: Syrien & Libanon',
+                      'Ende des jahrhundertealten Sultanats & Kalifats',
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              caption: 'Das System der fünf Pariser Vorortverträge (1919/20) auf einen Blick.',
+              diagram: {
+                type: 'table',
+                title: 'Die Pariser Vorortverträge 1919–1923',
+                headers: ['Vertrag (Jahr)', 'Betroffener Staat', 'Zentrale Bestimmungen'],
+                rows: [
+                  ['Versailles (1919)', 'Deutschland', '~13 % Gebietsverlust, 100.000-Mann-Heer, Art. 231, Reparationen'],
+                  ['Saint-Germain (1919)', 'Österreich', 'Auflösung ÖU, Verlust Südtirols/Böhmens, Anschlussverbot an DE'],
+                  ['Trianon (1920)', 'Ungarn', 'Verlust von über zwei Dritteln des historischen Gebiets'],
+                  ['Neuilly (1919)', 'Bulgarien', 'Gebietsabtretungen an Griechenland, SHS & Rumänien'],
+                  ['Sèvres (1920) / Lausanne (1923)', 'Osman. Reich / Türkei', 'Zuerst Zerschlagung; 1923 revidiert → souveräne Republik Türkei'],
+                ],
+              },
+            },
+          ],
+          example: {
+            problem: 'Warum erwies sich das edle Prinzip des „Selbstbestimmungsrechts der Völker“ (Wilson) in Mittel- und Osteuropa nach 1919 praktisch als so konfliktträchtig?',
+            steps: [
+              'In Mitteleuropa und auf dem Balkan lebten Deutsche, Polen, Tschechen, Ungarn, Slowaken, Ukrainer, Kroaten, Serben und Juden **räumlich eng durchmischt** — es gab kaum „saubere“ Sprachgrenzen.',
+              'Fast jeder neue Nationalstaat (z. B. Polen, Tschechoslowakei, Rumänien, Jugoslawien) enthielt daher große **nationale Minderheiten** (z. B. über 3 Mio. Sudetendeutsche in der Tschechoslowakei oder Millionen Ungarn außerhalb Ungarns).',
+              'Zudem wurde das Prinzip ungleich angewandt (z. B. Anschlussverbot für Österreich, keine Selbstbestimmung für Kolonien) — das lieferte Nationalisten und später Hitler gezielte Vorwände für **Revisionismus**.',
+            ],
+            answer: 'Ohne starken Minderheitenschutz und echte europäische Einigung schufen starre Nationalstaatsgrenzen in gemischten Regionen **neue Konfliktlinien**.',
+          },
+          labs: [
+            {
+              type: 'map',
+              region: 'europe',
+              mode: 'quiz',
+              focus: 'DE,PL,CZ,SK,AT,HU,HR,SI,RS,FI,EE,LV,LT,TR',
+              ask: 'Erkunde die dramatisch veränderte Nachkriegskarte Europas nach dem Zerfall der 4 Kaiserreiche: Verorte Deutschland, das wiedererstandene Polen (PL), Tschechien/Slowakei (CZ/SK), Österreich (AT), Ungarn (HU), den südslawischen Raum (HR, SI, RS), Finnland (FI), das Baltikum (EE, LV, LT) und die Türkei (TR)!',
+            },
+          ],
+          tasks: [
+            {
+              type: 'classify',
+              afterBite: 1,
+              prompt: 'Ordne jeden Nachfolgestaat bzw. jedes Mandatsgebiet dem ehemaligen Kaiserreich zu, aus dessen Zerfall es 1918–1923 hervorging.',
+              groups: ['Österreich-Ungarn', 'Russisches Zarenreich', 'Osmanisches Reich'],
+              items: [
+                { text: 'Republik Österreich & Republik Ungarn (Saint-Germain / Trianon)', group: 0 },
+                { text: 'Tschechoslowakei (Böhmen, Mähren, Slowakei)', group: 0 },
+                { text: 'Finnland & die baltischen Staaten (Estland, Lettland, Litauen)', group: 1 },
+                { text: 'Sowjetrussland / Sowjetunion (UdSSR ab 1922)', group: 1 },
+                { text: 'Republik Türkei (Vertrag von Lausanne 1923)', group: 2 },
+                { text: 'Britische & französische Mandate (Irak, Syrien, Libanon, Palästina)', group: 2 },
+              ],
+              hints: ['Donauraum/Böhmen = Österreich-Ungarn; Ostsee/Osteuropa = Zarenreich; Anatolien/Naher Osten = Osmanisches Reich.'],
+              explain: 'Der gleichzeitige Kollaps der drei östlichen Kaiserreiche (plus des Deutschen Kaiserreichs) schuf die politische Grundkarte des modernen Europa und Nahen Ostens.',
+            },
+            {
+              type: 'cloze',
+              prompt: 'Ergänze die Kernfakten zur Nachkriegsordnung von 1919/20.',
+              text: 'Am 28. Juni 1919 unterzeichnete Deutschland den Vertrag von {{1}}, der das Heer auf 100.000 Mann begrenzte und in Artikel 231 die Grundlage für {{2}} schuf. Um künftige Kriege zu verhindern, nahm 1920 der {{3}} in Genf seine Arbeit auf — allerdings ohne die USA.',
+              gaps: [['Versailles'], ['Reparationen', 'Reparationszahlungen'], ['Völkerbund']],
+              distractors: ['Brest-Litowsk', 'NATO'],
+              hints: ['Schloss bei Paris; Kriegsentschädigungen; Vorläufer der Vereinten Nationen.'],
+              explain: 'Versailles, Reparationen und Völkerbund prägten die Hoffnungen und Konflikte der gesamten Zwischenkriegszeit.',
+            },
+            {
+              type: 'multi',
+              prompt: 'Welche Aussagen über die Pariser Vorortverträge und den Völkerbund sind historisch zutreffend?',
+              options: [
+                'Die besiegten Staaten waren von den eigentlichen Verhandlungen auf der Pariser Friedenskonferenz ausgeschlossen',
+                'Durch die Verträge von Saint-Germain und Trianon wurde die Auflösung Österreich-Ungarns besiegelt',
+                'Die USA traten dem von Präsident Wilson initiierten Völkerbund nie bei, weil der US-Senat die Ratifizierung ablehnte',
+                'Der Vertrag von Versailles sicherte Deutschland den dauerhaften Besitz aller afrikanischen Kolonien zu',
+              ],
+              correct: [0, 1, 2],
+              hints: ['Was geschah mit den deutschen Kolonien im Versailler Vertrag? (Sie wurden Völkerbundsmandate anderer Mächte!)'],
+              explain: 'Deutschland verlor alle Kolonien; die ersten drei Aussagen fassen die zentralen Strukturprobleme von 1919/20 präzise zusammen.',
+            },
+            {
+              type: 'estimate',
+              afterBite: 2,
+              prompt: 'Wie viele Menschen starben schätzungsweise insgesamt im **Ersten Weltkrieg** (Soldaten und direkte/indirekte zivile Opfer weltweit zusammen, in Millionen)?',
+              min: 3,
+              max: 40,
+              step: 1,
+              unit: 'Mio.',
+              answer: 18,
+              tolerance: 3,
+              hints: ['Rund 9–10 Millionen gefallene Soldaten plus etwa 7–10 Millionen zivile Opfer durch Hunger, Vertreibung, Massaker und Kriegsfolgen.'],
+              explain: 'Historiker schätzen die Gesamtzahl der Todesopfer des Ersten Weltkriegs auf rund **17 bis 20 Millionen Menschen** (plus über 20 Millionen Verwundete — und anschließend weitere zig Millionen Opfer der Spanischen Grippe 1918–1920).',
+            },
+            {
+              type: 'scenario',
+              prompt: 'Finale — Pariser Friedenskonferenz 1919: Du berätst als unabhängige Historikerin bzw. neutraler Diplomat eine Vermittlungskommission zwischen Frankreichs Sicherheitsangst, Wilsons 14 Punkten und der Frage, wie ein dauerhafter Frieden in Europa gelingen kann.',
+              start: 'p1',
+              meters: [
+                { id: 'stabilitaet', label: 'Langfristige Stabilität', init: 45, min: 0, max: 100 },
+                { id: 'kompromiss', label: 'Politischer Rückhalt', init: 45, min: 0, max: 100 },
+              ],
+              nodes: [
+                {
+                  id: 'p1',
+                  text: 'Frage 1 — Verhandlungsformat & Verantwortung: Frankreich fordert harte Strafen für die Verwüstung Nordfrankreichs; gleichzeitig regiert in Berlin inzwischen eine junge demokratische Republik. Wie sollte der Friedensprozess gestaltet werden?',
+                  choices: [
+                    {
+                      text: 'Die neue demokratische Regierung an den Verhandlungstisch holen: Realistische, klar begrenzte Wiederaufbauleistungen für Belgien und Nordfrankreich vereinbaren, aber auf einen demütigenden moralischen Alleinschuld-Pranger verzichten.',
+                      next: 'p2',
+                      score: 2,
+                      feedback: 'Weitsichtig! So bleiben Wiedergutmachung und französische Sicherheit gewahrt, ohne die junge deutsche Demokratie von Tag eins an mit dem Stigma eines „Diktats“ zu zerstören.',
+                      effects: { stabilitaet: 25, kompromiss: 15 },
+                    },
+                    {
+                      text: 'Die Besiegten komplett ausschließen, unbezifferte Reparationen fordern und einseitig volle moralische Alleinschuld festschreiben.',
+                      next: 'p2',
+                      score: 0,
+                      feedback: 'Genau das geschah 1919 in Versailles — es lieferte extremen Nationalisten jahrzehntelang Munition gegen Demokratie und Frieden.',
+                      effects: { stabilitaet: -20, kompromiss: 5 },
+                    },
+                  ],
+                },
+                {
+                  id: 'p2',
+                  text: 'Frage 2 — Neue Grenzen & Minderheiten: Durch den Zerfall von Österreich-Ungarn und Zarenreich entstehen Polen, Tschechoslowakei und Jugoslawien — überall leben Millionen sprachlicher Minderheiten. Was schlägst du vor?',
+                  choices: [
+                    {
+                      text: 'Verbindliche, international überprüfbare Minderheitenrechte, offene Zoll- und Handelsräume in Mitteleuropa sowie faire Volksabstimmungen in umstrittenen Grenzgebieten.',
+                      next: 'p3',
+                      score: 2,
+                      feedback: 'Stark! Offene Wirtschaftsbeziehungen und einklagbarer Minderheitenschutz entschärfen nationale Grenzen — ein Prinzip, das erst nach 1945 in der europäischen Integration voll gelang.',
+                      effects: { stabilitaet: 20, kompromiss: 15 },
+                    },
+                    {
+                      text: 'Grenzen rein strategisch nach Siegerinteressen ziehen und Minderheiten der jeweiligen Mehrheit überlassen.',
+                      next: 'p3',
+                      score: 0,
+                      feedback: 'Gefährlich: Ungelöste Minderheitenkonflikte und wirtschaftliche Abschottung destabilisierten Mittel- und Osteuropa in den 1920er- und 1930er-Jahren massiv.',
+                      effects: { stabilitaet: -20, kompromiss: -5 },
+                    },
+                  ],
+                },
+                {
+                  id: 'p3',
+                  text: 'Frage 3 — Der Völkerbund: Wie muss die neue Friedensorganisation konstruiert werden, damit sie nicht beim ersten Krisenfall versagt?',
+                  choices: [
+                    {
+                      text: 'Alle Großmächte (einschließlich USA und rasch auch demokratisches Deutschland) einbinden, handlungsfähige Mehrheitsbeschlüsse statt Lähmung durch Einstimmigkeit sowie verbindliche Schiedsgerichte verankern.',
+                      score: 2,
+                      feedback: 'Historische Schlüssel-Lektion! Erst nach der Katastrophe des Zweiten Weltkriegs zogen die Staaten mit UNO, Sicherheitsrat, Marshallplan und europäischer Einigung genau diese Lehren aus dem Scheitern von 1919.',
+                      effects: { stabilitaet: 25, kompromiss: 20 },
+                    },
+                    {
+                      text: 'Einen reinen „Klub der Sieger“ ohne die USA, ohne Deutschland und ohne reale Durchsetzungsmittel gründen.',
+                      score: 0,
+                      feedback: 'Genau daran krankte der historische Völkerbund von 1920 — in den Krisen der 1930er-Jahre (Mandschurei, Äthiopien, Aufrüstung Hitlers) blieb er machtlos.',
+                      effects: { stabilitaet: -20, kompromiss: -15 },
+                    },
+                  ],
+                },
+              ],
+              hints: [
+                'Denke an die Lehren, die Europa nach 1945 (Versöhnung, wirtschaftliche Integration, Einbindung statt Demütigung) aus den Fehlern von 1919 zog!',
+              ],
+              explain: 'Die Pariser Ordnung von 1919 scheiterte nicht an fehlendem gutem Willen allein, sondern am ungelösten Spagat zwischen Sicherheitsangst, nationalem Egoismus, Ausschluss der Besiegten und einem machtlosen Völkerbund.',
+            },
+          ],
+        }),
+      },
+    ],
+    test: makeSet('sww1-st4-test', now, {
+      kind: 'general',
+      topic: 'Stufentest 4: Zeitenwende 1917/18, Versailles & das Erbe',
+      intro: 'Prüfe dein Abschlusswissen zu Russischer Revolution, USA, 1918, Novemberrevolution, Pariser Vorortverträgen und Völkerbund.',
+      labs: [],
+      tasks: [
+        {
+          type: 'classify',
+          prompt: 'Ordne jedes Ereignis oder Konzept der richtigen Endphase des Krieges zu.',
+          groups: ['Zeitenwende 1917/18 (RU & USA)', 'Ende 1918 & Revolution', 'Friedensordnung & Erbe (1919/20)'],
+          items: [
+            { text: 'Oktoberrevolution (Lenin) & Diktatfrieden von Brest-Litowsk', group: 0 },
+            { text: 'Zimmermann-Depesche, US-Eintritt & Wilsons 14 Punkte', group: 0 },
+            { text: 'Frühjahrsoffensive, 8. August (Amiens) & Hunderttageoffensive', group: 1 },
+            { text: 'Kieler Matrosenaufstand, 9. Nov. & Waffenstillstand (11.11.1918)', group: 1 },
+            { text: 'Vertrag von Versailles (Art. 231, 100.000-Mann-Heer) & Trianon', group: 2 },
+            { text: 'Zerfall der 4 Kaiserreiche & Gründung des Völkerbundes in Genf', group: 2 },
+          ],
+          hints: ['1917/Frühjahr 1918 vs. Sommer–Nov. 1918 vs. 1919/20.'],
+        },
+        {
+          type: 'order',
+          prompt: 'Ordne diese fünf großen Wegmarken von 1917 bis 1920 chronologisch.',
+          items: [
+            'Kriegseintritt der USA gegen Deutschland (6. April 1917)',
+            'Friedensvertrag von Brest-Litowsk (3. März 1918)',
+            'Waffenstillstand von Compiègne (11. November 1918)',
+            'Unterzeichnung des Vertrags von Versailles (28. Juni 1919)',
+            'Aufnahme der Arbeit des Völkerbundes in Genf (Januar 1920)',
+          ],
+          hints: ['April 1917 → März 1918 → November 1918 → Juni 1919 → 1920.'],
+        },
+        {
+          type: 'cloze',
+          prompt: 'Ergänze die drei Schlüsselbegriffe aus Stufe 4.',
+          text: 'Die bewusste politische Lüge, das deutsche Heer sei im November 1918 unbesiegt von der Heimat verraten worden, nennt man {{1}}. Im Vertrag von Versailles begründete {{2}} juristisch die deutschen Reparationszahlungen. Nach dem Krieg verschwanden gleich {{3}} jahrhundertealte Kaiserreiche von der Landkarte.',
+          gaps: [['Dolchstoßlegende'], ['Artikel 231', 'Art. 231'], ['vier', '4']],
+          distractors: ['Blankoscheck', 'zwei'],
+          hints: ['Legende der Rechten; umstrittener Paragraph von Versailles; DE, ÖU, RU, Osmanen.'],
+        },
+        {
+          type: 'multi',
+          prompt: 'Welche Aussagen über das Kriegsende und die Nachkriegsordnung sind historisch korrekt?',
+          options: [
+            'Der Vertrag von Brest-Litowsk (März 1918) war ein extrem harter deutscher Diktatfrieden gegenüber Sowjetrussland',
+            'Die OHL (Hindenburg/Ludendorff) forderte bereits Ende September 1918 selbst sofortige Waffenstillstandsverhandlungen',
+            'Der Völkerbund (1920, Genf) blieb unter anderem deshalb schwach, weil die USA nie beitraten und eigene Streitkräfte fehlten',
+            'Nach 1918 blieb Österreich-Ungarn in seinen alten Grenzen als vereintes Kaiserreich bestehen',
+          ],
+          correct: [0, 1, 2],
+          hints: ['Was geschah mit der Habsburgermonarchie Österreich-Ungarn im Herbst 1918?'],
+        },
+        {
+          type: 'spotError',
+          prompt: 'Entlarve den Fehler in dieser Schlussbilanz des Ersten Weltkriegs.',
+          steps: [
+            'Am 11. November 1918 um 11 Uhr beendete der Waffenstillstand von Compiègne die Kämpfe an der Westfront.',
+            'Im Vertrag von Versailles verlor Deutschland rund 13 % seines Staatsgebiets sowie alle Überseekolonien.',
+            'Die USA übernahmen ab 1920 als führendes Gründungsmitglied den ständigen Vorsitz im Völkerbund in Genf.',
+          ],
+          errorIndex: 2,
+          fixes: [
+            'Falsch: Obwohl US-Präsident Wilson den Völkerbund maßgeblich entworfen hatte, lehnte der **US-Senat** den Vertrag ab — die **USA traten dem Völkerbund niemals bei**!',
+            'Der Waffenstillstand von Compiègne wurde erst im Jahr 1923 unterzeichnet.',
+            'Deutschland behielt nach Versailles seine gesamte Kriegsflotte und alle Kolonien.',
+          ],
+          correctFix: 0,
+          hints: ['Traten die Vereinigten Staaten dem Völkerbund 1920 tatsächlich bei?'],
+        },
+      ],
+    }),
+    project: {
+      title: 'Abschluss-Urteil: „Kein Frieden, sondern ein 20-jähriger Waffenstillstand“?',
+      brief: 'Verfasse ein abschließendes historisches Urteil (ca. 16–20 Sätze), das die **gesamte Epoche 1914–1920** bilanziert: Warum gilt der Erste Weltkrieg als „Urkatastrophe des 20. Jahrhunderts“ — und was unterscheidet den brüchigen Frieden von 1919 von einer nachhaltigen Friedensordnung?',
+      steps: [
+        'Bogen 1914–1918: Skizziere knapp den Wandel vom vermeintlich kurzen Kabinettskrieg (1914) zum globalen, industrialisierten Totalen Krieg (Materialschlachten, Heimatfront, Zeitenwende 1917).',
+        'Kriegsende & Mythen: Zeige, warum die Niederlage von 1918 (Hunderttageoffensive, Kollaps der Verbündeten, OHL-Eingeständnis) durch die Dolchstoßlegende innenpolitisch vergiftet wurde.',
+        'Analyse von 1919/20: Bewerte differenziert den Vertrag von Versailles, den Zerfall der 4 Kaiserreiche (Minderheitenfragen) und die strukturellen Schwächen des Völkerbundes.',
+        'Historische Lehre: Formuliere ein begründetes Fazit, welche konkreten Lehren Europa nach 1945 aus den Fehlern von 1914–1919 zog.',
+      ],
+      deliverable: 'text',
+      rubric: [
+        { criterion: 'Souveräne Synthese des Kriegsverlaufs (1914, Industrialisierung, 1917, 1918)', points: 3 },
+        { criterion: 'Präzise Widerlegung der Dolchstoßlegende anhand der realen Ereignisse von 1918', points: 2 },
+        { criterion: 'Differenzierte Bewertung von Versailles, 4 zerfallenen Kaiserreichen und Völkerbund', points: 3 },
+        { criterion: 'Reflektiertes Schlussurteil mit überzeugendem Gegenwarts- bzw. Nach-1945-Bezug', points: 2 },
+      ],
+      solution:
+        'Der Historiker George F. Kennan nannte den Ersten Weltkrieg die „Urkatastrophe des 20. Jahrhunderts“ — und die Bilanz von 1914 bis 1920 zeigt genau warum. Aus einer vermeintlich kurzen Balkankrise entstand durch starre Bündnisse, Blankoscheck und Mobilmachungs-Automatik der erste industrialisierte Totale Krieg der Geschichte: Maschinengewehr, Artillerie, Giftgas, Panzer und U-Boote brachten über Verdun, die Somme, die Ostfront, Gallipoli und Afrika hinweg 17 bis 20 Millionen Menschen den Tod und zerrütteten ganze Gesellschaften an der Heimatfront durch Hunger und Propaganda. Erst das doppelte Epochenjahr 1917 — der Zusammenbruch des Zarenreichs (und der harte deutsche Diktatfrieden von Brest-Litowsk) bei gleichzeitigem Kriegseintritt der Weltmacht USA — brachte 1918 nach dem Scheitern der deutschen Frühjahrsoffensive und der alliierten Hunderttageoffensive die militärische Entscheidung. Obwohl Hindenburg und Ludendorff selbst Ende September 1918 die Niederlage eingestanden, vergiftete die antidemokratische Dolchstoßlegende nach der Novemberrevolution und dem Waffenstillstand vom 11.11.1918 die junge Weimarer Republik. Die Pariser Vorortverträge von 1919/20 (Versailles, Saint-Germain, Trianon) besiegelten den Zerfall von vier Kaiserreichen, lösten aber weder die neuen Minderheitenkonflikte noch die Sicherheitsängste Frankreichs und die wirtschaftliche Instabilität; zugleich blieb der Völkerbund ohne die USA und ohne Durchsetzungsmittel zahnlos. Erst nach 1945 zog Westeuropa die entscheidende historische Lehre aus 1919: Dauerhafter Frieden entsteht nicht durch Ausgrenzung und nationalen Egoismus, sondern durch Aussöhnung, wirtschaftliche Verflechtung, Minderheitenschutz und starke demokratische Institutionen.',
+    },
+  };
+
+  return {
+    id: 'starter-ww1',
+    starterVersion: STARTER_VERSION,
+    topic: 'Der Erste Weltkrieg (1914–1918)',
+    title: 'Der Erste Weltkrieg (1914–1918)',
+    domain: 'general',
+    levels: LEVELS_STD,
+    targetLevel: 3,
+    level: 'Starter (ohne KI)',
+    status: 'active',
+    nextIdeas: [
+      { title: 'Weltgeografie, Geschichte & Geopolitik', why: 'Europas Grenzen, den Kalten Krieg und moderne Geopolitik im Atlas verknüpfen' },
+      { title: 'VWL & Makroökonomie', why: 'Kriegsfinanzierung, Inflation, Reparationen und Weltwirtschaftskrisen tief durchdringen' },
+    ],
+    plan: {
+      approach: 'In 4 Stufen mit 12 fesselnden, quellenbasierten Lektionen verfolgst du den Weg Europas vom Pulverfass 1871 über Julikrise, Schützengraben, Materialschlachten, globalen Krieg und Heimatfront bis zur Zeitenwende 1917/18, Versailles und dem Völkerbund — komplett offline mit Europa- & Weltkarten-Atlas, Zeitleisten-Trainer, Quellenkritik-Labor und diplomatischen Szenarien.',
+      duration: 'ca. 3–4 Stunden',
+    },
+    stages: [s1, s2, s3, s4],
+    createdAt: now,
+    updatedAt: now,
+  };
+}

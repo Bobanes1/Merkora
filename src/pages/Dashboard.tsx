@@ -1,6 +1,6 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { GoalRing } from '../components/GoalRing';
-import { HeroScene } from '../components/HeroScene';
+import { HeroScene, markReefMistChime } from '../components/HeroScene';
 import { DeckCoverOf } from '../components/DeckCover';
 import { Plant } from '../components/Plant';
 import { timeOfDay } from '../lib/look';
@@ -12,15 +12,19 @@ import { PortalMenu } from '../components/PortalMenu';
 import {
   aquaStats,
   BANNER_CREATURES,
+  buildMemoryTideReef,
   MAX_BANNER_CREATURES,
+  pickZoneClarifyCards,
   PIP_ACCESSORIES,
   progressOf,
   resolveBannerCreatures,
   unlockedAccessories,
   type AquaItem,
   type AquaStats,
+  type MemoryTideZone,
 } from '../lib/aquarium';
-import { playUi } from '../lib/uiSound';
+import { isCalmMode, playUi } from '../lib/uiSound';
+import { playNote } from '../lib/musicAudio';
 import {
   IconCalendar,
   IconCards,
@@ -52,9 +56,9 @@ import { pathProgress, playerLevel, totalXp, xpToday } from '../lib/path';
 import { holisticStreak } from '../lib/holisticStats';
 import { studyMinutesForDay } from '../lib/studyTime';
 import { masteryPercent } from '../lib/stats';
-import { applyStreakProtection, deckUrl, dueCards, setPipCustomization, setSettings, spreadOverdueCards, toggleBannerCreature, useStore, type Deck } from '../lib/store';
+import { applyStreakProtection, deckUrl, dueCards, setPipCustomization, setSettings, spreadOverdueCards, toggleBannerCreature, updateStudyBlock, useStore, type Deck } from '../lib/store';
 import { notify } from '../lib/undo';
-import { estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
+import { estimateSecondsPerCard, estimateStudyMinutes, formatEstMinutes } from '../lib/deckTools';
 import type { SessionItem } from '../components/StudySession';
 const StudySession = lazy(() => import('../components/StudySession').then((m) => ({ default: m.StudySession })));
 import { dayKey } from '../lib/util';
@@ -180,8 +184,25 @@ export default function Dashboard() {
     title: string;
     items: SessionItem[];
     stepId?: string;
+    blockId?: string;
+    reefZoneName?: string;
     nextStep?: { label: string; to: string };
   } | null>(null);
+  const [calmDoneDismissed, setCalmDoneDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('merkora.calmDoneDismissed') === dayKey(Date.now());
+    } catch {
+      return false;
+    }
+  });
+  const dismissCalmDone = () => {
+    setCalmDoneDismissed(true);
+    try {
+      sessionStorage.setItem('merkora.calmDoneDismissed', dayKey(Date.now()));
+    } catch {
+      // Ignore storage errors
+    }
+  };
   const planBudget: DailyPlanBudget = data.settings.dailyPlanBudget ?? 30;
   const updatePlanBudget = (m: DailyPlanBudget) => setSettings({ dailyPlanBudget: m });
   const [catchupDismissed, setCatchupDismissed] = useState(() => {
@@ -199,25 +220,35 @@ export default function Dashboard() {
       // Ignore storage errors
     }
   };
-  const [doneSteps, setDoneSteps] = useState<Record<string, boolean>>(() => {
+  const [doneStepsState, setDoneStepsState] = useState<{ date: string; done: Record<string, boolean> }>(() => {
+    const k = dayKey(Date.now());
     try {
-      const k = dayKey(Date.now());
       const raw = JSON.parse(localStorage.getItem('merkora.dailyDone') || 'null') as { date?: string; done?: Record<string, boolean> } | null;
-      return raw?.date === k && raw.done ? raw.done : {};
+      return raw?.date === k && raw.done ? { date: k, done: raw.done } : { date: k, done: {} };
     } catch {
-      return {};
+      return { date: k, done: {} };
     }
   });
-  const markStepDone = (id: string, value = true) => {
-    setDoneSteps((prev) => {
-      const next = { ...prev, [id]: value };
+  const markStepDone = (id: string, value = true, blockId?: string, keepFalseOverride = false) => {
+    const k = dayKey(Date.now());
+    setDoneStepsState((prev) => {
+      const base = prev.date === k ? prev.done : {};
+      const next = { ...base };
+      if (!value && !keepFalseOverride) {
+        delete next[id];
+      } else {
+        next[id] = value;
+      }
       try {
-        localStorage.setItem('merkora.dailyDone', JSON.stringify({ date: dayKey(Date.now()), done: next }));
+        localStorage.setItem('merkora.dailyDone', JSON.stringify({ date: k, done: next }));
       } catch {
         // Ignore storage errors
       }
-      return next;
+      return { date: k, done: next };
     });
+    if (blockId) {
+      updateStudyBlock(blockId, { doneAt: value ? Date.now() : undefined });
+    }
   };
   const { docs: hwDocs } = useHomeworkDocs();
   useEffect(() => {
@@ -225,11 +256,13 @@ export default function Dashboard() {
     const froze = applyStreakProtection();
     if (froze) notify(`Streak-Schutz hat deine Serie für gestern (${froze}) gerettet!`);
   }, [t]);
-  // Pip on the banner reacts to taps with a short move, then he is calm again
-  const [poke, setPoke] = useState<{ n: number; move: PokeMove; active: boolean } | null>(null);
+  // Pip on the banner reacts to taps with bubbles, sound, a short move, and a contextual micro-line
+  const [poke, setPoke] = useState<{ n: number; move: PokeMove; active: boolean; line?: string } | null>(null);
   const pokeTimer = useRef<number>();
+  const pipLineTimer = useRef<number>();
   useEffect(() => () => {
     clearTimeout(pokeTimer.current);
+    clearTimeout(pipLineTimer.current);
   }, []);
 
   const now = Date.now();
@@ -251,7 +284,23 @@ export default function Dashboard() {
   const hour = new Date().getHours();
   const tod = timeOfDay(hour);
   const hello = personalGreeting(tod, lang, data.settings.displayName);
-  const goalReached = xpToday(data) >= data.game.dailyGoal;
+  const cardGoal = data.settings.cardGoal ?? 50;
+  const minuteGoal = data.settings.minuteGoal ?? 60;
+  const skillsToday = (data.skills ?? []).reduce((sum, s) => sum + (s.activity?.[today] ?? 0), 0);
+  const skillDailyGoal = data.settings.skillDailyGoal ?? 6;
+  // Unify Hero goal status with GoalRing so Hero NEVER says "Tagesziel geschafft!" next to e.g. "34 % Tagesziel"
+  const hasSkillsForRing = (data.skills?.length ?? 0) > 0 || skillsToday > 0;
+  const ringCardShare = Math.min(1, cardsToday / Math.max(1, cardGoal));
+  const ringMinShare = Math.min(1, minutesToday / Math.max(1, minuteGoal));
+  const ringSkillShare = Math.min(1, skillsToday / Math.max(1, skillDailyGoal));
+  const goalRingPct = hasSkillsForRing
+    ? Math.round(((ringCardShare + ringMinShare + ringSkillShare) / 3) * 100)
+    : Math.round(((ringCardShare + ringMinShare) / 2) * 100);
+  const goalRingDone = hasSkillsForRing
+    ? ringCardShare >= 1 && ringMinShare >= 1 && ringSkillShare >= 1
+    : ringCardShare >= 1 && ringMinShare >= 1;
+  const xpGoalReached = xpToday(data) >= data.game.dailyGoal;
+  const goalReached = goalRingDone;
   const pipName = data.game.pipName?.trim() || 'Pip';
   const serie = holisticStreak(data, now);
   const exams = upcomingExams(data);
@@ -265,17 +314,14 @@ export default function Dashboard() {
   // to-dos of today (and overdue ones) for the line on the start page
   const todayKey = dayKey(Date.now());
   const todosToday = (data.todos ?? []).filter((t) => !t.doneAt && t.due && t.due <= todayKey);
-  const cardGoal = data.settings.cardGoal ?? 50;
-  const minuteGoal = data.settings.minuteGoal ?? 60;
-  const skillsToday = (data.skills ?? []).reduce((sum, s) => sum + (s.activity?.[today] ?? 0), 0);
-  const skillDailyGoal = data.settings.skillDailyGoal ?? 6;
-  const pokePip = () => {
-    const n = (poke?.n ?? -1) + 1;
-    const move = pokeMove(n);
-    clearTimeout(pokeTimer.current);
-    setPoke({ n, move, active: true });
-    pokeTimer.current = window.setTimeout(() => setPoke((p) => (p && p.n === n ? { ...p, active: false } : p)), move === 'flip' ? 1000 : 1700);
-  };
+  const experienceMode = normalizeExperienceMode(data.settings.experienceMode);
+  const isPlayful = experienceMode === 'playful';
+  const showHomeReef = experienceMode !== 'calm' && !data.settings.hideHomeReef;
+  const reefZones = useMemo(() => (showHomeReef ? buildMemoryTideReef(data, now) : []), [showHomeReef, data, today]);
+  const foggyZone = useMemo(
+    () => [...reefZones].filter((z) => z.mistLevel > 0.25).sort((a, b) => b.mistLevel - a.mistLevel)[0] ?? null,
+    [reefZones],
+  );
   const restMood = goalReached ? 'cheer' : tod === 'night' ? 'idle' : serie > 0 ? 'happy' : 'wave';
   const pathDeck = activeDecks
     .filter((d) => d.cards.length)
@@ -284,8 +330,6 @@ export default function Dashboard() {
     .find((x) => x.p.done < x.p.total);
 
   const dailyPlaylist = useMemo(() => buildDailyPlan(data, hwDocs, planBudget, now, lang), [data, hwDocs, planBudget, today, lang]);
-  const experienceMode = normalizeExperienceMode(data.settings.experienceMode);
-  const isPlayful = experienceMode === 'playful';
   const bannerAqua = useMemo(() => {
     if (!isPlayful) return null;
     const have = data.game.aquarium ?? {};
@@ -336,9 +380,103 @@ export default function Dashboard() {
     }
     return m;
   }, [dailyPlaylist.steps, data, today, hwDocs, lang]);
+  const doneSteps = doneStepsState.date === today ? doneStepsState.done : {};
   const isStepDone = (id: string): boolean => {
+    if (stepLiveMap.get(id)?.done) return doneSteps[id] === false ? false : true;
     if (Object.prototype.hasOwnProperty.call(doneSteps, id)) return !!doneSteps[id];
-    return !!stepLiveMap.get(id)?.done;
+    return false;
+  };
+  const nextReefTeaser = useMemo(() => {
+    if (bannerAqua?.nextCreature) {
+      return { item: bannerAqua.nextCreature, progress: bannerAqua.nextProgress, stats: bannerAqua.stats };
+    }
+    const have = data.game.aquarium ?? {};
+    const stats = aquaStats(data, now);
+    const next = BANNER_CREATURES.filter((i) => !have[i.id]).sort((a, b) => {
+      const diff = progressOf(b, stats) - progressOf(a, stats);
+      return Math.abs(diff) > 0.0001 ? diff : a.need - b.need;
+    })[0];
+    return next ? { item: next, progress: progressOf(next, stats), stats } : null;
+  }, [bannerAqua, data, today]);
+  const pokePip = (e: MouseEvent<HTMLButtonElement>) => {
+    const n = (poke?.n ?? -1) + 1;
+    const move = pokeMove(n);
+    emitBurst(e, 'bubbles');
+    playUi(move === 'flip' ? 'combo' : 'tick');
+    const lines: string[] = [];
+    if (nextReefTeaser) {
+      lines.push(
+        l(
+          `${formatCreatureLeft(nextReefTeaser.item, nextReefTeaser.stats)} bis zum nächsten Riff-Bewohner (${nextReefTeaser.item.name})!`,
+          `${formatCreatureLeft(nextReefTeaser.item, nextReefTeaser.stats)} until your next reef friend (${nextReefTeaser.item.name})!`,
+          `${formatCreatureLeft(nextReefTeaser.item, nextReefTeaser.stats)} avant ton prochain ami du récif (${nextReefTeaser.item.name}) !`,
+        ),
+      );
+    }
+    if (foggyZone) {
+      const c = Math.max(1, foggyZone.atRiskCount);
+      lines.push(
+        l(
+          `Nebel über ${foggyZone.name} – ${c} ${c === 1 ? 'Karte klärt' : 'Karten klären'} das Wasser!`,
+          `Mist over ${foggyZone.name} – ${c} ${c === 1 ? 'card clears' : 'cards clear'} the water!`,
+          `Brume sur ${foggyZone.name} – ${c} cartes éclaircissent l’eau !`,
+        ),
+      );
+    }
+    if (goalReached) {
+      lines.push(
+        l(
+          `Stark heute! Dein Riff leuchtet klar – gönn dir gern Pause.`,
+          `Great work today! Your reef glows clear – feel free to rest.`,
+          `Bravo aujourd’hui ! Ton récif brille clairement – repose-toi bien.`,
+        ),
+      );
+    } else if (due > 0) {
+      lines.push(
+        l(
+          `Schon eine kurze Runde lässt dein Korallenriff heller leuchten!`,
+          `Even a short round makes your coral reef glow brighter!`,
+          `Même une courte session fait briller ton récif plus fort !`,
+        ),
+      );
+    }
+    if (serie >= 2) {
+      lines.push(
+        l(
+          `${serie} Tage Serie – ${pipName} schwimmt im Rhythmus mit dir!`,
+          `${serie}-day streak – ${pipName} is swimming right along with you!`,
+          `${serie} jours de série – ${pipName} nage à tes côtés !`,
+        ),
+      );
+    }
+    if (lines.length === 0) {
+      lines.push(l(`Blubb! ${pipName} freut sich auf die nächste Runde.`, `Bloop! ${pipName} is ready whenever you are.`, `Bloub ! ${pipName} est prêt quand tu veux.`));
+    }
+    const line = lines[n % lines.length];
+    clearTimeout(pokeTimer.current);
+    clearTimeout(pipLineTimer.current);
+    setPoke({ n, move, active: true, line });
+    pokeTimer.current = window.setTimeout(() => setPoke((p) => (p && p.n === n ? { ...p, active: false } : p)), move === 'flip' ? 1000 : 1700);
+    pipLineTimer.current = window.setTimeout(() => setPoke((p) => (p && p.n === n ? { ...p, line: undefined } : p)), 4200);
+  };
+  const handleClarifyZone = (zone: MemoryTideZone) => {
+    const items = pickZoneClarifyCards(data, zone.courseId, 12, Date.now());
+    if (items.length > 0) {
+      setSession({
+        title: l(`Nebel klären: ${zone.name}`, `Clear mist: ${zone.name}`, `Éclaircir : ${zone.name}`),
+        items,
+        reefZoneName: zone.name,
+      });
+      return;
+    }
+    if (zone.topDeckId) {
+      const dk = data.decks.find((x) => x.id === zone.topDeckId);
+      if (dk) navigate(deckUrl(data, dk, 'learn'));
+    }
+  };
+  const handleOpenReefDeck = (deckId: string) => {
+    const dk = data.decks.find((x) => x.id === deckId);
+    if (dk) navigate(deckUrl(data, dk, 'learn'));
   };
   const plannedSkillIds = useMemo(
     () => new Set(dailyPlaylist.steps.filter((s) => s.kind === 'skill').map((s) => s.skillId)),
@@ -367,7 +505,23 @@ export default function Dashboard() {
             items={session.items}
             nextStep={session.nextStep}
             onFinish={() => {
-              if (session.stepId) markStepDone(session.stepId, true);
+              if (session.stepId) markStepDone(session.stepId, true, session.blockId);
+              if (session.reefZoneName) {
+                markReefMistChime();
+                emitBurst(undefined, 'bubbles');
+                if (data.settings.uiSounds !== false && !isCalmMode()) {
+                  playNote(72, 0, 0.85, 0.11, 'rhodes');
+                  playNote(76, 0.12, 0.95, 0.11, 'rhodes');
+                  playNote(79, 0.24, 1.15, 0.12, 'rhodes');
+                }
+                notify(
+                  l(
+                    `Das Wasser über ${session.reefZoneName} klärt sich!`,
+                    `The water over ${session.reefZoneName} is clearing!`,
+                    `L’eau au-dessus de ${session.reefZoneName} s’éclaircit !`,
+                  ),
+                );
+              }
             }}
             onExit={() => setSession(null)}
           />
@@ -382,6 +536,8 @@ export default function Dashboard() {
       ? { label: `${l('Weiter', 'Next', 'Suivant')}: ${nextFollowStep.title}`, to: nextFollowStep.to }
       : undefined;
   const donePlanCount = dailyPlaylist.steps.filter((s) => isStepDone(s.id)).length;
+  const allPlanStepsDone = dailyPlaylist.steps.length > 0 && donePlanCount === dailyPlaylist.steps.length;
+  const enoughForToday = goalReached || allPlanStepsDone;
   const planProgressPct = dailyPlaylist.steps.length
     ? Math.round(
         (dailyPlaylist.steps.reduce((acc, step) => {
@@ -404,18 +560,48 @@ export default function Dashboard() {
         title: `${l('Tagesrunde', 'Daily Round', 'Session du jour')} (${planBudget} ${l('Min.', 'min', 'min')})`,
         items: first.cards,
         stepId: first.id,
+        blockId: first.blockId,
         nextStep: nextFollowArg,
       });
     } else {
       navigate(first.to);
     }
   };
+  const startCappedFallbackRound = () => {
+    const secPerCard = estimateSecondsPerCard(data.reviews);
+    const cap = Math.max(10, Math.min(60, Math.round((planBudget * 60) / secPerCard)));
+    const ranked: { deckId: string; cardId: string; dueAt: number }[] = [];
+    for (const d of dueDecks) {
+      for (const c of dueCards(d)) ranked.push({ deckId: d.id, cardId: c.id, dueAt: c.srs.due });
+    }
+    ranked.sort((a, b) => a.dueAt - b.dueAt);
+    const items: SessionItem[] = ranked.slice(0, cap).map(({ deckId, cardId }) => ({ deckId, cardId }));
+    if (items.length) {
+      setSession({
+        title: `${l('Tagesrunde', 'Daily Round', 'Session du jour')} (${planBudget} ${l('Min.', 'min', 'min')})`,
+        items,
+      });
+    }
+  };
 
   return (
     <div className="home">
       <div className="home-main">
-        <section className={`hero-banner tod-${tod}`}>
-          <HeroScene tod={tod} />
+        <section
+          className={`hero-banner tod-${tod}`}
+          style={
+            showHomeReef && (reefZones.length > 0 || Object.keys(data.game.aquarium ?? {}).length > 0)
+              ? { paddingBottom: 44 }
+              : undefined
+          }
+        >
+          <HeroScene
+            tod={tod}
+            todayProgress={goalRingPct / 100}
+            reefZones={reefZones}
+            onClarifyZone={handleClarifyZone}
+            onOpenDeck={handleOpenReefDeck}
+          />
           {isPlayful && bannerAqua && (
             <div className="hero-aqua-ctrl">
               <button
@@ -483,6 +669,34 @@ export default function Dashboard() {
                   )}
 
                   <div className="hero-aqua-sec">
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        cursor: 'pointer',
+                        fontSize: 13,
+                      }}
+                    >
+                      <span>
+                        <b>{l('Korallenriffe anzeigen', 'Show coral reefs', 'Afficher les récifs coralliens')}</b>
+                        <small className="muted" style={{ display: 'block', fontSize: 11.5 }}>
+                          {l('Kurs-Korallen & Vergessens-Nebel im Banner', 'Course corals & forgetting mist in banner', 'Coraux de cours et brume dans la bannière')}
+                        </small>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={!data.settings.hideHomeReef}
+                        onChange={(e) => {
+                          setSettings({ hideHomeReef: !e.target.checked });
+                          playUi('tick');
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="hero-aqua-sec">
                     <span className="hero-aqua-label">{l(`${pipName}-Accessoire`, `${pipName} accessory`, `Accessoire de ${pipName}`)}</span>
                     <div className="chips">
                       {PIP_ACCESSORIES.map((acc) => {
@@ -545,9 +759,33 @@ export default function Dashboard() {
               className="hero-mascot"
             />
           </button>
-          <div>
-            <h1>{hello}</h1>
-            <p>
+          {poke?.line && (
+            <span
+              role="status"
+              aria-live="polite"
+              style={{
+                position: 'absolute',
+                left: isPlayful && bannerAqua ? 96 : 16,
+                top: isPlayful ? 10 : 8,
+                zIndex: 6,
+                maxWidth: 'min(340px, calc(100% - 120px))',
+                padding: '6px 11px',
+                borderRadius: '14px 14px 14px 4px',
+                background: 'rgba(8, 30, 56, 0.9)',
+                border: '1px solid rgba(125, 211, 252, 0.45)',
+                color: '#f0f9ff',
+                fontSize: 12.5,
+                lineHeight: 1.35,
+                boxShadow: '0 6px 18px rgba(0, 14, 34, 0.34)',
+                pointerEvents: 'none',
+              }}
+            >
+              <b>{pipName}:</b> {poke.line}
+            </span>
+          )}
+          <div style={experienceMode !== 'calm' ? { pointerEvents: 'none' } : undefined}>
+            <h1 style={experienceMode !== 'calm' ? { width: 'fit-content', pointerEvents: 'auto' } : undefined}>{hello}</h1>
+            <p style={experienceMode !== 'calm' ? { width: 'fit-content', pointerEvents: 'auto' } : undefined}>
               {goalReached
                 ? l(`Tagesziel geschafft – ${pipName} ist stolz auf dich!`, `Daily goal reached – ${pipName} is proud of you!`, `Objectif du jour atteint – ${pipName} est fier de vous !`)
                 : due > 0
@@ -556,32 +794,32 @@ export default function Dashboard() {
                       `${due === 1 ? '1 card is' : `${due} cards are`} due today${estDueMin ? ` (≈ ${estDueMin} min)` : ''}. Ready when you are.`,
                       `${due === 1 ? '1 carte est due' : `${due} cartes sont dues`} aujourd’hui${estDueMin ? ` (≈ ${estDueMin} min)` : ''}. Prêt quand vous l’êtes.`,
                     )
-                  : l('Alles wiederholt. Bereit, wenn du es bist.', 'All caught up. Ready when you are.', 'Tout est révisé. Prêt quand vous l’êtes.')}
+                  : xpGoalReached && goalRingPct < 100
+                    ? l(
+                        `XP-Ziel erreicht · ${goalRingPct} % vom Tagesziel – starker Fortschritt!`,
+                        `XP goal reached · ${goalRingPct}% of daily goal – great progress!`,
+                        `Objectif XP atteint · ${goalRingPct} % de l’objectif du jour !`,
+                      )
+                    : l('Alles wiederholt. Bereit, wenn du es bist.', 'All caught up. Ready when you are.', 'Tout est révisé. Prêt quand vous l’êtes.')}
             </p>
-            <HeroStats serie={serie} />
-            <div className="hero-cta-row">
-              {dailyPlaylist.steps.length > 0 && due > 0 ? (
+            <div style={experienceMode !== 'calm' ? { width: 'fit-content', pointerEvents: 'auto' } : undefined}>
+              <HeroStats serie={serie} />
+            </div>
+            <div className="hero-cta-row" style={experienceMode !== 'calm' ? { width: 'fit-content', pointerEvents: 'auto' } : undefined}>
+              {dailyPlaylist.steps.length > 0 && !allPlanStepsDone ? (
                 <button type="button" className="btn primary sm btn-glint" onClick={startDailyRound}>
                   <IconPlay size={13} /> {l(`Jetzt lernen · ${planBudget} Min.`, `Study now · ${planBudget} min`, `Étudier · ${planBudget} min`)}
                 </button>
               ) : due > 0 ? (
                 <button
                   type="button"
-                  className="btn primary sm btn-glint"
-                  onClick={() => {
-                    const items: SessionItem[] = [];
-                    for (const d of dueDecks) {
-                      for (const c of dueCards(d)) items.push({ deckId: d.id, cardId: c.id });
-                    }
-                    if (items.length) {
-                      setSession({
-                        title: `${l('Tagesrunde', 'Daily Round', 'Session du jour')} (${planBudget} ${l('Min.', 'min', 'min')})`,
-                        items,
-                      });
-                    }
-                  }}
+                  className={enoughForToday ? 'btn outline sm' : 'btn primary sm btn-glint'}
+                  onClick={startCappedFallbackRound}
                 >
-                  <IconPlay size={13} /> {l(`Jetzt lernen · ${planBudget} Min.`, `Study now · ${planBudget} min`, `Étudier · ${planBudget} min`)}
+                  <IconPlay size={13} />{' '}
+                  {enoughForToday
+                    ? l(`Bonusrunde · ${planBudget} Min.`, `Bonus round · ${planBudget} min`, `Session bonus · ${planBudget} min`)
+                    : l(`Jetzt lernen · ${planBudget} Min.`, `Study now · ${planBudget} min`, `Étudier · ${planBudget} min`)}
                 </button>
               ) : skillNext ? (
                 <Link to={`/skills/${skillNext.skill.id}`} className="btn outline sm">
@@ -589,7 +827,7 @@ export default function Dashboard() {
                 </Link>
               ) : dailyPlaylist.steps.length > 0 ? (
                 <button type="button" className="btn outline sm" onClick={startDailyRound}>
-                  <IconPlay size={13} /> {l('Tagesrunde starten', 'Start daily round', 'Démarrer la session')}
+                  <IconPlay size={13} /> {l('Tagesrunde nochmal starten', 'Restart daily round', 'Relancer la session')}
                 </button>
               ) : (
                 <Link to="/library" className="btn outline sm">
@@ -604,6 +842,73 @@ export default function Dashboard() {
         </section>
 
         {!apiKey && data.settings.provider !== 'custom' && data.settings.provider !== 'local' && !data.settings.noKeyHintClosed && <NoKeyHint />}
+
+        {enoughForToday && !calmDoneDismissed && (
+          <section
+            className="panel"
+            role="status"
+            aria-label={l('Genug für heute – bis morgen', 'Enough for today – see you tomorrow', 'Assez pour aujourd’hui – à demain')}
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 14,
+              padding: '16px 18px',
+              marginBottom: 12,
+              background: 'linear-gradient(135deg, color-mix(in srgb, var(--primary) 11%, var(--white)), color-mix(in srgb, #38bdf8 9%, var(--white)))',
+              borderColor: 'color-mix(in srgb, var(--primary) 34%, var(--line))',
+            }}
+          >
+            <Mascot who="pip" mood="cheer" size={58} />
+            <div className="grow min0" style={{ display: 'grid', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <b style={{ fontSize: 16 }}>
+                    {l('Genug für heute – bis morgen', 'Enough for today – see you tomorrow', 'Assez pour aujourd’hui – à demain')}
+                  </b>
+                  {showHomeReef && reefZones.length > 0 && (
+                    <span
+                      className="pill"
+                      style={{
+                        background: 'color-mix(in srgb, #38bdf8 16%, var(--white))',
+                        borderColor: 'color-mix(in srgb, #38bdf8 38%, var(--line))',
+                      }}
+                    >
+                      {reefZones.filter((z) => z.mistLevel <= 0.25).length}/{reefZones.length}{' '}
+                      {l('Riffe in klarem Wasser', 'reefs in clear water', 'récifs en eau claire')}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  aria-label={l('Karte ausblenden', 'Dismiss card', 'Masquer')}
+                  onClick={dismissCalmDone}
+                >
+                  ×
+                </button>
+              </div>
+              <p className="muted small" style={{ margin: 0 }}>
+                {l(
+                  `Heute gewachsen: ${cardsToday} ${cardsToday === 1 ? 'Karte' : 'Karten'} · ${Math.round(minutesToday)} Min.${skillsToday > 0 ? ` · ${skillsToday} Skill-Aufgaben` : ''}${serie > 0 ? ` · ${serie} ${serie === 1 ? 'Tag' : 'Tage'} Serie` : ''}.${showHomeReef ? ' Dein Korallenriff leuchtet ruhig in klarem Wasser – Erholung gehört zum Lernen dazu.' : ' Stark gemacht – Erholung gehört zum Lernen dazu.'}`,
+                  `Today’s growth: ${cardsToday} ${cardsToday === 1 ? 'card' : 'cards'} · ${Math.round(minutesToday)} min${skillsToday > 0 ? ` · ${skillsToday} skill tasks` : ''}${serie > 0 ? ` · ${serie}-day streak` : ''}.${showHomeReef ? ' Your coral reef glows in clear water – rest is part of learning.' : ' Great work – rest is part of learning.'}`,
+                  `Progrès du jour : ${cardsToday} cartes · ${Math.round(minutesToday)} min${skillsToday > 0 ? ` · ${skillsToday} exercices` : ''}.${showHomeReef ? ' Ton récif brille dans une eau claire – le repos fait partie de l’apprentissage.' : ' Bravo – le repos fait partie de l’apprentissage.'}`,
+                )}
+              </p>
+              {nextReefTeaser && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 2, flexWrap: 'wrap' }}>
+                  <small className="muted" style={{ whiteSpace: 'nowrap' }}>
+                    {l('Nächster Riff-Bewohner:', 'Next reef inhabitant:', 'Prochain habitant du récif :')}{' '}
+                    <b>{nextReefTeaser.item.name}</b> ({formatCreatureLeft(nextReefTeaser.item, nextReefTeaser.stats)})
+                  </small>
+                  <span className="bar mini" style={{ flex: '1 1 120px', maxWidth: 200 }} aria-hidden="true">
+                    <i style={{ width: `${Math.round(nextReefTeaser.progress * 100)}%` }} />
+                  </span>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
 
         <div className="home-customize-bar">
           <button
@@ -836,8 +1141,11 @@ export default function Dashboard() {
                                   onClick={(e) => {
                                     if (!isDone && donePlanCount + 1 === dailyPlaylist.steps.length) {
                                       emitBurst(e, 'sparks');
+                                      playUi('combo');
+                                    } else {
+                                      playUi('tick');
                                     }
-                                    markStepDone(step.id, !isDone);
+                                    markStepDone(step.id, !isDone, step.blockId, !!live?.done);
                                   }}
                                 >
                                   {isDone ? <IconCheck size={13} /> : null}
@@ -866,6 +1174,7 @@ export default function Dashboard() {
                                         title: `${t('dash.dailyPlan')} (${planBudget} ${l('Min.', 'min', 'min')})`,
                                         items: step.cards,
                                         stepId: step.id,
+                                        blockId: step.blockId,
                                         nextStep: nextFollowArg,
                                       })
                                     }

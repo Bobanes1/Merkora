@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playUi } from '../../lib/uiSound';
 import { emitBurst, type BurstOrigin } from '../../lib/sparks';
-import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconMic, IconMore, IconNote, IconPause, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconSpeakerOff } from '../../components/Icons';
+import { IconBulb, IconCheck, IconClose, IconDoc, IconEdit, IconHelp, IconMic, IconMore, IconNote, IconPause, IconPlay, IconPlus, IconSparkle, IconSpeaker, IconSpeakerOff, IconStop, IconTrash } from '../../components/Icons';
 import { buildOfflineChoices, computeCardSessionStats } from '../../lib/cardQuiz';
 import { CardContent, lookOf } from '../../components/CardContent';
 import { DrawPad } from '../../components/DrawPad';
@@ -21,7 +21,7 @@ import { compareCards, explainCard, gradeAnswer, hasKey, quickAnalogy, transferQ
 import { AQUA_ITEMS, aquaStats } from '../../lib/aquarium';
 import { cardFrontText, htmlToText } from '../../lib/content';
 import { pdfFiles } from '../../lib/deckFiles';
-import { estimateStudyMinutes, formatEstMinutes, renderClozeAnswer, renderClozeQuestion, typedAnswerDiff } from '../../lib/deckTools';
+import { estimateStudyMinutes, formatEstMinutes, hasCloze, renderClozeAnswer, renderClozeQuestion, typedAnswerDiff } from '../../lib/deckTools';
 import { cleanCardText, findConfusableCards, resolveCardPage } from '../../lib/interference';
 import { useT } from '../../lib/i18n';
 import { plantStage, PLANT_NAMES } from '../../lib/look';
@@ -67,11 +67,123 @@ import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
 import type { SpeechLang } from '../../lib/speechLang';
 import { CardEditor } from './CardsTab';
 import { ActionCardEmbed } from '../../components/ActionCardEmbed';
+import {
+  canRecordVoiceCapsule,
+  capsuleUnlockReason,
+  deleteVoiceCapsule,
+  getVoiceCapsule,
+  getVoiceCapsuleBlob,
+  pickCapsuleMimeType,
+  saveVoiceCapsule,
+  shouldUnlockCapsule,
+  subscribeVoiceCapsules,
+  VOICE_CAPSULE_MAX_SEC,
+  type VoiceCapsuleMeta,
+} from '../../lib/voiceCapsules';
 
 const VALID_SPEECH_LANGS = new Set<string>(['de', 'en', 'fr', 'es', 'it']);
 const SPEECH_RATES = [0.8, 1, 1.25] as const;
 
-export type AnswerMode = 'flip' | 'mc' | 'type';
+export type AnswerMode = 'auto' | 'flip' | 'mc' | 'type';
+
+export type AdaptiveTier = 'new' | 'consolidate' | 'mature';
+export type AdaptiveResolution = {
+  tier: AdaptiveTier;
+  mode: 'mc' | 'type' | 'flip';
+  useTransfer: boolean;
+  reverseSide: boolean;
+  isCloze: boolean;
+  badge: string;
+  reason: string;
+};
+
+/**
+ * Pure helper for Automatische Schwierigkeits-Stufen in Learn Mode:
+ * - New / low stability (< 2d): friendly Multiple-Choice (`mc`)
+ * - Consolidating (2 <= s < 7): Tippen / Lückentext (`type` or cloze)
+ * - Mature (s >= 7): Transfer-Frage (if `transferQ` exists) or umgedreht / Freitext-Abruf
+ */
+export function adaptiveAnswerMode(
+  card: Pick<Card, 'front' | 'back' | 'srs' | 'transferQ'>,
+  opts: { canMc?: boolean } = {},
+): AdaptiveResolution {
+  const canMc = opts.canMc !== false;
+  const stability = card.srs.mem?.s ?? (card.srs.interval > 0 ? card.srs.interval : 0);
+  const cardHasCloze = hasCloze(card.front) || hasCloze(card.back);
+
+  if (stability < 2) {
+    if (canMc && !cardHasCloze) {
+      return {
+        tier: 'new',
+        mode: 'mc',
+        useTransfer: false,
+        reverseSide: false,
+        isCloze: false,
+        badge: 'Auto · Neu → Auswahl',
+        reason: 'Neue oder frische Karte (Stabilität < 2 T.): freundlicher Einstieg per Multiple Choice',
+      };
+    }
+    return {
+      tier: 'new',
+      mode: 'flip',
+      useTransfer: false,
+      reverseSide: false,
+      isCloze: cardHasCloze,
+      badge: cardHasCloze ? 'Auto · Neu → Lückentext' : 'Auto · Neu → Aufdecken',
+      reason: cardHasCloze
+        ? 'Neue Lückentext-Karte: sanftes Aufdecken zum Einstieg'
+        : 'Neue Karte: Aufdecken (Multiple Choice ab 4 Karten im Deck)',
+    };
+  }
+
+  if (stability < 7) {
+    return {
+      tier: 'consolidate',
+      mode: 'type',
+      useTransfer: false,
+      reverseSide: false,
+      isCloze: cardHasCloze,
+      badge: cardHasCloze ? 'Auto · Festigen → Lückentext' : 'Auto · Festigen → Tippen',
+      reason: cardHasCloze
+        ? 'Gefestigte Karte (Stabilität 2–7 T.): aktiver Abruf im Lückentext'
+        : 'Gefestigte Karte (Stabilität 2–7 T.): aktiver Abruf per Tippen',
+    };
+  }
+
+  if (card.transferQ) {
+    return {
+      tier: 'mature',
+      mode: 'flip',
+      useTransfer: true,
+      reverseSide: false,
+      isCloze: cardHasCloze,
+      badge: 'Auto · Reif → Transfer',
+      reason: 'Reife Karte (Stabilität ≥ 7 T.): Transfer-Frage für echtes Verständnis',
+    };
+  }
+
+  if (!cardHasCloze && card.back.trim().length > 0) {
+    return {
+      tier: 'mature',
+      mode: 'flip',
+      useTransfer: false,
+      reverseSide: true,
+      isCloze: false,
+      badge: 'Auto · Reif → Umgedreht',
+      reason: 'Reife Karte (Stabilität ≥ 7 T.): umgekehrte Abfragerichtung (Antwort → Frage)',
+    };
+  }
+
+  return {
+    tier: 'mature',
+    mode: 'type',
+    useTransfer: false,
+    reverseSide: false,
+    isCloze: cardHasCloze,
+    badge: 'Auto · Reif → Freitext',
+    reason: 'Reife Karte (Stabilität ≥ 7 T.): freier Abruf ohne Hilfe',
+  };
+}
 
 const ANSWER_MODE_KEY = 'merkora.answerMode.v1';
 const PAUSED_LEARN_KEY = 'merkora.pausedLearn.v1';
@@ -82,7 +194,7 @@ type StoredAnswerModes = {
   byDeck?: Record<string, AnswerMode>;
 };
 
-const isAnswerMode = (v: unknown): v is AnswerMode => v === 'flip' || v === 'mc' || v === 'type';
+const isAnswerMode = (v: unknown): v is AnswerMode => v === 'auto' || v === 'flip' || v === 'mc' || v === 'type';
 
 /** Loads the preferred answer mode (per deck with global fallback) from localStorage. */
 export function loadPreferredAnswerMode(deckId?: string | null, canMc = true): AnswerMode {
@@ -317,8 +429,7 @@ export default function LearnTab({
     [deck.id],
   );
   const [pausedRound, setPausedRound] = useState<PausedLearnRound | null>(() => loadPausedLearn(deck.id));
-  const typeMode = answerMode === 'type';
-  const mcMode = answerMode === 'mc';
+  const [crackedCapsule, setCrackedCapsule] = useState<{ deckId: string; cardId: string; front: string } | null>(null);
   const [mcPick, setMcPick] = useState<number | null>(null);
   const [grade, setGrade] = useState<Grade | null>(null);
   const [explain, setExplain] = useState('');
@@ -385,6 +496,8 @@ export default function LearnTab({
     xp: number;
     queue: string[];
     done: number;
+    missedIds: string[];
+    unburySiblings: { cardId: string; prevBuriedUntil: string | undefined }[];
     run: typeof run;
     say: typeof say;
     lastRating: Rating | null;
@@ -593,6 +706,13 @@ export default function LearnTab({
 
   const card = deck.cards.find((c) => c.id === queue[0]);
   const nearCards = useMemo(() => (card ? findConfusableCards(deck.cards, card, 2) : []), [deck.cards, card]);
+  const canMcDeck = activeCards.length >= 4;
+  const adaptive = useMemo(
+    () => (answerMode === 'auto' && card ? adaptiveAnswerMode(card, { canMc: canMcDeck }) : null),
+    [answerMode, card, canMcDeck],
+  );
+  const typeMode = answerMode === 'type' || (answerMode === 'auto' && adaptive?.mode === 'type');
+  const mcMode = answerMode === 'mc' || (answerMode === 'auto' && adaptive?.mode === 'mc');
   const estLeftMin = (() => {
     if (!queue.length) return 0;
     if (done >= 2) {
@@ -601,7 +721,8 @@ export default function LearnTab({
     }
     return estimateStudyMinutes(queue.length, deckReviews);
   })();
-  const fromBack = card ? asksBack(side, card.id, roundSeed) : false;
+  const baseFromBack = card ? asksBack(side, card.id, roundSeed) : false;
+  const fromBack = adaptive?.reverseSide ? !baseFromBack : baseFromBack;
   const qLang = fromBack ? deck.backLang : deck.frontLang;
   const aLang = fromBack ? deck.frontLang : deck.backLang;
   const resolvedQLang = qLang && VALID_SPEECH_LANGS.has(qLang) ? (qLang as SpeechLang) : undefined;
@@ -637,12 +758,15 @@ export default function LearnTab({
   }, [autoRead, card?.id, flipped]);
   useEffect(() => () => stopSpeaking(), []);
 
-  const activeTransferPreview = !!(transferOn && card?.transferQ && card.srs.interval >= 7);
+  const activeTransferPreview = !!(
+    (transferOn || adaptive?.useTransfer) &&
+    card?.transferQ &&
+    (card.srs.mem?.s ?? card.srs.interval) >= 7
+  );
   const mcChoices = useMemo(
     () => (card && mcMode && !activeTransferPreview && !gq ? buildOfflineChoices(card, activeCards, fromBack, seedOf(card.id) + roundSeed) : null),
     [card, mcMode, activeTransferPreview, gq, activeCards, fromBack, roundSeed],
   );
-  const canMcDeck = activeCards.length >= 4;
   const pickMc = useCallback(
     (idx: number) => {
       if (!mcChoices || flipped || mcPick !== null || idx < 0 || idx >= mcChoices.options.length) return;
@@ -679,11 +803,18 @@ export default function LearnTab({
 
       // Automatic sibling separation: bury siblings for today so related cloze/occlusion cards don't appear back-to-back
       const siblingIdsToSkip = new Set<string>();
+      const unburySiblings: { cardId: string; prevBuriedUntil: string | undefined }[] = [];
       if (card.siblingGroup) {
-        burySiblingsToday(deck.id, card.siblingGroup, card.id);
+        const today = dayKey(Date.now());
         for (const c of deck.cards) {
-          if (c.id !== card.id && c.siblingGroup === card.siblingGroup) siblingIdsToSkip.add(c.id);
+          if (c.id !== card.id && c.siblingGroup === card.siblingGroup) {
+            siblingIdsToSkip.add(c.id);
+            if (c.buriedUntil !== today) {
+              unburySiblings.push({ cardId: c.id, prevBuriedUntil: c.buriedUntil });
+            }
+          }
         }
+        burySiblingsToday(deck.id, card.siblingGroup, card.id);
       }
 
       const prevTodayXp = xpToday(data);
@@ -699,7 +830,16 @@ export default function LearnTab({
         emitBurst(origin ?? cardRef.current, hitStreakMilestone ? 'combo' : 'sparks');
       }
 
-      setUndo({ cardId: card.id, prevSrs: card.srs, at, xp, queue, done, run, say, lastRating, leech });
+      // Highlight "Liebes Zukunfts-Ich" Aha!-Zeitkapsel when a card with lapses finally gets rated Gut/Einfach
+      if (r >= 3 && card.srs.lapses >= 1 && !getVoiceCapsule(card.id) && canRecordVoiceCapsule()) {
+        setCrackedCapsule({
+          deckId: deck.id,
+          cardId: card.id,
+          front: cleanCardText(card.front).slice(0, 68),
+        });
+      }
+
+      setUndo({ cardId: card.id, prevSrs: card.srs, at, xp, queue, done, missedIds, unburySiblings, run, say, lastRating, leech });
       recordAnswerStudyTime();
       setLastRating(r);
       if (r === 1) setMissedIds((m) => (m.includes(card.id) ? m : [...m, card.id]));
@@ -765,7 +905,7 @@ export default function LearnTab({
         }, 110);
       }
     },
-    [card, deck.id, deck.cards, data, mode, run, done, queue, say, lastRating, leech, flushPendingAdvance],
+    [card, deck.id, deck.cards, data, mode, run, done, queue, missedIds, say, lastRating, leech, flushPendingAdvance],
   );
   const takeBack = useCallback(() => {
     if (!undo) return;
@@ -777,8 +917,15 @@ export default function LearnTab({
     setExitDir(null);
     setCardKey((k) => k + 1);
     undoReview(deck.id, undo.cardId, undo.prevSrs, undo.at, undo.xp);
+    if (undo.unburySiblings.length > 0) {
+      const prevMap = new Map(undo.unburySiblings.map((u) => [u.cardId, u.prevBuriedUntil]));
+      updateDeck(deck.id, (d) => ({
+        cards: d.cards.map((c) => (prevMap.has(c.id) ? { ...c, buriedUntil: prevMap.get(c.id) } : c)),
+      }));
+    }
     setQueue(undo.queue);
     setDone(undo.done);
+    setMissedIds(undo.missedIds);
     setRun(undo.run);
     setSay(undo.say);
     setLastRating(undo.lastRating);
@@ -1223,8 +1370,14 @@ export default function LearnTab({
   }
 
   const total = done + queue.length;
-  const activeTransfer = transferOn && card.transferQ && card.srs.interval >= 7 ? card.transferQ : null;
+  const activeTransfer =
+    (transferOn || adaptive?.useTransfer) && card.transferQ && (card.srs.mem?.s ?? card.srs.interval) >= 7
+      ? card.transferQ
+      : null;
   const cardPage = pdfFiles(deck.files).length > 0 ? resolveCardPage(card, deck.source) : null;
+  const upcomingExamMs = nextExamAt({ exams, decks }, deck.id);
+  const adaptiveBadgeText =
+    adaptive && adaptive.mode === 'mc' && !mcChoices ? 'Auto · Neu → Aufdecken' : adaptive?.badge;
   return (
     <div className="learn">
       <PhoneFullscreen on={phone} />
@@ -1393,6 +1546,14 @@ export default function LearnTab({
         </Modal>
       )}
       <Mascot className="learn-mascot" mood={mood} pulse={done + queue.length} size={64} say={moodSay} />
+      {crackedCapsule && (
+        <CrackedLapseCapsulePrompt
+          deckId={crackedCapsule.deckId}
+          cardId={crackedCapsule.cardId}
+          frontPreview={crackedCapsule.front}
+          onClose={() => setCrackedCapsule(null)}
+        />
+      )}
       <div className={`fc-stage${run.streak >= 5 ? ' is-fire' : run.streak >= 3 ? ' is-hot' : ''}`}>
         {xpFloat && (
           <span key={xpFloat.k} className={`fc-xp-float r-${xpFloat.rating}`} aria-hidden="true">
@@ -1412,6 +1573,11 @@ export default function LearnTab({
         <MarkButton deckId={deck.id} card={card} className="fc-mark" />
         <small className="fc-label">
           {activeTransfer ? (activeTransfer.kind === 'spot_error' ? 'Transfer · Finde den Fehler' : 'Transfer · Anwendung') : 'Frage'}{' '}
+          {adaptive && adaptiveBadgeText && (
+            <span className="badge" style={{ marginLeft: 4, fontSize: 11, fontWeight: 600 }} title={adaptive.reason}>
+              ✨ {adaptiveBadgeText}
+            </span>
+          )}{' '}
           <SpeakButton text={activeTransfer ? activeTransfer.q : frontSpeech} scope={cardScope} lang={qLang} label="Frage vorlesen" className="icon-btn fc-speak" />
           <LearnRateChip />
         </small>
@@ -1469,6 +1635,7 @@ export default function LearnTab({
                 <IconBulb size={13} /> <small>{card.hint}</small>
               </div>
             )}
+            <VoiceCapsuleControl card={card} deckId={deck.id} upcomingExamMs={upcomingExamMs} />
             <div className="fc-quick-tools" onClick={(e) => e.stopPropagation()}>
               {quickHintOpen ? (
                 <form
@@ -1736,6 +1903,16 @@ export default function LearnTab({
             </button>
           )}
           <div className="seg compact learn-mode-bar" role="radiogroup" aria-label="Antwortmodus">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={answerMode === 'auto'}
+              className={answerMode === 'auto' ? 'on' : ''}
+              title="Automatische Schwierigkeits-Stufen: Neu → Auswahl, Festigen → Tippen/Lückentext, Reif → Transfer oder Umgedreht"
+              onClick={() => changeAnswerMode('auto')}
+            >
+              Auto (adaptiv)
+            </button>
             <button type="button" role="radio" aria-checked={answerMode === 'flip'} className={answerMode === 'flip' ? 'on' : ''} onClick={() => changeAnswerMode('flip')}>
               Umdrehen
             </button>
@@ -1804,4 +1981,472 @@ export function PhoneFullscreen({ on }: { on: boolean }) {
     return () => document.documentElement.classList.remove('learning');
   }, [on]);
   return null;
+}
+
+function fmtSec(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+/**
+ * „Liebes Zukunfts-Ich“ 15s Voice Capsule control rendered on the card back in LearnTab & StudySession:
+ * - Auto-reveals a glowing play banner when `shouldUnlockCapsule(capsule, card, upcomingExamMs)` triggers
+ * - Offers a 1-click 15s „Aha!-Zeitkapsel (15s)“ recorder (highlighted for cards with lapses!)
+ */
+export function VoiceCapsuleControl({
+  card,
+  deckId,
+  upcomingExamMs,
+}: {
+  card: Card;
+  deckId: string;
+  upcomingExamMs?: number;
+}) {
+  const [capsule, setCapsule] = useState<VoiceCapsuleMeta | null>(() => getVoiceCapsule(card.id));
+  const [recording, setRecording] = useState(false);
+  const [recSec, setRecSec] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [err, setErr] = useState('');
+
+  const recRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
+  const startedAtRef = useRef<number>(0);
+  const cancelledRef = useRef(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playUrlRef = useRef<string | null>(null);
+
+  const stopPlayback = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current = null;
+    }
+    if (playUrlRef.current) {
+      URL.revokeObjectURL(playUrlRef.current);
+      playUrlRef.current = null;
+    }
+    setPlaying(false);
+  }, []);
+
+  const stopStream = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    setCapsule(getVoiceCapsule(card.id));
+    setManualOpen(false);
+    setErr('');
+    stopPlayback();
+    const unsub = subscribeVoiceCapsules(() => setCapsule(getVoiceCapsule(card.id)));
+    return () => {
+      unsub();
+      stopPlayback();
+      cancelledRef.current = true;
+      if (recRef.current && recRef.current.state !== 'inactive') {
+        try {
+          recRef.current.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      stopStream();
+    };
+  }, [card.id, stopPlayback, stopStream]);
+
+  const startRec = async () => {
+    if (recording || saving) return;
+    if (!canRecordVoiceCapsule()) {
+      setErr('Mikrofonaufnahme wird auf diesem Gerät nicht unterstützt.');
+      return;
+    }
+    stopPlayback();
+    setErr('');
+    cancelledRef.current = false;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mimeType = pickCapsuleMimeType();
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      recRef.current = recorder;
+      chunksRef.current = [];
+      startedAtRef.current = Date.now();
+      setRecSec(0);
+      setRecording(true);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const dur = Math.max(0.6, Math.min(VOICE_CAPSULE_MAX_SEC, (Date.now() - startedAtRef.current) / 1000));
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType || 'audio/webm' });
+        stopStream();
+        setRecording(false);
+        recRef.current = null;
+        if (cancelledRef.current || blob.size === 0) return;
+        setSaving(true);
+        void saveVoiceCapsule({ cardId: card.id, deckId, blob, durationSec: dur })
+          .then((saved) => {
+            setCapsule(saved);
+            setManualOpen(true);
+            notify('Aha!-Zeitkapsel für dein Zukunfts-Ich gespeichert!');
+          })
+          .catch(() => setErr('Zeitkapsel konnte nicht gespeichert werden.'))
+          .finally(() => setSaving(false));
+      };
+
+      recorder.start();
+      timerRef.current = window.setInterval(() => {
+        const elapsed = (Date.now() - startedAtRef.current) / 1000;
+        setRecSec(Math.min(VOICE_CAPSULE_MAX_SEC, elapsed));
+        if (elapsed >= VOICE_CAPSULE_MAX_SEC && recorder.state === 'recording') {
+          recorder.stop();
+        }
+      }, 150);
+    } catch {
+      stopStream();
+      setRecording(false);
+      setErr('Kein Mikrofon-Zugriff – bitte Berechtigung erlauben.');
+    }
+  };
+
+  const stopRec = (cancel = false) => {
+    cancelledRef.current = cancel;
+    if (recRef.current && recRef.current.state !== 'inactive') {
+      recRef.current.stop();
+    } else {
+      stopStream();
+      setRecording(false);
+    }
+  };
+
+  const togglePlay = async () => {
+    if (!capsule) return;
+    if (playing) {
+      stopPlayback();
+      return;
+    }
+    setErr('');
+    setManualOpen(true);
+    const blob = await getVoiceCapsuleBlob(capsule);
+    if (!blob) {
+      setErr('Audio-Aufnahme nicht mehr gefunden – bitte neu aufnehmen.');
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    playUrlRef.current = url;
+    const audio = new Audio(url);
+    audioRef.current = audio;
+    audio.onended = () => stopPlayback();
+    audio.onerror = () => {
+      stopPlayback();
+      setErr('Aufnahme konnte nicht abgespielt werden.');
+    };
+    setPlaying(true);
+    try {
+      await audio.play();
+    } catch {
+      stopPlayback();
+      setErr('Wiedergabe wurde vom Browser blockiert.');
+    }
+  };
+
+  const removeCapsule = async () => {
+    stopPlayback();
+    await deleteVoiceCapsule(card.id);
+    setCapsule(null);
+    setManualOpen(false);
+    notify('Zeitkapsel entfernt.');
+  };
+
+  const canRec = canRecordVoiceCapsule();
+  if (!canRec && !capsule) return null;
+
+  const unlocked = capsule ? shouldUnlockCapsule(capsule, card, upcomingExamMs, Date.now(), manualOpen) : false;
+  const reason = capsule ? capsuleUnlockReason(capsule, card, upcomingExamMs) : 'locked';
+  const highlightForLapse = !capsule && card.srs.lapses >= 1;
+
+  return (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      style={{
+        marginTop: 10,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
+      }}
+    >
+      {capsule && unlocked && (
+        <div
+          role="region"
+          aria-label="Nachricht von deinem Vergangenheits-Ich"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            padding: '8px 11px',
+            borderRadius: 'var(--r-md, 12px)',
+            background: 'var(--primary-soft)',
+            border: '1.5px solid var(--primary)',
+            boxShadow: '0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent)',
+          }}
+        >
+          <button type="button" className="btn primary sm" onClick={() => void togglePlay()}>
+            {playing ? <IconStop size={12} /> : <IconPlay size={12} />}{' '}
+            {playing ? 'Stopp' : '⏳ Nachricht von deinem Vergangenheits-Ich!'}
+          </button>
+          <small className="muted" style={{ fontSize: 12 }}>
+            {fmtSec(capsule.durationSec)}
+            {reason === 'exam' ? ' · Prüfung in < 48 Std.' : reason === 'fading' ? ' · Erinnerung < 65 %' : ''}
+          </small>
+          <span className="grow" />
+          {canRec && !recording && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              title="Neue 15s-Zeitkapsel aufnehmen"
+              onClick={() => void startRec()}
+            >
+              <IconMic size={12} /> Neu
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-btn sm"
+            title="Zeitkapsel löschen"
+            aria-label="Zeitkapsel löschen"
+            onClick={() => void removeCapsule()}
+          >
+            <IconTrash size={12} />
+          </button>
+        </div>
+      )}
+
+      {recording ? (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            padding: '7px 10px',
+            borderRadius: 'var(--r-md, 12px)',
+            background: 'var(--bad-soft, rgba(220,38,38,0.1))',
+            border: '1px solid var(--danger, #dc2626)',
+          }}
+        >
+          <span style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--danger, #dc2626)' }}>
+            ● Aufnahme {fmtSec(recSec)} / {fmtSec(VOICE_CAPSULE_MAX_SEC)}
+          </span>
+          <span className="grow" />
+          <button type="button" className="btn primary sm" onClick={() => stopRec(false)}>
+            <IconStop size={12} /> Speichern
+          </button>
+          <button type="button" className="btn ghost sm" onClick={() => stopRec(true)}>
+            Abbrechen
+          </button>
+        </div>
+      ) : (
+        <div className="row-gap" style={{ flexWrap: 'wrap', gap: 6 }}>
+          {capsule && !unlocked && (
+            <button
+              type="button"
+              className="chip sm"
+              title="Deine gespeicherte Aha!-Zeitkapsel jetzt manuell anhören"
+              onClick={() => void togglePlay()}
+            >
+              ⏳ Zeitkapsel ({fmtSec(capsule.durationSec)}) · Anhören
+            </button>
+          )}
+          {canRec && !capsule && (
+            <button
+              type="button"
+              className={`chip sm${highlightForLapse ? ' on' : ''}`}
+              disabled={saving}
+              title="15 Sekunden Aha!-Erklärung an dein Zukunfts-Ich einsprechen – spielt automatisch vor der Prüfung oder wenn die Erinnerung verblasst"
+              style={
+                highlightForLapse
+                  ? {
+                      borderColor: 'var(--primary)',
+                      boxShadow: '0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent)',
+                    }
+                  : undefined
+              }
+              onClick={() => void startRec()}
+            >
+              🎙️ {saving ? 'Speichert …' : highlightForLapse ? 'Aha!-Zeitkapsel (15s) · Tipp fürs Zukunfts-Ich!' : 'Aha!-Zeitkapsel (15s)'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {err && (
+        <small className="err" style={{ fontSize: 12 }}>
+          {err}
+        </small>
+      )}
+    </div>
+  );
+}
+
+/** Celebratory inline prompt right after a lapsed card is finally rated Gut/Einfach. */
+export function CrackedLapseCapsulePrompt({
+  deckId,
+  cardId,
+  frontPreview,
+  onClose,
+}: {
+  deckId: string;
+  cardId: string;
+  frontPreview: string;
+  onClose: () => void;
+}) {
+  const [recording, setRecording] = useState(false);
+  const [recSec, setRecSec] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+  const recRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
+  const startedAtRef = useRef<number>(0);
+  const cancelledRef = useRef(false);
+
+  const stopStream = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }, []);
+
+  useEffect(
+    () => () => {
+      cancelledRef.current = true;
+      if (recRef.current && recRef.current.state !== 'inactive') {
+        try {
+          recRef.current.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      stopStream();
+    },
+    [stopStream],
+  );
+
+  const startRec = async () => {
+    if (recording || saving) return;
+    setErr('');
+    cancelledRef.current = false;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mimeType = pickCapsuleMimeType();
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      recRef.current = recorder;
+      chunksRef.current = [];
+      startedAtRef.current = Date.now();
+      setRecSec(0);
+      setRecording(true);
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const dur = Math.max(0.6, Math.min(VOICE_CAPSULE_MAX_SEC, (Date.now() - startedAtRef.current) / 1000));
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType || 'audio/webm' });
+        stopStream();
+        setRecording(false);
+        recRef.current = null;
+        if (cancelledRef.current || blob.size === 0) return;
+        setSaving(true);
+        void saveVoiceCapsule({ cardId, deckId, blob, durationSec: dur })
+          .then(() => {
+            notify('Aha!-Zeitkapsel für dein Zukunfts-Ich gespeichert!');
+            onClose();
+          })
+          .catch(() => setErr('Speichern fehlgeschlagen.'))
+          .finally(() => setSaving(false));
+      };
+      recorder.start();
+      timerRef.current = window.setInterval(() => {
+        const elapsed = (Date.now() - startedAtRef.current) / 1000;
+        setRecSec(Math.min(VOICE_CAPSULE_MAX_SEC, elapsed));
+        if (elapsed >= VOICE_CAPSULE_MAX_SEC && recorder.state === 'recording') recorder.stop();
+      }, 150);
+    } catch {
+      stopStream();
+      setRecording(false);
+      setErr('Kein Mikrofon-Zugriff.');
+    }
+  };
+
+  const stopRec = (cancel = false) => {
+    cancelledRef.current = cancel;
+    if (recRef.current && recRef.current.state !== 'inactive') recRef.current.stop();
+    else {
+      stopStream();
+      setRecording(false);
+    }
+  };
+
+  return (
+    <div
+      role="status"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        flexWrap: 'wrap',
+        padding: '8px 12px',
+        margin: '0 0 8px',
+        borderRadius: 'var(--r-md, 12px)',
+        background: 'var(--primary-soft)',
+        border: '1.5px solid var(--primary)',
+      }}
+    >
+      <span className="small grow" style={{ minWidth: 180 }}>
+        <b>🎙️ Endlich geknackt!</b> Aha!-Zeitkapsel (15s) für „{frontPreview}“ an dein Zukunfts-Ich aufnehmen?
+        {err && <span className="err"> · {err}</span>}
+      </span>
+      {recording ? (
+        <div className="row-gap">
+          <b style={{ fontSize: 12, color: 'var(--danger, #dc2626)' }}>
+            ● {fmtSec(recSec)} / {fmtSec(VOICE_CAPSULE_MAX_SEC)}
+          </b>
+          <button type="button" className="btn primary sm" onClick={() => stopRec(false)}>
+            <IconStop size={12} /> Speichern
+          </button>
+          <button type="button" className="btn ghost sm" onClick={() => stopRec(true)}>
+            Abbrechen
+          </button>
+        </div>
+      ) : (
+        <div className="row-gap">
+          <button type="button" className="btn primary sm" disabled={saving} onClick={() => void startRec()}>
+            🎙️ {saving ? 'Speichert …' : '15s aufnehmen'}
+          </button>
+          <button type="button" className="icon-btn sm" aria-label="Schließen" onClick={onClose}>
+            ×
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }

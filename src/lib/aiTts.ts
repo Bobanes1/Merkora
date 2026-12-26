@@ -226,11 +226,29 @@ export async function clearAiTtsCache(): Promise<void> {
 }
 
 const LANG_NAME_EN: Record<SpeechLang, string> = {
-  es: 'authentic European Spanish (es-ES)',
-  fr: 'natural Parisian French (fr-FR)',
-  en: 'clear natural English',
-  it: 'natural standard Italian (it-IT)',
   de: 'clear standard German (de-DE)',
+  en: 'clear natural English',
+  fr: 'natural Parisian French (fr-FR)',
+  es: 'authentic European Spanish (es-ES)',
+  it: 'natural standard Italian (it-IT)',
+  pt: 'natural European Portuguese (pt-PT)',
+  nl: 'natural standard Dutch (nl-NL)',
+  sv: 'natural standard Swedish (sv-SE)',
+  no: 'natural Norwegian Bokmål (nb-NO)',
+  da: 'natural standard Danish (da-DK)',
+  pl: 'natural standard Polish (pl-PL)',
+  cs: 'natural standard Czech (cs-CZ)',
+  tr: 'natural standard Turkish (tr-TR)',
+  ru: 'natural standard Russian (ru-RU)',
+  ja: 'natural standard Japanese (ja-JP)',
+  ko: 'natural standard Korean (ko-KR)',
+  zh: 'natural Mandarin Chinese (zh-CN)',
+  ar: 'clear Modern Standard Arabic (ar-SA)',
+  el: 'natural Modern Greek (el-GR)',
+  fi: 'natural standard Finnish (fi-FI)',
+  hu: 'natural standard Hungarian (hu-HU)',
+  ro: 'natural standard Romanian (ro-RO)',
+  la: 'clear classical Latin',
 };
 
 function openAiInstructions(lang: SpeechLang, rate: number): string {

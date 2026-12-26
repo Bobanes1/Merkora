@@ -7,8 +7,8 @@ import type { MusicSpec } from './music';
 import { parseMusic } from './music';
 import { diagramLabels, parseDiagram, upgradeSizedLayers, type Diagram } from './diagram';
 import { compileExpr } from './plotExpr';
-import { cellPos, evalSheet, isErr, type CellValue } from './sheet';
-import type { SpeechLang } from './speechLang';
+import { cellName, cellPos, evalSheet, extractFormulaRefs, isErr, sheetNumber, type CellValue } from './sheet';
+import { isSpeechLang, type SpeechLang } from './speechLang';
 import { resolveVisualPreset } from './visualPresets';
 import type { TerminalCheck } from './linuxSim';
 import { parseAnnotateMarkup, type AnnotateMode, type AnnotateTag } from './annotateTask';
@@ -67,7 +67,8 @@ export type SpotErrorTask = {
   hints: string[];
   explain?: string;
 };
-export type LangMode = 'sentence' | 'listen' | 'speak' | 'conjugate' | 'dialog';
+export type LangMode = 'sentence' | 'listen' | 'speak' | 'conjugate' | 'dialog' | 'pairs' | 'hearChoice';
+export type LangPair = { term: string; match: string };
 export type LangDialogTurn = {
   speaker: string;
   line: string;
@@ -77,7 +78,7 @@ export type LangDialogTurn = {
   accept?: string[];
   replyHint?: string;
 };
-/** Dedicated language task: word-bank sentence building, listening, speaking, grammar-in-context, or guided dialog. */
+/** Dedicated language task: word-bank sentence building, listening, speaking, grammar-in-context, pairs matching, hear-and-choose, or guided dialog. */
 export type LangTask = {
   type: 'lang';
   mode: LangMode;
@@ -91,6 +92,8 @@ export type LangTask = {
   accept?: string[];
   cloze?: string;
   options?: string[];
+  correct?: number;
+  pairs?: { term: string; match: string }[];
   grammarNote?: string;
   turns?: LangDialogTurn[];
   hints: string[];
@@ -563,13 +566,15 @@ export function parseActive(raw: unknown): ActiveTask | null {
     }
     case 'lang':
     case 'language': {
-      const rawMode = String(r.mode ?? 'sentence').toLowerCase();
+      const rawMode = String(r.mode ?? 'sentence').trim().toLowerCase();
       const mode: LangMode =
-        rawMode === 'listen' || rawMode === 'speak' || rawMode === 'conjugate' || rawMode === 'dialog'
+        rawMode === 'listen' || rawMode === 'speak' || rawMode === 'conjugate' || rawMode === 'dialog' || rawMode === 'pairs'
           ? rawMode
-          : 'sentence';
-      const rawLang = String(r.lang ?? 'en').toLowerCase().slice(0, 2);
-      const lang: SpeechLang = rawLang === 'de' || rawLang === 'en' || rawLang === 'fr' || rawLang === 'es' || rawLang === 'it' ? rawLang : 'en';
+          : rawMode === 'hearchoice' || rawMode === 'hear_choice' || rawMode === 'hear-choice'
+            ? 'hearChoice'
+            : 'sentence';
+      const rawLang = String(r.lang ?? 'en').trim().toLowerCase().slice(0, 2);
+      const lang: SpeechLang = isSpeechLang(rawLang) ? rawLang : 'en';
       const sentence = s(r.sentence ?? r.target ?? r.answer, 400) || undefined;
       const translation = s(r.translation ?? r.de, 400) || undefined;
       const words = arr(r.words, 16, 80);
@@ -577,6 +582,20 @@ export function parseActive(raw: unknown): ActiveTask | null {
       const accept = arr(r.accept, 8, 200);
       const cloze = s(r.cloze ?? r.text, 400) || undefined;
       const options = arr(r.options, 6, 160);
+      const rawCorrect = r.correct === undefined || r.correct === null || r.correct === '' ? NaN : Number(r.correct);
+      const correct =
+        Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect < options.length
+          ? rawCorrect
+          : undefined;
+      const pairs: { term: string; match: string }[] = (Array.isArray(r.pairs) ? r.pairs : [])
+        .map((p) => {
+          const o = (p ?? {}) as Record<string, unknown>;
+          const term = s(o.term ?? o.left ?? o.word, 160);
+          const match = s(o.match ?? o.right ?? o.translation, 160);
+          return term && match ? { term, match } : null;
+        })
+        .filter((x): x is { term: string; match: string } => !!x)
+        .slice(0, 8);
       const grammarNote = s(r.grammarNote ?? r.rule, 240) || undefined;
       const glossaryRaw = r.glossary && typeof r.glossary === 'object' && !Array.isArray(r.glossary)
         ? Object.entries(r.glossary as Record<string, unknown>)
@@ -612,6 +631,8 @@ export function parseActive(raw: unknown): ActiveTask | null {
       if ((mode === 'listen' || mode === 'speak') && !sentence) return null;
       if (mode === 'conjugate' && (!cloze || (!accept.length && options.length < 2))) return null;
       if (mode === 'dialog' && !turns.length) return null;
+      if (mode === 'pairs' && pairs.length < 3) return null;
+      if (mode === 'hearChoice' && (!sentence || options.length < 2 || correct === undefined)) return null;
 
       return {
         type: 'lang',
@@ -627,7 +648,11 @@ export function parseActive(raw: unknown): ActiveTask | null {
                 ? 'Setze die passende Form ein.'
                 : mode === 'dialog'
                   ? 'Antworte im Mini-Dialog.'
-                  : 'Baue den Satz in der richtigen Reihenfolge.'),
+                  : mode === 'pairs'
+                    ? 'Verbinde die passenden Wortpaare.'
+                    : mode === 'hearChoice'
+                      ? 'Höre genau zu und wähle die passende Bedeutung.'
+                      : 'Baue den Satz in der richtigen Reihenfolge.'),
         ...(sentence ? { sentence } : {}),
         ...(translation ? { translation } : {}),
         ...(glossary ? { glossary } : {}),
@@ -636,6 +661,8 @@ export function parseActive(raw: unknown): ActiveTask | null {
         ...(accept.length ? { accept } : {}),
         ...(cloze ? { cloze } : {}),
         ...(options.length ? { options } : {}),
+        ...(correct !== undefined ? { correct } : {}),
+        ...(pairs.length ? { pairs } : {}),
         ...(grammarNote ? { grammarNote } : {}),
         ...(turns.length ? { turns } : {}),
         hints,
@@ -1340,16 +1367,109 @@ export function fillSheet(rows: string[][], entries: Record<string, string>): st
 }
 const sameValue = (a: CellValue, b: CellValue) =>
   typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= Math.max(1e-6, Math.abs(b) * 1e-6) : !isErr(a) && !isErr(b) && norm(String(a)) === norm(String(b));
-/** Per cell to fill: does what you typed compute to the same value as the solution? */
+export const SHEET_CHEAT_HINT =
+  'Fast! Dein Ergebnis stimmt zwar für diese Zahlen, aber deine Formel rechnet bei geänderten Eingabewerten nicht dynamisch mit (Schummel-Check). Nutze echte Zellbezüge statt fester Zahlen!';
+
+/** Collects all non-formula numeric input cells (outside `expect`) transitively referenced by `startFormula`. */
+function collectReferencedInputCells(
+  rows: string[][],
+  expect: Record<string, string>,
+  startFormula: string,
+): string[] {
+  const expectSet = new Set(Object.keys(expect).map((k) => k.toUpperCase()));
+  const seen = new Set<string>();
+  const inputs: string[] = [];
+  const queue = extractFormulaRefs(startFormula);
+
+  while (queue.length) {
+    const ref = queue.shift()!.toUpperCase();
+    if (seen.has(ref)) continue;
+    seen.add(ref);
+    const pos = cellPos(ref);
+    if (!pos) continue;
+    const [c, r] = pos;
+    const raw = (expectSet.has(ref) ? expect[ref] : rows[r]?.[c]) ?? '';
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('=')) {
+      for (const next of extractFormulaRefs(trimmed)) {
+        if (!seen.has(next.toUpperCase())) queue.push(next.toUpperCase());
+      }
+    } else if (!expectSet.has(ref) && sheetNumber(trimmed) !== null) {
+      inputs.push(cellName(c, r));
+    }
+  }
+  return inputs;
+}
+
+/** Perturbs a numeric raw cell string gently (+11%..+23%, keeping percentages safe and non-zero). */
+function perturbCellRaw(raw: string, idx: number): string {
+  const trimmed = raw.trim();
+  const n = sheetNumber(trimmed);
+  if (n === null) return raw;
+  if (trimmed.endsWith('%')) {
+    const pct = n * 100;
+    const nextPct = pct === 0 ? 5 + (idx % 3) : Number((pct + 2.5 + (idx % 4) * 0.7).toFixed(4));
+    return `${nextPct}%`;
+  }
+  if (n === 0) return String(Number((1.37 + (idx % 5) * 0.23).toFixed(4)));
+  const factor = 1.11 + (idx % 5) * 0.03;
+  return String(Number((n * factor).toPrecision(8)));
+}
+
+/** Per cell to fill: does what you typed compute to the same value as the solution AND stay dynamic under What-If perturbation? */
 export function checkSheet(task: SheetTask, given: Record<string, string>) {
   const mine = evalSheet(fillSheet(task.rows, given));
   const want = evalSheet(fillSheet(task.rows, task.expect));
   const cells: Record<string, boolean> = {};
+  const cheated: Record<string, boolean> = {};
+
   for (const k of Object.keys(task.expect)) {
     const [c, r] = cellPos(k)!;
-    cells[k] = !!given[k]?.trim() && sameValue(mine[r][c], want[r][c]);
+    const userRaw = (given[k] ?? '').trim();
+    const expRaw = (task.expect[k] ?? '').trim();
+    const valueMatches = !!userRaw && sameValue(mine[r][c], want[r][c]);
+    let isCheat = false;
+
+    if (valueMatches && expRaw.startsWith('=')) {
+      if (!userRaw.startsWith('=')) {
+        isCheat = true;
+      } else {
+        const inputRefs = collectReferencedInputCells(task.rows, task.expect, expRaw);
+        if (inputRefs.length > 0) {
+          const perturbedRows = task.rows.map((row) => [...row]);
+          inputRefs.forEach((ref, idx) => {
+            const pos = cellPos(ref);
+            if (!pos) return;
+            const [ic, ir] = pos;
+            if (perturbedRows[ir] && ic < perturbedRows[ir].length) {
+              perturbedRows[ir][ic] = perturbCellRaw(perturbedRows[ir][ic], idx);
+            }
+          });
+          // Isolate cell `k` with expected formulas in sibling cells so one hardcoded sibling never falsely blames another formula cell
+          const wantP = evalSheet(fillSheet(perturbedRows, task.expect))[r][c];
+          const mineP = evalSheet(fillSheet(perturbedRows, { ...task.expect, [k]: given[k] }))[r][c];
+          if (!isErr(wantP) && !sameValue(wantP, want[r][c])) {
+            if (isErr(mineP) || !sameValue(mineP, wantP)) {
+              isCheat = true;
+            }
+          }
+        }
+      }
+    }
+
+    cheated[k] = isCheat;
+    cells[k] = valueMatches && !isCheat;
   }
-  return { right: Object.values(cells).every(Boolean), cells, values: mine };
+
+  const anyCheat = Object.values(cheated).some(Boolean);
+  return {
+    right: Object.values(cells).every(Boolean),
+    cells,
+    values: mine,
+    cheated,
+    ...(anyCheat ? { cheatHint: SHEET_CHEAT_HINT } : {}),
+  };
 }
 
 // ---------- scenario ----------

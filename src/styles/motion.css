@@ -1579,6 +1579,10 @@
 .no-anim .match-streak-pill,
 .no-anim .match-penalty-pop,
 .no-anim .path-node.current,
+.no-anim .scene .path-node.current,
+.no-anim .floor-decor .sway,
+.no-anim .floor-decor .scuttle,
+.no-anim .app-main > *,
 .no-anim .heatmap .hm,
 .no-anim .heatmap .hm-cell,
 .no-anim .mk-skel-line,
@@ -1636,4 +1640,17 @@
 .no-anim .btn-glint::after,
 .no-anim .flashcard::before {
   display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-main > *,
+  .path-node.current,
+  .scene .path-node.current,
+  .floor-decor .sway,
+  .floor-decor .scuttle,
+  .biome-edge .sway,
+  .biome-abyss i {
+    animation: none !important;
+    transition: none !important;
+  }
 }

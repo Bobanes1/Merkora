@@ -1,7 +1,18 @@
 ﻿import type { Skill, Stage } from '../skills';
-import { LEVELS_STD, STARTER_VERSION, makeLabelTask, makeSet } from './common';
+import { STARTER_VERSION, makeLabelTask, makeSet } from './common';
+import { buildPythonExtraStageLessons, buildPythonStagesB } from './pythonB';
 
-export function buildPythonSkill(now: number): Skill {
+const LEVELS_PYTHON = [
+  'Einsteiger',
+  'Schleifen & Datenstrukturen',
+  'Funktionen & Fehler',
+  'OOP, Dateien & Regex',
+  'Generatoren & Datenanalyse',
+  'Testing & Software-Praxis',
+];
+
+export function buildPythonSkill(now = Date.now()): Skill {
+  const { s1Extra, s2Extra, s3Extra } = buildPythonExtraStageLessons(now);
   const s1: Stage = {
     id: 'sp-st1',
     name: 'Stufe 1: Variablen, Strings & Bedingungen',
@@ -490,6 +501,7 @@ export function buildPythonSkill(now: number): Skill {
           ],
         }),
       },
+      s1Extra,
     ],
     test: makeSet('sp-st1-test', now, {
       kind: 'java',
@@ -1024,6 +1036,7 @@ export function buildPythonSkill(now: number): Skill {
           ],
         }),
       },
+      s2Extra,
     ],
     test: makeSet('sp-st2-test', now, {
       kind: 'java',
@@ -1609,6 +1622,7 @@ export function buildPythonSkill(now: number): Skill {
           ],
         }),
       },
+      s3Extra,
     ],
     test: makeSet('sp-s3-test', now, {
       kind: 'java',
@@ -1696,22 +1710,23 @@ export function buildPythonSkill(now: number): Skill {
     id: 'starter-python',
     starterVersion: STARTER_VERSION,
     topic: 'Python Programmieren',
-    title: 'Python & Programmier-Grundlagen',
+    title: 'Python Komplettkurs — Von den Grundlagen bis zur Praxis',
     domain: 'java',
-    levels: LEVELS_STD,
-    targetLevel: 1,
+    levels: LEVELS_PYTHON,
+    startLevel: 0,
+    targetLevel: 5,
     level: 'Starter (ohne KI)',
     status: 'active',
     nextIdeas: [
-      { title: 'SQL in 15 Minuten', why: 'Daten direkt abfragen & filtern lernen', mini: true },
-      { title: 'Digitaltechnik & Logikgatter', why: 'Verstehen, wie Code ganz unten auf Hardware läuft' },
+      { title: 'Algorithmen & Datenstrukturen', why: 'Laufzeit, Graphen, Bäume und Dynamische Programmierung direkt in Python meistern' },
+      { title: 'SQL & Relationale Datenbanken', why: 'Python-Anwendungen mit echten relationalen Datenbanken verbinden' },
     ],
     plan: {
       approach:
-        'In 3 Stufen mit 9 interaktiven Lektionen, Live-Code-Traces und echten Browser-Tests lernst du Python von Variablen, f-Strings und Bedingungen über Listen und Dictionaries bis zu Scope, try/except und List Comprehensions – komplett offline ohne API-Key.',
-      duration: 'ca. 2–3 Stunden',
+        'In 6 tiefen Stufen mit 24 interaktiven Lektionen, Live-Code-Traces, Stufentests, Projekten und echten Python-Tests im Browser: Von Variablen, f-Strings, Bedingungen, Schleifen, Listen, Dictionaries, Scope, try/except und Comprehensions über OOP, Dateien, JSON, Regex, Generatoren, Dekoratoren und Datenanalyse bis Type Hints, pytest, HTTP-APIs und Software-Praxis — komplett offline ohne API-Key.',
+      duration: 'ca. 12–18 Stunden',
     },
-    stages: [s1, s2, s3],
+    stages: [s1, s2, s3, ...buildPythonStagesB(now)],
     createdAt: now,
     updatedAt: now,
   };

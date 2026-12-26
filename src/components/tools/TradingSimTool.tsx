@@ -62,6 +62,7 @@ import {
   IconTrophy,
 } from '../Icons';
 import { EmptyState } from '../EmptyState';
+import { Markdown } from '../Markdown';
 import { MerkoraCandleChart } from './MerkoraCandleChart';
 import { TradingViewWidget } from './TradingViewWidget';
 
@@ -1501,7 +1502,9 @@ export function TradingSimTool() {
                         <span className="ts-m-check">{ok ? <IconCheck size={11} /> : <IconFlame size={11} />}</span>
                         <div>
                           <b>{m.title}</b>
-                          <small className="muted">{m.desc}</small>
+                          <div className="muted small">
+                            <Markdown text={m.desc} />
+                          </div>
                         </div>
                         {!ok && (
                           <button
@@ -1549,8 +1552,12 @@ export function TradingSimTool() {
               {activeLesson.sections.map((sec) => (
                 <div key={sec.heading} className="ts-section">
                   <h3>{sec.heading}</h3>
-                  <p>{sec.body}</p>
-                  {sec.tip && <p className="ts-tip small">Tipp: {sec.tip}</p>}
+                  <Markdown text={sec.body} />
+                  {sec.tip && (
+                    <div className="ts-tip small">
+                      <Markdown text={`**Tipp:** ${sec.tip}`} />
+                    </div>
+                  )}
                 </div>
               ))}
 

@@ -29,12 +29,46 @@ export type ApkState = {
   stage?: 'preparing' | 'prompt' | 'done';
   version?: string;
   notes?: string;
+  /** Optional expected SHA-256 checksum from release metadata for download verification. */
+  sha256?: string;
   progress?: number;
   error?: string;
   hidden?: boolean;
   /** Back from Android's installer and still the old version: the update did not go through. */
   retried?: boolean;
 };
+
+/** Extracts an optional valid 64-hex SHA-256 checksum for the Android APK from release metadata. Pure – tested. */
+export function extractApkSha256(meta: unknown, version?: string): string | undefined {
+  const cleanHex = (raw: unknown): string | undefined => {
+    if (typeof raw !== 'string') return undefined;
+    const hex = raw.trim().replace(/^sha256:/i, '').trim().toLowerCase();
+    return /^[0-9a-f]{64}$/.test(hex) ? hex : undefined;
+  };
+  if (!meta || typeof meta !== 'object') return undefined;
+  const obj = meta as {
+    androidSha256?: unknown;
+    apkSha256?: unknown;
+    sha256?: unknown;
+    platforms?: Record<string, { sha256?: unknown; digest?: unknown } | undefined>;
+    assets?: { name?: string; digest?: unknown }[];
+  };
+  const direct =
+    cleanHex(obj.androidSha256) ??
+    cleanHex(obj.apkSha256) ??
+    cleanHex(obj.platforms?.android?.sha256) ??
+    cleanHex(obj.platforms?.android?.digest) ??
+    cleanHex(obj.platforms?.['android-aarch64']?.sha256) ??
+    cleanHex(obj.sha256);
+  if (direct) return direct;
+  if (Array.isArray(obj.assets)) {
+    const exactName = version ? `Merkora_${version}_android.apk` : '';
+    const exact = exactName ? obj.assets.find((a) => a?.name === exactName) : undefined;
+    const anyApk = exact ?? obj.assets.find((a) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.apk'));
+    return cleanHex(anyApk?.digest);
+  }
+  return undefined;
+}
 let state: ApkState = { status: 'idle' };
 const subs = new Set<() => void>();
 const set = (p: Partial<ApkState>) => {
@@ -63,30 +97,44 @@ export async function checkApkUpdate(manual = false): Promise<void> {
     const { netFetch } = await import('./desktop');
     let v = '';
     let notes: string | undefined;
+    let sha256: string | undefined;
     try {
       const res = await netFetch(LATEST + '?t=' + Date.now());
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const j = (await res.json()) as { version?: string; notes?: string };
+      const j = (await res.json()) as {
+        version?: string;
+        notes?: string;
+        androidSha256?: string;
+        apkSha256?: string;
+        sha256?: string;
+        platforms?: Record<string, { sha256?: string; digest?: string }>;
+      };
       v = String(j.version ?? '').replace(/^v/i, '');
       notes = j.notes;
+      sha256 = extractApkSha256(j, v);
     } catch {
       const res = await netFetch(GITHUB_API_LATEST + '?t=' + Date.now(), {
         headers: { Accept: 'application/vnd.github+json' },
       });
       if (!res.ok) throw new Error(`GitHub antwortet nicht (${res.status}).`);
-      const j = (await res.json()) as { tag_name?: string; body?: string };
+      const j = (await res.json()) as {
+        tag_name?: string;
+        body?: string;
+        assets?: { name?: string; digest?: string }[];
+      };
       v = String(j.tag_name ?? '').replace(/^v/i, '');
       notes = j.body;
+      sha256 = extractApkSha256(j, v);
     }
     try {
       localStorage.setItem(LAST_CHECK, String(Date.now()));
     } catch {
       /* no storage */
     }
-    if (v && isNewerVersion(v, APP_VERSION)) set({ status: downloadedFor(v) ? 'ready' : 'available', stage: undefined, version: v, notes, hidden: false });
+    if (v && isNewerVersion(v, APP_VERSION)) set({ status: downloadedFor(v) ? 'ready' : 'available', stage: undefined, version: v, notes, sha256, hidden: false });
     else {
       cleanupStaleDownload();
-      set({ status: 'none', stage: undefined });
+      set({ status: 'none', stage: undefined, sha256: undefined });
     }
   } catch (e) {
     set({ status: manual ? 'error' : 'idle', error: `Suche nach Updates fehlgeschlagen: ${(e as Error).message}` });
@@ -206,7 +254,10 @@ export async function installApkUpdate(): Promise<void> {
     const off = await listen<number>('apk-progress', (e) => set({ progress: e.payload }));
     let path: string;
     try {
-      path = await invoke<string>('download_apk', { url });
+      path = await invoke<string>('download_apk', {
+        url,
+        ...(state.sha256 ? { expectedSha256: state.sha256 } : {}),
+      });
     } finally {
       off();
     }

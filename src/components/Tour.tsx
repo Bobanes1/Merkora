@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { normalizeExperienceMode } from '../lib/learnerProfile';
 import { setSettings, useStore } from '../lib/store';
 import { Mascot, type Mood } from './Mascot';
 
@@ -70,6 +71,7 @@ export const TOUR_STEPS: Step[] = [
 /** Optional guided tour with Pip – opened manually via Settings › Über die App (never blocks right after setup). */
 export function Tour() {
   const show = useStore((s) => s.data.settings.tourDone === false);
+  const calm = useStore((s) => normalizeExperienceMode(s.data.settings.experienceMode) === 'calm');
   const [i, setI] = useState(0);
   const navigate = useNavigate();
 
@@ -100,10 +102,12 @@ export function Tour() {
 
   return (
     <div className="tour-back" role="dialog" aria-modal="true" aria-labelledby="tour-title">
-      <div className="tour-card" style={{ ['--tc' as string]: `var(--c${step.color})`, ['--tc-soft' as string]: `var(--c${step.color}-soft)` }}>
-        <div className="tour-pip">
-          <Mascot mood={step.mood} size={96} />
-        </div>
+      <div className={`tour-card${calm ? ' calm' : ''}`} style={{ ['--tc' as string]: `var(--c${step.color})`, ['--tc-soft' as string]: `var(--c${step.color}-soft)` }}>
+        {!calm && (
+          <div className="tour-pip">
+            <Mascot mood={step.mood} size={96} />
+          </div>
+        )}
         <span className="tour-step-tag">
           Schritt {i + 1} von {TOUR_STEPS.length}
         </span>

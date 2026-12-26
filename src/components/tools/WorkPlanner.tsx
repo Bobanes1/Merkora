@@ -6,7 +6,7 @@ import { daysUntil, examDecks, upcomingExams } from '../../lib/exams';
 import { dueBucket, loadHomeworkDocs, subscribeHomework, type HomeworkDoc } from '../../lib/homework';
 import { pomodoro } from '../../lib/pomodoro';
 import { addStudyBlocks, addTodo, dueCards, updateTodo, useStore } from '../../lib/store';
-import type { StudyBlock, StudyBlockKind } from '../../lib/planner';
+import { findFreeSlots, weekDayIndexFromYmd, type StudyBlock, type StudyBlockKind } from '../../lib/planner';
 import { notify } from '../../lib/undo';
 import { planCandidates, todayPlan, type Todo } from '../../lib/todos';
 import { toolWindows } from '../../lib/toolWindows';
@@ -460,15 +460,97 @@ export function WorkPlanner({
     if (taskSteps.length === 0) return;
     const todayKey = dayKey(Date.now());
     const targetDate = defaultDate || todayKey;
-    let cursor = parseHmMinutes(start, 9 * 60);
-    const blocks: Omit<StudyBlock, 'id' | 'updatedAt'>[] = taskSteps.map((step) => {
+    const dayIdx = weekDayIndexFromYmd(targetDate);
+    const timetable = data.timetable ?? [];
+    const occupied: StudyBlock[] = [...(data.studyBlocks ?? [])];
+    const chrono = analyzeChronotype(data.reviews ?? []);
+    const peakStartMin = chrono.bestSlot ? Math.max(7 * 60, chrono.bestSlot.startHour * 60) : 9 * 60;
+    const peakEndMin = chrono.bestSlot ? Math.min(22 * 60, chrono.bestSlot.endHour * 60) : 13 * 60;
+
+    let cursor = parseHmMinutes(start, peakStartMin);
+    let shiftedCount = 0;
+    let skippedCount = 0;
+    const blocks: Omit<StudyBlock, 'id' | 'updatedAt'>[] = [];
+    const examDeckCursor = new Map<string, number>();
+
+    const pickCollisionFreeSlot = (desiredStart: number, dur: number): { startMin: number; endMin: number } | null => {
+      const dayStart = Math.min(desiredStart, peakStartMin, 7 * 60);
+      const dayEnd = 23 * 60 + 45;
+      const tryBuffers = [5, 0];
+      for (const buffer of tryBuffers) {
+        const free = findFreeSlots(dayIdx, targetDate, timetable, occupied, {
+          dayStart,
+          dayEnd,
+          minGap: dur,
+          buffer,
+        });
+        if (!free.length) continue;
+
+        // 1) Keep desired start if completely collision-free
+        const exact = free.find((g) => g.startMin <= desiredStart && g.endMin >= desiredStart + dur);
+        if (exact) return { startMin: desiredStart, endMin: desiredStart + dur };
+
+        // 2) Otherwise prefer chronotype peak hours at/after desiredStart
+        const peakAfter = free.find((g) => {
+          const s = Math.max(g.startMin, desiredStart, peakStartMin);
+          const e = Math.min(g.endMin, peakEndMin);
+          return e - s >= dur;
+        });
+        if (peakAfter) {
+          const s = Math.max(peakAfter.startMin, desiredStart, peakStartMin);
+          return { startMin: s, endMin: s + dur };
+        }
+
+        // 3) Earliest free slot at/after desiredStart
+        const nextAfter = free.find((g) => g.endMin - Math.max(g.startMin, desiredStart) >= dur);
+        if (nextAfter) {
+          const s = Math.max(nextAfter.startMin, desiredStart);
+          return { startMin: s, endMin: s + dur };
+        }
+
+        // 4) Any free slot on that day (chronotype peak first, then earliest)
+        const peakAny = free.find((g) => Math.min(g.endMin, peakEndMin) - Math.max(g.startMin, peakStartMin) >= dur);
+        if (peakAny) {
+          const s = Math.max(peakAny.startMin, peakStartMin);
+          return { startMin: s, endMin: s + dur };
+        }
+        return { startMin: free[0].startMin, endMin: free[0].startMin + dur };
+      }
+
+      // Last resort: fit into the largest remaining free gap >= 15 min without colliding
+      const fallbackFree = findFreeSlots(dayIdx, targetDate, timetable, occupied, {
+        dayStart,
+        dayEnd,
+        minGap: 15,
+        buffer: 0,
+      }).sort((a, b) => (b.endMin - b.startMin) - (a.endMin - a.startMin));
+      if (!fallbackFree.length) return null;
+      const gap = fallbackFree[0];
+      const fit = Math.min(dur, gap.endMin - gap.startMin);
+      return { startMin: gap.startMin, endMin: gap.startMin + fit };
+    };
+
+    for (const step of taskSteps) {
       const src = tasks.find((t) => t.id === step.taskId);
-      const startMin = parseHmMinutes(step.from, cursor);
+      const desiredStart = Math.max(cursor, parseHmMinutes(step.from, cursor));
       const dur = Math.max(5, step.minutes);
-      const endMin = Math.max(startMin + 5, parseHmMinutes(step.to, Math.min(23 * 60 + 59, startMin + dur)));
-      cursor = endMin;
+      const placed = pickCollisionFreeSlot(desiredStart, dur);
+      if (!placed) {
+        skippedCount++;
+        continue;
+      }
+      if (placed.startMin !== desiredStart) shiftedCount++;
+      cursor = placed.endMin;
+
       const examId = step.examId ?? src?.examId;
-      const deckId = step.deckId ?? src?.deckId;
+      const ex = examId ? (data.exams ?? []).find((e) => e.id === examId) : undefined;
+      const exDeckIds = ex ? examDecks(data, ex).map((d) => d.id) : [];
+      let deckId = step.deckId ?? src?.deckId;
+      if (!deckId && exDeckIds.length > 0) {
+        const idx = examDeckCursor.get(examId!) ?? 0;
+        deckId = exDeckIds[idx % exDeckIds.length];
+        examDeckCursor.set(examId!, idx + 1);
+      }
       const skillId = step.skillId ?? src?.skillId;
       const homeworkId = step.homeworkId ?? src?.homeworkId;
       const courseId = step.courseId ?? src?.courseId;
@@ -476,27 +558,45 @@ export function WorkPlanner({
       const kind: StudyBlockKind = studyBlockKindForTask({ examId, deckId, skillId, homeworkId, todoId });
       const titleLabel = step.parts ? `${step.title} (${step.part}/${step.parts})` : step.title;
       const note = (!step.part || step.part === 1 ? aiTips[step.taskId] : undefined) ?? step.reason;
-      return {
+      const payload: Omit<StudyBlock, 'id' | 'updatedAt'> = {
         title: titleLabel,
         date: targetDate,
-        startMin,
-        endMin,
+        startMin: placed.startMin,
+        endMin: placed.endMin,
         kind,
         auto: true,
         ...(examId ? { examId } : {}),
         ...(deckId ? { deckId } : {}),
+        ...(exDeckIds.length ? { deckIds: exDeckIds } : {}),
         ...(skillId ? { skillId } : {}),
         ...(homeworkId ? { homeworkId } : {}),
         ...(courseId ? { courseId } : {}),
         ...(todoId ? { todoId } : {}),
         ...(note ? { note } : {}),
       };
-    });
+      blocks.push(payload);
+      occupied.push({ ...payload, id: `tmp_${blocks.length}`, updatedAt: Date.now() });
+    }
+
+    if (blocks.length === 0) {
+      notify('An diesem Tag sind keine freien Zeitfenster mehr im Kalender verfügbar.');
+      return;
+    }
+
     addStudyBlocks(blocks);
     clearAll();
     saveDraft({ totalMin, withBreaks, energy, tasks: [], overrides: {}, start, startDay: todayKey });
+    const suffix =
+      shiftedCount > 0 || skippedCount > 0
+        ? ` (${[
+            shiftedCount > 0 ? `${shiftedCount} kollisionsfrei verschoben` : '',
+            skippedCount > 0 ? `${skippedCount} ohne freies Fenster` : '',
+          ]
+            .filter(Boolean)
+            .join(', ')})`
+        : '';
     notify(
-      `${blocks.length} ${blocks.length === 1 ? 'Lernblock' : 'Lernblöcke'} in den Kalender übernommen`,
+      `${blocks.length} ${blocks.length === 1 ? 'Lernblock' : 'Lernblöcke'} in den Kalender übernommen${suffix}`,
     );
     if (onApplied) onApplied(targetDate);
     else navigate('/planner?tab=calendar');

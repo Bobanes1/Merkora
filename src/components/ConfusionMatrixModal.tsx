@@ -510,7 +510,7 @@ export function ConfusionMatrixModal({
   const [savedList, setSavedList] = useState<ConfusionMatrixDoc[]>(() => loadSavedMatrices());
   const [doc, setDoc] = useState<ConfusionMatrixDoc>(() => {
     const existing = loadSavedMatrices();
-    if (!initialTitle && deckId) {
+    if (deckId) {
       const match = existing.find((m) => m.deckId === deckId);
       if (match) return match;
     }

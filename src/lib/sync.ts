@@ -6,6 +6,7 @@
 import type { Skill } from './skills';
 import type { PracticeSet } from './practice';
 import { useSyncExternalStore } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { mediaGet, mediaKeys, mediaPutMany } from './db';
 import { applySynced, getState, normalize, stripExportSecrets, subscribe, type Card, type Data, type Deck } from './store';
 import { mergeQuickLinks } from './quickLinks';
@@ -102,6 +103,7 @@ class SyncError extends Error {}
 /** Readable text of any error (Tauri rejects with plain strings, not Error objects). */
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : '') || '';
 class NeedsLogin extends SyncError {}
+class SyncConflict extends SyncError {}
 
 async function check(res: Response, what: string) {
   if (res.ok) return res;
@@ -231,20 +233,31 @@ const dropbox: Remote = {
       method: 'POST',
       headers: { authorization: `Bearer ${await dropboxToken()}`, 'Dropbox-API-Arg': dbxArg({ path: '/' + MAIN }) },
     });
-    if (res.status === 409) return null;
+    if (res.status === 409) return { doc: null };
     await check(res, 'Laden aus Dropbox');
-    return parseSyncDoc(await res.json());
+    let rev: string | undefined;
+    try {
+      const meta = JSON.parse(res.headers.get('dropbox-api-result') || '{}') as { rev?: string };
+      if (typeof meta.rev === 'string' && meta.rev) rev = meta.rev;
+    } catch {
+      /* ignore missing metadata header */
+    }
+    return { doc: parseSyncDoc(await res.json()), rev };
   },
-  async writeMain(doc) {
+  async writeMain(doc, expectedRev) {
+    const mode = expectedRev ? { '.tag': 'update', update: expectedRev } : 'add';
     const res = await fetch('https://content.dropboxapi.com/2/files/upload', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${await dropboxToken()}`,
         'Content-Type': 'application/octet-stream',
-        'Dropbox-API-Arg': dbxArg({ path: '/' + MAIN, mode: 'overwrite', mute: true }),
+        'Dropbox-API-Arg': dbxArg({ path: '/' + MAIN, mode, mute: true }),
       },
       body: JSON.stringify(doc),
     });
+    if (res.status === 409) {
+      throw new SyncConflict('Dropbox-Stand wurde zwischenzeitlich von einem anderen Gerät aktualisiert.');
+    }
     await check(res, 'Speichern in Dropbox');
   },
   async listMedia() {
@@ -347,16 +360,23 @@ function googleToken(): string {
 }
 const G = 'https://www.googleapis.com/drive/v3/files';
 const GU = 'https://www.googleapis.com/upload/drive/v3/files';
-async function gFind(name: string): Promise<string | null> {
+async function gFind(name: string): Promise<{ id: string; rev?: string } | null> {
   const q = encodeURIComponent(`name='${name}' and trashed=false`);
-  const res = await fetch(`${G}?spaces=appDataFolder&q=${q}&fields=files(id)&pageSize=1`, { headers: { authorization: `Bearer ${googleToken()}` } });
+  const res = await fetch(`${G}?spaces=appDataFolder&q=${q}&fields=files(id,version,md5Checksum,modifiedTime)&pageSize=1`, {
+    headers: { authorization: `Bearer ${googleToken()}` },
+  });
   await check(res, 'Suche in Google Drive');
-  return (await res.json()).files?.[0]?.id ?? null;
+  const file = (await res.json()).files?.[0] as { id?: string; version?: string; md5Checksum?: string; modifiedTime?: string } | undefined;
+  if (!file?.id) return null;
+  const rev = [file.version, file.md5Checksum, file.modifiedTime].filter(Boolean).join(':') || undefined;
+  return { id: file.id, rev };
 }
-async function gUpload(name: string, body: Blob, existing?: string | null) {
-  const auth = { authorization: `Bearer ${googleToken()}` };
+async function gUpload(name: string, body: Blob, existing?: string | null, ifMatchEtag?: string) {
+  const auth: Record<string, string> = { authorization: `Bearer ${googleToken()}` };
   if (existing) {
+    if (ifMatchEtag) auth['If-Match'] = ifMatchEtag;
     const res = await fetch(`${GU}/${existing}?uploadType=media`, { method: 'PATCH', headers: auth, body });
+    if (res.status === 412) throw new SyncConflict('Google-Drive-Stand wurde zwischenzeitlich aktualisiert.');
     await check(res, 'Speichern in Google Drive');
     return;
   }
@@ -369,14 +389,26 @@ async function gUpload(name: string, body: Blob, existing?: string | null) {
 let gMainId: string | null = null;
 const gdrive: Remote = {
   async readMain() {
-    gMainId = await gFind(MAIN);
-    if (!gMainId) return null;
-    const res = await fetch(`${G}/${gMainId}?alt=media`, { headers: { authorization: `Bearer ${googleToken()}` } });
+    const found = await gFind(MAIN);
+    gMainId = found?.id ?? null;
+    if (!found) return { doc: null };
+    const res = await fetch(`${G}/${found.id}?alt=media`, { headers: { authorization: `Bearer ${googleToken()}` } });
     await check(res, 'Laden aus Google Drive');
-    return parseSyncDoc(await res.json());
+    const etag = res.headers.get('etag') || undefined;
+    const rev = etag ? `etag:${etag}` : found.rev;
+    return { doc: parseSyncDoc(await res.json()), rev };
   },
-  async writeMain(doc) {
-    await gUpload(MAIN, new Blob([JSON.stringify(doc)], { type: 'application/json' }), gMainId ?? (await gFind(MAIN)));
+  async writeMain(doc, expectedRev) {
+    const current = await gFind(MAIN);
+    gMainId = current?.id ?? gMainId;
+    if (!expectedRev && current) {
+      throw new SyncConflict('Google-Drive-Stand wurde inzwischen neu angelegt.');
+    }
+    if (expectedRev && !expectedRev.startsWith('etag:') && current?.rev && current.rev !== expectedRev) {
+      throw new SyncConflict('Google-Drive-Stand wurde zwischenzeitlich aktualisiert.');
+    }
+    const ifMatch = expectedRev?.startsWith('etag:') ? expectedRev.slice(5) : undefined;
+    await gUpload(MAIN, new Blob([JSON.stringify(doc)], { type: 'application/json' }), current?.id ?? gMainId, ifMatch);
   },
   async listMedia() {
     const out = new Map<string, string>();
@@ -420,16 +452,60 @@ function parseSyncDoc(raw: unknown): SyncDoc | null {
     data: normalized,
   };
 }
+type ReadMainResult = { doc: SyncDoc | null; rev?: string };
 type Remote = {
-  readMain(): Promise<SyncDoc | null>;
-  writeMain(doc: SyncDoc): Promise<void>;
+  readMain(): Promise<ReadMainResult>;
+  writeMain(doc: SyncDoc, expectedRev?: string): Promise<void>;
   /** media id → provider reference (path or file id) */
   listMedia(): Promise<Map<string, string>>;
   putMedia(id: string, blob: Blob): Promise<void>;
   getMedia(id: string, ref?: string): Promise<Blob | null>;
 };
 
-const cardTime = (c: Card) => Math.max(c.srs.last ?? 0, c.updatedAt ?? c.createdAt);
+function itemUpdatedAt(obj: unknown): number {
+  if (!obj || typeof obj !== 'object') return 0;
+  const r = obj as { updatedAt?: number; createdAt?: number };
+  return (typeof r.updatedAt === 'number' && Number.isFinite(r.updatedAt) ? r.updatedAt : 0) ||
+    (typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? r.createdAt : 0);
+}
+
+/**
+ * Lossless per-card merge:
+ * - Card text & metadata (`front`, `back`, `hint`, `note`, `tags`, ...) compare via `updatedAt` (fallback `createdAt`).
+ * - FSRS / SRS review state (`srs`, `srs.mem`) compares independently via `srs.last` (fallback `srs.reps` / `srs.mem`).
+ * Editing a typo on one device never wipes recent reviews from another device, and vice versa.
+ */
+export function mergeCard(a: Card, b: Card): Card {
+  const contentA = a.updatedAt ?? a.createdAt ?? 0;
+  const contentB = b.updatedAt ?? b.createdAt ?? 0;
+  const contentWinner = contentB > contentA ? b : a;
+
+  const srsLastA = a.srs?.last ?? 0;
+  const srsLastB = b.srs?.last ?? 0;
+  let srsWinner: Card;
+  if (srsLastB !== srsLastA) {
+    srsWinner = srsLastB > srsLastA ? b : a;
+  } else if ((b.srs?.reps ?? 0) !== (a.srs?.reps ?? 0)) {
+    srsWinner = (b.srs?.reps ?? 0) > (a.srs?.reps ?? 0) ? b : a;
+  } else if (b.srs?.mem && !a.srs?.mem) {
+    srsWinner = b;
+  } else {
+    srsWinner = a;
+  }
+
+  const createdAt = Math.min(a.createdAt, b.createdAt);
+  const maxUpdated = Math.max(a.updatedAt ?? 0, b.updatedAt ?? 0);
+  const maxRetest = Math.max(a.retestBoostAt ?? 0, b.retestBoostAt ?? 0);
+
+  return {
+    ...contentWinner,
+    createdAt,
+    ...(maxUpdated > 0 ? { updatedAt: maxUpdated } : {}),
+    srs: srsWinner.srs,
+    ...(maxRetest > 0 ? { retestBoostAt: maxRetest } : {}),
+  };
+}
+
 function unionById<T extends { id: string }>(a: T[], b: T[], isDel: (id: string) => boolean, pick: (x: T, y: T) => T = (x) => x): T[] {
   const map = new Map<string, T>();
   for (const x of a) if (!isDel(x.id)) map.set(x.id, x);
@@ -443,7 +519,7 @@ function unionById<T extends { id: string }>(a: T[], b: T[], isDel: (id: string)
 function mergeDeck(a: Deck, b: Deck, isDel: (id: string) => boolean): Deck {
   const newer = (b.updatedAt ?? 0) > (a.updatedAt ?? 0) ? b : a;
   const older = newer === a ? b : a;
-  const cards = unionById(newer.cards, older.cards, isDel, (x, y) => (cardTime(y) > cardTime(x) ? y : x));
+  const cards = unionById(newer.cards, older.cards, isDel, mergeCard);
   const path = { ...(older.path ?? {}) };
   for (const [k, r] of Object.entries(newer.path ?? {})) {
     const o = path[k];
@@ -504,7 +580,10 @@ export function mergeSkill(a: Skill, b: Skill): Skill {
 }
 
 export function mergeData(local: Data, remote: Data): Data {
-  const deleted = { ...(remote.deleted ?? {}), ...(local.deleted ?? {}) };
+  const deleted: Record<string, number> = { ...(remote.deleted ?? {}) };
+  for (const [id, ts] of Object.entries(local.deleted ?? {})) {
+    deleted[id] = Math.max(ts, deleted[id] ?? 0);
+  }
   const isDel = (id: string) => id in deleted;
   const seen = new Set<string>();
   const reviews = [...local.reviews, ...(remote.reviews ?? [])].filter((r) => {
@@ -555,16 +634,33 @@ export function mergeData(local: Data, remote: Data): Data {
   }
   return {
     ...local,
-    workspaces: unionById(local.workspaces, remote.workspaces ?? [], isDel),
-    courses: unionById(local.courses, remote.courses ?? [], isDel, (x, y) => ({
-      ...x,
-      ects: x.ects ?? y.ects,
-      semester: x.semester ?? y.semester,
-      moduleStatus: x.moduleStatus ?? y.moduleStatus,
-      targetGrade: x.targetGrade ?? y.targetGrade,
-      folders: unionById(x.folders ?? [], y.folders ?? [], isDel),
-      materials: unionById(x.materials ?? [], y.materials ?? [], isDel),
-    })),
+    workspaces: unionById(local.workspaces, remote.workspaces ?? [], isDel, (x, y) =>
+      itemUpdatedAt(y) > itemUpdatedAt(x) ? y : x,
+    ),
+    courses: unionById(local.courses, remote.courses ?? [], isDel, (x, y) => {
+      const newer = itemUpdatedAt(y) > itemUpdatedAt(x) ? y : x;
+      const older = newer === x ? y : x;
+      return {
+        ...older,
+        ...newer,
+        ects: newer.ects ?? older.ects,
+        semester: newer.semester ?? older.semester,
+        moduleStatus: newer.moduleStatus ?? older.moduleStatus,
+        targetGrade: newer.targetGrade ?? older.targetGrade,
+        archiveSummary:
+          newer.archiveSummary && older.archiveSummary
+            ? newer.archiveSummary.archivedAt >= older.archiveSummary.archivedAt
+              ? newer.archiveSummary
+              : older.archiveSummary
+            : (newer.archiveSummary ?? older.archiveSummary),
+        folders: unionById(newer.folders ?? [], older.folders ?? [], isDel, (fx, fy) =>
+          itemUpdatedAt(fy) > itemUpdatedAt(fx) ? fy : fx,
+        ),
+        materials: unionById(newer.materials ?? [], older.materials ?? [], isDel, (mx, my) =>
+          my.addedAt > mx.addedAt ? my : mx,
+        ),
+      };
+    }),
     decks: unionById(local.decks, remote.decks ?? [], isDel, (x, y) => mergeDeck(x, y, isDel)),
     skills: unionById(local.skills ?? [], remote.skills ?? [], isDel, mergeSkill),
     homework: unionById(local.homework ?? [], remote.homework ?? [], isDel, (x, y) => ((y.updatedAt ?? y.createdAt) > (x.updatedAt ?? x.createdAt) ? y : x)),
@@ -624,15 +720,34 @@ function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+function contentRev(raw: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+  }
+  return `${raw.length}:${(h1 >>> 0).toString(16)}:${(h2 >>> 0).toString(16)}`;
+}
+
 const folderRemote: Remote = {
   async readMain() {
     if (!conf.folderPath) throw new Error('Kein Cloud-Ordner gewählt.');
     const raw = await syncFolderRead(conf.folderPath);
-    if (!raw) return null;
-    return parseSyncDoc(JSON.parse(raw));
+    if (!raw) return { doc: null };
+    return { doc: parseSyncDoc(JSON.parse(raw)), rev: contentRev(raw) };
   },
-  async writeMain(doc) {
+  async writeMain(doc, expectedRev) {
     if (!conf.folderPath) throw new Error('Kein Cloud-Ordner gewählt.');
+    const cur = await syncFolderRead(conf.folderPath);
+    if (expectedRev) {
+      if (!cur || contentRev(cur) !== expectedRev) {
+        throw new SyncConflict('Cloud-Ordner wurde zwischenzeitlich geändert.');
+      }
+    } else if (cur) {
+      throw new SyncConflict('Cloud-Ordner enthält inzwischen einen neueren Stand.');
+    }
     await syncFolderWrite(conf.folderPath, JSON.stringify(doc));
   },
   async listMedia() {
@@ -686,6 +801,96 @@ export function parseLanQrPayload(raw: string): { url: string; pin: string } | n
     return { url: origin, pin };
   } catch {
     return null;
+  }
+}
+
+export type LanSnapPayload = {
+  deckId?: string;
+  mime: string;
+  dataBase64: string;
+  caption?: string;
+};
+
+export type LanSnap = LanSnapPayload & {
+  id: string;
+  receivedAt: number;
+};
+
+let lanServerActive = false;
+
+export function setLanServerActive(active: boolean) {
+  lanServerActive = active;
+}
+
+/** Pushes the latest local state snapshot to the active LAN sync server (no-op if inactive). */
+export async function updateLanState(d?: Data): Promise<void> {
+  if (!inTauri) return;
+  const snapshotJson = JSON.stringify(buildSyncDoc(d));
+  try {
+    await invoke<void>('update_lan_state', { snapshotJson });
+  } catch {
+    try {
+      await lanSyncUpdateSnapshot(snapshotJson);
+    } catch {
+      /* ignore when server is stopped */
+    }
+  }
+}
+
+/** Polls and drains queued Snap-to-Desktop images received by the local LAN sync server. */
+export async function pollLanSnaps(): Promise<LanSnap[]> {
+  if (!inTauri) return [];
+  try {
+    return await invoke<LanSnap[]>('poll_lan_snaps');
+  } catch {
+    return [];
+  }
+}
+
+/** Subscribes to live Snap-to-Desktop photos arriving via `POST /snap`. */
+export async function onLanSnapReceived(cb: (snap: LanSnap) => void): Promise<() => void> {
+  if (!inTauri) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<LanSnap>('merkora:snap-received', (e) => {
+    if (e.payload) cb(e.payload);
+  });
+}
+
+/** Sends a photo from phone/client directly to the desktop peer (`POST /snap`, PIN-authenticated). */
+export async function sendSnapToLanPeer(
+  rawUrl: string,
+  pin: string,
+  payload: LanSnapPayload,
+): Promise<{ ok: boolean; id?: string }> {
+  const base = rawUrl.trim().replace(/^merkora-sync:\/\//, 'http://').split(/[?#]/)[0].replace(/\/+$/, '');
+  const cleanPin = pin.trim();
+  if (!base || !cleanPin) throw new Error('Bitte Adresse und 6-stelligen PIN eingeben.');
+  if (!payload.dataBase64 || !payload.mime) throw new Error('Kein gültiges Bild ausgewählt.');
+  const res = await fetch(`${base}/snap`, {
+    method: 'POST',
+    headers: {
+      'X-Merkora-Pin': cleanPin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  if (res.status === 401) throw new Error('Falscher Sync-PIN.');
+  if (res.status === 429) throw new Error('Zu viele falsche PIN-Versuche – Freigabe wurde gesperrt.');
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const j = (await res.json()) as { error?: string };
+      if (j.error) msg = j.error;
+    } catch {
+      /* keep status */
+    }
+    throw new Error(`Foto konnte nicht gesendet werden (${msg}).`);
+  }
+  setConf({ lanLastUrl: base });
+  try {
+    return (await res.json()) as { ok: boolean; id?: string };
+  } catch {
+    return { ok: true };
   }
 }
 
@@ -780,7 +985,9 @@ async function doSync() {
   }
   setStatus({ state: 'syncing', text: 'Wird synchronisiert …', at: conf.lastSync });
   try {
-    const doc = await r.readMain();
+    let read = await r.readMain();
+    let doc = read.doc;
+    let currentRev = read.rev;
     const local = getState().data;
     let merged = doc?.data ? mergeData(local, doc.data) : local;
     if (shareable(merged) !== shareable(local)) {
@@ -822,8 +1029,25 @@ async function doSync() {
       }
     }
 
-    if (!doc || shareable(doc.data) !== shareable(merged)) {
-      await r.writeMain(buildSyncDoc(getState().data));
+    // Optimistic concurrency guard: re-pull & merge on ETag/rev conflict instead of blind clobber.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const latestLocal = getState().data;
+      if (doc && shareable(doc.data) === shareable(latestLocal)) break;
+      try {
+        await r.writeMain(buildSyncDoc(latestLocal), currentRev);
+        break;
+      } catch (e) {
+        if (!(e instanceof SyncConflict) || attempt === 2) throw e;
+        read = await r.readMain();
+        doc = read.doc;
+        currentRev = read.rev;
+        if (doc?.data) {
+          const remerged = mergeData(getState().data, doc.data);
+          if (shareable(remerged) !== shareable(getState().data)) {
+            applySynced(remerged);
+          }
+        }
+      }
     }
     setConf({ lastSync: Date.now() });
     setStatus({
@@ -857,11 +1081,23 @@ export function startAutoSync() {
   };
   soon(1500);
   let last = getState().data;
+  let lanRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  if (inTauri) {
+    void invoke<unknown>('lan_sync_status')
+      .then((info) => {
+        if (info) lanServerActive = true;
+      })
+      .catch(() => undefined);
+  }
   subscribe(() => {
     const now = getState().data;
     if (now !== last) {
       last = now;
       if (!running) soon(15000);
+      if (inTauri && lanServerActive) {
+        if (lanRefreshTimer) clearTimeout(lanRefreshTimer);
+        lanRefreshTimer = setTimeout(() => void updateLanState(getState().data), 1200);
+      }
     }
   });
   window.addEventListener('online', () => soon(1000));

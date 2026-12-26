@@ -17,7 +17,8 @@ import type { LessonTutorFocus } from '../../lib/lessonTutor';
 import { LessonTutorDrawer } from './LessonTutorDrawer';
 import { speak, stopSpeaking, useCanSpeak } from '../../lib/speech';
 import { markdownSpeech } from '../../lib/speechText';
-import { detectSpeechLang } from '../../lib/speechLang';
+import { detectSpeechLang, LANG_LABELS } from '../../lib/speechLang';
+import { isDuolingoLanguageSet } from '../../lib/duolingoFlow';
 import { useLearnFocus } from '../../lib/learnFocus';
 import { useTrackStudyTime } from '../../lib/studyTime';
 import { Lab } from '../labs/Labs';
@@ -29,7 +30,7 @@ import { matchPhysicsLabForTopic } from '../../lib/physicsSim';
 import { matchTimelineLabForTopic } from '../../lib/timelines';
 import { completeJson, gradeAnswer, hasKey } from '../../lib/ai';
 import { parseAnnotateMarkup } from '../../lib/annotateTask';
-import { gapCheckPrompt, parseGapCheck, type AnnotateTask } from '../../lib/tasks';
+import { gapCheckPrompt, parseGapCheck, type AnnotateTask, type LangMode } from '../../lib/tasks';
 import { buildHarness, harnessOffset, localJava, mapErrors, parseResults, runJavaLocal, runJavaOnline, type RunResult, type TestResult } from '../../lib/javaRun';
 import { bitesFrom, checkAnswer, checkBiteGap, isFigurePlausibleForSet, isSettled, nextOpen, pickNext, settledCount, parseSimpler, simplerPrompt, DOMAIN_LABEL, problemCount, solvedCount, taskList, type Bite, type BiteCheck, type JavaProblem, type LabSpec, type MathProblem, type PracticeSet, type ProblemProgress } from '../../lib/practice';
 import { setSettings, useStore } from '../../lib/store';
@@ -78,6 +79,16 @@ const TASK_ARCHETYPE: Record<string, TaskArchetypeMeta> = {
   breakCode: { badge: 'Bug-Jäger', hint: 'Finde eine Eingabe, die den versteckten Fehler entlarvt', colorVar: 'var(--c4)' },
   connect: { badge: 'Steckbrett', hint: 'Verbinde Ursachen, Wirkungen und Beziehungen direkt im Netz', colorVar: 'var(--c6)' },
   annotate: { badge: 'Text-Sezierer', hint: 'Markiere Textstellen oder verfeinere Formulierungen direkt im Text', colorVar: 'var(--c1)' },
+};
+
+const LANG_MODE_META: Record<LangMode, { badge: string; hint: string }> = {
+  pairs: { badge: 'Wort-Paare', hint: 'Verbinde zusammengehörige Begriffe in beiden Sprachen' },
+  hearChoice: { badge: 'Hör-Auswahl', hint: 'Höre genau zu und wähle die passende Bedeutung' },
+  listen: { badge: 'Hörverstehen', hint: 'Höre den Satz und setze ihn korrekt zusammen' },
+  speak: { badge: 'Aussprache', hint: 'Sprich den Ausdruck laut nach und prüfe deinen Klang' },
+  conjugate: { badge: 'Grammatik im Satz', hint: 'Setze die passende Form im Kontext ein' },
+  dialog: { badge: 'Mini-Dialog', hint: 'Reagiere natürlich im kurzen Gespräch' },
+  sentence: { badge: 'Satzbau', hint: 'Baue den Satz aus Bausteinen oder tippe ihn frei' },
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -195,6 +206,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
   const [langDrillOpen, setLangDrillOpen] = useState(false);
   const [missionOpen, setMissionOpen] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
+  const isDuo = isDuolingoLanguageSet(set);
   const canOpenLangDrill = set.kind === 'language' && (set.vocab?.length ?? 0) > 0;
   const studioVocab = useMemo(
     () =>
@@ -211,16 +223,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
     ? t.type === 'lang'
       ? {
           ...TASK_ARCHETYPE.lang,
-          badge:
-            t.mode === 'listen'
-              ? 'Hörverstehen'
-              : t.mode === 'speak'
-                ? 'Aussprache'
-                : t.mode === 'conjugate'
-                  ? 'Grammatik im Satz'
-                  : t.mode === 'dialog'
-                    ? 'Mini-Dialog'
-                    : 'Satzbau',
+          ...LANG_MODE_META[t.mode],
         }
       : TASK_ARCHETYPE[t.type] ?? { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' }
     : null;
@@ -566,7 +569,7 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
             <span className="grow" />
             {tutorBtn}
             <button type="button" className="btn outline sm lesson-readall-back" onClick={() => switchReadAll(false)}>
-              <IconPlay size={13} /> Zurück zu Schritt für Schritt
+              <IconPlay size={13} /> {isDuo ? 'Zurück zum Sprachmodus' : 'Zurück zu Schritt für Schritt'}
             </button>
           </div>
         )}
@@ -720,22 +723,12 @@ export function PracticeSetView({ set, host, head, onDone, guided, focus, onBack
         renderTask={(idx, taskCtx) => renderTaskNode(idx, taskCtx)}
         taskMeta={(idx, boss) => {
           const tk = tasks[idx];
-          const LANG_NAMES: Record<string, string> = { es: 'Spanisch', fr: 'Französisch', en: 'Englisch', it: 'Italienisch', de: 'Deutsch' };
           const a = tk
             ? tk.type === 'lang'
               ? {
                   ...TASK_ARCHETYPE.lang,
-                  badge:
-                    tk.mode === 'listen'
-                      ? 'Hörverstehen'
-                      : tk.mode === 'speak'
-                        ? 'Aussprache'
-                        : tk.mode === 'conjugate'
-                          ? 'Grammatik im Satz'
-                          : tk.mode === 'dialog'
-                            ? 'Mini-Dialog'
-                            : 'Satzbau',
-                  subBadge: LANG_NAMES[tk.lang] ?? tk.lang,
+                  ...LANG_MODE_META[tk.mode],
+                  subBadge: LANG_LABELS[tk.lang] ?? tk.lang,
                   extraBadge: tk.grammarNote,
                 }
               : TASK_ARCHETYPE[tk.type] ?? { badge: 'Aufgabe', hint: '', colorVar: 'var(--primary)' }

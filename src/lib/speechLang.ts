@@ -1,9 +1,64 @@
 /**
  * Automatic language detection for flashcards & smart ranking of system and Piper neural voices.
+ * Supports 23 languages with canonical BCP-47 locales and safe fallbacks.
  * Pure TypeScript (tested in Node without browser globals).
  */
 
-export type SpeechLang = 'de' | 'en' | 'fr' | 'es' | 'it';
+export type CoreSpeechLang = 'de' | 'en' | 'fr' | 'es' | 'it';
+
+export type SpeechLang =
+  | CoreSpeechLang
+  | 'pt'
+  | 'nl'
+  | 'sv'
+  | 'no'
+  | 'da'
+  | 'pl'
+  | 'cs'
+  | 'tr'
+  | 'ru'
+  | 'ja'
+  | 'ko'
+  | 'zh'
+  | 'ar'
+  | 'el'
+  | 'fi'
+  | 'hu'
+  | 'ro'
+  | 'la';
+
+export const ALL_SPEECH_LANGS: readonly SpeechLang[] = [
+  'de',
+  'en',
+  'fr',
+  'es',
+  'it',
+  'pt',
+  'nl',
+  'sv',
+  'no',
+  'da',
+  'pl',
+  'cs',
+  'tr',
+  'ru',
+  'ja',
+  'ko',
+  'zh',
+  'ar',
+  'el',
+  'fi',
+  'hu',
+  'ro',
+  'la',
+] as const;
+
+const SPEECH_LANG_SET = new Set<string>(ALL_SPEECH_LANGS);
+
+/** Type guard checking whether `code` is a supported `SpeechLang` code. */
+export function isSpeechLang(code: string): code is SpeechLang {
+  return typeof code === 'string' && SPEECH_LANG_SET.has(code);
+}
 
 export type VoiceLike = {
   name: string;
@@ -13,7 +68,7 @@ export type VoiceLike = {
   default?: boolean;
 };
 
-const STOPWORDS: Record<SpeechLang, Set<string>> = {
+const STOPWORDS: Record<CoreSpeechLang, Set<string>> = {
   de: new Set([
     'der', 'die', 'das', 'den', 'dem', 'des', 'ein', 'eine', 'einer', 'einem', 'einen', 'eines',
     'und', 'oder', 'aber', 'nicht', 'kein', 'keine', 'ist', 'sind', 'war', 'waren', 'wird', 'werden',
@@ -76,7 +131,7 @@ const STOPWORDS: Record<SpeechLang, Set<string>> = {
 };
 
 /**
- * Detects the dominant language of a card/sentence across DE, EN, FR, ES, IT.
+ * Detects the dominant language of a card/sentence across DE, EN, FR, ES, IT (plus non-Latin scripts).
  * Falls back to `fallback` (default `'de'`) when text is too short or ambiguous.
  */
 export function detectSpeechLang(text: string, fallback: SpeechLang = 'de'): SpeechLang {
@@ -86,7 +141,15 @@ export function detectSpeechLang(text: string, fallback: SpeechLang = 'de'): Spe
     .trim();
   if (!clean) return fallback;
 
-  const scores: Record<SpeechLang, number> = { de: 0, en: 0, fr: 0, es: 0, it: 0 };
+  // Non-Latin script fast paths
+  if (/[\u3040-\u30ff]/.test(clean)) return 'ja';
+  if (/[\uac00-\ud7af\u1100-\u11ff]/.test(clean)) return 'ko';
+  if (/[\u4e00-\u9fff]/.test(clean)) return 'zh';
+  if (/[\u0600-\u06ff]/.test(clean)) return 'ar';
+  if (/[\u0400-\u04ff]/.test(clean)) return 'ru';
+  if (/[\u0370-\u03ff]/.test(clean)) return 'el';
+
+  const scores: Record<CoreSpeechLang, number> = { de: 0, en: 0, fr: 0, es: 0, it: 0 };
 
   // 1. Strong character / diacritic cues
   if (/ß/.test(clean)) scores.de += 6;
@@ -139,7 +202,7 @@ export function detectSpeechLang(text: string, fallback: SpeechLang = 'de'): Spe
     if (midCaps >= 2) scores.de += Math.min(4, midCaps * 1.1);
   }
 
-  const ranked = (Object.entries(scores) as [SpeechLang, number][]).sort((a, b) => b[1] - a[1]);
+  const ranked = (Object.entries(scores) as [CoreSpeechLang, number][]).sort((a, b) => b[1] - a[1]);
   const [bestLang, bestScore] = ranked[0];
   const secondScore = ranked[1][1];
 
@@ -147,6 +210,49 @@ export function detectSpeechLang(text: string, fallback: SpeechLang = 'de'): Spe
   if (bestScore < 2.0) return fallback;
   if (bestLang !== fallback && bestScore - secondScore < 1.2) return fallback;
   return bestLang;
+}
+
+const BCP47_BY_LANG: Record<SpeechLang, string> = {
+  de: 'de-DE',
+  en: 'en-US',
+  fr: 'fr-FR',
+  es: 'es-ES',
+  it: 'it-IT',
+  pt: 'pt-PT',
+  nl: 'nl-NL',
+  sv: 'sv-SE',
+  no: 'nb-NO',
+  da: 'da-DK',
+  pl: 'pl-PL',
+  cs: 'cs-CZ',
+  tr: 'tr-TR',
+  ru: 'ru-RU',
+  ja: 'ja-JP',
+  ko: 'ko-KR',
+  zh: 'zh-CN',
+  ar: 'ar-SA',
+  el: 'el-GR',
+  fi: 'fi-FI',
+  hu: 'hu-HU',
+  ro: 'ro-RO',
+  la: 'la',
+};
+
+/** Canonical BCP-47 locale tag for each supported SpeechLang. */
+export function bcp47ForLang(lang: SpeechLang): string {
+  return BCP47_BY_LANG[lang] ?? 'de-DE';
+}
+
+function voiceLangPrefixes(lang: SpeechLang): readonly string[] {
+  if (lang === 'no') return ['no', 'nb', 'nn'];
+  if (lang === 'zh') return ['zh', 'cmn'];
+  return [lang];
+}
+
+function matchesVoiceLang(rawVoiceLang: string | undefined, targetLang: SpeechLang): boolean {
+  const vl = (rawVoiceLang || '').toLowerCase().replace('_', '-');
+  if (!vl) return false;
+  return voiceLangPrefixes(targetLang).some((p) => vl === p || vl.startsWith(`${p}-`));
 }
 
 /**
@@ -158,15 +264,16 @@ export function scoreSystemVoice(voice: VoiceLike, targetLang: SpeechLang): numb
   const name = voice.name || '';
   let score = 0;
 
-  if (vLang === targetLang || vLang.startsWith(targetLang + '-')) {
+  if (matchesVoiceLang(vLang, targetLang)) {
     score += 100;
-    // Prefer standard locales (de-DE, en-US/GB, fr-FR, es-ES, it-IT)
+    const canonical = bcp47ForLang(targetLang).toLowerCase();
+    // Prefer standard locales (e.g. de-DE, en-US/GB, fr-FR, es-ES, it-IT, pt-PT/BR, nb-NO, ja-JP, ...)
     if (
-      (targetLang === 'de' && vLang === 'de-de') ||
+      vLang === canonical ||
       (targetLang === 'en' && (vLang === 'en-us' || vLang === 'en-gb')) ||
-      (targetLang === 'fr' && vLang === 'fr-fr') ||
-      (targetLang === 'es' && vLang === 'es-es') ||
-      (targetLang === 'it' && vLang === 'it-it')
+      (targetLang === 'pt' && (vLang === 'pt-pt' || vLang === 'pt-br')) ||
+      (targetLang === 'no' && (vLang === 'nb-no' || vLang === 'no-no')) ||
+      (targetLang === 'zh' && (vLang === 'zh-cn' || vLang === 'zh-hans'))
     ) {
       score += 6;
     }
@@ -181,8 +288,12 @@ export function scoreSystemVoice(voice: VoiceLike, targetLang: SpeechLang): numb
   else if (/google/i.test(name)) score += 24;
   else if (/wavenet|studio|multilingual/i.test(name)) score += 35;
 
-  // Well-known good desktop voices (Windows 11 Natural / macOS Anna/Markus/Samantha)
-  if (/\b(katja|conrad|amala|florian|seraphina|aria|jenny|guy|sonia|denise|henri|elvira|alvaro|elsa|diego|anna|markus|petra|viktor|samantha|daniel|amelie|thomas|monica|alice)\b/i.test(name)) {
+  // Well-known good desktop voices (Windows 11 Natural / macOS voices across languages)
+  if (
+    /\b(katja|conrad|amala|florian|seraphina|aria|jenny|guy|sonia|denise|henri|elvira|alvaro|elsa|diego|anna|markus|petra|viktor|samantha|daniel|amelie|thomas|monica|alice|raquel|duarte|francisca|antonio|colette|fenna|maarten|sofie|mattias|pernille|finn|christel|jeppe|zofia|marek|vlasta|antonin|emel|ahmet|svetlana|dmitry|nanami|keita|sunhi|injoon|xiaoxiao|yunxi|zariyah|hamed|athina|nestoras|noora|harri|noemi|tamas|alina|emil)\b/i.test(
+      name,
+    )
+  ) {
     score += 10;
   }
 
@@ -195,17 +306,9 @@ export function scoreSystemVoice(voice: VoiceLike, targetLang: SpeechLang): numb
   return score;
 }
 
-/** Canonical BCP-47 locale tag for each supported SpeechLang. */
-export function bcp47ForLang(lang: SpeechLang): string {
-  return lang === 'en' ? 'en-US' : lang === 'fr' ? 'fr-FR' : lang === 'es' ? 'es-ES' : lang === 'it' ? 'it-IT' : 'de-DE';
-}
-
 /** True when at least one device/browser system voice matches `targetLang` (prevents cross-language robotic fallbacks). */
 export function hasMatchingSystemVoice(voices: readonly VoiceLike[], targetLang: SpeechLang): boolean {
-  return voices.some((v) => {
-    const vl = (v.lang || '').toLowerCase().replace('_', '-');
-    return vl === targetLang || vl.startsWith(`${targetLang}-`);
-  });
+  return voices.some((v) => matchesVoiceLang(v.lang, targetLang));
 }
 
 /** Picks the highest-quality system voice for `targetLang`; returns `undefined` when no matching language voice exists unless `allowCrossLangFallback` is true. */
@@ -219,7 +322,7 @@ export function pickBestSystemVoice<T extends VoiceLike>(
   if (!voices.length) return undefined;
   if (respectPreferred && preferredURI) {
     const exact = voices.find((v) => v.voiceURI === preferredURI);
-    if (exact && (exact.lang || '').toLowerCase().startsWith(targetLang)) return exact;
+    if (exact && matchesVoiceLang(exact.lang, targetLang)) return exact;
   }
   let best: T | undefined;
   let bestScore = -999;
@@ -250,11 +353,15 @@ export function pickPiperVoiceForLang(
   autoDetect = true,
 ): string | undefined {
   if (!installedIds.length) return undefined;
-  const langOf = (id: string) => id.slice(0, 2).toLowerCase();
+  const prefixes = voiceLangPrefixes(targetLang);
+  const matchesId = (id: string) => {
+    const prefix = id.slice(0, 2).toLowerCase();
+    return prefixes.includes(prefix);
+  };
   if (preferredVoiceId && installedIds.includes(preferredVoiceId)) {
-    if (!autoDetect || langOf(preferredVoiceId) === targetLang) return preferredVoiceId;
+    if (!autoDetect || matchesId(preferredVoiceId)) return preferredVoiceId;
   }
-  const matching = installedIds.filter((id) => langOf(id) === targetLang);
+  const matching = installedIds.filter(matchesId);
   if (!matching.length) {
     return autoDetect ? undefined : (preferredVoiceId && installedIds.includes(preferredVoiceId) ? preferredVoiceId : installedIds[0]);
   }
@@ -273,4 +380,22 @@ export const LANG_LABELS: Record<SpeechLang, string> = {
   fr: 'Französisch',
   es: 'Spanisch',
   it: 'Italienisch',
+  pt: 'Portugiesisch',
+  nl: 'Niederländisch',
+  sv: 'Schwedisch',
+  no: 'Norwegisch',
+  da: 'Dänisch',
+  pl: 'Polnisch',
+  cs: 'Tschechisch',
+  tr: 'Türkisch',
+  ru: 'Russisch',
+  ja: 'Japanisch',
+  ko: 'Koreanisch',
+  zh: 'Chinesisch',
+  ar: 'Arabisch',
+  el: 'Griechisch',
+  fi: 'Finnisch',
+  hu: 'Ungarisch',
+  ro: 'Rumänisch',
+  la: 'Latein',
 };

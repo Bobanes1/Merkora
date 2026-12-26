@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -273,6 +273,20 @@ fn verify_gguf_header(path: &Path) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+fn verify_gguf_file(path: &Path, min_bytes: u64) -> Result<(), String> {
+    let size = std::fs::metadata(path)
+        .map_err(|e| format!("Modelldatei konnte nicht geprüft werden: {e}"))?
+        .len();
+    if size < min_bytes {
+        return Err(format!(
+            "Modelldatei ist unvollständig ({} MB statt mindestens {} MB) – bitte erneut laden.",
+            size / (1024 * 1024),
+            min_bytes / (1024 * 1024)
+        ));
+    }
+    verify_gguf_header(path)
 }
 
 /// Converts a HuggingFace `/blob/` link to `/resolve/` and checks that URL targets a valid HTTPS `.gguf` download.
@@ -606,6 +620,56 @@ struct DaemonState {
 #[cfg(desktop)]
 static DAEMON: once_cell::sync::Lazy<std::sync::Mutex<Option<DaemonState>>> =
     once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+
+#[cfg(desktop)]
+static ACTIVE_INFERENCE: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(desktop)]
+pub fn touch_activity() {
+    if let Ok(mut guard) = DAEMON.lock() {
+        if let Some(st) = guard.as_mut() {
+            st.last_used = std::time::Instant::now();
+        }
+    }
+}
+
+/// RAII guard held during any HTTP request targeting the local `llama-server`,
+/// guaranteeing the 600s idle watcher never terminates a running generation.
+#[cfg(desktop)]
+pub struct InferenceGuard;
+
+#[cfg(desktop)]
+impl Drop for InferenceGuard {
+    fn drop(&mut self) {
+        ACTIVE_INFERENCE.fetch_sub(1, Ordering::SeqCst);
+        touch_activity();
+    }
+}
+
+#[cfg(desktop)]
+pub fn begin_request_for_url(url: &reqwest::Url) -> Option<InferenceGuard> {
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    if host != "127.0.0.1" && host != "localhost" && host != "::1" && host != "[::1]" {
+        return None;
+    }
+    let port = url.port_or_known_default()?;
+    let matches_daemon = {
+        let mut guard = DAEMON.lock().ok()?;
+        match guard.as_mut() {
+            Some(st) if st.port == port => {
+                st.last_used = std::time::Instant::now();
+                true
+            }
+            _ => false,
+        }
+    };
+    if matches_daemon {
+        ACTIVE_INFERENCE.fetch_add(1, Ordering::SeqCst);
+        Some(InferenceGuard)
+    } else {
+        None
+    }
+}
 
 static DOWNLOAD_CANCEL: AtomicBool = AtomicBool::new(false);
 static DOWNLOAD_DISCARD: AtomicBool = AtomicBool::new(false);
@@ -1135,6 +1199,12 @@ pub async fn install_model(model_id: &str, on_progress: impl Fn(LocalAiProgress)
             return Err("Download komplett abgebrochen und Teildatei entfernt.".into());
         }
 
+        let min_bytes = (approx_bytes * 85 / 100).max(1024 * 1024);
+        if let Err(e) = verify_gguf_file(&part, min_bytes) {
+            let _ = std::fs::remove_file(&part);
+            return Err(e);
+        }
+
         std::fs::rename(&part, &final_path).map_err(|e| format!("Konnte Modell nicht abschließen: {e}"))?;
     }
 
@@ -1224,7 +1294,7 @@ pub async fn install_custom_url(
             return Err("Download komplett abgebrochen und Teildatei entfernt.".into());
         }
 
-        if let Err(e) = verify_gguf_header(&part) {
+        if let Err(e) = verify_gguf_file(&part, 1024 * 1024) {
             let _ = std::fs::remove_file(&part);
             return Err(e);
         }
@@ -1311,8 +1381,25 @@ pub fn remove_model(model_id: &str) -> Result<LocalAiStatus, String> {
         let _ = std::fs::remove_file(part);
     } else {
         let mut list = load_custom_models();
+        let removed_paths: Vec<PathBuf> = list
+            .iter()
+            .filter(|c| c.id == model_id)
+            .map(|c| normalize_model_path(Path::new(&c.path)))
+            .collect();
         list.retain(|c| c.id != model_id);
         save_custom_models(&list)?;
+        for p in removed_paths {
+            let still_referenced = list.iter().any(|c| normalize_model_path(Path::new(&c.path)) == p);
+            let is_gguf = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("gguf"));
+            if !still_referenced && is_gguf {
+                let _ = std::fs::remove_file(&p);
+                let part = PathBuf::from(format!("{}.part", p.to_string_lossy()));
+                let _ = std::fs::remove_file(&part);
+            }
+        }
     }
     Ok(status())
 }
@@ -1616,11 +1703,16 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
                 });
             }
             let watch_port = port;
+            let watch_token = token.clone();
             tauri::async_runtime::spawn(async move {
                 loop {
                     sleep_ms(60_000).await;
-                    let should_stop = {
-                        let guard = DAEMON.lock().unwrap();
+                    if ACTIVE_INFERENCE.load(Ordering::SeqCst) > 0 {
+                        touch_activity();
+                        continue;
+                    }
+                    let should_check_idle = {
+                        let guard = DAEMON.lock().unwrap_or_else(|e| e.into_inner());
                         match guard.as_ref() {
                             Some(st) if st.port == watch_port => {
                                 st.last_used.elapsed() >= std::time::Duration::from_secs(600)
@@ -1628,7 +1720,35 @@ pub async fn ensure_ready(requested_model_id: &str) -> Result<LocalAiReady, Stri
                             _ => return,
                         }
                     };
-                    if should_stop {
+                    if should_check_idle {
+                        // Also check llama-server /slots so direct/external generations are never killed mid-stream.
+                        let slots_url = format!("http://127.0.0.1:{watch_port}/slots");
+                        let busy = match HTTP_CLIENT
+                            .get(&slots_url)
+                            .header(reqwest::header::AUTHORIZATION, format!("Bearer {watch_token}"))
+                            .timeout(std::time::Duration::from_secs(2))
+                            .send()
+                            .await
+                        {
+                            Ok(res) if res.status().is_success() => res
+                                .text()
+                                .await
+                                .ok()
+                                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                                .and_then(|v| v.as_array().cloned())
+                                .map(|arr| {
+                                    arr.iter().any(|slot| {
+                                        slot.get("is_processing").and_then(|b| b.as_bool()).unwrap_or(false)
+                                            || slot.get("state").and_then(|n| n.as_u64()).unwrap_or(0) != 0
+                                    })
+                                })
+                                .unwrap_or(false),
+                            _ => false,
+                        };
+                        if busy || ACTIVE_INFERENCE.load(Ordering::SeqCst) > 0 {
+                            touch_activity();
+                            continue;
+                        }
                         stop_server();
                         return;
                     }
@@ -1762,5 +1882,25 @@ Available devices:
         assert_eq!(best.id, "Vulkan1");
         assert_eq!(best.vram_mb, 8188);
         assert!(best.discrete);
+    }
+
+    #[test]
+    fn verify_gguf_file_checks_magic_and_min_size() {
+        let dir = std::env::temp_dir().join(format!("merkora-gguf-check-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("ok.gguf");
+        let mut bytes = b"GGUF".to_vec();
+        bytes.resize(4096, 1);
+        std::fs::write(&good, &bytes).unwrap();
+        assert!(verify_gguf_file(&good, 1024).is_ok());
+        assert!(verify_gguf_file(&good, 8192).is_err());
+
+        let bad = dir.join("html.gguf");
+        let mut html = b"<html>nope</html>".to_vec();
+        html.resize(4096, b' ');
+        std::fs::write(&bad, &html).unwrap();
+        assert!(verify_gguf_file(&bad, 1024).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

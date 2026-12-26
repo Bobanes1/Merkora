@@ -63,9 +63,14 @@ import { recordRecentItem } from '../lib/recentActivity';
 import { pokeMove, type PokeMove } from '../lib/pipLines';
 import type { AiKind } from '../lib/aiTiming';
 import { PracticeSetView, type SetHost } from '../components/practice/PracticeSetView';
+import { enrichDuolingoSet, type PriorVocabItem } from '../lib/duolingoFlow';
 import { buildLessonTimeline } from '../lib/lessonTimeline';
+import { installVoiceForPlatform, useLangVoiceQuality } from '../lib/speech';
+import { LANG_LABELS, type SpeechLang } from '../lib/speechLang';
+import type { TtsProgress } from '../lib/desktop';
 import { formatShortcutKey } from '../lib/tasks';
-import { computeSessionStats } from '../lib/practiceFlow';
+import { composeBlueprint } from '../lib/learnerBlueprints';
+import { computeSessionStats, computeTaskXpDelta } from '../lib/practiceFlow';
 import {
   checkKey,
   cancelSkillTask,
@@ -102,6 +107,7 @@ import {
   collectSkillHandbook,
   collectSkillReferences,
   collectWeakSkillTasks,
+  detectTargetLang,
   effectiveStartLevel,
   effectiveTargetDate,
   extractSkillFlashcards,
@@ -152,11 +158,104 @@ import {
   addXp,
   deleteSkill,
   getState,
+  setSettings,
   updateCourseNote,
   updateSkill,
   useData,
   useStore,
 } from '../lib/store';
+
+function resolveSkillTargetLang(skill: Skill): SpeechLang | undefined {
+  if (skill.targetLang) return skill.targetLang;
+  for (const st of skill.stages) {
+    for (const l of st.lessons) {
+      if (l.set?.targetLang) return l.set.targetLang;
+    }
+  }
+  return detectTargetLang(skill.title);
+}
+
+/** Non-intrusive 1-click offline neural voice banner shown in language skill headers when Piper/Neural isn't installed yet. */
+function SkillVoiceBanner({ lang }: { lang: SpeechLang }) {
+  const q = useLangVoiceQuality(lang);
+  const [dismissed, setDismissed] = useState(false);
+  const [busy, setBusy] = useState<TtsProgress | null>(null);
+  const [err, setErr] = useState('');
+
+  if (dismissed || q.tier === 'neural' || q.tier === 'ai') return null;
+  if (!q.canInstallNeural && !q.canEnableAi) return null;
+
+  const langName = LANG_LABELS[lang] ?? lang;
+
+  const install = async () => {
+    if (!q.recommendedVoiceId || busy) return;
+    setErr('');
+    setBusy({ voiceId: q.recommendedVoiceId, progress: 0.02, stage: 'voice' });
+    try {
+      await installVoiceForPlatform(q.recommendedVoiceId, (p) => setBusy(p));
+      setSettings({ speechEngine: 'neural', speechNeuralVoice: q.recommendedVoiceId });
+      notify(`Offline-Stimme „${q.recommendedVoiceName}“ für ${langName} installiert!`);
+    } catch (e) {
+      setErr(String((e as Error)?.message ?? e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="lang-voice-hint duo-voice-banner" role="note" aria-label={`${langName}-Aussprache`}>
+      <div className="lang-voice-hint-top">
+        <small className="muted">
+          {q.tier === 'missing'
+            ? `Für natürliche ${langName}-Aussprache (100 % offline) fehlt noch eine Offline-Stimme auf diesem Gerät.`
+            : q.tier === 'system-basic'
+              ? `Aktuell nutzt Merkora eine einfache Systemstimme für ${langName} — lade für glasklare Aussprache:`
+              : `Natürliche Offline-Stimme „${q.recommendedVoiceName}“ für ${langName} verfügbar:`}
+        </small>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Hinweis schließen"
+          title="Später erinnern"
+          onClick={() => setDismissed(true)}
+        >
+          <IconClose size={13} />
+        </button>
+      </div>
+      {busy && (
+        <div>
+          <small className="muted" style={{ display: 'block', marginBottom: 4 }}>
+            {busy.stage === 'engine'
+              ? `Sprach-Engine wird geladen … ${Math.round(busy.progress * 100)} %`
+              : `${q.recommendedVoiceName} wird geladen … ${Math.round(busy.progress * 100)} %`}
+          </small>
+          <span className="lang-voice-bar" aria-hidden="true">
+            <i style={{ width: `${Math.max(4, Math.round(busy.progress * 100))}%` }} />
+          </span>
+        </div>
+      )}
+      {err && <small className="err-msg">{err}</small>}
+      {!busy && (
+        <div className="lang-voice-hint-actions">
+          {q.canInstallNeural && q.recommendedVoiceId && (
+            <button type="button" className="btn primary sm" onClick={() => void install()}>
+              <IconDownload size={13} /> Offline-Stimme „{q.recommendedVoiceName}“ laden (~{q.recommendedSizeMb} MB)
+            </button>
+          )}
+          {q.canEnableAi && (
+            <button
+              type="button"
+              className="btn outline sm"
+              onClick={() => setSettings({ speechAiMode: 'languages' })}
+            >
+              KI-Studio-Stimme aktivieren
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function daysCountdown(dateIso: string): string {
   const today = dayKey(Date.now());
@@ -266,14 +365,74 @@ const applySetPatch = (cur: PracticeSet, patch: SetPatch): PracticeSet => ({
   ...(typeof patch === 'function' ? patch(cur) : patch),
 });
 
+/** Returns true when a preloaded lesson set has zero user interaction so it can safely be regenerated. */
+function isLessonSetUnstarted(set?: PracticeSet): boolean {
+  if (!set) return false;
+  if ((set.step ?? 0) > 0) return false;
+  if ((set.seenSteps?.length ?? 0) > 0) return false;
+  if ((set.chat?.length ?? 0) > 0) return false;
+  return !set.progress.some((p) => p.solved || (p.tries ?? 0) > 0 || (p.hints ?? 0) > 0 || p.shown || p.dunno || p.guessed);
+}
+
+/**
+ * Updates `paceOverride` and invalidates any unstarted preloaded next lesson(s) so the new pace
+ * actually applies instead of serving an already-preloaded set built under the old pace.
+ */
+function applySkillPaceOverride(
+  skill: Skill,
+  pace: Skill['paceOverride'],
+  targetLessonId?: string,
+) {
+  const canRegen = hasKey() && !STARTER_SKILLS.some((m) => m.id === skill.id);
+  const toCancel: string[] = [];
+  if (canRegen) {
+    if (targetLessonId) {
+      toCancel.push(targetLessonId);
+    } else {
+      for (const st of skill.stages) {
+        for (const l of st.lessons) {
+          if (!l.doneAt && !l.known && (!l.set || isLessonSetUnstarted(l.set))) {
+            toCancel.push(l.id);
+          }
+        }
+      }
+    }
+  }
+  for (const lid of toCancel) {
+    cancelSkillTask(`${skill.id}:${lid}`);
+    clearSkillTaskError(`${skill.id}:${lid}`);
+  }
+  updateSkill(skill.id, (s) => {
+    if (!canRegen) return { paceOverride: pace };
+    const invalidateSet = new Set(toCancel);
+    return {
+      paceOverride: pace,
+      stages: s.stages.map((st) => ({
+        ...st,
+        lessons: st.lessons.map((l) =>
+          invalidateSet.has(l.id) && !l.doneAt && l.set && isLessonSetUnstarted(l.set)
+            ? { ...l, set: undefined }
+            : l,
+        ),
+      })),
+    };
+  });
+  if (canRegen && targetLessonId) {
+    preloadLesson(skill.id, targetLessonId);
+  }
+}
+
 /** Saves a task as a flashcard into the deck „{Skill} – Karten“ (made the first time). */
 function cardHost(skill: Skill, progress: SetHost['progress'], updateSet?: (patch: SetPatch) => void): SetHost {
+  const settings = getState().data.settings;
+  const tutorStyleHint = composeBlueprint(settings.profile, settings.learnerDomains, settings.focusProfile).tutorStyleHint;
   return {
     progress,
     updateSet: updateSet as SetHost['updateSet'],
     level: skill.level,
     skillTitle: skill.title,
     depth: skillDepth(skill),
+    tutorStyleHint,
     saveCard: (front, back, html) => {
       const name = `${skill.title} – Karten`;
       const d = getState().data;
@@ -297,18 +456,23 @@ const patchSet = (set: PracticeSet, i: number, patch: Partial<ProblemProgress>):
 
 /**
  * Wraps a progress update: a newly solved task counts for today's goal and the streak of the skill,
- * brings 5 XP, and reaching the daily goal plays a little fanfare.
+ * credits XP aligned with `computeSessionStats` (base +5, clean +3, Boss +10, 3× streak +5),
+ * and reaching the daily goal plays a little fanfare.
  */
 function tracked(skillId: string, setIn: (s: Skill) => PracticeSet | undefined, progress: SetHost['progress']): SetHost['progress'] {
   return (i, patch) => {
     noteStudyActivity();
     const s = getState().data.skills?.find((x) => x.id === skillId);
-    const rec = s ? recordSolved(s, setIn(s), i, patch) : {};
+    const prevSet = s ? setIn(s) : undefined;
+    const rec = s ? recordSolved(s, prevSet, i, patch) : {};
     progress(i, patch);
     if (!s || !rec.activity) return;
     const before = skillToday(s);
     updateSkill(skillId, { activity: rec.activity });
-    addXp(5);
+    const afterSkill = getState().data.skills?.find((x) => x.id === skillId);
+    const nextSet = afterSkill ? setIn(afterSkill) : undefined;
+    const xpDelta = prevSet && nextSet ? computeTaskXpDelta(prevSet, nextSet, i) : 5;
+    if (xpDelta > 0) addXp(xpDelta);
     if (!before.reached && before.done + 1 >= before.goal) playUi('level');
   };
 }
@@ -1584,17 +1748,32 @@ function ChapterList({
 
                 {!skill.mini && (
                   <div className="sk-stage-actions">
-                    {canTest && (
-                      <button
-                        type="button"
-                        className={`btn sm ${st.passed ? 'outline' : ready ? 'primary' : 'ghost'}`}
-                        disabled={!ready && !st.passed}
-                        onClick={() => onOpen({ kind: 'test', stageId: st.id })}
-                      >
-                        {!ready && !st.passed ? <IconLock size={13} /> : <IconTrophy size={13} />}
-                        {st.passed ? 'Stufentest ansehen' : ready ? 'Stufentest starten' : 'Stufentest (erst Lektionen lösen)'}
-                      </button>
-                    )}
+                    {canTest && (() => {
+                      const canJumpLang = skill.domain === 'language' && !ready && !st.passed;
+                      const testEnabled = ready || st.passed || canJumpLang;
+                      return (
+                        <button
+                          type="button"
+                          className={`btn sm ${st.passed ? 'outline' : ready ? 'primary' : canJumpLang ? 'outline' : 'ghost'}`}
+                          disabled={!testEnabled}
+                          title={
+                            canJumpLang
+                              ? 'Du beherrschst diese Stufe schon? Bestehe den Stufentest, um direkt weiterzuspringen!'
+                              : undefined
+                          }
+                          onClick={() => onOpen({ kind: 'test', stageId: st.id })}
+                        >
+                          {!testEnabled ? <IconLock size={13} /> : <IconTrophy size={13} />}
+                          {st.passed
+                            ? 'Stufentest ansehen'
+                            : ready
+                              ? 'Stufentest starten'
+                              : canJumpLang
+                                ? 'Stufentest · Stufe überspringen'
+                                : 'Stufentest (erst Lektionen lösen)'}
+                        </button>
+                      );
+                    })()}
                     {canSheet && (
                       <button type="button" className="btn outline sm" onClick={() => onOpen({ kind: 'sheet', stageId: st.id })}>
                         Spickzettel
@@ -1944,6 +2123,14 @@ function Path({ skill }: { skill: Skill }) {
             <div className="skill-head-copy">
               <div className="row-gap" style={{ gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                 <span className={'badge ' + skill.domain} data-domain={skill.domain}>{DOMAIN_LABEL[skill.domain]}</span>
+                {skill.domain === 'language' && (
+                  <span
+                    className="duo-mode-badge"
+                    title="Sprachmodus: Erst neue Wörter anhören, dann direkt hören, sprechen & anwenden — echte B2-Sicherheit entsteht durch tägliches Wiederholen."
+                  >
+                    Sprachmodus · A0 → B2
+                  </span>
+                )}
                 {linkedExam && (
                   <span className="sk-exam-pill" title={`Verknüpfte Prüfung am ${formatPickerDate(linkedExam.date, dayKey(Date.now()))}`}>
                     <IconCalendar size={12} /> {linkedExam.title} · {daysCountdown(linkedExam.date)}
@@ -2018,6 +2205,11 @@ function Path({ skill }: { skill: Skill }) {
           <span className="sk-progress-pct">{Math.round(cp.share * 100)} %</span>
         </div>
 
+        {skill.domain === 'language' && (() => {
+          const tLang = resolveSkillTargetLang(skill);
+          return tLang ? <SkillVoiceBanner lang={tLang} /> : null;
+        })()}
+
         <div className="row-gap" style={{ alignItems: 'center' }}>
           {step?.kind === 'project' && (aiOk || step.stage.project) ? (
             <span className="skill-next-row">
@@ -2071,10 +2263,21 @@ function Path({ skill }: { skill: Skill }) {
           ) : (
             <p className="form-ok">Alle Lektionen geschafft! Mach die offenen Stufentests oder Mini-Projekte.</p>
           )}
-          {canReview(skill) && step?.kind !== 'review' && step?.kind !== 'weak' && (
-            <button type="button" className="btn outline" onClick={() => setView({ kind: 'review' })}>
-              {l('Wiederholen', 'Review', 'Réviser')}
+          {skill.domain === 'language' && p.done > 0 ? (
+            <button
+              type="button"
+              className="btn outline"
+              title="Wiederhole gelernte Wörter & Sätze aus deinen abgeschlossenen Lektionen (Spaced Repetition)"
+              onClick={() => setView({ kind: 'review' })}
+            >
+              🎧 Gelernte Wörter wiederholen
             </button>
+          ) : (
+            canReview(skill) && step?.kind !== 'review' && step?.kind !== 'weak' && (
+              <button type="button" className="btn outline" onClick={() => setView({ kind: 'review' })}>
+                {l('Wiederholen', 'Review', 'Réviser')}
+              </button>
+            )
           )}
           {weakTasks.tasks.length > 0 && (
             <button type="button" className="btn outline" onClick={() => setView({ kind: 'weakness' })}>
@@ -2134,7 +2337,7 @@ function Path({ skill }: { skill: Skill }) {
                         type="button"
                         className={currentPace === val ? 'on' : ''}
                         title={tip}
-                        onClick={() => updateSkill(skill.id, { paceOverride: val })}
+                        onClick={() => applySkillPaceOverride(skill, val)}
                       >
                         {label}
                       </button>
@@ -2510,6 +2713,16 @@ function Path({ skill }: { skill: Skill }) {
                       Spickzettel
                     </button>
                   )}
+                  {skill.domain === 'language' && !skill.mini && !st.passed && (aiOk || Boolean(st.test)) && (
+                    <button
+                      type="button"
+                      className="btn ghost sm sheet-btn"
+                      title={ready ? 'Stufentest starten' : 'Stufe per Stufentest direkt überspringen'}
+                      onClick={() => setView({ kind: 'test', stageId: st.id })}
+                    >
+                      <IconTrophy size={13} /> {ready ? 'Stufentest' : 'Überspringen per Test'}
+                    </button>
+                  )}
                   {st.goal && <span className="unit-goal">{st.passed ? 'Das kannst du jetzt: ' : 'Danach kannst du: '}{st.goal}</span>}
                   <small>
                     {skippedHere ? `${skippedHere} übersprungen · ` : ''}
@@ -2548,7 +2761,7 @@ function Path({ skill }: { skill: Skill }) {
                       ? 'done'
                       : testCurrent
                         ? 'current'
-                        : ready
+                        : ready || (skill.domain === 'language' && (aiOk || Boolean(st.test)))
                           ? 'open'
                           : 'locked';
                   const off = PATH_OFFSETS[offIndex++ % PATH_OFFSETS.length];
@@ -2598,7 +2811,9 @@ function Path({ skill }: { skill: Skill }) {
                           ? 'bestanden'
                           : ready
                             ? 'Stufentest'
-                            : 'erst alle Lektionen';
+                            : skill.domain === 'language' && (aiOk || Boolean(st.test))
+                              ? 'Überspringen per Test'
+                              : 'erst alle Lektionen';
                   return (
                     <div
                       key={n.key}
@@ -2959,6 +3174,7 @@ function LessonView({
   const [noteOpen, setNoteOpen] = useState(false);
   const [autoSynced, setAutoSynced] = useState(false);
   const preloadedRef = useRef<string | null>(null);
+  const duoEnrichedRef = useRef<Set<string>>(new Set());
   const warmupStorageKey = `merkora.warmupDone.${skill.id}`;
   const [activeWarmup, setActiveWarmup] = useState<ReturnType<typeof buildWarmupTasks> | null>(() => {
     try {
@@ -3000,6 +3216,39 @@ function LessonView({
     if (found?.lesson.set || !aiOk) return;
     void ensureLesson(skill.id, lessonId);
   }, [skill.id, lessonId, found?.lesson.set, aiOk]);
+
+  // Gently enrich older unstarted language lessons that have vocab but weren't enriched with Duolingo rounds yet
+  useEffect(() => {
+    const cur = found?.lesson.set;
+    if (!cur || cur.kind !== 'language' || cur.streamingPartial || cur.tasksPending) return;
+    if (duoEnrichedRef.current.has(cur.id)) return;
+    if ((cur.vocab?.length ?? 0) < 3) return;
+    const hasProgress = cur.progress.some((p) => p.solved || (p.tries ?? 0) > 0 || p.dunno || p.shown);
+    if (hasProgress) return;
+    const existingTasks = cur.tasks ?? [];
+    const hasDuoModes = existingTasks.some((tk) => tk.type === 'lang' && (tk.mode === 'pairs' || tk.mode === 'hearChoice'));
+    if (existingTasks.length >= 6 && hasDuoModes) return;
+    duoEnrichedRef.current.add(cur.id);
+
+    const priorVocab: PriorVocabItem[] = [];
+    outer: for (const st of skill.stages) {
+      for (const l of st.lessons) {
+        if (l.id === lessonId) break outer;
+        for (const v of l.set?.vocab ?? []) {
+          if (v.term && v.translation) priorVocab.push({ term: v.term, translation: v.translation });
+        }
+      }
+    }
+    const enriched = enrichDuolingoSet(cur, priorVocab);
+    if ((enriched.tasks?.length ?? 0) !== existingTasks.length) {
+      updateSkill(skill.id, (s) => ({
+        stages: s.stages.map((st) => ({
+          ...st,
+          lessons: st.lessons.map((l) => (l.id === lessonId ? { ...l, set: enriched } : l)),
+        })),
+      }));
+    }
+  }, [found?.lesson.set, lessonId, skill.id, skill.stages]);
 
   // Smart background preload: start preloading the next lesson (or stage test if last in stage)
   // as soon as the learner enters the practice phase or makes progress on >= 1 task
@@ -3268,7 +3517,7 @@ function LessonView({
               onRedoFresh={aiOk ? () => void redoLesson(skill.id, lessonId) : undefined}
               redoBusy={t.busy}
               paceOverride={skill.paceOverride}
-              onPaceFeedback={(pace) => updateSkill(skill.id, { paceOverride: pace })}
+              onPaceFeedback={(pace) => applySkillPaceOverride(skill, pace, after?.id)}
               onSaveTakeaways={() => {
                 const bites = (lesson.set?.bites ?? []).filter((b) => !!b.takeaway?.trim());
                 if (!bites.length) return null;
@@ -3742,7 +3991,12 @@ function StageTestView({
             const test = patchSet(st.test, i, patch);
             const now = mastered(test);
             if (now && !st.passed) justPassed = true;
-            return { ...st, test, ...(now ? { passed: true } : {}) };
+            // For language skills: passing a Stage Test to jump ahead marks still-unfinished lessons in this stage as known
+            const lessons =
+              now && s.domain === 'language'
+                ? st.lessons.map((l) => (lessonDone(l) ? l : { ...l, known: true }))
+                : st.lessons;
+            return { ...st, lessons, test, ...(now ? { passed: true } : {}) };
           }),
         }));
         if (justPassed) {

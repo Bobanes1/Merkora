@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   searchDictionary,
   searchLawNorms,
@@ -9,7 +9,25 @@ import { speak } from '../lib/speech';
 import { IconSpeaker } from './Icons';
 import { Modal } from './Modal';
 
-type Tab = 'law' | 'dict';
+export type ReferenceTab = 'law' | 'dict';
+
+const LAW_PATTERN = /(?:§+|Art\.?|Artikel)\s*\d+|\b(?:BGB|StGB|GG|HGB|ZGB|OR|ABGB)\b/i;
+
+/**
+ * Classifies a selected text snippet for 0-token offline lookup:
+ * returns which ReferenceDrawer tab fits best and whether it looks like a direct norm/dictionary hit.
+ */
+export function detectReferenceHint(raw: string): { tab: ReferenceTab; highlighted: boolean } {
+  const clean = raw.trim();
+  if (!clean) return { tab: 'law', highlighted: false };
+  if (LAW_PATTERN.test(clean)) return { tab: 'law', highlighted: true };
+  if (clean.length <= 64) {
+    if (searchLawNorms(clean).length > 0) return { tab: 'law', highlighted: true };
+    if (searchDictionary(clean).length > 0) return { tab: 'dict', highlighted: true };
+  }
+  const wordCount = clean.split(/\s+/).filter(Boolean).length;
+  return { tab: wordCount <= 3 ? 'dict' : 'law', highlighted: false };
+}
 
 /**
  * Open-Book Reference Drawer / Modal (Phase 3):
@@ -23,19 +41,21 @@ export function ReferenceDrawer({
   onClose,
 }: {
   open: boolean;
-  initialTab?: Tab;
+  initialTab?: ReferenceTab;
   initialQuery?: string;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [tab, setTab] = useState<ReferenceTab>(initialTab);
   const [query, setQuery] = useState(initialQuery);
   const [country, setCountry] = useState<'ALL' | LawCountry>('ALL');
   const [dictLang, setDictLang] = useState<DictLang>('all');
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
       setTab(initialTab);
       setQuery(initialQuery);
+      requestAnimationFrame(() => searchRef.current?.focus());
     }
   }, [open, initialTab, initialQuery]);
 
@@ -62,6 +82,7 @@ export function ReferenceDrawer({
         </div>
 
         <input
+          ref={searchRef}
           type="search"
           className="input sm ref-drawer-search"
           placeholder={tab === 'law' ? '§, Artikel, BGB, OR, ABGB oder Stichwort …' : 'Deutsch oder EN / FR / ES / IT suchen …'}

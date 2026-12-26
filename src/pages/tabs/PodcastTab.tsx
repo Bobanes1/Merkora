@@ -10,7 +10,9 @@ import { IconDownload, IconPause, IconPlay, IconRefresh, IconSparkle } from '../
 import { isActive, JobBanner, JobError, useJob } from '../../components/Jobs';
 import { NoKeyNotice } from '../../components/NoKey';
 import { materialFrom } from '../../lib/ai';
+import { duckAmbient } from '../../lib/ambient';
 import { estimate } from '../../lib/costs';
+import { isAndroid, isDesktop } from '../../lib/desktop';
 import { startJob } from '../../lib/jobs';
 import {
   concatWavPcm,
@@ -29,6 +31,7 @@ import { detectSpeechLang } from '../../lib/speechLang';
 import { updateDeck, type Deck } from '../../lib/store';
 import { useTrackStudyTime } from '../../lib/studyTime';
 import { slugify } from '../../lib/util';
+import { useWebNeuralTtsStatus } from '../../lib/webNeuralTts';
 import { useAiReady } from './SummaryTab';
 
 const LENGTHS: { min: PodcastLength; label: string; desc: string }[] = [
@@ -43,6 +46,8 @@ export default function PodcastTab({ deck }: { deck: Deck }) {
   const job = useJob(deck.id, 'podcast');
   const busy = isActive(job);
   const neural = useNeuralTtsStatus();
+  const webNeural = useWebNeuralTtsStatus();
+  const useDesktopNeural = isDesktop && !isAndroid;
 
   const [length, setLength] = useState<PodcastLength>((deck.podcastMeta?.minutes as PodcastLength) || 6);
   const [playing, setPlaying] = useState(false);
@@ -59,7 +64,12 @@ export default function PodcastTab({ deck }: { deck: Deck }) {
   const hasMaterial = material.trim().length >= 30;
   const lang = useMemo(() => detectSpeechLang(lines[0]?.text || deck.name, 'de'), [lines, deck.name]);
 
-  const installedVoices = neural?.engineInstalled ? neural.installedVoices : [];
+  const installedVoices = useDesktopNeural
+    ? neural?.engineInstalled
+      ? neural.installedVoices
+      : []
+    : webNeural.installedVoices;
+  const voiceCatalog = useDesktopNeural ? neural?.catalog ?? webNeural.catalog : webNeural.catalog;
   const autoVoices = useMemo(() => pickPodcastVoices(installedVoices, lang), [installedVoices, lang]);
   const voiceA = deck.podcastMeta?.voiceA && installedVoices.includes(deck.podcastMeta.voiceA) ? deck.podcastMeta.voiceA : autoVoices.voiceA;
   const voiceB = deck.podcastMeta?.voiceB && installedVoices.includes(deck.podcastMeta.voiceB) ? deck.podcastMeta.voiceB : autoVoices.voiceB;
@@ -78,6 +88,13 @@ export default function PodcastTab({ deck }: { deck: Deck }) {
   useEffect(() => {
     if (playing) activeLineRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [idx, playing]);
+
+  // Smoothly duck background ambient audio while direct Piper <audio> playback is running
+  useEffect(() => {
+    if (!playing || !hasPiper) return;
+    duckAmbient(true);
+    return () => duckAmbient(false);
+  }, [playing, hasPiper]);
 
   const stopPlayback = () => {
     runToken.current++;
@@ -140,9 +157,9 @@ export default function PodcastTab({ deck }: { deck: Deck }) {
               audio.play().catch(finish);
             });
           } else {
-            // Mobile/web fallback via speak() (Desktop uses Piper Neural-TTS only)
+            // Mobile/web fallback via speak() (respects user playback speed rate)
             await new Promise<void>((resolve) => {
-              speak(line.text, resolve, { lang });
+              speak(line.text, resolve, { lang, rate: rateRef.current });
             });
           }
           if (token !== runToken.current) return;
@@ -189,7 +206,7 @@ export default function PodcastTab({ deck }: { deck: Deck }) {
     startJob('podcast', deck, { minutes: length });
   };
 
-  const voiceLabel = (id: string) => neural?.catalog.find((v) => v.id === id)?.name ?? id;
+  const voiceLabel = (id: string) => voiceCatalog.find((v) => v.id === id)?.name ?? id;
 
   return (
     <div className="panel podcast-panel">

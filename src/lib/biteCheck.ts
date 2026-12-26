@@ -176,6 +176,7 @@ export function extractSymbolsFromText(raw: string, opts?: { includeShortcuts?: 
 
   for (const m of raw.matchAll(/\b([a-z_][A-Za-z0-9_]{2,})\(/g)) {
     const name = m[1];
+    if (/^_+$/.test(name)) continue;
     if (!found.some((existing) => existing.toLowerCase().endsWith('.' + name.toLowerCase()))) {
       add(name);
     }

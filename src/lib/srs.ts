@@ -72,14 +72,24 @@ export function schedule(s: Srs, rating: Rating, now = Date.now()): Srs {
   const prev = s.mem ?? (s.last !== undefined && s.interval > 0 ? stateFromClassic(s.interval, s.ease) : undefined);
   const days = s.last !== undefined ? Math.max(0, (now - s.last) / DAY) : 0;
   const memFor = (g: Rating) => (prev ? nextState(prev, days, g) : initState(g));
-  const mem = memFor(rating);
+  const isNewLearn = isLearning(s) && s.lapseIvl === undefined;
+  const maxNewGradDays = rating === 4 ? 4 : 2;
+  let mem = memFor(rating);
+  if (isNewLearn) {
+    // Keep same-day learning-step stability aligned with capped 1–2d (4d Easy) graduation stability
+    // so repeating a new card within minutes (1m → 10m → 1h) does not inflate mem.s to ~6.3d.
+    mem = { ...mem, s: Math.min(mem.s, maxNewGradDays) };
+  }
   if (next.step !== undefined) {
     // still (re)learning: minute steps as usual; a forgotten card later returns after its new stability
     return { ...next, mem, ...(next.lapseIvl !== undefined ? { lapseIvl: fsrsDays(mem.s) } : {}) };
   }
   let interval = fsrsDays(mem.s);
   // a brand-new card comes back soon after its first day of learning, however well the steps went
-  if (isLearning(s) && s.lapseIvl === undefined) interval = Math.min(interval, rating === 4 ? 4 : 2);
+  if (isNewLearn) {
+    interval = Math.min(interval, maxNewGradDays);
+    mem = { ...mem, s: Math.min(mem.s, maxNewGradDays) };
+  }
   if (!isLearning(s) && rating >= 2) {
     // keep the buttons in order: Schwer < Gut < Einfach
     const hard = fsrsDays(memFor(2).s);

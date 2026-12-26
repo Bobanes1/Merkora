@@ -30,35 +30,48 @@ export async function readFileText(file: File, onProgress?: (status: string) => 
     throw new Error('Alte Word-/PowerPoint-Dateien (.doc/.ppt) werden nicht unterstützt. Speichere sie bitte als .docx bzw. .pptx (Datei › Speichern unter).');
   if (name.endsWith('.pdf') || file.type === 'application/pdf') {
     const { doc } = await loadPdf(file);
-    const pages: string[] = [];
-    for (let i = 1; i <= doc.numPages; i++) {
-      const page = await doc.getPage(i);
-      const content = await page.getTextContent();
-      let line = '';
-      const lines: string[] = [];
-      for (const item of content.items as { str?: string; hasEOL?: boolean }[]) {
-        line += item.str ?? '';
-        if (item.hasEOL) {
-          lines.push(line);
-          line = '';
+    try {
+      const pages: string[] = [];
+      for (let i = 1; i <= doc.numPages; i++) {
+        const page = await doc.getPage(i);
+        try {
+          const content = await page.getTextContent();
+          let line = '';
+          const lines: string[] = [];
+          for (const item of content.items as { str?: string; hasEOL?: boolean }[]) {
+            line += item.str ?? '';
+            if (item.hasEOL) {
+              lines.push(line);
+              line = '';
+            }
+          }
+          if (line) lines.push(line);
+          pages.push(lines.join('\n').trim());
+        } finally {
+          page.cleanup();
         }
       }
-      if (line) lines.push(line);
-      pages.push(lines.join('\n').trim());
-    }
-    // Automatically run Offline-OCR on scanned/image-only pages when little or no embedded text exists
-    const emptyPageNums = pages.map((p, idx) => (p.length < 25 ? idx + 1 : 0)).filter(Boolean);
-    const totalChars = pages.reduce((n, p) => n + p.length, 0);
-    if (emptyPageNums.length > 0 && (totalChars < 40 || emptyPageNums.length >= Math.ceil(doc.numPages * 0.5))) {
-      const ocrPages = await ocrPdfPages(doc as never, emptyPageNums, { onProgress });
-      for (const [pageNum, txt] of ocrPages) {
-        if (txt && txt.length > pages[pageNum - 1].length) pages[pageNum - 1] = txt;
+      // Strip repeated headers/footers BEFORE checking empty pages so scanned uni PDFs with
+      // recurring headers/footers (>25 chars) still trigger Offline-OCR on every scanned page.
+      const stripped = stripRepeatedLines(pages);
+      const emptyPageNums = stripped.map((p, idx) => (p.length < 25 ? idx + 1 : 0)).filter(Boolean);
+      if (emptyPageNums.length > 0) {
+        const ocrPages = await ocrPdfPages(doc as never, emptyPageNums, { onProgress });
+        for (const [pageNum, txt] of ocrPages) {
+          if (txt && txt.length > stripped[pageNum - 1].length) stripped[pageNum - 1] = txt;
+        }
+      }
+      // Strip any repeated headers/footers that OCR may have re-introduced; page anchors stay attached
+      const text = pagesToIndexedText(stripRepeatedLines(stripped));
+      if (!text) throw new Error('In diesem PDF wurde auch per Offline-OCR kein Text gefunden.');
+      return text;
+    } finally {
+      try {
+        await doc.destroy();
+      } catch {
+        /* ignore cleanup errors */
       }
     }
-    // headers / footers repeated on every slide are left out; page anchors stay attached for Living Script Studio
-    const text = pagesToIndexedText(stripRepeatedLines(pages));
-    if (!text) throw new Error('In diesem PDF wurde auch per Offline-OCR kein Text gefunden.');
-    return text;
   }
   if (/\.(txt|md|markdown|csv|json|html?)$/.test(name) || file.type.startsWith('text/')) {
     const text = await file.text();
@@ -87,54 +100,76 @@ export async function readPdfDetailed(
   onProgress?: (status: string) => void,
 ): Promise<{ pages: string[]; stats: { images: string[]; paths: number }[] }> {
   const { pdfjs, doc } = await loadPdf(file);
-  const OPS = pdfjs.OPS as Record<string, number>;
-  const imageOps = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat].filter((x) => x !== undefined));
-  const pages: string[] = [];
-  const stats: { images: string[]; paths: number }[] = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    const page = await doc.getPage(i);
-    const content = await page.getTextContent();
-    let line = '';
-    const lines: string[] = [];
-    for (const item of content.items as { str?: string; hasEOL?: boolean }[]) {
-      line += item.str ?? '';
-      if (item.hasEOL) {
-        lines.push(line);
-        line = '';
+  try {
+    const OPS = pdfjs.OPS as Record<string, number>;
+    const imageOps = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat].filter((x) => x !== undefined));
+    const pages: string[] = [];
+    const stats: { images: string[]; paths: number }[] = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      try {
+        const content = await page.getTextContent();
+        let line = '';
+        const lines: string[] = [];
+        for (const item of content.items as { str?: string; hasEOL?: boolean }[]) {
+          line += item.str ?? '';
+          if (item.hasEOL) {
+            lines.push(line);
+            line = '';
+          }
+        }
+        if (line) lines.push(line);
+        pages.push(lines.join('\n').replace(/[ \t]+\n/g, '\n').trim());
+        const ops = await page.getOperatorList();
+        const images: string[] = [];
+        let paths = 0;
+        ops.fnArray.forEach((fn, k) => {
+          if (imageOps.has(fn)) {
+            const a = ops.argsArray[k] as unknown[];
+            // a logo has the same size on every slide; the size is a stable key (object ids change per slide)
+            const w = typeof a?.[1] === 'number' ? a[1] : (a?.[0] as { width?: number })?.width;
+            const h = typeof a?.[2] === 'number' ? a[2] : (a?.[0] as { height?: number })?.height;
+            images.push(`${w ?? '?'}x${h ?? '?'}`);
+          } else if (fn === OPS.constructPath) paths++;
+        });
+        stats.push({ images, paths });
+      } finally {
+        page.cleanup();
       }
     }
-    if (line) lines.push(line);
-    pages.push(lines.join('\n').replace(/[ \t]+\n/g, '\n').trim());
-    const ops = await page.getOperatorList();
-    const images: string[] = [];
-    let paths = 0;
-    ops.fnArray.forEach((fn, k) => {
-      if (imageOps.has(fn)) {
-        const a = ops.argsArray[k] as unknown[];
-        // a logo has the same size on every slide; the size is a stable key (object ids change per slide)
-        const w = typeof a?.[1] === 'number' ? a[1] : (a?.[0] as { width?: number })?.width;
-        const h = typeof a?.[2] === 'number' ? a[2] : (a?.[0] as { height?: number })?.height;
-        images.push(`${w ?? '?'}x${h ?? '?'}`);
-      } else if (fn === OPS.constructPath) paths++;
-    });
-    stats.push({ images, paths });
-    page.cleanup();
-  }
-  const emptyPageNums = pages.map((p, idx) => (p.length < 25 ? idx + 1 : 0)).filter(Boolean);
-  if (emptyPageNums.length > 0 && (!pages.some((p) => p.length >= 25) || emptyPageNums.length >= Math.ceil(doc.numPages * 0.5))) {
-    const ocrPages = await ocrPdfPages(doc as never, emptyPageNums, { onProgress });
-    for (const [pageNum, txt] of ocrPages) {
-      if (txt && txt.length > pages[pageNum - 1].length) pages[pageNum - 1] = txt;
+    // Compute empty pages AFTER stripping repeated headers/footers and trigger per-page OCR for mixed scripts too
+    const stripped = stripRepeatedLines(pages);
+    const emptyPageNums = stripped.map((p, idx) => (p.length < 25 ? idx + 1 : 0)).filter(Boolean);
+    if (emptyPageNums.length > 0) {
+      const ocrPages = await ocrPdfPages(doc as never, emptyPageNums, { onProgress });
+      for (const [pageNum, txt] of ocrPages) {
+        if (txt && txt.length > stripped[pageNum - 1].length) stripped[pageNum - 1] = txt;
+      }
+    }
+    const finalPages = stripRepeatedLines(stripped);
+    if (!finalPages.some((p) => p)) throw new Error('In diesem PDF wurde auch per Offline-OCR kein Text gefunden.');
+    return { pages: finalPages, stats };
+  } finally {
+    try {
+      await doc.destroy();
+    } catch {
+      /* ignore cleanup errors */
     }
   }
-  if (!pages.some((p) => p)) throw new Error('In diesem PDF wurde auch per Offline-OCR kein Text gefunden.');
-  return { pages: stripRepeatedLines(pages), stats };
 }
 
 /** A picture of one PDF slide (JPEG, about 1400 px wide). */
 export async function renderPdfPage(file: Blob, pageNo: number, width = 1400): Promise<Blob> {
   const { doc } = await loadPdf(file);
-  return renderPage(doc, pageNo, width);
+  try {
+    return await renderPage(doc, pageNo, width);
+  } finally {
+    try {
+      await doc.destroy();
+    } catch {
+      /* ignore cleanup errors */
+    }
+  }
 }
 
 /** Normalized [0..1] text span for interactive selection inside Living Script Studio. */

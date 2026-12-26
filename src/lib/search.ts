@@ -1,18 +1,22 @@
+import { unifiedCourseMaterials } from './courseDocs';
 import { collectSkillReferences, type Skill } from './skills';
 import { TOOL_CATALOG, TOOL_GROUPS, TOOL_SUB_SHORTCUTS } from './toolsCatalog';
 import { quickLinkSubtitle, type QuickLinkKind } from './quickLinks';
 
 /**
- * Global search (Strg+K): courses, decks, skills, homework, exams, to-dos, quicklinks, tools, files and cards in one list.
+ * Global search (Strg+K): courses, decks, skills, homework, exams, to-dos, quicklinks, tools, files, course materials and cards in one list.
  * Pure – tested in scripts/test-srs.mts.
  */
-type SCourse = { id: string; name: string; workspaceId: string };
+type SCourseMaterial = { id: string; name: string; size: number; addedAt: number; type?: string; text: string; isFile?: boolean };
+type SCourse = { id: string; name: string; workspaceId: string; folders?: { id: string; name: string }[]; materials?: SCourseMaterial[] };
 type SDeck = {
   id: string;
   name: string;
   courseId: string;
+  folderId?: string;
+  source?: string;
   cards: { id: string; front: string; back: string; hint?: string; tags?: string[] }[];
-  files?: { id: string; name: string }[];
+  files?: { id: string; name: string; size?: number; type?: string; text?: string }[];
 };
 type SSkill = {
   id: string;
@@ -77,7 +81,7 @@ export type SearchHit =
   | { kind: 'todo'; id: string; title: string; sub: string }
   | { kind: 'setting'; id: string; title: string; sub: string; route: string }
   | { kind: 'tool'; id: string; title: string; sub: string; route: string }
-  | { kind: 'file'; id: string; deckId: string; title: string; sub: string }
+  | { kind: 'file'; id: string; deckId?: string; courseId?: string; materialKey?: string; title: string; sub: string; snippet?: string; term?: string }
   | { kind: 'card'; id: string; deckId: string; title: string; sub: string; snippet: string; term: string };
 
 const plain = (s: string) =>
@@ -209,9 +213,53 @@ export function searchAll(
   const tools: SearchHit[] = SEARCHABLE_TOOLS.filter((t) => all(`${t.title} ${t.sub} ${t.keywords}`))
     .slice(0, 4)
     .map((t) => ({ kind: 'tool', id: t.id, title: t.title, sub: t.sub, route: t.route }));
-  const files: SearchHit[] = data.decks
-    .flatMap((d) => (d.files ?? []).filter((f) => all(f.name)).map((f) => ({ kind: 'file' as const, id: f.id, deckId: d.id, title: f.name, sub: d.name })))
-    .slice(0, max.other);
+  const files: SearchHit[] = [];
+  const seenFileKeys = new Set<string>();
+  const docDecks = data.decks.map((d) => ({
+    id: d.id,
+    name: d.name,
+    courseId: d.courseId,
+    folderId: d.folderId,
+    source: d.source,
+    files: (d.files ?? []).map((f) => ({ id: f.id, name: f.name, size: f.size ?? 0, type: f.type, text: f.text })),
+  }));
+  for (const c of data.courses) {
+    const mats = unifiedCourseMaterials(c, docDecks);
+    for (const m of mats) {
+      if (files.length >= max.other) break;
+      const hay = `${m.name} ${m.text ?? ''} ${c.name} ${m.deckName ?? ''}`;
+      if (!all(hay)) continue;
+      const dedupKey = m.deckId ? `deck:${m.deckId}:${m.id}` : `mat:${c.id}:${m.id}`;
+      if (seenFileKeys.has(dedupKey)) continue;
+      seenFileKeys.add(dedupKey);
+      const src = m.text ? plain(m.text) : '';
+      const subParts = [m.origin === 'course' ? `Material · ${c.name}` : (m.deckName ?? c.name)];
+      files.push({
+        kind: 'file',
+        id: m.id,
+        ...(m.deckId ? { deckId: m.deckId } : {}),
+        courseId: c.id,
+        materialKey: m.key,
+        title: m.name,
+        sub: subParts.join(' · '),
+        ...(src && !all(m.name) ? { snippet: snippetAround(src, term), term } : {}),
+      });
+    }
+    if (files.length >= max.other) break;
+  }
+  if (files.length < max.other) {
+    for (const d of data.decks) {
+      for (const f of d.files ?? []) {
+        if (files.length >= max.other) break;
+        const dedupKey = `deck:${d.id}:${f.id}`;
+        if (seenFileKeys.has(dedupKey)) continue;
+        if (!all(`${f.name} ${f.text ?? ''}`)) continue;
+        seenFileKeys.add(dedupKey);
+        files.push({ kind: 'file', id: f.id, deckId: d.id, courseId: d.courseId, title: f.name, sub: d.name });
+      }
+      if (files.length >= max.other) break;
+    }
+  }
   const cards: { hit: SearchHit; rank: number; i: number }[] = [];
   let i = 0;
   for (const d of data.decks)

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { COVER_ICONS, coverOf, type CoverIcon, type DeckCover } from '../lib/look';
+import { COVER_ICONS, COVER_PATTERNS, coverOf, type CoverIcon, type CoverPattern, type DeckCover } from '../lib/look';
 import { updateDeck, type Deck } from '../lib/store';
 import { Modal } from './Modal';
 
@@ -97,23 +97,74 @@ export function CoverIconSvg({ icon, size = 18 }: { icon: CoverIcon; size?: numb
   );
 }
 
-/** The small square cover of a deck: soft tinted colour badge + crisp icon. */
+export const COVER_PATTERN_LABEL: Record<CoverPattern, string> = {
+  dots: 'Punkte',
+  waves: 'Wellen',
+  grid: 'Raster',
+  stripes: 'Streifen',
+  plain: 'Schlicht',
+};
+
+function CoverPatternSvg({ pattern }: { pattern: CoverPattern }) {
+  if (pattern === 'plain') return null;
+  return (
+    <svg className="deck-cover-pat" viewBox="0 0 40 40" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+      {pattern === 'dots' && (
+        <g fill="currentColor">
+          <circle cx="6" cy="6" r="1.4" />
+          <circle cx="20" cy="6" r="1.4" />
+          <circle cx="34" cy="6" r="1.4" />
+          <circle cx="13" cy="14" r="1.4" />
+          <circle cx="27" cy="14" r="1.4" />
+          <circle cx="6" cy="22" r="1.4" />
+          <circle cx="20" cy="22" r="1.4" />
+          <circle cx="34" cy="22" r="1.4" />
+          <circle cx="13" cy="30" r="1.4" />
+          <circle cx="27" cy="30" r="1.4" />
+          <circle cx="6" cy="38" r="1.4" />
+          <circle cx="20" cy="38" r="1.4" />
+          <circle cx="34" cy="38" r="1.4" />
+        </g>
+      )}
+      {pattern === 'waves' && (
+        <g stroke="currentColor" strokeWidth="1.35" strokeLinecap="round">
+          <path d="M-4 10 Q6 5 16 10 T36 10 T56 10" />
+          <path d="M-4 21 Q6 16 16 21 T36 21 T56 21" />
+          <path d="M-4 32 Q6 27 16 32 T36 32 T56 32" />
+        </g>
+      )}
+      {pattern === 'grid' && (
+        <path d="M10 0V40 M20 0V40 M30 0V40 M0 10H40 M0 20H40 M0 30H40" stroke="currentColor" strokeWidth="1" />
+      )}
+      {pattern === 'stripes' && (
+        <path d="M-10 10L10 -10 M-10 22L22 -10 M-10 34L34 -10 M-4 40L40 -4 M8 40L40 8 M20 40L40 20 M32 40L40 32" stroke="currentColor" strokeWidth="1.3" />
+      )}
+    </svg>
+  );
+}
+
+/** The small square cover of a deck: soft tinted colour badge + crisp micro-SVG pattern + icon. */
 export function DeckCoverTile({ cover, size = 40, onClick, title }: { cover: DeckCover; size?: number; onClick?: () => void; title?: string }) {
   const style = { width: size, height: size, ['--cv' as string]: `var(--c${cover.color})` };
-  const inner = <CoverIconSvg icon={cover.icon} size={Math.round(size * 0.54)} />;
+  const inner = (
+    <>
+      <CoverPatternSvg pattern={cover.pattern} />
+      <CoverIconSvg icon={cover.icon} size={Math.round(size * 0.54)} />
+    </>
+  );
   return onClick ? (
-    <button type="button" className="deck-cover" style={style} onClick={onClick} title={title ?? 'Cover ändern'} aria-label={title ?? 'Cover ändern'}>
+    <button type="button" className="deck-cover" data-pattern={cover.pattern} style={style} onClick={onClick} title={title ?? 'Cover ändern'} aria-label={title ?? 'Cover ändern'}>
       {inner}
     </button>
   ) : (
-    <span className="deck-cover" style={style} aria-hidden="true">
+    <span className="deck-cover" data-pattern={cover.pattern} style={style} aria-hidden="true">
       {inner}
     </span>
   );
 }
 export const DeckCoverOf = ({ deck, size }: { deck: Pick<Deck, 'id' | 'cover'>; size?: number }) => <DeckCoverTile cover={coverOf(deck)} size={size} />;
 
-/** „Cover ändern“: colour and icon – with a live preview. */
+/** „Cover ändern“: colour, pattern and icon – with a live preview. */
 export function CoverDialog({ deck, onClose }: { deck: Deck; onClose: () => void }) {
   const [c, setC] = useState<DeckCover>(coverOf(deck));
   const save = () => (updateDeck(deck.id, { cover: c }), onClose());
@@ -128,6 +179,21 @@ export function CoverDialog({ deck, onClose }: { deck: Deck; onClose: () => void
         <div className="cover-colors" role="radiogroup" aria-label="Farbe">
           {[1, 2, 3, 4, 5, 6].map((n) => (
             <button key={n} type="button" role="radio" aria-checked={c.color === n} aria-label={`Farbe ${n}`} className={c.color === n ? 'on' : ''} style={{ ['--cv' as string]: `var(--c${n})` }} onClick={() => setC((x) => ({ ...x, color: n }))} />
+          ))}
+        </div>
+        <span className="field-label">Muster</span>
+        <div className="cover-patterns" role="radiogroup" aria-label="Muster">
+          {COVER_PATTERNS.map((pat) => (
+            <button
+              key={pat}
+              type="button"
+              role="radio"
+              aria-checked={c.pattern === pat}
+              className={c.pattern === pat ? 'on' : ''}
+              onClick={() => setC((x) => ({ ...x, pattern: pat }))}
+            >
+              {COVER_PATTERN_LABEL[pat]}
+            </button>
           ))}
         </div>
         <span className="field-label">Symbol</span>

@@ -13,8 +13,9 @@ import {
   type GradeRounding,
   type StoredGrades,
 } from './grades';
+import { analyzeChronotype } from './chronotype';
 import { currentAndNextSlot, fmtMin, type TimetableEntry } from './timetable';
-import { daysUntil, examAt, examCovers, upcomingExams } from './exams';
+import { daysUntil, examDecks, upcomingExams } from './exams';
 import { nextLesson } from './skills';
 import { pickDue } from './newCards';
 import { dayKey, uid } from './util';
@@ -36,6 +37,8 @@ export type StudyBlock = {
   kind: StudyBlockKind;
   courseId?: string;
   deckId?: string;
+  /** All covered deck IDs (e.g. when an exam spans multiple decks). */
+  deckIds?: string[];
   skillId?: string;
   examId?: string;
   todoId?: string;
@@ -236,6 +239,7 @@ type CandidateTask = {
   priority: number;
   courseId?: string;
   deckId?: string;
+  deckIds?: string[];
   skillId?: string;
   examId?: string;
   todoId?: string;
@@ -245,11 +249,63 @@ type CandidateTask = {
 };
 
 /**
+ * Picks the best free slot for a study block of length `targetLen`, prioritizing the user's
+ * chronotype peak window `[peakStartMin, peakEndMin]` before falling back to any free slot.
+ */
+function pickPreferredSlot(
+  free: { startMin: number; endMin: number }[],
+  targetLen: number,
+  peakStartMin: number,
+  peakEndMin: number,
+): { startMin: number; len: number } | null {
+  const align15 = (slotStart: number, slotEnd: number, len: number, desiredStart: number) => {
+    const base = Math.max(slotStart, desiredStart);
+    const rem15 = base % 15;
+    let startMin = rem15 === 0 ? base : base + (15 - rem15);
+    if (slotEnd - startMin < len) startMin = base;
+    return slotEnd - startMin >= len ? startMin : slotStart;
+  };
+
+  // 1) Free slot whose overlap with peak hours fits full `targetLen`
+  for (const g of free) {
+    const ovStart = Math.max(g.startMin, peakStartMin);
+    const ovEnd = Math.min(g.endMin, peakEndMin);
+    if (ovEnd - ovStart >= targetLen) {
+      return { startMin: align15(ovStart, ovEnd, targetLen, ovStart), len: targetLen };
+    }
+  }
+
+  // 2) Free slot >= targetLen that starts near or overlaps peak hours
+  const nearPeak = free.find(
+    (g) => g.endMin - g.startMin >= targetLen && g.endMin > peakStartMin && g.startMin < peakEndMin,
+  );
+  if (nearPeak) {
+    const desired = Math.max(nearPeak.startMin, Math.min(peakStartMin, nearPeak.endMin - targetLen));
+    return { startMin: align15(nearPeak.startMin, nearPeak.endMin, targetLen, desired), len: targetLen };
+  }
+
+  // 3) Any free slot >= targetLen
+  const anyFull = free.find((g) => g.endMin - g.startMin >= targetLen);
+  if (anyFull) {
+    return { startMin: align15(anyFull.startMin, anyFull.endMin, targetLen, anyFull.startMin), len: targetLen };
+  }
+
+  // 4) Largest free slot >= 30 min
+  const largest = [...free].sort((a, b) => (b.endMin - b.startMin) - (a.endMin - a.startMin))[0];
+  if (!largest) return null;
+  const len = Math.min(targetLen, largest.endMin - largest.startMin);
+  if (len < 30) return null;
+  return { startMin: align15(largest.startMin, largest.endMin, len, largest.startMin), len };
+}
+
+/**
  * Generates conflict-free study blocks across free timetable gaps for the visible week (starting from today).
  * Prioritizes upcoming exams, due decks, open skill lessons, due homework, and high-priority todos.
  */
 export function autoScheduleWeek(
-  data: Pick<Data, 'courses' | 'decks' | 'skills' | 'exams' | 'todos' | 'timetable' | 'studyBlocks' | 'settings'>,
+  data: Pick<Data, 'courses' | 'decks' | 'skills' | 'exams' | 'todos' | 'timetable' | 'studyBlocks' | 'settings'> & {
+    reviews?: Data['reviews'];
+  },
   homeworkDocs: HomeworkDoc[] = [],
   weekStartYmd: string,
   opts?: { maxBlocksPerDay?: number; blockMinutes?: number; now?: number; includeWeekend?: boolean },
@@ -263,20 +319,33 @@ export function autoScheduleWeek(
   const timetable = data.timetable ?? [];
   const existing = data.studyBlocks ?? [];
 
+  const chrono = analyzeChronotype(data.reviews ?? []);
+  const peakStartMin = chrono.bestSlot ? Math.max(7 * 60, chrono.bestSlot.startHour * 60) : 9 * 60;
+  const peakEndMin = chrono.bestSlot ? Math.min(22 * 60, chrono.bestSlot.endHour * 60) : 13 * 60;
+  const schedDayStart = Math.min(8 * 60 + 30, peakStartMin);
+  const schedDayEnd = Math.max(20 * 60 + 30, peakEndMin);
+
   const activeCourses = new Map(data.courses.filter((c) => !c.archived).map((c) => [c.id, c]));
   const candidates: CandidateTask[] = [];
   const seenKeys = new Set<string>();
+  const perDay = data.settings?.newPerDay ?? 20;
 
-  // 1) Upcoming exams within the next 14 days
+  // 1) Upcoming exams within the next 21 days – link ALL covered active decks (ordered by due workload)
   for (const exam of upcomingExams({ exams: data.exams ?? [] }, now)) {
     const leftDays = Math.max(0, daysUntil(exam, now));
     if (leftDays > 21) continue;
-    const decks = data.decks.filter((d) => !d.archived && examCovers(exam, d));
+    const decks = [...examDecks(data, exam)].sort(
+      (a, b) => pickDue(b.cards, now, Math.min(perDay, 10)).length - pickDue(a.cards, now, Math.min(perDay, 10)).length,
+    );
+    const deckIds = decks.map((d) => d.id);
     const topDeck = decks[0];
     const courseId = topDeck?.courseId ?? exam.courseIds?.[0];
     const key = `exam:${exam.id}`;
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
+      const baseNote = leftDays === 0 ? 'Prüfung heute' : `Prüfung in ${leftDays} Tag${leftDays === 1 ? '' : 'en'}`;
+      const deckSummary =
+        decks.length > 1 ? ` · ${decks.length} Decks: ${decks.slice(0, 3).map((d) => d.name).join(', ')}${decks.length > 3 ? ' …' : ''}` : '';
       candidates.push({
         key,
         title: `${exam.title}: Prüfungsvorbereitung`,
@@ -284,14 +353,14 @@ export function autoScheduleWeek(
         priority: 100 - Math.min(50, leftDays * 3),
         examId: exam.id,
         deckId: topDeck?.id,
+        ...(deckIds.length ? { deckIds } : {}),
         courseId,
-        note: leftDays === 0 ? 'Prüfung heute' : `Prüfung in ${leftDays} Tag${leftDays === 1 ? '' : 'en'}`,
+        note: `${baseNote}${deckSummary}`,
       });
     }
   }
 
   // 2) Active decks with due or unseen cards
-  const perDay = data.settings?.newPerDay ?? 20;
   for (const d of data.decks) {
     if (d.archived || !d.cards.length) continue;
     if (d.courseId && !activeCourses.has(d.courseId)) continue;
@@ -396,8 +465,8 @@ export function autoScheduleWeek(
 
     while (remainingForDay > 0) {
       const free = findFreeSlots(i, dateYmd, timetable, [...existing, ...created], {
-        dayStart: 8 * 60 + 30,
-        dayEnd: 20 * 60 + 30,
+        dayStart: schedDayStart,
+        dayEnd: schedDayEnd,
         minGap: 30,
         buffer: 15,
       });
@@ -409,28 +478,26 @@ export function autoScheduleWeek(
         .sort((a, b) => (weekUses.get(a.key) ?? 0) - (weekUses.get(b.key) ?? 0) || b.priority - a.priority)[0];
       if (!candidate) break;
 
-      // Prefer a morning/afternoon slot >= targetLen; otherwise take the largest free slot >= 30min
-      const preferredSlot =
-        free.find((g) => g.endMin - g.startMin >= targetLen && g.startMin >= 9 * 60) ??
-        free.find((g) => g.endMin - g.startMin >= targetLen) ??
-        free[0];
-      const len = Math.min(targetLen, preferredSlot.endMin - preferredSlot.startMin);
-      if (len < 30) break;
+      // Prefer user's chronotype peak hours; otherwise take any free slot >= targetLen or largest >= 30 min
+      const slot = pickPreferredSlot(free, targetLen, peakStartMin, peakEndMin);
+      if (!slot) break;
 
-      // Align start to nearest 15-minute boundary when gap allows
-      const rem15 = preferredSlot.startMin % 15;
-      let startMin = rem15 === 0 ? preferredSlot.startMin : preferredSlot.startMin + (15 - rem15);
-      if (preferredSlot.endMin - startMin < len) startMin = preferredSlot.startMin;
+      const uses = weekUses.get(candidate.key) ?? 0;
+      const rotatedDeckId =
+        candidate.deckIds && candidate.deckIds.length > 0
+          ? candidate.deckIds[uses % candidate.deckIds.length]
+          : candidate.deckId;
 
       created.push({
         id: `sb_${uid()}`,
         date: dateYmd,
-        startMin,
-        endMin: startMin + len,
+        startMin: slot.startMin,
+        endMin: slot.startMin + slot.len,
         title: candidate.title,
         kind: candidate.kind,
         ...(candidate.courseId ? { courseId: candidate.courseId } : {}),
-        ...(candidate.deckId ? { deckId: candidate.deckId } : {}),
+        ...(rotatedDeckId ? { deckId: rotatedDeckId } : {}),
+        ...(candidate.deckIds?.length ? { deckIds: candidate.deckIds } : {}),
         ...(candidate.skillId ? { skillId: candidate.skillId } : {}),
         ...(candidate.examId ? { examId: candidate.examId } : {}),
         ...(candidate.todoId ? { todoId: candidate.todoId } : {}),
@@ -442,7 +509,7 @@ export function autoScheduleWeek(
         ...(candidate.note ? { note: candidate.note } : {}),
         updatedAt: now,
       });
-      weekUses.set(candidate.key, (weekUses.get(candidate.key) ?? 0) + 1);
+      weekUses.set(candidate.key, uses + 1);
       remainingForDay--;
     }
   }

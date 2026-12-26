@@ -12,7 +12,11 @@ export type SessionStats = {
 
 /** Computes accuracy, clean solves, streak, and earned XP for a practice set session. */
 export function computeSessionStats(set: Pick<PracticeSet, 'progress' | 'bossIndex'> | undefined, liveBestStreak = 0): SessionStats {
-  const core = (set?.progress ?? []).filter((p) => !p.extra);
+  const allProg = set?.progress ?? [];
+  const coreEntries = allProg
+    .map((p, rawIdx) => ({ p, rawIdx }))
+    .filter(({ p }) => !p.extra);
+  const core = coreEntries.map((e) => e.p);
   const coreCount = core.length;
   const solved = core.filter((p) => p.solved).length;
   const cleanCount = core.filter((p) => cleanSolve(p)).length;
@@ -31,17 +35,42 @@ export function computeSessionStats(set: Pick<PracticeSet, 'progress' | 'bossInd
   }
   const bestStreak = Math.max(liveBestStreak, derivedStreak);
 
-  const bossIdx = typeof set?.bossIndex === 'number' && set.bossIndex < coreCount ? set.bossIndex : coreCount >= 4 ? coreCount - 1 : -1;
+  const bossRawIdx =
+    typeof set?.bossIndex === 'number' &&
+    set.bossIndex >= 0 &&
+    set.bossIndex < allProg.length &&
+    !allProg[set.bossIndex]?.extra
+      ? set.bossIndex
+      : coreCount >= 4
+        ? coreEntries[coreCount - 1].rawIdx
+        : -1;
   let earnedXp = 0;
-  core.forEach((p, idx) => {
+  coreEntries.forEach(({ p, rawIdx }) => {
     if (!p.solved) return;
     earnedXp += 5;
     if (cleanSolve(p)) earnedXp += 3;
-    if (idx === bossIdx) earnedXp += 10;
+    if (rawIdx === bossRawIdx) earnedXp += 10;
   });
   if (bestStreak >= 3) earnedXp += 5;
 
   return { solved, coreCount, cleanCount, skippedCount, accuracyPct, earnedXp, bestStreak };
+}
+
+/**
+ * Computes the incremental XP to credit when task `taskIdx` transitions to solved,
+ * keeping credited XP aligned 1:1 with `computeSessionStats` (base +5, clean +3, Boss +10, 3× streak +5;
+ * extra/bonus tasks still award +5 XP).
+ */
+export function computeTaskXpDelta(
+  prevSet: Pick<PracticeSet, 'progress' | 'bossIndex'> | undefined,
+  nextSet: Pick<PracticeSet, 'progress' | 'bossIndex'> | undefined,
+  taskIdx: number,
+): number {
+  if (!nextSet) return 5;
+  if (nextSet.progress[taskIdx]?.extra) return 5;
+  const beforeXp = prevSet ? computeSessionStats(prevSet).earnedXp : 0;
+  const afterXp = computeSessionStats(nextSet).earnedXp;
+  return Math.max(5, afterXp - beforeXp);
 }
 
 export type PipReaction = { mood: 'happy' | 'cheer' | 'think'; title: string; line: string };

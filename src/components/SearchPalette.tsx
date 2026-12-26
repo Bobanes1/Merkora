@@ -9,13 +9,15 @@ import { openQuickLink } from './QuickLinks';
 import { getRecentItems, pruneRecentItems } from '../lib/recentActivity';
 import { PALETTES, transitionThemeChange } from '../lib/theme';
 import { pomodoro, usePomodoro } from '../lib/pomodoro';
+import { searchDictionary, searchLawNorms } from '../lib/referencePacks';
 import { searchAll, type SearchHit } from '../lib/search';
-import { deckUrl, dueCards, getState, setSettings, useData, type Deck, type DeckFile } from '../lib/store';
+import { addCards, addTodo, deckUrl, dueCards, getState, setSettings, useData, type Deck, type DeckFile } from '../lib/store';
 import { getToolMeta, isToolId, toolCopy } from '../lib/toolsCatalog';
 import { toolWindows } from '../lib/toolWindows';
 import { notify } from '../lib/undo';
 import { download } from '../lib/util';
 import { FileViewer } from './FileViewer';
+import { ReferenceDrawer, type ReferenceTab } from './ReferenceDrawer';
 import {
   IconCalendar,
   IconCards,
@@ -122,8 +124,72 @@ export function SearchPalette({
   const [filter, setFilter] = useState<SearchFilter>('all');
   const [active, setActive] = useState(0);
   const [viewing, setViewing] = useState<{ deck: Deck; file: DeckFile } | null>(null);
+  const [refDrawer, setRefDrawer] = useState<{ tab: ReferenceTab; query: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const hits = useMemo(() => searchAll(data, q), [data, q]);
+
+  // Power prefixes: !todo <text>, !card <front> :: <back>, > <commands>, / <decks>
+  const power = useMemo(() => {
+    const trimmed = q.trim();
+    const todoM = /^!todo\b(.*)$/i.exec(trimmed);
+    if (todoM) return { kind: 'todo' as const, arg: todoM[1].trim() };
+    const cardM = /^!card\b(.*)$/i.exec(trimmed);
+    if (cardM) return { kind: 'card' as const, arg: cardM[1].trim() };
+    if (trimmed.startsWith('>')) return { kind: 'cmd' as const, arg: trimmed.slice(1).trim() };
+    if (trimmed.startsWith('/')) return { kind: 'decks' as const, arg: trimmed.slice(1).trim() };
+    return { kind: 'normal' as const, arg: trimmed };
+  }, [q]);
+
+  const hits = useMemo(() => {
+    if (power.kind === 'todo' || power.kind === 'card') return [];
+    if (power.kind === 'cmd') {
+      const sub = power.arg ? searchAll(data, power.arg) : [];
+      return sub.filter((h) => h.kind === 'setting' || h.kind === 'tool');
+    }
+    if (power.kind === 'decks') {
+      const words = power.arg.toLocaleLowerCase('de').split(/\s+/).filter(Boolean);
+      const courseName = new Map(data.courses.map((c) => [c.id, c.name]));
+      return data.decks
+        .filter((d) => !d.archived)
+        .filter((d) => {
+          if (!words.length) return true;
+          const hay = `${d.name} ${courseName.get(d.courseId) ?? ''}`.toLocaleLowerCase('de');
+          return words.every((w) => hay.includes(w));
+        })
+        .slice(0, 16)
+        .map<SearchHit>((d) => ({
+          kind: 'deck',
+          id: d.id,
+          title: d.name,
+          sub: `${courseName.get(d.courseId) ?? ''} · ${d.cards.length} Karten`,
+        }));
+    }
+    return searchAll(data, q);
+  }, [data, q, power]);
+
+  const refHits = useMemo(() => {
+    if (power.kind !== 'normal') return [];
+    const trimmed = q.trim();
+    if (trimmed.length < 2) return [];
+    const laws = searchLawNorms(trimmed)
+      .slice(0, 4)
+      .map((n) => ({
+        id: `ref-law-${n.id}`,
+        tab: 'law' as ReferenceTab,
+        query: `${n.code} ${n.section}`,
+        title: `${n.code} ${n.section} — ${n.title}`,
+        sub: `${n.country} · Offline-Gesetz · ${n.examTip.slice(0, 72)}`,
+      }));
+    const dicts = searchDictionary(trimmed)
+      .slice(0, 4)
+      .map((d) => ({
+        id: `ref-dict-${d.id}`,
+        tab: 'dict' as ReferenceTab,
+        query: d.de,
+        title: `${d.de} ↔ ${d.en}`,
+        sub: `Wörterbuch (${d.pos}) · FR: ${d.fr} · ES: ${d.es}`,
+      }));
+    return [...laws, ...dicts];
+  }, [q, power.kind]);
   const dueCountByDeckId = useMemo(() => {
     const m = new Map<string, number>();
     for (const d of data.decks) {
@@ -616,18 +682,18 @@ export function SearchPalette({
   }, [quickActions]);
 
   const allMatchedActions = useMemo(() => {
-    const words = q.trim().toLocaleLowerCase('de').split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    return quickActions
-      .filter((a) => !a.id.startsWith('rec-') && !a.id.startsWith('vis-'))
-      .filter((a) => {
-        const hay = `${a.title} ${a.sub} ${a.keywords ?? ''}`.toLocaleLowerCase('de');
-        return words.every((w) => hay.includes(w));
-      });
-  }, [quickActions, q]);
+    if (power.kind === 'todo' || power.kind === 'card' || power.kind === 'decks') return [];
+    const base = quickActions.filter((a) => !a.id.startsWith('rec-') && !a.id.startsWith('vis-'));
+    const words = power.arg.toLocaleLowerCase('de').split(/\s+/).filter(Boolean);
+    if (!words.length) return power.kind === 'cmd' ? base.slice(0, 16) : [];
+    return base.filter((a) => {
+      const hay = `${a.title} ${a.sub} ${a.keywords ?? ''}`.toLocaleLowerCase('de');
+      return words.every((w) => hay.includes(w));
+    });
+  }, [quickActions, power]);
 
   const filterCounts = useMemo(() => {
-    let learn = 0;
+    let learn = refHits.length;
     let planner = 0;
     let cmdHits = 0;
     for (const h of hits) {
@@ -639,28 +705,96 @@ export function SearchPalette({
     const cmdActions = Math.min(allMatchedActions.length, 14);
     const defaultActions = Math.min(allMatchedActions.length, 6);
     return {
-      all: defaultActions + hits.length,
+      all: defaultActions + hits.length + refHits.length,
       learn,
       planner,
       cmd: cmdActions + cmdHits,
     };
-  }, [hits, allMatchedActions]);
+  }, [hits, allMatchedActions, refHits.length]);
 
   const matchedActions = useMemo(() => {
+    if (power.kind === 'cmd') return allMatchedActions.slice(0, 16);
     if (filter === 'learn' || filter === 'planner') return [];
     return allMatchedActions.slice(0, filter === 'cmd' ? 14 : 6);
-  }, [allMatchedActions, filter]);
+  }, [allMatchedActions, filter, power.kind]);
 
   const filteredHits = useMemo(() => {
-    if (filter === 'all') return hits;
+    if (power.kind !== 'normal' || filter === 'all') return hits;
     return hits.filter((h) => hitCategory(h) === filter);
-  }, [hits, filter]);
+  }, [hits, filter, power.kind]);
+
+  const visibleRefHits = useMemo(() => {
+    if (power.kind !== 'normal') return [];
+    if (filter !== 'all' && filter !== 'learn') return [];
+    return refHits;
+  }, [refHits, filter, power.kind]);
+
+  const powerAction = useMemo<QuickAction | null>(() => {
+    if (power.kind === 'todo') {
+      const text = power.arg;
+      return {
+        id: 'power-todo',
+        group: l('Schnellbefehl', 'Quick command', 'Commande rapide'),
+        title: text ? `${l('To-do anlegen:', 'Create to-do:', 'Créer tâche :')} „${text}“` : l('!todo <Aufgabe> eingeben …', 'Type !todo <task> …', 'Taper !todo <tâche> …'),
+        sub: text ? l('Enter drückt legt das To-do sofort im Planer an', 'Press Enter to save immediately in Planner', 'Entrée pour enregistrer') : l('Beispiel: !todo Kapitel 4 zusammenfassen', 'Example: !todo Summarize chapter 4', 'Exemple : !todo Résumer chapitre 4'),
+        color: 'nav-c5',
+        icon: <IconChecklist size={16} />,
+        run: () => {
+          if (!text) return;
+          addTodo({ text });
+          notify(l(`To-do angelegt: „${text}“`, `To-do created: “${text}”`, `Tâche créée : « ${text} »`));
+        },
+      };
+    }
+    if (power.kind === 'card') {
+      const activeDecks = data.decks.filter((d) => !d.archived);
+      const targetDeck = activeDecks[0];
+      const parts = power.arg.split('::');
+      const front = (parts[0] ?? '').trim();
+      const back = parts.slice(1).join('::').trim();
+      const ready = Boolean(targetDeck && front && back);
+      return {
+        id: 'power-card',
+        group: l('Schnellbefehl', 'Quick command', 'Commande rapide'),
+        title: ready
+          ? `${l('Karte anlegen:', 'Create card:', 'Créer carte :')} ${front}`
+          : l('!card Frage :: Antwort', '!card Front :: Back', '!card Question :: Réponse'),
+        sub: !targetDeck
+          ? l('Erstelle zuerst ein Deck in der Bibliothek', 'Create a deck in Library first', 'Créez d’abord un paquet')
+          : ready
+            ? `${targetDeck.name} · ${back.slice(0, 80)}`
+            : l(`Ziel-Deck: ${targetDeck.name} · Trenne Frage und Antwort mit ::`, `Target deck: ${targetDeck.name} · Separate front & back with ::`, `Paquet : ${targetDeck.name} · Séparez avec ::`),
+        color: 'nav-c2',
+        icon: <IconCards size={16} />,
+        run: () => {
+          if (!ready || !targetDeck) return;
+          addCards(targetDeck.id, [{ front, back }]);
+          notify(l(`Karte in „${targetDeck.name}“ gespeichert`, `Card saved to “${targetDeck.name}”`, `Carte enregistrée dans « ${targetDeck.name} »`));
+        },
+      };
+    }
+    return null;
+  }, [power, data.decks, l]);
 
   const openHit = (h: SearchHit) => {
     if (h.kind === 'file') {
-      const d = data.decks.find((x) => x.id === h.deckId);
-      const f = d?.files?.find((x) => x.id === h.id);
-      if (d && f) setViewing({ deck: d, file: f });
+      if (h.deckId) {
+        const d = data.decks.find((x) => x.id === h.deckId);
+        const f = d?.files?.find((x) => x.id === h.id);
+        if (d && f) {
+          setViewing({ deck: d, file: f });
+          return;
+        }
+      }
+      if (h.courseId) {
+        const c = data.courses.find((x) => x.id === h.courseId);
+        const w = c ? data.workspaces.find((x) => x.id === c.workspaceId) : undefined;
+        if (c && w) {
+          navigate(`/library/${w.slug}/${c.slug}?tab=docs&docKey=${encodeURIComponent(h.materialKey ?? h.title)}`);
+          onClose();
+          return;
+        }
+      }
       return;
     }
     if (h.kind === 'link') {
@@ -680,7 +814,7 @@ export function SearchPalette({
     } else if (h.kind === 'note') {
       const c = data.courses.find((x) => x.id === h.courseId);
       const w = c ? data.workspaces.find((x) => x.id === c.workspaceId) : undefined;
-      if (c && w) navigate(`/library/${w.slug}/${c.slug}?tab=notes`);
+      if (c && w) navigate(`/library/${w.slug}/${c.slug}?tab=notes&note=${encodeURIComponent(h.id)}`);
       else navigate('/library');
     } else if (h.kind === 'setting') {
       navigate(h.route);
@@ -695,9 +829,9 @@ export function SearchPalette({
       }
       navigate(`/skills/${h.skillId}?v=handbook`);
     } else if (h.kind === 'exam') {
-      navigate('/planner?tab=calendar');
+      navigate(`/planner?tab=calendar&exam=${encodeURIComponent(h.id)}`);
     } else if (h.kind === 'todo') {
-      navigate('/planner');
+      navigate(`/planner?todo=${encodeURIComponent(h.id)}`);
     } else if (h.kind === 'tool') {
       navigate(h.route);
     } else {
@@ -708,7 +842,8 @@ export function SearchPalette({
   };
 
   const hasQuery = q.trim().length > 0;
-  const listLen = hasQuery ? matchedActions.length + filteredHits.length : idleActions.length;
+  const selectable: { id: string; run: () => void; shiftRun?: () => void }[] = [];
+  const rows: ReactNode[] = [];
 
   const hitIcon = (kind: SearchHit['kind']) => {
     switch (kind) {
@@ -738,22 +873,75 @@ export function SearchPalette({
     }
   };
 
-  const rows: ReactNode[] = [];
   if (hasQuery) {
-    const term = q.trim().toLocaleLowerCase('de').split(/\s+/)[0] ?? '';
+    const term = power.arg.toLocaleLowerCase('de').split(/\s+/)[0] ?? '';
+    if (powerAction) {
+      const idx = selectable.length;
+      const optId = `sp-opt-${idx}`;
+      const canRun =
+        (power.kind === 'todo' && Boolean(power.arg)) ||
+        (power.kind === 'card' && power.arg.includes('::') && power.arg.split('::')[0].trim().length > 0 && power.arg.split('::').slice(1).join('::').trim().length > 0);
+      selectable.push({
+        id: optId,
+        run: () => {
+          if (!canRun) return;
+          powerAction.run();
+          onClose();
+        },
+      });
+      rows.push(
+        <li key="g-power" className="search-group" role="presentation">
+          {powerAction.group}
+        </li>,
+      );
+      rows.push(
+        <li key={powerAction.id} role="presentation">
+          <div
+            id={optId}
+            role="option"
+            aria-selected={idx === active}
+            className={`search-hit ${powerAction.color}${idx === active ? ' on' : ''}`}
+            onMouseEnter={() => setActive(idx)}
+            onClick={() => {
+              if (!canRun) return;
+              powerAction.run();
+              onClose();
+            }}
+          >
+            {powerAction.icon}
+            <span className="search-text">
+              <b>{powerAction.title}</b>
+              <small className="muted">{powerAction.sub}</small>
+            </span>
+            {canRun && <span className="pill on">Enter</span>}
+          </div>
+        </li>,
+      );
+    }
     if (matchedActions.length > 0) {
       rows.push(
         <li key="g-cmd" className="search-group" role="presentation">
           {l('Befehle & Aktionen', 'Commands & Actions', 'Commandes & Actions')}
         </li>,
       );
-      matchedActions.forEach((a, i) => {
+      matchedActions.forEach((a) => {
+        const idx = selectable.length;
+        const optId = `sp-opt-${idx}`;
+        selectable.push({
+          id: optId,
+          run: () => {
+            a.run();
+            onClose();
+          },
+        });
         rows.push(
-          <li key={'cmd-' + a.id} role="option" aria-selected={i === active}>
-            <button
-              type="button"
-              className={`search-hit ${a.color}${i === active ? ' on' : ''}`}
-              onMouseEnter={() => setActive(i)}
+          <li key={'cmd-' + a.id} role="presentation">
+            <div
+              id={optId}
+              role="option"
+              aria-selected={idx === active}
+              className={`search-hit ${a.color}${idx === active ? ' on' : ''}`}
+              onMouseEnter={() => setActive(idx)}
               onClick={() => {
                 a.run();
                 onClose();
@@ -767,19 +955,66 @@ export function SearchPalette({
                 <small className="muted">{a.sub}</small>
               </span>
               {a.badge && <span className="pill on">{a.badge}</span>}
-            </button>
+            </div>
+          </li>,
+        );
+      });
+    }
+    if (visibleRefHits.length > 0) {
+      rows.push(
+        <li key="g-ref" className="search-group" role="presentation">
+          {l('Offline-Nachschlagewerk (Gesetze & Wörterbuch)', 'Offline Reference (Law & Dictionary)', 'Référence hors ligne')}
+        </li>,
+      );
+      visibleRefHits.forEach((r) => {
+        const idx = selectable.length;
+        const optId = `sp-opt-${idx}`;
+        const openRef = () => setRefDrawer({ tab: r.tab, query: r.query });
+        selectable.push({ id: optId, run: openRef });
+        rows.push(
+          <li key={r.id} role="presentation">
+            <div
+              id={optId}
+              role="option"
+              aria-selected={idx === active}
+              className={`search-hit ${r.tab === 'law' ? 'nav-c5' : 'nav-c3'}${idx === active ? ' on' : ''}`}
+              onMouseEnter={() => setActive(idx)}
+              onClick={openRef}
+            >
+              <span aria-hidden="true" style={{ fontSize: 15, lineHeight: 1 }}>📖</span>
+              <span className="search-text">
+                <b>
+                  <Mark text={r.title} term={term} />
+                </b>
+                <small className="muted">{r.sub}</small>
+              </span>
+              <span className="pill">{r.tab === 'law' ? 'Gesetz' : 'Wörterbuch'}</span>
+            </div>
           </li>,
         );
       });
     }
     filteredHits.forEach((h, i) => {
-      const idx = matchedActions.length + i;
+      const idx = selectable.length;
+      const optId = `sp-opt-${idx}`;
       const toolTc = h.kind === 'tool' && isToolId(h.id) ? toolCopy(getToolMeta(h.id), lang) : undefined;
       const hitTitle = toolTc ? toolTc.label : h.title;
       const hitSub = toolTc ? toolTc.desc : h.sub;
       const deckDue = h.kind === 'deck' ? (dueCountByDeckId.get(h.id) ?? 0) : 0;
       const deckObj = h.kind === 'deck' ? deckById.get(h.id) : undefined;
       const hasRowAction = h.kind === 'shortcut' || (h.kind === 'deck' && deckDue > 0 && Boolean(deckObj));
+      selectable.push({
+        id: optId,
+        run: () => openHit(h),
+        ...(h.kind === 'deck' && deckObj
+          ? {
+              shiftRun: () => {
+                navigate(deckUrl(data, deckObj, 'learn'));
+                onClose();
+              },
+            }
+          : {}),
+      });
       if (i === 0 || filteredHits[i - 1].kind !== h.kind)
         rows.push(
           <li key={'g-' + h.kind} className="search-group" role="presentation">
@@ -787,14 +1022,11 @@ export function SearchPalette({
           </li>,
         );
       rows.push(
-        <li
-          key={h.kind + h.id}
-          role="option"
-          aria-selected={idx === active}
-          className={hasRowAction ? 'search-hit-row' : undefined}
-        >
-          <button
-            type="button"
+        <li key={h.kind + h.id} role="presentation" className={hasRowAction ? 'search-hit-row' : undefined}>
+          <div
+            id={optId}
+            role="option"
+            aria-selected={idx === active}
             className={`search-hit ${KIND_COLOR[h.kind]}${idx === active ? ' on' : ''}`}
             onMouseEnter={() => setActive(idx)}
             onClick={() => openHit(h)}
@@ -806,12 +1038,14 @@ export function SearchPalette({
               </b>
               <small className="muted">
                 {hitSub}
-                {(h.kind === 'card' || h.kind === 'note') && h.snippet ? ' · ' : ''}
-                {(h.kind === 'card' || h.kind === 'note') && <Mark text={h.snippet} term={h.term} />}
+                {(h.kind === 'card' || h.kind === 'note' || h.kind === 'file') && h.snippet ? ' · ' : ''}
+                {(h.kind === 'card' || h.kind === 'note' || h.kind === 'file') && h.snippet && (
+                  <Mark text={h.snippet} term={h.term ?? term} />
+                )}
               </small>
             </span>
             {h.kind === 'shortcut' && <code className="search-shortcut-code">{h.value}</code>}
-          </button>
+          </div>
           {h.kind === 'deck' && deckDue > 0 && deckObj && (
             <button
               type="button"
@@ -850,6 +1084,15 @@ export function SearchPalette({
     });
   } else {
     idleActions.forEach((a, i) => {
+      const idx = selectable.length;
+      const optId = `sp-opt-${idx}`;
+      selectable.push({
+        id: optId,
+        run: () => {
+          a.run();
+          onClose();
+        },
+      });
       if (i === 0 || idleActions[i - 1].group !== a.group)
         rows.push(
           <li key={'qg-' + a.group} className="search-group" role="presentation">
@@ -857,11 +1100,13 @@ export function SearchPalette({
           </li>,
         );
       rows.push(
-        <li key={a.id} role="option" aria-selected={i === active}>
-          <button
-            type="button"
-            className={`search-hit ${a.color}${i === active ? ' on' : ''}`}
-            onMouseEnter={() => setActive(i)}
+        <li key={a.id} role="presentation">
+          <div
+            id={optId}
+            role="option"
+            aria-selected={idx === active}
+            className={`search-hit ${a.color}${idx === active ? ' on' : ''}`}
+            onMouseEnter={() => setActive(idx)}
             onClick={() => {
               a.run();
               onClose();
@@ -872,13 +1117,44 @@ export function SearchPalette({
               <b>{a.title}</b>
               <small className="muted">{a.sub}</small>
             </span>
-          </button>
+          </div>
         </li>,
       );
     });
   }
 
+  const listLen = selectable.length;
+  const clampedActive = listLen > 0 ? Math.min(active, listLen - 1) : -1;
+  const activeOptionId = clampedActive >= 0 ? selectable[clampedActive]?.id : undefined;
+
+  const handlePaletteKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActive((a) => Math.min(Math.max(0, listLen - 1), a + 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((a) => Math.max(0, a - 1));
+    } else if (e.key === 'Enter') {
+      const item = clampedActive >= 0 ? selectable[clampedActive] : undefined;
+      if (item) {
+        e.preventDefault();
+        if (e.shiftKey && item.shiftRun) item.shiftRun();
+        else item.run();
+      }
+    }
+  };
+
   if (viewing) return <FileViewer file={viewing.file} deck={viewing.deck} onClose={onClose} />;
+  if (refDrawer) {
+    return (
+      <ReferenceDrawer
+        open
+        initialTab={refDrawer.tab}
+        initialQuery={refDrawer.query}
+        onClose={() => setRefDrawer(null)}
+      />
+    );
+  }
   return (
     <Modal
       title={l('Suchen & Schnellaktionen', 'Search & Quick Actions', 'Recherche & Actions')}
@@ -886,87 +1162,74 @@ export function SearchPalette({
       className="search-modal"
       backdropClassName="search-backdrop"
     >
-      <div className="search-field">
-        <IconSearch size={18} />
-        <input
-          ref={input}
-          className="input"
-          placeholder={l('Karten, Decks, Skills, Werkzeuge oder Befehle (z. B. „Dunkel“, „Indigo“) …', 'Search cards, decks, skills, tools or commands (e.g. “Dark”, “Indigo”) …', 'Chercher cartes, cours, compétences ou commandes …')}
-          aria-label={l('Suchen', 'Search', 'Rechercher')}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              setActive((a) => Math.min(Math.max(0, listLen - 1), a + 1));
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              setActive((a) => Math.max(0, a - 1));
-            } else if (e.key === 'Enter') {
-              if (hasQuery) {
-                if (active < matchedActions.length) {
-                  matchedActions[active].run();
-                  onClose();
-                } else {
-                  const hit = filteredHits[active - matchedActions.length];
-                  if (hit) {
-                    if (hit.kind === 'deck' && e.shiftKey) {
-                      const d = deckById.get(hit.id);
-                      if (d) {
-                        navigate(deckUrl(data, d, 'learn'));
-                        onClose();
-                        return;
-                      }
-                    }
-                    openHit(hit);
-                  }
-                }
-              } else if (idleActions[active]) {
-                idleActions[active].run();
-                onClose();
-              }
-            }
-          }}
-        />
-      </div>
-      {hasQuery && (
-        <div className="search-filters" role="tablist" aria-label={l('Suchfilter', 'Search filter', 'Filtre de recherche')}>
-          {(
-            [
-              ['all', l('Alle', 'All', 'Tout'), filterCounts.all],
-              ['learn', l('Lernen', 'Learning', 'Étude'), filterCounts.learn],
-              ['planner', l('Planer', 'Planner', 'Agenda'), filterCounts.planner],
-              ['cmd', l('Befehle', 'Commands', 'Commandes'), filterCounts.cmd],
-            ] as const
-          ).map(([id, label, count]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={filter === id}
-              className={`chip sm${filter === id ? ' on' : ''}`}
-              onClick={() => setFilter(id)}
-            >
-              {label}
-              <span className="search-filter-n">{count}</span>
-            </button>
-          ))}
+      <div onKeyDown={handlePaletteKeyDown}>
+        <div className="search-field">
+          <IconSearch size={18} />
+          <input
+            ref={input}
+            className="input"
+            role="combobox"
+            aria-expanded={listLen > 0}
+            aria-controls="search-palette-listbox"
+            aria-autocomplete="list"
+            aria-activedescendant={activeOptionId}
+            placeholder={l(
+              'Suchen oder !todo, !card Frage :: Antwort, > Befehle, / Decks, § 119 BGB …',
+              'Search or !todo, !card Front :: Back, > commands, / decks, § 119 BGB …',
+              'Chercher ou !todo, !card Question :: Réponse, > commandes, / paquets …',
+            )}
+            aria-label={l('Suchen', 'Search', 'Rechercher')}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
         </div>
-      )}
-      {hasQuery && !matchedActions.length && !filteredHits.length ? (
-        <p className="muted small">{l('Nichts gefunden.', 'Nothing found.', 'Aucun résultat.')}</p>
-      ) : (
-        <ul className="search-list" role="listbox" aria-label={hasQuery ? l('Treffer', 'Results', 'Résultats') : l('Schnellaktionen', 'Quick actions', 'Actions rapides')}>
-          {rows}
-        </ul>
-      )}
-      <p className="muted small" style={{ marginTop: 8, marginBottom: 0 }}>
-        {l(
-          '↑ ↓ wählen · Enter öffnen · Shift+Enter Deck direkt lernen · Esc schließen',
-          '↑ ↓ select · Enter open · Shift+Enter study deck · Esc close',
-          '↑ ↓ choisir · Entrée ouvrir · Maj+Entrée réviser · Échap fermer',
+        {hasQuery && power.kind === 'normal' && (
+          <div className="search-filters" role="tablist" aria-label={l('Suchfilter', 'Search filter', 'Filtre de recherche')}>
+            {(
+              [
+                ['all', l('Alle', 'All', 'Tout'), filterCounts.all],
+                ['learn', l('Lernen', 'Learning', 'Étude'), filterCounts.learn],
+                ['planner', l('Planer', 'Planner', 'Agenda'), filterCounts.planner],
+                ['cmd', l('Befehle', 'Commands', 'Commandes'), filterCounts.cmd],
+              ] as const
+            ).map(([id, label, count]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={filter === id}
+                className={`chip sm${filter === id ? ' on' : ''}`}
+                onClick={() => {
+                  setFilter(id);
+                  input.current?.focus();
+                }}
+              >
+                {label}
+                <span className="search-filter-n">{count}</span>
+              </button>
+            ))}
+          </div>
         )}
-      </p>
+        {hasQuery && listLen === 0 ? (
+          <p className="muted small">{l('Nichts gefunden.', 'Nothing found.', 'Aucun résultat.')}</p>
+        ) : (
+          <ul
+            id="search-palette-listbox"
+            className="search-list"
+            role="listbox"
+            aria-label={hasQuery ? l('Treffer', 'Results', 'Résultats') : l('Schnellaktionen', 'Quick actions', 'Actions rapides')}
+          >
+            {rows}
+          </ul>
+        )}
+        <p className="muted small" style={{ marginTop: 8, marginBottom: 0 }}>
+          {l(
+            '↑ ↓ wählen · Enter öffnen · !todo · !card F :: A · > Befehle · / Decks · Esc schließen',
+            '↑ ↓ select · Enter open · !todo · !card F :: B · > commands · / decks · Esc close',
+            '↑ ↓ choisir · Entrée ouvrir · !todo · !card Q :: R · > commandes · / paquets · Échap fermer',
+          )}
+        </p>
+      </div>
     </Modal>
   );
 }

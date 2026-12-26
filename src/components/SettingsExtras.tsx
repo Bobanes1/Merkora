@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { aiCacheStats, clearAiCache, subscribeAiCache, type AiCacheStats } from '../lib/aiCache';
+import { setPiiGuardEnabled, usePiiGuardEnabled } from '../lib/piiGuard';
 import {
   aiTtsModeOf,
   clearAiTtsCache,
@@ -406,6 +408,79 @@ export function SlideFigureSettings() {
         die KI kann ein Bild der passenden Folie an eine Karte hängen. Es werden keine Bilder an die KI geschickt.
       </span>
     </label>
+  );
+}
+
+/** Opt-in client-side Privacy Gate / PII-Guard (strictly OFF by default). */
+export function PiiGuardSettings() {
+  const enabled = usePiiGuardEnabled();
+  return (
+    <div style={{ marginTop: 10 }}>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => setPiiGuardEnabled(e.target.checked)}
+        />
+        <span>
+          <b>Datenschutz-Schleuse (PII-Wächter):</b> Vor Cloud-Anfragen lokal auf E-Mails, IBANs, Matrikelnummern &amp; Namen prüfen
+        </span>
+      </label>
+      <p className="muted small" style={{ margin: '2px 0 0 24px' }}>
+        {enabled
+          ? 'Aktiv: Sensible Angaben (E-Mail, IBAN, Telefon, Matrikel-Nr., markierte Namen wie „Patient:“ / „Schüler:“) werden vor Cloud-Anfragen lokal erkannt und durch Platzhalter ([E-MAIL-1], [IBAN-1], …) ersetzt – oder du wechselst im Chat per 1 Klick zu Merkora Lokal. Lokale Modelle sind ausgenommen.'
+          : 'Standardmäßig aus. Wenn aktiviert, prüft Merkora Cloud-Anfragen rein lokal im Browser auf persönliche Daten, bevor etwas gesendet wird.'}
+      </p>
+    </div>
+  );
+}
+
+/** Local 0-cent AI answer cache ("0-Cent-Wiederholung") status and 1-click clear. */
+export function AiCacheSettings() {
+  const [stats, setStats] = useState<AiCacheStats | null>(null);
+  const [cleared, setCleared] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      void aiCacheStats().then((st) => {
+        if (alive) setStats(st);
+      });
+    };
+    refresh();
+    const unsub = subscribeAiCache(refresh);
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, []);
+
+  const fmtCacheSize = (b: number) =>
+    b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+
+  return (
+    <div className="ai-usage-box" style={{ marginTop: 10 }}>
+      <div className="row-gap between" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+        <b>0-Cent-Wiederholung (Lokaler KI-Cache)</b>
+        <button
+          type="button"
+          className="link-btn small"
+          disabled={!stats || stats.count === 0}
+          onClick={async () => {
+            await clearAiCache();
+            setCleared(true);
+            window.setTimeout(() => setCleared(false), 2000);
+          }}
+        >
+          {cleared ? 'Cache geleert ✓' : 'KI-Cache leeren'}
+        </button>
+      </div>
+      <small className="muted">
+        {stats
+          ? `${stats.count} / ${stats.maxEntries} gespeicherte Antworten · ${fmtCacheSize(stats.totalBytes)} · ${stats.totalHits}× 0-Cent-Treffer (sofort & offline)`
+          : 'Lade Cache-Status …'}
+      </small>
+    </div>
   );
 }
 

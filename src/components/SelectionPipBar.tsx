@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { askPipSelection, hasKey } from '../lib/ai';
 import { speak, stopSpeaking, useCanSpeak } from '../lib/speech';
@@ -6,6 +6,7 @@ import { addCards, useData } from '../lib/store';
 import { notify } from '../lib/undo';
 import { IconBulb, IconCards, IconCheck, IconClose, IconSparkle, IconSpeaker } from './Icons';
 import { Markdown } from './Markdown';
+import { detectReferenceHint, ReferenceDrawer, type ReferenceTab } from './ReferenceDrawer';
 
 type PanelMode = 'bar' | 'explain' | 'example' | 'card';
 
@@ -46,16 +47,28 @@ export function SelectionPipBar() {
   const [deckId, setDeckId] = useState('');
   const [front, setFront] = useState('');
   const [back, setBack] = useState('');
+  const [refDrawer, setRefDrawer] = useState<{ query: string; tab: ReferenceTab } | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+
+  const abortAi = () => {
+    if (aiAbortRef.current) {
+      aiAbortRef.current.abort();
+      aiAbortRef.current = null;
+    }
+  };
 
   const dismiss = () => {
+    abortAi();
     setSel(null);
     setMode('bar');
     setAnswer('');
     setErr('');
     setLoading(false);
   };
+
+  useEffect(() => () => abortAi(), []);
 
   useEffect(() => {
     if (!enabled) {
@@ -78,10 +91,12 @@ export function SelectionPipBar() {
 
       const x = Math.max(160, Math.min(window.innerWidth - 160, rect.left + rect.width / 2));
       const y = rect.top > 72 ? rect.top - 10 : rect.bottom + 46;
+      abortAi();
       setSel({ text, context, x, y });
       setMode('bar');
       setAnswer('');
       setErr('');
+      setLoading(false);
     };
 
     const onMouseUp = (e: MouseEvent) => {
@@ -94,10 +109,12 @@ export function SelectionPipBar() {
     };
     const onMouseDown = (e: MouseEvent) => {
       if (rootRef.current?.contains(e.target as Node)) return;
+      abortAi();
       setSel(null);
       setMode('bar');
       setAnswer('');
       setErr('');
+      setLoading(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') dismiss();
@@ -115,9 +132,23 @@ export function SelectionPipBar() {
     };
   }, [enabled]);
 
-  if (!enabled || !sel) return null;
+  const refHint = useMemo(() => (sel ? detectReferenceHint(sel.text) : { tab: 'law' as ReferenceTab, highlighted: false }), [sel]);
+
+  if (!enabled && !refDrawer) return null;
+
+  const openOfflineLookup = () => {
+    if (!sel) return;
+    const q = sel.text.slice(0, 120);
+    const tab = refHint.tab;
+    dismiss();
+    setRefDrawer({ query: q, tab });
+  };
 
   const runAi = async (kind: 'explain' | 'example') => {
+    if (!sel) return;
+    abortAi();
+    const ac = new AbortController();
+    aiAbortRef.current = ac;
     setMode(kind);
     setAnswer('');
     setErr('');
@@ -128,15 +159,18 @@ export function SelectionPipBar() {
     setLoading(true);
     try {
       const res = await askPipSelection(sel.text, kind, sel.context);
+      if (ac.signal.aborted) return;
       setAnswer(res.trim());
     } catch (e) {
+      if (ac.signal.aborted) return;
       setErr((e as Error).message || 'Pip konnte gerade nicht antworten.');
     } finally {
-      setLoading(false);
+      if (!ac.signal.aborted) setLoading(false);
     }
   };
 
   const openCardForm = (prefillBack?: string) => {
+    if (!sel) return;
     const cleanFront = sel.text.length <= 90 ? `Was bedeutet „${sel.text}“?` : sel.text.slice(0, 90) + ' …';
     setDeckId((cur) => (cur && activeDecks.some((d) => d.id === cur) ? cur : activeDecks[0]?.id ?? ''));
     setFront(cleanFront);
@@ -153,10 +187,12 @@ export function SelectionPipBar() {
     dismiss();
   };
 
-  const popTop = Math.max(12, Math.min(window.innerHeight - 280, sel.y + 8));
-  const popLeft = Math.max(12, Math.min(window.innerWidth - 352, sel.x - 170));
+  const popTop = sel ? Math.max(12, Math.min(window.innerHeight - 280, sel.y + 8)) : 12;
+  const popLeft = sel ? Math.max(12, Math.min(window.innerWidth - 352, sel.x - 170)) : 12;
 
-  return createPortal(
+  return (
+    <>
+      {enabled && sel && createPortal(
     <div ref={rootRef} className="sel-pip-root" role="region" aria-label="Markieren und Pip fragen">
       {mode === 'bar' ? (
         <div
@@ -164,6 +200,27 @@ export function SelectionPipBar() {
           style={{ left: sel.x, top: sel.y }}
           onMouseDown={(e) => e.preventDefault()}
         >
+          <button
+            type="button"
+            className={`sel-pip-btn${refHint.highlighted ? ' is-ref-hit' : ''}`}
+            style={
+              refHint.highlighted
+                ? {
+                    background: 'var(--accent-soft, rgba(99, 102, 241, 0.16))',
+                    color: 'var(--accent, #4f46e5)',
+                    fontWeight: 600,
+                  }
+                : undefined
+            }
+            title={
+              refHint.tab === 'law'
+                ? 'Offline in DE/CH/AT-Gesetzen nachschlagen (0 Token)'
+                : 'Offline im 5-Sprachen-Wörterbuch nachschlagen (0 Token)'
+            }
+            onClick={openOfflineLookup}
+          >
+            📖 Nachschlagen
+          </button>
           <button type="button" className="sel-pip-btn" onClick={() => void runAi('explain')}>
             <IconSparkle size={13} /> Erklären
           </button>
@@ -264,5 +321,15 @@ export function SelectionPipBar() {
       )}
     </div>,
     document.body,
+      )}
+      {refDrawer && (
+        <ReferenceDrawer
+          open
+          initialTab={refDrawer.tab}
+          initialQuery={refDrawer.query}
+          onClose={() => setRefDrawer(null)}
+        />
+      )}
+    </>
   );
 }

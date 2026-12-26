@@ -12,18 +12,44 @@ import type { DeckFile } from './store';
 import { MINI_IDEAS, SKILL_IDEAS } from './topicPool';
 import { presetPromptHint } from './visualPresets';
 import type { CaseGrade, CaseTask } from './tasks';
-import type { SpeechLang } from './speechLang';
+import { ALL_SPEECH_LANGS, type SpeechLang } from './speechLang';
 
 export const CEFR_LEVELS = ['A1 Einstieg', 'A2 Alltag', 'B1 Sicher sprechen', 'B2 Fließend', 'C1 Nuancen'];
 
-/** Detects the target language of a language skill from its title, topic, or material. Pure – tested. */
+const LANG_DETECT_RULES: readonly [SpeechLang, RegExp][] = [
+  // Explicit German-as-a-foreign-language markers win even if another language is mentioned ("DaF für Englischsprachige")
+  ['de', /(?:^|[^\p{L}])(?:deutsch als fremdsprache|daf|daz)(?=$|[^\p{L}])/iu],
+  ['es', /(?:^|[^\p{L}])(?:(?:\p{L}*)?spanisch(?:e[nrms]?|kurs)?|espa[nñ]ol|spanish|kastilisch(?:e[nrms]?)?|castellano)(?=$|[^\p{L}])/iu],
+  ['fr', /(?:^|[^\p{L}])(?:(?:\p{L}*)?franz[öo]sisch(?:e[nrms]?|kurs)?|(?:\p{L}*)?franzoesisch(?:e[nrms]?|kurs)?|fran[cç]ais|french)(?=$|[^\p{L}])/iu],
+  ['en', /(?:^|[^\p{L}])(?:(?:\p{L}*)?englisch(?:e[nrms]?|kurs)?|english|business english)(?=$|[^\p{L}])/iu],
+  ['it', /(?:^|[^\p{L}])(?:(?:\p{L}*)?italienisch(?:e[nrms]?|kurs)?|italiano|italian)(?=$|[^\p{L}])/iu],
+  ['pt', /(?:^|[^\p{L}])(?:(?:\p{L}*)?portugiesisch(?:e[nrms]?|kurs)?|portugu[eê]s|portuguese|brasilianisch(?:e[nrms]?)?)(?=$|[^\p{L}])/iu],
+  ['nl', /(?:^|[^\p{L}])(?:(?:\p{L}*)?niederl[äa]ndisch(?:e[nrms]?|kurs)?|(?:\p{L}*)?niederlaendisch(?:e[nrms]?|kurs)?|holl[äa]ndisch(?:e[nrms]?|kurs)?|hollaendisch(?:e[nrms]?|kurs)?|nederlands|dutch|fl[äa]misch(?:e[nrms]?)?)(?=$|[^\p{L}])/iu],
+  ['sv', /(?:^|[^\p{L}])(?:(?:\p{L}*)?schwedisch(?:e[nrms]?|kurs)?|svenska|swedish)(?=$|[^\p{L}])/iu],
+  ['no', /(?:^|[^\p{L}])(?:(?:\p{L}*)?norwegisch(?:e[nrms]?|kurs)?|norsk|bokm[åa]l|nynorsk|norwegian)(?=$|[^\p{L}])/iu],
+  ['da', /(?:^|[^\p{L}])(?:(?:\p{L}*)?d[äa]nisch(?:e[nrms]?|kurs)?|(?:\p{L}*)?daenisch(?:e[nrms]?|kurs)?|dansk|danish)(?=$|[^\p{L}])/iu],
+  ['pl', /(?:^|[^\p{L}])(?:(?:\p{L}*)?polnisch(?:e[nrms]?|kurs)?|polski|polish)(?=$|[^\p{L}])/iu],
+  ['cs', /(?:^|[^\p{L}])(?:(?:\p{L}*)?tschechisch(?:e[nrms]?|kurs)?|[cč]e[sš]tina|czech)(?=$|[^\p{L}])/iu],
+  ['tr', /(?:^|[^\p{L}])(?:(?:\p{L}*)?t[üu]rkisch(?:e[nrms]?|kurs)?|(?:\p{L}*)?tuerkisch(?:e[nrms]?|kurs)?|t[üu]rk[cç]e|turkish)(?=$|[^\p{L}])/iu],
+  ['ru', /(?:^|[^\p{L}])(?:(?:\p{L}*)?russisch(?:e[nrms]?|kurs)?|russian|russki[yj]?)(?=$|[^\p{L}])|русск/iu],
+  ['ja', /(?:^|[^\p{L}])(?:(?:\p{L}*)?japanisch(?:e[nrms]?|kurs)?|japanese|nihongo|hiragana|katakana|romaji)(?=$|[^\p{L}])|日本語/iu],
+  ['ko', /(?:^|[^\p{L}])(?:(?:\p{L}*)?koreanisch(?:e[nrms]?|kurs)?|korean|hangugeo|hangul)(?=$|[^\p{L}])|한국어/iu],
+  ['zh', /(?:^|[^\p{L}])(?:(?:\p{L}*)?chinesisch(?:e[nrms]?|kurs)?|mandarin|chinese|putonghua|pinyin|kantonesisch(?:e[nrms]?)?)(?=$|[^\p{L}])|中文|汉语|漢語/iu],
+  ['ar', /(?:^|[^\p{L}])(?:(?:\p{L}*)?arabisch(?:e[nrms]?|kurs)?|arabic|al-?arabiyya)(?=$|[^\p{L}])|العربية/iu],
+  ['el', /(?:^|[^\p{L}])(?:(?:\p{L}*)?griechisch(?:e[nrms]?|kurs)?|greek|ellinika)(?=$|[^\p{L}])|ελληνικ/iu],
+  ['fi', /(?:^|[^\p{L}])(?:(?:\p{L}*)?finnisch(?:e[nrms]?|kurs)?|suomi|suomea|finnish)(?=$|[^\p{L}])/iu],
+  ['hu', /(?:^|[^\p{L}])(?:(?:\p{L}*)?ungarisch(?:e[nrms]?|kurs)?|magyar|hungarian)(?=$|[^\p{L}])/iu],
+  ['ro', /(?:^|[^\p{L}])(?:(?:\p{L}*)?rum[äa]nisch(?:e[nrms]?|kurs)?|(?:\p{L}*)?rumaenisch(?:e[nrms]?|kurs)?|rom[âa]n[ăa]?|romanian)(?=$|[^\p{L}])/iu],
+  ['la', /(?:^|[^\p{L}])(?:(?:schul|kirchen|k[üu]chen)?latein(?:kurs)?|lateinisch(?:e[nrms]?|kurs)?|latin|latina|latinum)(?=$|[^\p{L}])/iu],
+  // Generic German checked last so "Japanisch auf Deutsch" resolves to 'ja', while "Deutsch A1" / "Deutschkurs" / "German B1" resolves to 'de'
+  ['de', /(?:^|[^\p{L}])(?:(?:hoch|alltags|wirtschafts|gesch[äa]fts)?deutsch(?:e[nrms]?|kurs)?|german)(?=$|[^\p{L}])/iu],
+];
+
+/** Detects the target language of a language skill across all 23 supported languages from German, English, or native names. Pure – tested. */
 export function detectTargetLang(text: string): SpeechLang | undefined {
-  const t = text.toLowerCase();
-  if (/\b(spanisch|espa[nñ]ol|spanish|kastilisch)\b/.test(t)) return 'es';
-  if (/\b(franz[öo]sisch|fran[cç]ais|french)\b/.test(t)) return 'fr';
-  if (/\b(englisch|english|business english)\b/.test(t)) return 'en';
-  if (/\b(italienisch|italiano|italian)\b/.test(t)) return 'it';
-  if (/\b(deutsch als fremdsprache|\bdaf\b|german)\b/.test(t)) return 'de';
+  for (const [code, re] of LANG_DETECT_RULES) {
+    if (re.test(text)) return code;
+  }
   return undefined;
 }
 
@@ -999,7 +1025,7 @@ const OPENERS: Record<Domain, string[]> = {
   java: ['code', 'spotError', 'cloze', 'order', 'calc'],
   law: ['scenario', 'spotError', 'order', 'cloze', 'case', 'multi'],
   music: ['music', 'music', 'label', 'order'],
-  language: ['lang', 'spotError', 'cloze', 'roleplay', 'scenario'],
+  language: ['lang', 'lang', 'lang', 'roleplay', 'scenario'],
   software: ['hotspot', 'shortcut', 'terminal', 'spotError', 'order', 'scenario'],
   general: ['order', 'spotError', 'cloze', 'scenario', 'label', 'calc', 'case', 'roleplay', 'sheet'],
 };
@@ -1009,7 +1035,7 @@ const TOPIC_FIT_HINT: Record<Domain, string> = {
   java: 'Programmier-Mix: Schwerpunkt auf eigenem "code", ergänzt durch Bug-/Fehlersuche ("spotError"), Code-Lücken ("cloze"), Programmablauf ordnen ("order") und Ausgabe vorhersagen ("calc").',
   law: 'Rechts-Mix: echte Fallarbeit ("case"), fehlerhafte Gutachten prüfen ("spotError"), Entscheidungs-Szenarien ("scenario"), Prüfungsschemata ("order"), Tatbestands-Lücken ("cloze") und Beratungs-Rollenspiel ("roleplay") sowie einen Begriff in eigenen Worten erklären ("explain").',
   music: 'Musik-Mix: Schwerpunkt auf interaktiven "music"-Aufgaben mit digitalem Klavier ("play-notes", "build-chord", "build-scale"), Notenblatt ("name-note"), Gehör ("interval-ear", "chord-ear") und Rhythmus ("rhythm"), höchstens 1–2 ergänzende "order"/"label"/"cloze"-Aufgaben.',
-  language: 'Sprach-Mix: KEIN "calc"! Nutze vor allem aktive "lang"-Aufgaben in verschiedenen Modi ("sentence" Wortbank, "listen" Hörverstehen, "speak" Nachsprechen, "conjugate" Grammatik im Satz, "dialog" Mini-Gespräch) plus "spotError" (Falscher Freund / Satzfehler) und "roleplay".',
+  language: 'Sprach-Mix (Sprachmodus): KEIN "calc"! Nutze vor allem abwechslungsreiche "lang"-Aufgaben über die Modi "hearChoice" (Hör-Auswahl), "pairs" (Wortpaare), "sentence" (Wortbank), "listen" (Hörverstehen), "speak" (Nachsprechen), "conjugate" (Grammatik-Lücke) und "dialog" (Mini-Gespräch) – verschiedene "lang"-Modi dürfen direkt aufeinander folgen!',
   software: 'Software-Mix: Zeige die Programmoberfläche mit "workspace"-Diagramm und prüfe Panels direkt per Klick ("hotspot"), trainiere Tasten/Befehle ("shortcut" Keys & Command Palette), nutze für CLI/Git das echte "terminal", prüfe Abläufe ("order") und Fehlersuche ("spotError"/"scenario").',
   general: 'Themen-Mix: wähle die Typen passend zum konkreten Thema – Fehlersuche/Fehlannahmen → "spotError"; Zahlen/Wirtschaft/Tabellen → "sheet", "calc"; Abläufe/Praxis/Erste Hilfe/Kochen → "order", "scenario", "label"; Kommunikation/Psychologie/Verhandeln → "roleplay", "scenario", "case"; Naturwissenschaft/Technik/Geschichte → "label", "order", "cloze"; Theorie-Begriffe → einmal "explain" (in eigenen Worten erklären).',
 };
@@ -1019,10 +1045,22 @@ const SOFTWARE_PEDAGOGY_RULE = `SOFTWARE- & TOOL-DIDAKTIK (komplexe Programme wi
 - JEDES Panel, JEDES Tastenkürzel, JEDER Menüpfad und JEDER Terminalbefehl, der in "bites[].check", "hotspot", "shortcut", "terminal" oder "order" geprüft wird, MUSS zuvor ausdrücklich im "text" oder "takeaway" der "bites" erklärt worden sein (eine bloße Nennung in "commands" reicht nicht)!
 - Berücksichtige das in den Antworten gewählte Betriebssystem (Windows Strg vs. macOS ⌘) bei Shortcuts.`;
 
-const LANGUAGE_PEDAGOGY_RULE = `SPRACHLERN-KONZEPT (PPP: Alltagskontext → Muster → aktiv sprechen & hören!):
-- Jede Lektion spielt in EINER konkreten Alltagssituation (Café, Bahnhof, Meeting, Wohnungssuche) — keine trockene Grammatik-Vorlesung!
-- Setze "targetLang" ("es"|"fr"|"en"|"it"|"de") und "vocab" (5–8 Schlüsselwörter/Phrasen der Lektion mit "term", "translation", "example", "note").
-- Kombiniere in den Aufgaben mehrere "lang"-Modi: mindestens 1× "sentence" (Wortbank mit 1–2 "distractors"), 1× "listen" (Hörverstehen), 1× "conjugate" oder "speak" (Nachsprechen) und 1× "dialog" (Mini-Dialog am Ende) – mit "glossary" für einzelne Wörter im Satz!`;
+const ALL_LANG_CODES = ALL_SPEECH_LANGS.join('|');
+
+const LANGUAGE_PEDAGOGY_RULE = `SPRACHMODUS-RUNDE (echtes Anfänger-Scaffolding · erst Wörter hören, dann aktiv üben!):
+- Jede Lektion spielt in EINER konkreten Alltagssituation (Café, Bahnhof, Reise, Meeting, Smalltalk) — keine lange Grammatik-Vorlesung!
+- PROGRESSIVES SCAFFOLDING (PFLICHT): Teste NIEMALS ein fremdsprachiges Wort, das nicht zuerst in "vocab" eingeführt wurde (oder aus einer früheren Lektion stammt)! Alle "lang"-Übungen bauen strikt auf den eingeführten "vocab"-Einträgen auf.
+- Feld "bites": genau 1 ultra-kompakter Grammatik-/Alltagstipp als Bite (für den Tipp-Drawer + 1-Zeilen-Merksatz beim Einstieg, max. 65 Wörter) statt langer Theorie-Abschnitte; optional 1 kompakte Konjugations-/Muster-Tabelle in "tables".
+- Pflichtfelder: "targetLang" (exakter ISO-2-Code aus: ${ALL_LANG_CODES}) und "vocab" mit 6–8 Schlüsselvokabeln/Phrasen ("term", "translation", "example", "note").
+- Aufgaben ("problems"): 7–8 abwechslungsreiche "lang"-Übungen (verschiedene "lang"-Modi zählen als verschiedene Formate und DÜRFEN direkt aufeinander folgen!), gemischt aus:
+  • "hearChoice" (Hör-Auswahl: Satz hören & passende Bedeutung aus 3–4 Optionen wählen),
+  • "pairs" (4–5 Wortpaare {"term":"…","match":"…"} aus den Lektionsvokabeln verbinden),
+  • "sentence" (Wortbank mit 1–2 plausiblen "distractors"),
+  • "listen" (Hörverstehen: gehörten Satz bauen/tippen),
+  • "speak" (Nachsprechen & Aussprache-Coach),
+  • "conjugate" (Grammatik-Lücke ___ im Satz mit "options"/"accept"),
+  • "dialog" (Mini-Gespräch über 2–3 Runden als Finale) — je mit "glossary" für einzelne Wörter im Satz!
+- NICHT-LATEINISCHE SCHRIFTEN ("ja", "ko", "zh", "ru", "ar", "el"): Füge IMMER eine gut lesbare Lautschrift/Romanisierung (z. B. Romaji, Pinyin, Rev. Romanisierung, Umschrift) in "vocab[].note" UND in "glossary" (z. B. "ありがとう": "arigatō – Danke") ein!`;
 
 const MUSIC_PEDAGOGY_RULE = `MUSIK-PRAXIS (Notenblatt + Grafische Klaviatur + Digitales Klavier im Mittelpunkt!):
 - PFLICHT-NOTENBLATT: Gib in JEDER Musik-Lektion das Feld "score" an (4–12 Noten/Akkorde passend zum Thema mit "clef", "key", "time", "items" und "caption"), damit man das Thema sofort als echtes Notenblatt sieht und anhören kann!
@@ -1055,6 +1093,15 @@ const CREATIVE_ARC_NAMES = ['Detektiv-Mix', 'Werkstatt-Fokus', 'Entscheidungs-La
 
 function arcFlowFor(domain: Domain, idx: number): { name: string; flow: string } {
   const name = CREATIVE_ARC_NAMES[Math.abs(idx) % CREATIVE_ARC_NAMES.length];
+  if (domain === 'language') {
+    const flows = [
+      'Einstieg mit Hör-Auswahl & Wortpaaren ("lang": hearChoice, pairs), dann Satzbau & Hörverstehen ("lang": sentence, listen), danach Grammatik-Lücke & Nachsprechen ("lang": conjugate, speak) und als Finale ein Mini-Gespräch ("lang": dialog).',
+      'Locker mit Wortpaaren & Hör-Check starten ("lang": pairs, hearChoice), dann aktiv sprechen & Sätze bauen ("lang": speak, sentence), Form/Endung festigen ("lang": conjugate, listen) und im Mini-Dialog abschließen ("lang": dialog).',
+      'Direkt per Gehör einsteigen ("lang": hearChoice, listen), Vokabeln verknüpfen ("lang": pairs), Wortbank & Grammatik-Lücke kombinieren ("lang": sentence, conjugate), laut nachsprechen ("lang": speak) und im Dialog anwenden ("lang": dialog).',
+      'Wortpaare & Hör-Auswahl zum Aufwärmen ("lang": pairs, hearChoice), dann Satz-Bausteine & Nachsprechen ("lang": sentence, speak), Hörverstehen & Konjugation ("lang": listen, conjugate) und als Boss ein 2–3-Runden-Gespräch ("lang": dialog).',
+    ];
+    return { name, flow: flows[Math.abs(idx) % flows.length] };
+  }
   if (domain === 'music') {
     const flows = [
       'Erst am Notenblatt lesen ("music": name-note), dann am digitalen Klavier selbst spielen ("music": play-notes), per Gehör erkennen ("music": interval-ear/chord-ear) und im Finale einen Akkord oder eine Tonleiter spielen ("music": build-chord/build-scale).',
@@ -1158,7 +1205,7 @@ export function lessonVariety(skill: Skill, stageIndex: number, lessonIndex: num
   const preferredOpeners = (fresh.length >= 2 ? fresh : rotated).slice(0, 3);
   const avoidClassify = (counts.get('classify') ?? 0) >= 1;
   const overused = [...counts.entries()]
-    .filter(([t, n]) => n >= 2 && t !== 'code' && t !== 'music')
+    .filter(([t, n]) => n >= 2 && t !== 'code' && t !== 'music' && t !== 'lang')
     .map(([t]) => t);
 
   // Deterministically pick 4–5 concrete task types for this lesson so taskRules() only emits needed schemas
@@ -1191,7 +1238,9 @@ export function lessonVariety(skill: Skill, stageIndex: number, lessonIndex: num
   for (const t of domainPool) pushType(t);
 
   const styleRule =
-    style === 'sprint'
+    skill.domain === 'language'
+      ? `LEKTIONS-STIL: "style": "${style}" (Sprachmodus-Runde: 6–8 neue "vocab" für den Audio-Einstieg + 1–2 ultra-kompakte Tipp-Häppchen für den Tipp-Drawer → direkt 7–8 "lang"-Übungen ohne "hook" und ohne "afterBite").`
+      : style === 'sprint'
       ? skill.mini
         ? `LEKTIONS-STIL: "style": "sprint" (Praxis-Höhepunkt: gehaltvoller Überblick auf einen Blick → anspruchsvoll üben, kein Frage-Einstieg).
 - Gib "style": "sprint" an (KEIN "hook").
@@ -1268,7 +1317,7 @@ export function lessonPrompt(
   skill: Skill,
   stage: Stage,
   lesson: Lesson,
-  count = lessonTaskCount(skill),
+  count = skill.domain === 'language' ? 7 : lessonTaskCount(skill),
   opts?: { compact?: boolean },
 ): Prompt {
   const all = skill.stages.flatMap((st) => st.lessons);
@@ -1299,7 +1348,7 @@ export function lessonPrompt(
     `## 3. Grafiken (figures)\n${figureRuleFor(skill.domain, { compact: opts?.compact })}\n${presetPromptHint(skill.domain, `${skill.title} ${stage.name} ${lesson.title} ${lesson.goal}`)}`,
     `## 4. Fach-Regeln & Aufgaben (problems)\n${kindRule(skill, depth, { forBites: true, omitRamp: true, onlyTypes: variety.selectedTypes, topicHint: `${skill.title} ${skill.topic} ${stage.name} ${lesson.title} ${lesson.goal}` })}\n${variety.taskRule}\nBOSS-FINALE: Setze "bossIndex": ${Math.max(0, count - 1)} für die letzte Aufgabe ("level": 3), die genau "mission.goal" abschließt.`,
     `## 5. Harte Qualitätsregeln (Pflicht!)\n- NUR ERKLÄRTES ABFRAGEN & KEIN NAME-DROPPING (100%-Abdeckungspflicht): Jede Aufgabe – inkl. Musterlösung ("solution") UND Hinweisen ("hints") – darf AUSSCHLIESSLICH Begriffe, Befehle, Bibliotheksfunktionen, Konstanten, Imports und Regeln nutzen, die vorher in "bites" oder "example" mit Wirkung + kurzem Beispiel erklärt wurden (oder aus einer früheren Lektion bekannt sind). Eine beiläufige Erwähnung im Halbsatz (z. B. „Math.abs(n) % 10 tut es immer“, ohne zu erklären, was Math.abs macht) zählt NICHT als Erklärung – entweder richtig erklären oder nicht verwenden!\n- Keine ungenutzten/kontextlosen Variablen in Code-Beispielen oder Aufgaben.\n- Jeder "bites[].check" und jede "afterBite"-Aufgabe nutzt nur Inhalte bis einschließlich dieses Häppchens.`,
-    `## 6. JSON-Ausgabe\nReihenfolge im JSON: zuerst "figures", dann direkt "bites" (die vollständige Erklärung) – KEIN "hook" – mit "figure": 0/1${skill.domain === 'math' || skill.domain === 'general' || skill.domain === 'java' || skill.domain === 'software' ? ' und "labIndex": 0 sobald "labs" vorhanden' : ''}, "example" (optional mit "whatIf":{"question":"Was wäre, wenn …?","answer":"1 Satz"}), "glossary" (3–6 Schlüsselbegriffe/Symbole der Lektion), und ERST DANACH "problems":\n{"kind":"${skill.domain}","topic":"…","style":"${variety.style}","format":"${variety.format}","mission":{"title":"…","role":"…","setting":"…","goal":"…"},"bossIndex":${Math.max(0, count - 1)},"intro":"1 Satz Zusammenfassung","glossary":[{"term":"Begriff/Symbol","def":"1 Satz"}],"figures":[…],"bites":[…],"example":{"problem":"…","steps":["…"],"answer":"…"${skill.domain === 'java' ? ',"code":"…"' : ''},"whatIf":{"question":"…","answer":"…"}},${skill.domain === 'java' ? '"program":{…},"commands":[…],' : skill.domain === 'software' ? '"commands":[…],' : skill.domain === 'music' ? '"score":{"clef":"treble","key":"C-Dur","time":"4/4","items":[{"notes":["C4"],"dur":1,"label":"C"}],"caption":"…"},' : ''}"problems":[…],"labs":[…]}\n${JSON_ONLY}`,
+    `## 6. JSON-Ausgabe\nReihenfolge im JSON: zuerst "figures", dann direkt "bites" (die vollständige Erklärung) – KEIN "hook" – mit "figure": 0/1${skill.domain === 'math' || skill.domain === 'general' || skill.domain === 'java' || skill.domain === 'software' ? ' und "labIndex": 0 sobald "labs" vorhanden' : ''}, "example" (optional mit "whatIf":{"question":"Was wäre, wenn …?","answer":"1 Satz"}), "glossary" (3–6 Schlüsselbegriffe/Symbole der Lektion), und ERST DANACH "problems":\n{"kind":"${skill.domain}","topic":"…","style":"${variety.style}","format":"${variety.format}","mission":{"title":"…","role":"…","setting":"…","goal":"…"},"bossIndex":${Math.max(0, count - 1)},"intro":"1 Satz Zusammenfassung","glossary":[{"term":"Begriff/Symbol","def":"1 Satz"}],"figures":[…],"bites":[…],"example":{"problem":"…","steps":["…"],"answer":"…"${skill.domain === 'java' ? ',"code":"…"' : ''},"whatIf":{"question":"…","answer":"…"}},${skill.domain === 'java' ? '"program":{…},"commands":[…],' : skill.domain === 'software' ? '"commands":[…],' : skill.domain === 'music' ? '"score":{"clef":"treble","key":"C-Dur","time":"4/4","items":[{"notes":["C4"],"dur":1,"label":"C"}],"caption":"…"},' : skill.domain === 'language' ? '"targetLang":"…","vocab":[…],"tables":[…],' : ''}"problems":[…],"labs":[…]}\n${JSON_ONLY}`,
   ].join('\n\n');
   return {
     system,

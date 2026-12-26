@@ -188,18 +188,20 @@ export const ELEMENTS: ChemElement[] = RAW.map(([z, sym, name, mass, cat, st, en
 
 /** Converts any chemical element into an animated Merkora `orbit` Bohr shell diagram. */
 export function elementOrbitDiagram(el: ChemElement): Diagram {
-  const shown = el.shells.slice(0, 5);
-  const lastIdx = el.shells.length - 1;
+  const shown = el.shells;
+  const lastIdx = shown.length - 1;
+  const lastName = SHELL_NAMES[lastIdx] ?? `S${lastIdx + 1}`;
+  const lastCnt = shown[lastIdx] ?? 0;
   return {
     type: 'orbit',
     title: `Schalenmodell: ${el.name} (${el.sym})`,
     center: `Kern (${el.z} p⁺)`,
     rings: shown.map((cnt, idx) => ({
-      label: `${SHELL_NAMES[idx]}-Schale (${cnt} e⁻)`,
+      label: `${SHELL_NAMES[idx] ?? `S${idx + 1}`}-Schale (${cnt} e⁻)`,
       count: Math.min(6, Math.max(1, cnt)),
       ...(idx === lastIdx ? { note: 'Valenzschale' } : {}),
     })),
-    highlight: `${SHELL_NAMES[Math.min(4, lastIdx)]}-Schale (${shown[shown.length - 1]} e⁻)`,
+    highlight: `${lastName}-Schale (${lastCnt} e⁻)`,
   };
 }
 
@@ -352,7 +354,7 @@ export function buildElementQuizQuestion(seed: number): ElementQuizQuestion {
   }
 
   const allOpts = [target, ...distractors].sort((a, b) => ((a.z * 31 + s) % 97) - ((b.z * 31 + s) % 97));
-  const options = allOpts.map((e) => ({ z: e.z, label: `${e.name} (${e.sym})` }));
+  const options = allOpts.map((e) => ({ z: e.z, label: mode === 0 ? e.name : `${e.name} (${e.sym})` }));
 
   if (mode === 0) {
     return {

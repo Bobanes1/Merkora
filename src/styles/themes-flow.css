@@ -1046,8 +1046,9 @@ html.phone .toaster {
    „Frische Verläufe“: gradients, coloured shadows, illustrated headers, colourful charts
    ===================================================================== */
 :root {
-  --grad-end: #1d5fa8;
-  --grad-primary: linear-gradient(135deg, #08807c 0%, #1d5fa8 100%);
+  --grad-end: #0a6e8a;
+  --grad-primary: linear-gradient(135deg, var(--primary) 0%, var(--grad-end) 100%);
+  --focus-ring: color-mix(in srgb, var(--primary) 20%, transparent);
   --grad-warm: linear-gradient(135deg, #c93545 0%, #b8327a 100%);
   --grad-cool: linear-gradient(135deg, #7445d6 0%, #4b55c9 100%);
   --grad-sun: linear-gradient(135deg, #a66300 0%, #c2410c 100%);
@@ -1060,6 +1061,8 @@ html.phone .toaster {
   --shadow-strength: 55%;
 }
 :root[data-theme='dark'] {
+  --grad-end: #13809e;
+  --focus-ring: color-mix(in srgb, var(--primary) 30%, transparent);
   --shadow-strength: 35%;
   --chart-1: #6ea2e6;
   --chart-2: #4cc99a;
@@ -1269,7 +1272,7 @@ html.phone .app-main[data-area] .page > .page-head::before {
 /* phone bar: all five on one line */
 .phone-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .pn-item { min-width: 0; }
-.pn-item > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; padding: 0 2px; }
+.pn-item > span:last-child:not(.pn-fab-circle) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; padding: 0 2px; }
 .pn-item svg { flex: none; }
 
 /* background per area: a soft glow in the area colour plus a fine dot pattern */
@@ -1302,9 +1305,18 @@ html.phone .app-main[data-area] .page > .page-head::before {
   html.glass .modal,
   html.glass .tool-win:not(.chromeless),
   html.glass .undo-toast {
-    background: color-mix(in srgb, var(--white) 74%, transparent);
-    -webkit-backdrop-filter: blur(18px) saturate(1.5);
-    backdrop-filter: blur(18px) saturate(1.5);
+    background: color-mix(in srgb, var(--white) 76%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.45);
+    backdrop-filter: blur(18px) saturate(1.45);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), var(--shadow-sm);
+  }
+  :root[data-theme='dark'].glass .sidebar,
+  :root[data-theme='dark'].glass .mobile-bar,
+  :root[data-theme='dark'].glass .phone-nav,
+  :root[data-theme='dark'].glass .sheet,
+  :root[data-theme='dark'].glass .modal,
+  :root[data-theme='dark'].glass .tool-win:not(.chromeless) {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow-sm);
   }
   html.glass .sidebar { border-right-color: color-mix(in srgb, var(--line) 60%, transparent); }
   html.glass .undo-toast {
@@ -1443,13 +1455,42 @@ html.glass .tools-switcher-pop {
   border-color: color-mix(in srgb, var(--cv) 30%, transparent);
 }
 button.deck-cover { cursor: pointer; }
-.deck-cover svg { position: relative; }
+.deck-cover .deck-cover-pat {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--cv);
+  opacity: 0.22;
+  pointer-events: none;
+}
+:root[data-theme='dark'] .deck-cover .deck-cover-pat {
+  color: color-mix(in srgb, var(--cv) 72%, #fff);
+  opacity: 0.2;
+}
+.deck-cover svg:not(.deck-cover-pat) { position: relative; z-index: 1; }
 .deck-row .deck-cover { margin-right: 2px; }
 .cover-dialog { display: grid; gap: 10px; }
 .cover-preview { display: flex; gap: 14px; align-items: center; padding: 10px; border-radius: var(--r-lg); background: var(--surface-2); }
 .cover-colors { display: flex; gap: 10px; flex-wrap: wrap; }
 .cover-colors button { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; background: linear-gradient(135deg, var(--cv), color-mix(in srgb, var(--cv) 65%, var(--grad-end))); box-shadow: 0 0 0 2px var(--white) inset; }
 .cover-colors button.on { border-color: var(--ink); }
+.cover-patterns { display: flex; flex-wrap: wrap; gap: 6px; }
+.cover-patterns button {
+  min-height: 34px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.cover-patterns button.on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+}
 .cover-icons { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
 .cover-icons button { display: grid; place-items: center; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--white); color: var(--text); }
 .cover-icons button.on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-ink); }
@@ -1464,7 +1505,7 @@ html.phone .cover-icons { grid-template-columns: repeat(4, 1fr); }
 @keyframes plant-grow { from { transform: scale(0.4); opacity: 0; } }
 .cdeck-main .plant { margin-left: auto; }
 
-/* swiping cards on the phone */
+/* swiping cards on the phone (4-way / 2-stage) */
 .flashcard[data-swipeable] { touch-action: pan-y; position: relative; }
 .flashcard[data-swipe]::after {
   position: absolute;
@@ -1475,10 +1516,17 @@ html.phone .cover-icons { grid-template-columns: repeat(4, 1fr); }
   font-size: 15px;
   color: #fff;
   pointer-events: none;
+  z-index: 4;
 }
 .flashcard[data-swipe='right']::after { content: 'Gut'; right: 16px; background: #0b7d56; }
+.flashcard[data-swipe='easy']::after { content: 'Einfach'; right: 16px; background: #0284c7; }
+.flashcard[data-swipe='up']::after { content: 'Einfach ↑'; left: 50%; transform: translateX(-50%); background: #0284c7; }
+.flashcard[data-swipe='hard']::after { content: 'Schwer'; left: 16px; background: #c26a0a; }
 .flashcard[data-swipe='left']::after { content: 'Nochmal'; left: 16px; background: #c93545; }
 .flashcard[data-swipe='right'] { box-shadow: 0 0 0 3px #0b7d56, var(--shadow-lg); }
+.flashcard[data-swipe='easy'],
+.flashcard[data-swipe='up'] { box-shadow: 0 0 0 3px #0284c7, var(--shadow-lg); }
+.flashcard[data-swipe='hard'] { box-shadow: 0 0 0 3px #c26a0a, var(--shadow-lg); }
 .flashcard[data-swipe='left'] { box-shadow: 0 0 0 3px #c93545, var(--shadow-lg); }
 
 /* =====================================================================
@@ -6121,8 +6169,17 @@ html.no-anim .snd-radio-needle {
 .flashcard[data-swipe='right'] {
   background-image: linear-gradient(120deg, transparent 55%, rgba(11, 125, 86, 0.14));
 }
+.flashcard[data-swipe='easy'] {
+  background-image: linear-gradient(120deg, transparent 45%, rgba(2, 132, 199, 0.18));
+}
+.flashcard[data-swipe='up'] {
+  background-image: linear-gradient(0deg, transparent 50%, rgba(2, 132, 199, 0.18));
+}
+.flashcard[data-swipe='hard'] {
+  background-image: linear-gradient(240deg, transparent 55%, rgba(194, 106, 10, 0.15));
+}
 .flashcard[data-swipe='left'] {
-  background-image: linear-gradient(240deg, transparent 55%, rgba(201, 53, 69, 0.14));
+  background-image: linear-gradient(240deg, transparent 48%, rgba(201, 53, 69, 0.16));
 }
 
 /* ---------- Split-Screen PDF + Cards ---------- */
@@ -12267,6 +12324,20 @@ html.no-anim .snd-radio-needle {
   background: rgba(239, 68, 68, 0.2);
   color: #ef4444;
 }
+@media (pointer: coarse) {
+  .ck-ord-btn {
+    min-width: 36px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0 8px;
+  }
+}
+html.phone .ck-ord-btn {
+  min-width: 36px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 8px;
+}
 .ck-presets {
   display: flex;
   flex-wrap: wrap;
@@ -14008,8 +14079,18 @@ html.phone .br-sidebar-tool {
   from { opacity: 0.01; }
   to { opacity: 1; }
 }
-.app-main > * {
-  animation: page-fade-in 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.no-anim) .app-main > * {
+    animation: page-fade-in 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-main > * {
+    animation: none !important;
+  }
+}
+:root.no-anim .app-main > * {
+  animation: none !important;
 }
 
 /* =====================================================================
@@ -14024,6 +14105,8 @@ html.phone .br-sidebar-tool {
   --primary-light: #818cf8;
   --primary-soft: #eef2ff;
   --primary-ink: #312e81;
+  --grad-end: #7c3aed;
+  --focus-ring: color-mix(in srgb, var(--primary) 22%, transparent);
   --bg: #f8f9fc;
   --tint: #f4f6ff;
   --line-strong: #c7d2fe;
@@ -14044,6 +14127,8 @@ html.phone .br-sidebar-tool {
   --primary-light: #a5b4fc;
   --primary-soft: #1e1b4b;
   --primary-ink: #c7d2fe;
+  --grad-end: #8b5cf6;
+  --focus-ring: color-mix(in srgb, var(--primary) 32%, transparent);
   --bg: #0c0f1a;
   --line: #232a42;
   --line-strong: #3730a3;
@@ -14067,6 +14152,8 @@ html.phone .br-sidebar-tool {
   --primary-light: #4ade80;
   --primary-soft: #e7f7ec;
   --primary-ink: #14532d;
+  --grad-end: #0f766e;
+  --focus-ring: color-mix(in srgb, var(--primary) 20%, transparent);
   --bg: #f7faf8;
   --tint: #f2fbf5;
   --line-strong: #a7e0b8;
@@ -14086,6 +14173,8 @@ html.phone .br-sidebar-tool {
   --primary-light: #4ade80;
   --primary-soft: #0e2e1d;
   --primary-ink: #9bf0bd;
+  --grad-end: #14967f;
+  --focus-ring: color-mix(in srgb, var(--primary) 30%, transparent);
   --bg: #0b1410;
   --line: #1e3127;
   --line-strong: #166534;
@@ -14108,6 +14197,8 @@ html.phone .br-sidebar-tool {
   --primary-light: #f59e0b;
   --primary-soft: #fef3c7;
   --primary-ink: #78350f;
+  --grad-end: #c2410c;
+  --focus-ring: color-mix(in srgb, var(--primary) 22%, transparent);
   --bg: #fbf9f5;
   --tint: #fffaf0;
   --line-strong: #f3c97a;
@@ -14127,6 +14218,8 @@ html.phone .br-sidebar-tool {
   --primary-light: #fbbf24;
   --primary-soft: #33210d;
   --primary-ink: #fcd69a;
+  --grad-end: #ea580c;
+  --focus-ring: color-mix(in srgb, var(--primary) 30%, transparent);
   --bg: #14100b;
   --line: #31271b;
   --line-strong: #78350f;
@@ -14149,6 +14242,8 @@ html.phone .br-sidebar-tool {
   --primary-light: #f472b6;
   --primary-soft: #fce7f3;
   --primary-ink: #831843;
+  --grad-end: #9333ea;
+  --focus-ring: color-mix(in srgb, var(--primary) 22%, transparent);
   --bg: #fcf8fa;
   --tint: #fff4f9;
   --line-strong: #f5b5d4;
@@ -14168,6 +14263,8 @@ html.phone .br-sidebar-tool {
   --primary-light: #f472b6;
   --primary-soft: #381326;
   --primary-ink: #fbcfe8;
+  --grad-end: #a855f7;
+  --focus-ring: color-mix(in srgb, var(--primary) 30%, transparent);
   --bg: #150d12;
   --line: #33202b;
   --line-strong: #831843;
@@ -14190,6 +14287,8 @@ html.phone .br-sidebar-tool {
   --primary-light: #64748b;
   --primary-soft: #eef2f6;
   --primary-ink: #0f172a;
+  --grad-end: #1e293b;
+  --focus-ring: color-mix(in srgb, var(--primary) 20%, transparent);
   --bg: #f8fafc;
   --tint: #f1f5f9;
   --line-strong: #cbd5e1;
@@ -14211,13 +14310,15 @@ html.phone .br-sidebar-tool {
   --text: #d6dde6;
   --muted: #94a3b8;
   --ink: #f1f5f9;
-  --primary: #475569;
-  --primary-hover: #64748b;
-  --primary-deep: #1e293b;
-  --primary-2: #64748b;
-  --primary-light: #94a3b8;
+  --primary: #8294ab;
+  --primary-hover: #96a8bf;
+  --primary-deep: #334155;
+  --primary-2: #94a3b8;
+  --primary-light: #b0bfd1;
   --primary-soft: #1e293b;
   --primary-ink: #e2e8f0;
+  --grad-end: #52637a;
+  --focus-ring: color-mix(in srgb, var(--primary) 32%, transparent);
   --bg: #0d1015;
   --line: #242b38;
   --line-strong: #475569;
@@ -14235,6 +14336,9 @@ html.phone .br-sidebar-tool {
   --hm2: #475569;
   --hm3: #94a3b8;
   --hm4: #e2e8f0;
+}
+:root[data-theme='dark'][data-palette='graphit'][data-experience='calm'] .hero-banner .hero-btn {
+  color: #0d1015;
 }
 
 :root[data-theme='dark'] .seg button.on {
@@ -14270,8 +14374,13 @@ html.phone .br-sidebar-tool {
 :root[data-experience='calm'] .floor-decor,
 :root[data-experience='calm'] .swimmers,
 :root[data-experience='calm'] .swimmer,
-:root[data-experience='calm'] .node-mascot {
+:root[data-experience='calm'] .node-mascot,
+:root[data-experience='calm'] .tour-pip {
   display: none !important;
+}
+.tour-card.calm,
+:root[data-experience='calm'] .tour-card {
+  padding-top: 24px;
 }
 :root[data-experience='calm'] .nav-link[class*='nav-c']:hover svg {
   animation: none !important;

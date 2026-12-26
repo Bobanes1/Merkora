@@ -4,11 +4,12 @@
  * concept bites that introduced them (`afterBite`) while staying 100% backwards-compatible.
  * Pure & Node-safe – tested in scripts/test-srs.mts.
  */
-import { bitesFrom, problemCount, taskList, type Bite, type PracticeSet, type Task } from './practice';
+import { bitesFrom, taskList, type Bite, type PracticeSet, type Task } from './practice';
 import { biteTextOf, extractTaskCodeSymbols, symbolPresentInText } from './taskCheck';
 
 export type LessonStep =
   | { id: string; kind: 'hook'; bite: Bite; label: string }
+  | { id: 'vocab-intro'; kind: 'vocabIntro'; label: string }
   | { id: string; kind: 'concept'; biteIndex: number; bite: Bite; label: string }
   | { id: string; kind: 'explore'; label: string }
   | { id: string; kind: 'example'; label: string }
@@ -71,12 +72,15 @@ export function buildLessonTimeline(
   const steps: LessonStep[] = [];
   const bites = bitesFrom(set);
   const tasks = taskList(set);
-  const n = problemCount(set);
+  const coreIndices = tasks.map((_, idx) => idx).filter((idx) => !set.progress[idx]?.extra);
   const bossIdx =
-    typeof set.bossIndex === 'number' && set.bossIndex < n
+    typeof set.bossIndex === 'number' &&
+    set.bossIndex >= 0 &&
+    set.bossIndex < tasks.length &&
+    !set.progress[set.bossIndex]?.extra
       ? set.bossIndex
-      : n >= 4
-        ? n - 1
+      : coreIndices.length >= 4
+        ? coreIndices[coreIndices.length - 1]
         : -1;
   const embeddedLabs = new Set(
     bites
@@ -84,6 +88,24 @@ export function buildLessonTimeline(
       .filter((li): li is number => typeof li === 'number' && li >= 0 && li < opts.labCount),
   );
   const unembeddedLabs = Math.max(0, opts.labCount - embeddedLabs.size);
+
+  // Sprachmodus language rounds: interactive A0 vocabIntro card (Step 0) when vocab exists, followed straight by tasks (bites/tables live in the 1-click tip drawer).
+  if (set.kind === 'language' && tasks.length > 0) {
+    if ((set.vocab?.length ?? 0) > 0) {
+      steps.push({ id: 'vocab-intro', kind: 'vocabIntro', label: 'Neue Wörter' });
+    }
+    for (let ti = 0; ti < tasks.length; ti++) {
+      const isBoss = ti === bossIdx;
+      steps.push({
+        id: `task-${ti}`,
+        kind: 'task',
+        taskIndex: ti,
+        isBoss,
+        label: isBoss ? 'Finale Challenge' : `Übung ${ti + 1}`,
+      });
+    }
+    return steps;
+  }
 
   // Always start directly with Theory (bite-0) — no "Erst mal tippen" pre-quiz hook before theory.
 
@@ -154,10 +176,13 @@ export function buildLessonTimeline(
         bite: bites[b],
         label: bites[b].title || `Konzept ${b + 1}`,
       });
-      // Alternate theory & practice smoothly: inject a quick task after bite 0 (when 4+ non-boss tasks exist
-      // and bite 0 has no inline check) and after bite 1..n-2 so the learner never hits a wall of 4+ tasks in a row.
+      // Alternate theory & practice smoothly: inject a quick task after bite 0 (for 2-bite lessons with 4+ tasks,
+      // or 3+-bite lessons with 4+ non-boss tasks and no inline check) and after bite 1..n-2 so the learner never hits a wall of tasks.
       const remainingNonBoss = nonBoss.length - used.size;
-      const canAfterFirst = b === 0 && bites.length >= 3 && nonBoss.length >= 4 && !bites[0].check;
+      const canAfterFirst =
+        b === 0 &&
+        ((bites.length >= 3 && nonBoss.length >= 4 && !bites[0].check) ||
+          (bites.length === 2 && tasks.length >= 4 && remainingNonBoss >= 2));
       const canAfterMid = b >= 1 && b < bites.length - 1 && remainingNonBoss >= 2;
       if (canAfterFirst || canAfterMid) {
         const ti = nonBoss.find((idx) => !used.has(idx) && canPlaceTaskAfterBite(tasks[idx], b, set, bites, true));
@@ -226,20 +251,24 @@ export function buildLessonTimeline(
  * Pure – tested.
  */
 export function collectRetryTasks(set: PracticeSet, sessionMissed?: Set<number>): number[] {
-  const n = problemCount(set);
+  const total = Math.max(taskList(set).length, set.progress.length);
   const high: number[] = [];
   const medium: number[] = [];
-  for (let i = 0; i < n; i++) {
+  const isLang = set.kind === 'language';
+  for (let i = 0; i < total; i++) {
     const p = set.progress[i];
-    if (p?.extra) continue;
-    const unsolvedOrSkipped = !!p?.dunno || !!p?.shown || !!p?.guessed || ((p?.tries ?? 0) > 0 && !p?.solved);
+    if (!p || p.extra) continue;
+    // Skip cleanly bypassed tasks (e.g. "Kann gerade nicht sprechen" marks solved: true, tries: 0)
+    if (isLang && p.solved && (p.tries ?? 0) === 0 && !p.dunno && !p.shown && !p.guessed) continue;
+    const unsolvedOrSkipped = !!p.dunno || !!p.shown || !!p.guessed || ((p.tries ?? 0) > 0 && !p.solved);
     if (unsolvedOrSkipped) {
       high.push(i);
-    } else if (!!sessionMissed?.has(i) || ((p?.tries ?? 0) >= 3 && p?.solved)) {
+    } else if (!!sessionMissed?.has(i) || ((p.tries ?? 0) >= (isLang ? 2 : 3) && p.solved)) {
       medium.push(i);
     }
   }
-  return [...high, ...medium].slice(0, 2);
+  const combined = [...high, ...medium];
+  return isLang ? combined : combined.slice(0, 2);
 }
 
 export function stepStatus(step: LessonStep, set: PracticeSet, seen: Set<string>): StepStatus {
@@ -267,6 +296,11 @@ export function effectiveSeenSteps(steps: LessonStep[], set: PracticeSet): Set<s
     for (const s of steps) {
       if (s.kind === 'hook') seen.add(s.id);
       if (s.kind === 'concept' && s.biteIndex < set.bite) seen.add(s.id);
+    }
+  }
+  if (started) {
+    for (const s of steps) {
+      if (s.kind === 'vocabIntro') seen.add(s.id);
     }
   }
   return seen;

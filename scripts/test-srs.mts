@@ -2404,7 +2404,23 @@ console.log('Klavier-Tastatur und neue Aufgabenarten');
   ok(v[0][2] === 6 && v[1][0] === 11 && v[1][1] === 2.5 && v[2][0] === 1.5 && SH.isErr(v[1][2]) && SH.isErr(v[2][2]), 'Tabelle: Formeln, Bereiche, Dezimalkomma, Zirkelbezug');
   ok(SH.evalSheet([['=MAX(1;7;3)', '=ANZAHL(A2:C2)', '=2^3+1'], ['x', '4', '5']])[0].join(',') === '7,2,9', 'Tabelle: MAX, ANZAHL, Potenz');
   const sh = T.parseActive({ type: 'sheet', prompt: 'Rechne', rows: [['Menge', 'Preis', 'Summe'], ['3', '0,5', ''], ['2', '1', '']], expect: { C2: '=A2*B2', C3: '=A3*B3' } }) as any;
-  ok(sh?.type === 'sheet' && T.checkSheet(sh, { C2: '=A2*B2', C3: '2' }).right && !T.checkSheet(sh, { C2: '1,5', C3: '3' }).right && T.checkSheet(sh, { C2: '1,5', C3: '3' }).cells.C2, 'Tabelle: Formel oder Zahl zählt, falsche Zelle erkannt');
+  const shDyn = T.checkSheet(sh, { C2: '=A2*B2', C3: '=A3*B3' });
+  const shCheat = T.checkSheet(sh, { C2: '=A2*B2', C3: '2' });
+  const shWrong = T.checkSheet(sh, { C2: '=A2*B2', C3: '3' });
+  const shNum = T.parseActive({ type: 'sheet', prompt: 'Zahl', rows: [['Wert', 'Antwort'], ['42', '']], expect: { B2: '42' } }) as any;
+  ok(
+    sh?.type === 'sheet' &&
+      shDyn.right &&
+      !shCheat.right &&
+      shCheat.cheated.C3 &&
+      !!shCheat.cheatHint &&
+      !shWrong.right &&
+      shWrong.cells.C2 &&
+      !shWrong.cells.C3 &&
+      shNum?.type === 'sheet' &&
+      T.checkSheet(shNum, { B2: '42' }).right,
+    'Tabelle: Dynamische Formel zählt, fest eingetippte Zahl fällt im What-If-Schummel-Check durch, reine Zahl-Erwartung akzeptiert Zahl',
+  );
 
   const sc = { type: 'scenario', prompt: 'Was tust du?', start: 'a', nodes: [
     { id: 'a', text: 'Start', choices: [{ text: 'gut', next: 'b', score: 2, feedback: 'ja' }, { text: 'schlecht', next: 'e', score: 0, feedback: 'nein' }] },
@@ -4988,8 +5004,8 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   const fullStarters = SS.STARTER_SKILLS.filter((x) => !x.mini);
   const miniStarters = SS.STARTER_SKILLS.filter((x) => x.mini);
   const starterIssues: string[] = [];
-  if (fullStarters.length !== 12 || miniStarters.length !== 5) {
-    starterIssues.push(`Erwartet 12+5 Starter, gefunden ${fullStarters.length}+${miniStarters.length}`);
+  if (fullStarters.length !== 38 || miniStarters.length !== 5) {
+    starterIssues.push(`Erwartet 38+5 Starter, gefunden ${fullStarters.length}+${miniStarters.length}`);
   }
   const validateTaskSet = (label: string, set: PR2.PracticeSet, isTest: boolean, isMini: boolean) => {
     const tasks = PR2.taskList(set);
@@ -5103,7 +5119,7 @@ console.log('App-weite Upgrades: Offline-Quiz, Statistik-Analyse, Zusammenfassun
   }
   ok(
     starterIssues.length === 0,
-    'StarterSkills: alle 12 Voll-Starter (inkl. 3 Sprachen & 2 Software) + 5 Mini-Starter komplett offline, ohne Spoiler und strukturell valide' +
+    'StarterSkills: alle 38 Voll-Starter (inkl. 10 tiefe 24-Lektionen-Master-Kurse, 4 A0–B2-Sprachen, 16 fokussierte Master-Kurse & 2 Software) + 5 Mini-Starter komplett offline, ohne Spoiler und strukturell valide' +
       (starterIssues.length ? ` (${starterIssues.slice(0, 3).join('; ')})` : ''),
   );
 
@@ -7495,16 +7511,30 @@ console.log('Skills UX: Themenwahl- & Overview-Helfer');
   const kwCustom = SI.resolveSkillEmblem({ title: 'Beliebig', domain: 'general', icon: 'design' });
   ok(
     allUniqueStarters &&
+      SS2.STARTER_SKILLS.length === 43 &&
+      SS2.STARTER_SKILLS.every((m) => m.id in SI.STARTER_CATEGORY_MAP) &&
       kwLaw.id === 'law' &&
       kwMed.id === 'medicine' &&
       kwMath.id === 'math' &&
       kwAi.id === 'ai' &&
       kwCustom.id === 'design' &&
       SI.starterCategoryOf('starter-logic') === 'tech' &&
+      SI.starterCategoryOf('starter-ai-llms') === 'tech' &&
       SI.starterCategoryOf('starter-physics') === 'mint' &&
+      SI.starterCategoryOf('starter-electronics') === 'mint' &&
       SI.starterCategoryOf('starter-spanish') === 'languages' &&
+      SI.starterCategoryOf('starter-italian') === 'languages' &&
+      SI.starterCategoryOf('starter-ww1') === 'history' &&
+      SI.starterCategoryOf('starter-antiquity') === 'history' &&
+      SI.starterCategoryOf('starter-psych-clinical') === 'psychology' &&
+      SI.starterCategoryOf('starter-psych-cognitive') === 'psychology' &&
+      SI.starterCategoryOf('starter-econ-micro') === 'econLaw' &&
+      SI.starterCategoryOf('starter-accounting') === 'econLaw' &&
+      SI.starterCategoryOf('starter-law-dach') === 'econLaw' &&
+      SI.starterCategoryOf('starter-music-mastery') === 'knowledge' &&
+      SI.starterCategoryOf('starter-geo-europe') === 'knowledge' &&
       SI.starterCategoryOf('mini-music') === 'knowledge',
-    'SkillEmblem: 15 eindeutige Starter-Logos, Keyword-Matching, Custom-Override & Kategorien korrekt',
+    'SkillEmblem: 43 eindeutige Starter-Logos, alle 43 in STARTER_CATEGORY_MAP, Keyword-Matching, Custom-Override & alle 7 Kategorien korrekt',
   );
 
   // Practice Flow: Session Stats, Pip Reactions, Calc Unit & Continuous Progress
@@ -11536,12 +11566,12 @@ console.log('Welle 1–3: Skills-Superkräfte (ENGINE / EXPLAIN / TASK / JOURNEY
     );
   }
 
-  // STARTER_VERSION = 11 & verlustfreie Challenge-Hydration (Physik, Chemie, Biologie, VS Code, RStudio)
+  // STARTER_VERSION = 15 & verlustfreie Challenge-Hydration (Physik, Chemie, Biologie, VS Code, RStudio)
   {
     const missionStarterIds = ['starter-physics', 'starter-chemistry', 'starter-biology', 'starter-vscode-git', 'starter-rstudio'];
     const allHaveMission = missionStarterIds.every((id) => {
       const sk = SS_W.STARTER_SKILLS.find((m) => m.id === id)!.build(Date.now());
-      return sk.starterVersion === 11 && sk.stages.some((st) => st.challenge?.mode === 'mission' && (st.challenge.questions?.length ?? 0) >= 2);
+      return sk.starterVersion === 15 && sk.stages.some((st) => st.challenge?.mode === 'mission' && (st.challenge.questions?.length ?? 0) >= 2);
     });
     const freshPhy = SS_W.STARTER_SKILLS.find((m) => m.id === 'starter-physics')!.build(Date.now() - 10 * DAY);
     const chStageIdx = freshPhy.stages.findIndex((st) => !!st.challenge);
@@ -11569,17 +11599,17 @@ console.log('Welle 1–3: Skills-Superkräfte (ENGINE / EXPLAIN / TASK / JOURNEY
     const hydratedDone = SS_W.hydrateStarterSkillContent(donePhy);
 
     ok(
-      SS_W.STARTER_VERSION === 11 &&
+      SS_W.STARTER_VERSION === 15 &&
         allHaveMission &&
         !!hydratedPhy &&
-        hydratedPhy.starterVersion === 11 &&
+        hydratedPhy.starterVersion === 15 &&
         hydratedPhy.stages[chStageIdx].challenge?.id === chId &&
         hydratedPhy.stages[0].lessons[0].doneAt === 123456 &&
         hydratedAgain === null &&
         !!hydratedDone &&
         hydratedDone.stages[chStageIdx].challenge?.title === 'Erledigte Nutzer-Mission' &&
         (hydratedDone.completedChallenges ?? []).includes(chId),
-      'STARTER_VERSION=11: neue Mission-Challenges auf Physik/Chemie/Biologie/VS Code/RStudio & verlustfreie Hydration respektiert completedChallenges',
+      'STARTER_VERSION=15: Mission-Challenges auf Physik/Chemie/Biologie/VS Code/RStudio & verlustfreie Hydration respektiert completedChallenges',
     );
   }
 
@@ -12097,6 +12127,1527 @@ console.log('Neue Skill-Engines, Brücken & Merkora-Tools (Welle 1–3)');
     ok(
       TC_E.TOOL_CATALOG.length === 13,
       `Anti-Bloat-Guard: TOOL_CATALOG.length === 13 (aktuell ${TC_E.TOOL_CATALOG.length}, 0 neue Kacheln auf /tools)`,
+    );
+  }
+}
+
+console.log('Sprachmodus, 23 Sprachen, 4× 60-Lektionen A0→B2-Sprachkurse, 16 fokussierte & 10 tiefe 24-Lektionen Master-Kurse (v15)');
+{
+  const TK_D = await import('../src/lib/tasks');
+  const PR_D = await import('../src/lib/practice');
+  const TL_D = await import('../src/lib/lessonTimeline');
+  const DF_D = await import('../src/lib/duolingoFlow');
+  const LC_D = await import('../src/lib/starters/langCommon');
+  const SL_D = await import('../src/lib/speechLang');
+  const VI_D = await import('../src/lib/voiceInput');
+  const LD_D = await import('../src/lib/languageDrills');
+  const SK_D = await import('../src/lib/skills');
+  const SS_D = await import('../src/lib/starterSkills');
+  const SI_D = await import('../src/lib/skillIcons');
+  const DG_D = await import('../src/lib/diagram');
+  const VS_D = await import('../src/lib/visuals');
+  const MU_D = await import('../src/lib/music');
+  const AN_D = await import('../src/lib/annotateTask');
+
+  // 1) parseActive & parsePractice für mode: 'pairs', mode: 'hearChoice' und Nicht-Kern-Sprachen ('pt', 'ja')
+  {
+    const goodPairs = TK_D.parseActive({
+      type: 'lang',
+      mode: 'pairs',
+      lang: 'pt',
+      prompt: 'Verbinde die portugiesischen Begriffe:',
+      pairs: [
+        { term: 'Bom dia', match: 'Guten Morgen' },
+        { term: 'Obrigado', match: 'Danke' },
+        { term: 'Por favor', match: 'Bitte' },
+      ],
+    });
+    const tooFewPairs = TK_D.parseActive({
+      type: 'lang',
+      mode: 'pairs',
+      lang: 'pt',
+      prompt: 'Zu wenige Paare',
+      pairs: [
+        { term: 'Bom dia', match: 'Guten Morgen' },
+        { term: 'Obrigado', match: 'Danke' },
+      ],
+    });
+    const goodHear = TK_D.parseActive({
+      type: 'lang',
+      mode: 'hearChoice',
+      lang: 'ja',
+      prompt: 'Was hörst du?',
+      sentence: 'おはようございます',
+      translation: 'Guten Morgen (höflich)',
+      options: ['Guten Abend', 'Guten Morgen (höflich)', 'Auf Wiedersehen'],
+      correct: 1,
+    });
+    const badHearCorrect = TK_D.parseActive({
+      type: 'lang',
+      mode: 'hearChoice',
+      lang: 'ja',
+      prompt: 'Ungültiger Index',
+      sentence: 'ありがとう',
+      options: ['Danke', 'Bitte'],
+      correct: 5,
+    });
+    const badHearOpts = TK_D.parseActive({
+      type: 'lang',
+      mode: 'hearChoice',
+      lang: 'ja',
+      prompt: 'Nur 1 Option',
+      sentence: 'ありがとう',
+      options: ['Danke'],
+      correct: 0,
+    });
+
+    const parsedPtSet = PR_D.parsePractice(
+      {
+        kind: 'language',
+        topic: 'Portugiesisch im Café',
+        targetLang: 'pt',
+        intro: 'Höflich bestellen in Lissabon.',
+        bites: [{ title: 'Tipp', text: '„Queria“ ist höflicher als „Quero“.' }],
+        vocab: [
+          { term: 'Bom dia', translation: 'Guten Morgen', lang: 'pt' },
+          { term: 'Um café, por favor', translation: 'Einen Kaffee, bitte', lang: 'pt' },
+          { term: 'A conta, por favor', translation: 'Die Rechnung, bitte', lang: 'pt' },
+          { term: 'Obrigado', translation: 'Danke', lang: 'pt' },
+        ],
+        tasks: [
+          {
+            type: 'lang',
+            mode: 'pairs',
+            lang: 'pt',
+            prompt: 'Ordne zu:',
+            pairs: [
+              { term: 'Bom dia', match: 'Guten Morgen' },
+              { term: 'Obrigado', match: 'Danke' },
+              { term: 'A conta', match: 'Die Rechnung' },
+            ],
+          },
+          {
+            type: 'lang',
+            mode: 'hearChoice',
+            lang: 'pt',
+            prompt: 'Was hörst du?',
+            sentence: 'Um café, por favor',
+            options: ['Einen Kaffee, bitte', 'Die Rechnung, bitte', 'Guten Morgen'],
+            correct: 0,
+          },
+        ],
+      },
+      'set-pt-1',
+      1_700_000_000_000,
+    );
+    const parsedJaSet = PR_D.parsePractice(
+      {
+        kind: 'language',
+        topic: 'Japanisch Begrüßung',
+        targetLang: 'ja',
+        intro: 'Erste höfliche Wendungen.',
+        vocab: [
+          { term: 'こんにちは', translation: 'Guten Tag', note: 'Konnichiwa', lang: 'ja' },
+          { term: 'ありがとう', translation: 'Danke', note: 'Arigatou', lang: 'ja' },
+          { term: 'すみません', translation: 'Entschuldigung', note: 'Sumimasen', lang: 'ja' },
+        ],
+        tasks: [
+          {
+            type: 'lang',
+            mode: 'hearChoice',
+            lang: 'ja',
+            prompt: 'Was hörst du?',
+            sentence: 'こんにちは',
+            options: ['Guten Tag', 'Danke', 'Entschuldigung'],
+            correct: 0,
+          },
+        ],
+      },
+      'set-ja-1',
+      1_700_000_000_000,
+    );
+
+    ok(
+      goodPairs?.type === 'lang' &&
+        goodPairs.mode === 'pairs' &&
+        goodPairs.lang === 'pt' &&
+        goodPairs.pairs?.length === 3 &&
+        tooFewPairs === null &&
+        goodHear?.type === 'lang' &&
+        goodHear.mode === 'hearChoice' &&
+        goodHear.lang === 'ja' &&
+        goodHear.correct === 1 &&
+        badHearCorrect === null &&
+        badHearOpts === null &&
+        !!parsedPtSet &&
+        parsedPtSet.targetLang === 'pt' &&
+        parsedPtSet.vocab?.every((v) => v.lang === 'pt') &&
+        parsedPtSet.progress.length === (parsedPtSet.tasks?.length ?? 0) &&
+        !!parsedJaSet &&
+        parsedJaSet.targetLang === 'ja' &&
+        parsedJaSet.progress.length === (parsedJaSet.tasks?.length ?? 0),
+      'parseActive & parsePractice: pairs (>=3), hearChoice (sentence, >=2 options, valid correct) & Nicht-Kern-Sprachen (pt, ja)',
+    );
+  }
+
+  // 2) buildLessonTimeline: kind='language' mit vocab startet mit vocabIntro ('vocab-intro') direkt vor task-0..n (0 blockierende Konzept-Schritte), ohne vocab direkt mit task-0; Nicht-Sprachen bleiben theorie-zuerst
+  {
+    const langSetEmptyVocab: PR_D.PracticeSet = {
+      id: 'tl-lang-empty',
+      kind: 'language',
+      targetLang: 'es',
+      topic: 'Im Café',
+      intro: 'Kurz-Tipp',
+      bites: [
+        { title: 'Tipp 1', text: 'Un café con leche.' },
+        { title: 'Tipp 2', text: 'La cuenta, por favor.' },
+      ],
+      vocab: [],
+      labs: [],
+      tasks: [
+        {
+          type: 'lang',
+          mode: 'hearChoice',
+          lang: 'es',
+          prompt: 'Höre zu',
+          sentence: 'Hola',
+          options: ['Hallo', 'Tschüss'],
+          correct: 0,
+        },
+        {
+          type: 'lang',
+          mode: 'speak',
+          lang: 'es',
+          prompt: 'Sprich nach',
+          sentence: 'Un café, por favor',
+        },
+      ],
+      progress: [
+        { tries: 0, hints: 0 },
+        { tries: 0, hints: 0 },
+      ],
+      createdAt: 1,
+    };
+    const langSetWithVocab: PR_D.PracticeSet = {
+      ...langSetEmptyVocab,
+      id: 'tl-lang-vocab',
+      vocab: [
+        { term: 'Hola', translation: 'Hallo', lang: 'es' },
+        { term: 'Un café, por favor', translation: 'Einen Kaffee, bitte', lang: 'es' },
+      ],
+    };
+    const generalSet: PR_D.PracticeSet = {
+      ...langSetEmptyVocab,
+      id: 'tl-gen',
+      kind: 'general',
+      targetLang: undefined,
+      vocab: undefined,
+      tasks: [
+        { type: 'choice', prompt: 'Frage 1', options: ['A', 'B'], correct: 0 },
+        { type: 'choice', prompt: 'Frage 2', options: ['A', 'B'], correct: 1 },
+      ],
+    };
+    const langVocabSteps = TL_D.buildLessonTimeline(langSetWithVocab, { hasExample: true, labCount: 1 });
+    const langEmptySteps = TL_D.buildLessonTimeline(langSetEmptyVocab, { hasExample: true, labCount: 1 });
+    const genSteps = TL_D.buildLessonTimeline(generalSet, { hasExample: true, labCount: 0 });
+    ok(
+      langVocabSteps.length === 3 &&
+        langVocabSteps[0].kind === 'vocabIntro' &&
+        langVocabSteps[0].id === 'vocab-intro' &&
+        langVocabSteps[1].kind === 'task' &&
+        langVocabSteps[1].id === 'task-0' &&
+        langVocabSteps[1].taskIndex === 0 &&
+        langVocabSteps[2].kind === 'task' &&
+        langVocabSteps[2].id === 'task-1' &&
+        langVocabSteps[2].taskIndex === 1 &&
+        langVocabSteps.filter((s) => s.kind === 'concept').length === 0 &&
+        langEmptySteps.length === 2 &&
+        langEmptySteps.every((s) => s.kind === 'task') &&
+        langEmptySteps[0].id === 'task-0' &&
+        langEmptySteps[0].kind === 'task' &&
+        langEmptySteps[0].taskIndex === 0 &&
+        langEmptySteps.filter((s) => s.kind === 'concept').length === 0 &&
+        genSteps[0].kind === 'concept' &&
+        genSteps.filter((s) => s.kind === 'concept').length === 2,
+      'buildLessonTimeline: language mit vocab → Step 0 vocabIntro (vocab-intro) + task-0..n (0 concept bites); ohne vocab → task-0; Nicht-Sprachen bleiben Theorie-zuerst',
+    );
+  }
+
+  // 3) collectRetryTasks: gibt für kind='language' ALLE verfehlten Kern-Aufgaben zurück und schließt übersprungene speak-Aufgaben (tries===0 && solved) aus
+  {
+    const mkTask = (mode: 'hearChoice' | 'speak' | 'sentence') =>
+      mode === 'hearChoice'
+        ? ({ type: 'lang', mode, lang: 'es', prompt: 'p', sentence: 'Hola', options: ['Hallo', 'Nein'], correct: 0 } as const)
+        : ({ type: 'lang', mode, lang: 'es', prompt: 'p', sentence: 'Hola' } as const);
+    const retryLangSet: PR_D.PracticeSet = {
+      id: 'rt-lang',
+      kind: 'language',
+      targetLang: 'es',
+      topic: 'Retry',
+      intro: '',
+      labs: [],
+      tasks: [
+        mkTask('hearChoice'), // 0: falsch gelöst (2 Versuche) -> Retry
+        mkTask('speak'), // 1: sauber übersprungen (tries: 0, solved: true) -> KEIN Retry!
+        mkTask('sentence'), // 2: shown: true -> Retry
+        mkTask('sentence'), // 3: tries: 1, !solved -> Retry
+        mkTask('sentence'), // 4: dunno: true -> Retry
+        mkTask('sentence'), // 5: beim ersten Versuch gelöst -> KEIN Retry
+      ],
+      progress: [
+        { tries: 2, hints: 0, solved: true },
+        { tries: 0, hints: 0, solved: true },
+        { tries: 1, hints: 0, shown: true },
+        { tries: 1, hints: 0, solved: false },
+        { tries: 1, hints: 0, dunno: true },
+        { tries: 1, hints: 0, solved: true },
+      ],
+      createdAt: 1,
+    };
+    const langRetries = TL_D.collectRetryTasks(retryLangSet);
+    const genRetries = TL_D.collectRetryTasks({ ...retryLangSet, kind: 'general' });
+    ok(
+      langRetries.length === 4 &&
+        langRetries.includes(0) &&
+        !langRetries.includes(1) &&
+        langRetries.includes(2) &&
+        langRetries.includes(3) &&
+        langRetries.includes(4) &&
+        !langRetries.includes(5) &&
+        genRetries.length === 2,
+      `collectRetryTasks: language liefert alle 4 Fehler (${langRetries.join(',')}), schließt übersprungene speak-Aufgabe aus; Nicht-Sprachen bleiben bei Cap 2`,
+    );
+  }
+
+  // 4) enrichDuolingoTasks & enrichDuolingoSet: deterministisch, priorVocab in pairs, hearChoice, keine Duplikate, progress.length === tasks.length
+  {
+    const baseLangSet: PR_D.PracticeSet = {
+      id: 'duo-enrich-1',
+      kind: 'language',
+      targetLang: 'es',
+      topic: 'Im Restaurant',
+      intro: 'Bestellen wie Einheimische.',
+      bites: [{ title: 'Höflich bestellen', text: 'Nutze „Quisiera…“ oder „Para mí…“.' }],
+      vocab: [
+        { term: 'La cuenta, por favor', translation: 'Die Rechnung, bitte', lang: 'es' },
+        { term: 'Un agua sin gas', translation: 'Ein stilles Wasser', lang: 'es' },
+        { term: '¿Qué me recomienda?', translation: 'Was empfehlen Sie mir?', lang: 'es' },
+        { term: 'Está delicioso', translation: 'Es ist köstlich', lang: 'es' },
+        { term: 'Una mesa para dos', translation: 'Ein Tisch für zwei', lang: 'es' },
+      ],
+      labs: [],
+      tasks: [
+        {
+          type: 'lang',
+          mode: 'dialog',
+          lang: 'es',
+          prompt: 'Im Restaurant bestellen',
+          glossary: {
+            'Un agua sin gas': 'Eigener Hinweis: stilles Wasser',
+            desea: 'wünschen Sie',
+          },
+          turns: [
+            { speaker: 'Kellner', text: '¿Qué desea tomar?' },
+            { speaker: 'Du', prompt: 'Bestelle ein stilles Wasser.', accept: ['Un agua sin gas, por favor'] },
+          ],
+        },
+      ],
+      progress: [{ tries: 0, hints: 0 }],
+      createdAt: 1,
+    };
+    const prior = [
+      { term: 'Buenos días', translation: 'Guten Morgen' },
+      { term: 'Muchas gracias', translation: 'Vielen Dank' },
+    ];
+    const enrichedA = DF_D.enrichDuolingoTasks(baseLangSet, prior);
+    const enrichedB = DF_D.enrichDuolingoTasks(baseLangSet, prior);
+    const enrichedSet = DF_D.enrichDuolingoSet(baseLangSet, prior);
+    const pairsTask = enrichedA.find((t): t is TK_D.LangTask => t.type === 'lang' && t.mode === 'pairs');
+    const hearTask = enrichedA.find((t): t is TK_D.LangTask => t.type === 'lang' && t.mode === 'hearChoice');
+    const hasPriorInPairs = !!pairsTask?.pairs?.some((p) => p.term === 'Buenos días' || p.term === 'Muchas gracias');
+    const sigs = enrichedA.map((t) =>
+      t.type === 'lang' ? `${t.mode}|${t.prompt}|${t.sentence ?? ''}` : `${t.type}|${JSON.stringify(t).slice(0, 60)}`,
+    );
+    const uniqueSigs = new Set(sigs).size === sigs.length;
+    const tipSummary = DF_D.buildLessonTipSummary(enrichedSet);
+    const lastTask = enrichedA[enrichedA.length - 1];
+    const allLangHaveMergedVocab = enrichedA
+      .filter((t): t is TK_D.LangTask => t.type === 'lang')
+      .every(
+        (t) =>
+          t.glossary?.['La cuenta, por favor'] === 'Die Rechnung, bitte' &&
+          t.glossary?.['Está delicioso'] === 'Es ist köstlich',
+      );
+    const explicitGlossaryPreserved =
+      lastTask.type === 'lang' &&
+      lastTask.glossary?.['Un agua sin gas'] === 'Eigener Hinweis: stilles Wasser' &&
+      lastTask.glossary?.['desea'] === 'wünschen Sie' &&
+      lastTask.glossary?.['La cuenta, por favor'] === 'Die Rechnung, bitte';
+    const enrichedCov = LC_D.lessonVocabCoverageStats(enrichedSet);
+    const madeLesson = LC_D.makeDuolingoLesson(
+      {
+        id: 'duo-pacing-test',
+        lang: 'es',
+        title: 'Im Restaurant',
+        goal: 'Sicher im Restaurant bestellen',
+        bites: [{ title: 'Höflich bestellen', text: 'Nutze „Quisiera…“ oder „Para mí…“.' }],
+        vocab: [
+          { term: 'La cuenta, por favor', translation: 'Die Rechnung, bitte' },
+          { term: 'Un agua sin gas', translation: 'Ein stilles Wasser' },
+          { term: '¿Qué me recomienda?', translation: 'Was empfehlen Sie mir?' },
+          { term: 'Está delicioso', translation: 'Es ist köstlich' },
+          { term: 'Una mesa para dos', translation: 'Ein Tisch für zwei' },
+          { term: 'Sin cebolla', translation: 'Ohne Zwiebeln' },
+        ],
+        priorVocab: prior,
+        exercises: [
+          {
+            mode: 'sentence',
+            sentence: 'Una mesa para dos',
+            translation: 'Ein Tisch für zwei',
+          },
+          {
+            mode: 'speak',
+            sentence: 'Una mesa para dos',
+            translation: 'Ein Tisch für zwei',
+          },
+          {
+            mode: 'dialog',
+            turns: [
+              { speaker: 'Kellner', line: '¿Qué desea tomar?' },
+              { speaker: 'Du', prompt: 'Bestelle ein stilles Wasser.', accept: ['Un agua sin gas, por favor'] },
+            ],
+          },
+        ],
+      },
+      1_700_000_000_000,
+    );
+    const madeCov = LC_D.lessonVocabCoverageStats(madeLesson.set!);
+    ok(
+      DF_D.isDuolingoLanguageSet(enrichedSet) &&
+        enrichedA.length >= 6 &&
+        enrichedA.length <= 8 &&
+        enrichedCov.duplicateSentenceCount === 0 &&
+        JSON.stringify(enrichedA) === JSON.stringify(enrichedB) &&
+        !!pairsTask &&
+        (pairsTask.pairs?.length ?? 0) >= 3 &&
+        hasPriorInPairs &&
+        !!hearTask &&
+        (hearTask.options?.length ?? 0) >= 3 &&
+        uniqueSigs &&
+        lastTask.type === 'lang' &&
+        lastTask.mode === 'dialog' &&
+        enrichedSet.progress.length === (enrichedSet.tasks?.length ?? 0) &&
+        tipSummary.hasContent &&
+        tipSummary.vocab.length === 5 &&
+        madeCov.totalTasks >= 6 &&
+        madeCov.duplicateSentenceCount === 0,
+      `enrichDuolingoTasks/Set & makeDuolingoLesson: deterministisch (${enrichedA.length}/${madeCov.totalTasks} Aufgaben, 0 Duplikate), pairs inkl. priorVocab, hearChoice, progress-aligned & TipSummary`,
+    );
+    ok(
+      allLangHaveMergedVocab && explicitGlossaryPreserved,
+      'enrichDuolingoTasks: merged set.vocab automatisch in LangTask.glossary ohne explizite Einträge zu überschreiben',
+    );
+  }
+
+  // 5) 23 Sprachen: ALL_SPEECH_LANGS, detectTargetLang, bcp47ForLang, speechLocaleFor, accentCharsFor, LANG_LABELS & detectSpeechLang
+  {
+    const detectSamples: [SL_D.SpeechLang, string][] = [
+      ['de', 'Deutsch als Fremdsprache B1'],
+      ['en', 'Business English für Meetings'],
+      ['fr', 'Französisch A1 Bistro'],
+      ['es', 'Spanischkurs Reise'],
+      ['it', 'Italienisch für den Urlaub'],
+      ['pt', 'Portugiesisch Alltag in Lissabon'],
+      ['nl', 'Niederländisch Einstieg'],
+      ['sv', 'Schwedisch A1 Svenska'],
+      ['no', 'Norwegisch Bokmål'],
+      ['da', 'Dänisch Alltag'],
+      ['pl', 'Polnisch für Anfänger'],
+      ['cs', 'Tschechisch in Prag'],
+      ['tr', 'Türkisch A1'],
+      ['ru', 'Russisch Einstieg'],
+      ['ja', 'Japanisch A1 (Hiragana)'],
+      ['ko', 'Koreanisch Hangul'],
+      ['zh', 'Chinesisch Mandarin Pinyin'],
+      ['ar', 'Hocharabisch Grundlagen'],
+      ['el', 'Griechisch im Urlaub'],
+      ['fi', 'Finnisch Suomi'],
+      ['hu', 'Ungarisch Magyar'],
+      ['ro', 'Rumänisch Alltag'],
+      ['la', 'Schullatein Latinum'],
+    ];
+    const all23Detect = detectSamples.every(([code, text]) => SK_D.detectTargetLang(text) === code);
+    const noFalseLatAm = SK_D.detectTargetLang('Geschichte Lateinamerikas') === undefined;
+    const all23Meta = SL_D.ALL_SPEECH_LANGS.every((lang) => {
+      const bcp = SL_D.bcp47ForLang(lang);
+      const loc = VI_D.speechLocaleFor(lang);
+      const label = SL_D.LANG_LABELS[lang];
+      return SL_D.isSpeechLang(lang) && bcp.length >= 2 && loc === bcp && typeof label === 'string' && label.length >= 4;
+    });
+    const accentsOk =
+      LD_D.accentCharsFor('es').includes('ñ') &&
+      LD_D.accentCharsFor('pt').includes('ã') &&
+      LD_D.accentCharsFor('pl').includes('ł') &&
+      LD_D.accentCharsFor('tr').includes('ğ') &&
+      LD_D.accentCharsFor('sv').includes('å') &&
+      LD_D.accentCharsFor('ro').includes('ș') &&
+      LD_D.accentCharsFor('en').length === 0;
+    const nonLatinOk =
+      SL_D.detectSpeechLang('おはようございます') === 'ja' &&
+      SL_D.detectSpeechLang('안녕하세요') === 'ko' &&
+      SL_D.detectSpeechLang('你好世界') === 'zh' &&
+      SL_D.detectSpeechLang('مرحبا بكم') === 'ar' &&
+      SL_D.detectSpeechLang('Привет мир') === 'ru' &&
+      SL_D.detectSpeechLang('Καλημέρα σας') === 'el';
+    ok(
+      SL_D.ALL_SPEECH_LANGS.length === 23 &&
+        !SL_D.isSpeechLang('xx') &&
+        all23Detect &&
+        noFalseLatAm &&
+        all23Meta &&
+        accentsOk &&
+        nonLatinOk,
+      '23-Sprachen-Engine: ALL_SPEECH_LANGS (23), detectTargetLang (23/23 + Lateinamerika-Guard), bcp47ForLang === speechLocaleFor, accentCharsFor, LANG_LABELS & Non-Latin-Erkennung',
+    );
+  }
+
+  // 6) checkSpeakMatch: accuracyPct & Wort-für-Wort { word, hit, near }
+  {
+    const exact = LD_D.checkSpeakMatch('Un café con leche, por favor', 'Un café con leche, por favor.');
+    const nearMiss = LD_D.checkSpeakMatch('Un cafe con lecha por fabor', 'Un café con leche, por favor');
+    const partial = LD_D.checkSpeakMatch('Un café', 'Un café con leche por favor');
+    const cjk = LD_D.checkSpeakMatch('ありがとう', 'ありがとう');
+    ok(
+      exact.ok &&
+        exact.accuracyPct === 100 &&
+        exact.words.length === 6 &&
+        exact.words.every((w) => w.hit) &&
+        nearMiss.ok &&
+        nearMiss.words.some((w) => w.near === true) &&
+        !partial.ok &&
+        partial.accuracyPct < 50 &&
+        partial.words.some((w) => w.hit) &&
+        partial.words.some((w) => !w.hit) &&
+        cjk.ok &&
+        cjk.accuracyPct === 100 &&
+        cjk.words.length === 5,
+      `checkSpeakMatch: accuracyPct (100% / ${partial.accuracyPct}%), Wort-für-Wort { word, hit, near } & CJK-Tokenisierung`,
+    );
+  }
+
+  // 7) Tiefen-Audit aller 4 A0→B2-Flaggschiff-Sprachkurse (ES, FR, EN, IT): 10 Stufen, 60 Lektionen, 10 Stufentests (je 5 Aufgaben), >=6 knackige Aufgaben mit 0 Satz-Duplikaten (240/240), A0-Lesson-1 & v11/v12→v14-Hydration
+  {
+    const langCourses: {
+      id: string;
+      lang: SL_D.SpeechLang;
+      prefix: string;
+      legacyV11StageIds?: string[];
+      legacyV11DoneIds?: string[];
+      legacyV12DoneIds: string[];
+    }[] = [
+      {
+        id: 'starter-spanish',
+        lang: 'es',
+        prefix: 'ses',
+        legacyV11StageIds: ['ses-st1', 'ses-st2', 'ses-s3'],
+        legacyV11DoneIds: ['ses-l1', 'ses-l3', 'ses-l5'],
+        legacyV12DoneIds: ['ses-l1', 'ses-l3', 'ses-l5', 'ses-l13', 'ses-l20'],
+      },
+      {
+        id: 'starter-french',
+        lang: 'fr',
+        prefix: 'sfr',
+        legacyV11StageIds: ['sfr-st1', 'sfr-st2', 'sfr-s3'],
+        legacyV11DoneIds: ['sfr-l1', 'sfr-l3', 'sfr-l5'],
+        legacyV12DoneIds: ['sfr-l1', 'sfr-l3', 'sfr-l5', 'sfr-l13', 'sfr-l20'],
+      },
+      {
+        id: 'starter-english',
+        lang: 'en',
+        prefix: 'sen',
+        legacyV11StageIds: ['sen-st1', 'sen-st2', 'sen-s3'],
+        legacyV11DoneIds: ['sen-l1', 'sen-l3', 'sen-l5'],
+        legacyV12DoneIds: ['sen-l1', 'sen-l3', 'sen-l5', 'sen-l13', 'sen-l20'],
+      },
+      {
+        id: 'starter-italian',
+        lang: 'it',
+        prefix: 'sit',
+        legacyV12DoneIds: ['sit-l1', 'sit-l3', 'sit-l5', 'sit-l13', 'sit-l20'],
+      },
+    ];
+    const langAuditIssues: string[] = [];
+    for (const cfg of langCourses) {
+      const meta = SS_D.STARTER_SKILLS.find((m) => m.id === cfg.id);
+      if (!meta) {
+        langAuditIssues.push(`${cfg.id}: fehlt in STARTER_SKILLS`);
+        continue;
+      }
+      const sk = meta.build(1_700_000_000_000);
+      if (sk.starterVersion !== 15) langAuditIssues.push(`${cfg.id}: starterVersion=${sk.starterVersion} != 15`);
+      if (sk.targetLang !== cfg.lang) langAuditIssues.push(`${cfg.id}: targetLang=${sk.targetLang} != ${cfg.lang}`);
+      if (sk.stages.length !== 10) langAuditIssues.push(`${cfg.id}: stages=${sk.stages.length} != 10`);
+      const seenIds = new Set<string>();
+      const recordId = (id: string, kind: string) => {
+        if (!id || seenIds.has(id)) langAuditIssues.push(`${cfg.id}: doppelte/leere ${kind}-ID ${id}`);
+        seenIds.add(id);
+      };
+      let totalLessons = 0;
+      let totalTests = 0;
+      const seenModes = new Set<string>();
+
+      // Lesson 1 (`a0-1`) Check: true zero-knowledge short A0 vocab
+      const firstLesson = sk.stages[0]?.lessons[0];
+      if (!firstLesson || firstLesson.id !== `${cfg.prefix}-a0-1`) {
+        langAuditIssues.push(`${cfg.id}: Lesson 1 ID=${firstLesson?.id} != ${cfg.prefix}-a0-1`);
+      } else {
+        const a0Vocab = firstLesson.set?.vocab ?? [];
+        if (a0Vocab.length < 6) {
+          langAuditIssues.push(`${cfg.id}/${firstLesson.id}: zu wenig A0-Vokabeln (${a0Vocab.length})`);
+        }
+        const tooLong = a0Vocab.filter((v) =>
+          v.term
+            .split(/\s*\/\s*/)
+            .some((part) => part.trim().split(/\s+/).length > 3 || part.trim().length > 24),
+        );
+        if (tooLong.length > 0) {
+          langAuditIssues.push(`${cfg.id}/${firstLesson.id}: A0-Vokabel zu lang (${tooLong.map((v) => v.term).join(', ')})`);
+        }
+      }
+
+      for (const st of sk.stages) {
+        recordId(st.id, 'stage');
+        if (st.lessons.length !== 6) langAuditIssues.push(`${cfg.id}/${st.id}: ${st.lessons.length} Lektionen != 6`);
+        if (!st.test) {
+          langAuditIssues.push(`${cfg.id}/${st.id}: Stufentest fehlt`);
+        } else {
+          totalTests++;
+          recordId(st.test.id, 'test');
+          const tTasks = PR_D.taskList(st.test);
+          if (tTasks.length !== 5) langAuditIssues.push(`${cfg.id}/${st.id}/test: ${tTasks.length} Aufgaben != 5`);
+          if (st.test.progress.length !== tTasks.length) langAuditIssues.push(`${cfg.id}/${st.id}/test: progress-Länge`);
+          for (const tk of tTasks) {
+            if (!TK_D.parseActive(tk)) {
+              langAuditIssues.push(`${cfg.id}/${st.id}/test: ungültige Aufgabe (${tk.type})`);
+            }
+          }
+        }
+        for (const l of st.lessons) {
+          totalLessons++;
+          recordId(l.id, 'lesson');
+          if (!l.set) {
+            langAuditIssues.push(`${cfg.id}/${l.id}: set fehlt`);
+            continue;
+          }
+          recordId(l.set.id, 'set');
+          if (l.set.kind !== 'language' || l.set.targetLang !== cfg.lang) {
+            langAuditIssues.push(`${cfg.id}/${l.id}: kind/targetLang inkonsistent`);
+          }
+          if ((l.set.vocab?.length ?? 0) < 6) {
+            langAuditIssues.push(`${cfg.id}/${l.id}: <6 Vokabeln (${l.set.vocab?.length ?? 0})`);
+          }
+          const lTasks = PR_D.taskList(l.set);
+          if (lTasks.length < 6) langAuditIssues.push(`${cfg.id}/${l.id}: <6 Aufgaben (${lTasks.length})`);
+          const cov = LC_D.lessonVocabCoverageStats(l.set);
+          if (cov.duplicateSentenceCount !== 0) {
+            langAuditIssues.push(`${cfg.id}/${l.id}: duplicateSentenceCount=${cov.duplicateSentenceCount} != 0`);
+          }
+          if (l.set.progress.length !== lTasks.length) langAuditIssues.push(`${cfg.id}/${l.id}: progress-Länge`);
+          for (const tk of lTasks) {
+            if (tk.type === 'lang') {
+              seenModes.add(tk.mode);
+              if (tk.lang !== cfg.lang) langAuditIssues.push(`${cfg.id}/${l.id}: task.lang=${tk.lang} != ${cfg.lang}`);
+            }
+            if (!TK_D.parseActive(tk)) langAuditIssues.push(`${cfg.id}/${l.id}: ungültige Aufgabe (${tk.type})`);
+          }
+        }
+      }
+      if (totalLessons !== 60) langAuditIssues.push(`${cfg.id}: totalLessons=${totalLessons} != 60`);
+      if (totalTests !== 10) langAuditIssues.push(`${cfg.id}: totalTests=${totalTests} != 10`);
+      for (const reqMode of ['hearChoice', 'pairs', 'sentence', 'listen', 'conjugate', 'speak', 'dialog']) {
+        if (!seenModes.has(reqMode)) langAuditIssues.push(`${cfg.id}: Modus ${reqMode} fehlt`);
+      }
+
+      const allTemplateLessons = new Map(sk.stages.flatMap((st) => st.lessons).map((l) => [l.id, l]));
+
+      // v11 -> v14 Hydration-Test für ES, FR, EN (simuliert 3-Stufen-v11-Stand inkl. Cross-Stage-Umzug, erhält doneAt, ergänzt auf 10 Stufen / 60 Lektionen, idempotent)
+      if (cfg.legacyV11StageIds && cfg.legacyV11DoneIds) {
+        const legacyLayout: [string, string[]][] = [
+          [cfg.legacyV11StageIds[0], [`${cfg.prefix}-l1`, `${cfg.prefix}-l2`, `${cfg.prefix}-l1c`]],
+          [cfg.legacyV11StageIds[1], [`${cfg.prefix}-l3`, `${cfg.prefix}-l4`, `${cfg.prefix}-l2c`]],
+          [cfg.legacyV11StageIds[2], [`${cfg.prefix}-l5`, `${cfg.prefix}-l6`, `${cfg.prefix}-l7`]],
+        ];
+        const legacyStages = legacyLayout.map(([stId, lids], idx) => {
+          const tplSt = sk.stages.find((st) => st.id === stId) ?? sk.stages[idx];
+          return {
+            ...tplSt,
+            id: stId,
+            lessons: lids
+              .map((lid) => allTemplateLessons.get(lid))
+              .filter((l): l is NonNullable<typeof l> => !!l)
+              .map((l) =>
+                cfg.legacyV11DoneIds!.includes(l.id) && l.set
+                  ? {
+                      ...l,
+                      doneAt: 987654321,
+                      set: {
+                        ...l.set,
+                        targetLang: undefined,
+                        progress: l.set.progress.map(() => ({ tries: 1, hints: 0, solved: true })),
+                      },
+                    }
+                  : l,
+              ),
+          };
+        });
+        const legacySkill: SK_D.Skill = {
+          ...sk,
+          starterVersion: 11,
+          targetLang: undefined,
+          stages: legacyStages,
+        };
+        const upgraded = SS_D.hydrateStarterSkillContent(legacySkill);
+        const upgradedAgain = upgraded ? SS_D.hydrateStarterSkillContent(upgraded) : 'not-null';
+        if (!upgraded) {
+          langAuditIssues.push(`${cfg.id}: v11->v14 Hydration gab null zurück`);
+        } else {
+          const allUpLessons = upgraded.stages.flatMap((st) => st.lessons);
+          const uniqueUpIds = new Set(allUpLessons.map((l) => l.id));
+          if (upgraded.starterVersion !== 15) langAuditIssues.push(`${cfg.id}: v11->v15 Hydration-Version != 15`);
+          if (upgraded.targetLang !== cfg.lang) langAuditIssues.push(`${cfg.id}: v11->v14 Hydration-targetLang fehlt`);
+          if (upgraded.stages.length !== 10) langAuditIssues.push(`${cfg.id}: v11->v14 Hydration-Stufen=${upgraded.stages.length} != 10`);
+          if (allUpLessons.length !== 60 || uniqueUpIds.size !== 60) {
+            langAuditIssues.push(`${cfg.id}: v11->v14 Hydration-Lektionen=${allUpLessons.length} (unique ${uniqueUpIds.size}) != 60`);
+          }
+          for (const lid of cfg.legacyV11DoneIds) {
+            const kept = allUpLessons.find((l) => l.id === lid);
+            if (!kept || kept.doneAt !== 987654321) {
+              langAuditIssues.push(`${cfg.id}: v11->v14 doneAt für ${lid} verloren`);
+            }
+          }
+          if (upgradedAgain !== null) langAuditIssues.push(`${cfg.id}: v11->v14 Hydration nicht idempotent`);
+        }
+      }
+
+      // v12 -> v14 Hydration-Test für ALLE 4 Kurse (ES, FR, EN, IT): 6-Stufen-v12-Stand -> 10 Stufen / 60 eindeutige Lektionen, doneAt erhalten, idempotent
+      {
+        const v12Stages = sk.stages.slice(0, 6).map((st, sIdx) => ({
+          ...st,
+          lessons: [
+            ...st.lessons.slice(0, 3),
+            ...(sIdx === 5
+              ? cfg.legacyV12DoneIds
+                  .filter((lid) => !st.lessons.slice(0, 3).some((l) => l.id === lid))
+                  .map((lid) => allTemplateLessons.get(lid))
+                  .filter((l): l is NonNullable<typeof l> => !!l)
+              : []),
+          ].map((l) =>
+            cfg.legacyV12DoneIds.includes(l.id) && l.set
+              ? {
+                  ...l,
+                  doneAt: 123456789,
+                  set: {
+                    ...l.set,
+                    progress: l.set.progress.map(() => ({ tries: 1, hints: 0, solved: true })),
+                  },
+                }
+              : l,
+          ),
+        }));
+        const v12Skill: SK_D.Skill = {
+          ...sk,
+          starterVersion: 12,
+          stages: v12Stages,
+        };
+        const upV12 = SS_D.hydrateStarterSkillContent(v12Skill);
+        const upV12Again = upV12 ? SS_D.hydrateStarterSkillContent(upV12) : 'not-null';
+        if (!upV12) {
+          langAuditIssues.push(`${cfg.id}: v12->v14 Hydration gab null zurück`);
+        } else {
+          const allUpLessons = upV12.stages.flatMap((st) => st.lessons);
+          const uniqueUpIds = new Set(allUpLessons.map((l) => l.id));
+          if (upV12.starterVersion !== 15) langAuditIssues.push(`${cfg.id}: v12->v15 Hydration-Version != 15`);
+          if (upV12.targetLang !== cfg.lang) langAuditIssues.push(`${cfg.id}: v12->v14 Hydration-targetLang fehlt`);
+          if (upV12.stages.length !== 10) langAuditIssues.push(`${cfg.id}: v12->v14 Hydration-Stufen=${upV12.stages.length} != 10`);
+          if (allUpLessons.length !== 60 || uniqueUpIds.size !== 60) {
+            langAuditIssues.push(`${cfg.id}: v12->v14 Hydration-Lektionen=${allUpLessons.length} (unique ${uniqueUpIds.size}) != 60`);
+          }
+          for (const lid of cfg.legacyV12DoneIds) {
+            const kept = allUpLessons.find((l) => l.id === lid);
+            if (!kept || kept.doneAt !== 123456789) {
+              langAuditIssues.push(`${cfg.id}: v12->v14 doneAt für ${lid} verloren`);
+            }
+          }
+          if (upV12Again !== null) langAuditIssues.push(`${cfg.id}: v12->v14 Hydration nicht idempotent`);
+        }
+      }
+    }
+    ok(
+      langAuditIssues.length === 0,
+      '4× A0→B2-Sprachkurse (ES/FR/EN/IT): je 10 Stufen, 60 eindeutige Lektionen (>=6 Aufgaben, 0 Satz-Duplikate über alle 240 Lektionen), 10 Stufentests (5 Aufgaben), kurze A0-Lesson-1, alle 7 Modi, parseActive & idempotente v11/v12→v15-Hydration' +
+        (langAuditIssues.length ? ` [${langAuditIssues.slice(0, 4).join('; ')}]` : ''),
+    );
+  }
+
+  // 8) Tiefen-Audit aller 16 fokussierten Master-Kurse (je 4 Stufen, 12 eindeutige Lektionen, 4 5-Aufgaben-Stufentests, valide Labore/Diagramme/Aufgaben) & Entfernung der 4 alten Mashups
+  {
+    const removedMashupIds = ['starter-world-geo', 'starter-psych-comm', 'starter-econ-law', 'starter-ai-data'];
+    const flagshipSpecs: { id: string; requiredLabTypes: string[] }[] = [
+      { id: 'starter-music-mastery', requiredLabTypes: ['musicLab'] },
+      { id: 'starter-ww1', requiredLabTypes: ['map', 'timeline'] },
+      { id: 'starter-ww2', requiredLabTypes: ['timeline', 'map'] },
+      { id: 'starter-cold-war', requiredLabTypes: ['timeline', 'map'] },
+      { id: 'starter-antiquity', requiredLabTypes: ['map', 'timeline'] },
+      { id: 'starter-french-rev', requiredLabTypes: ['timeline', 'map'] },
+      { id: 'starter-psych-clinical', requiredLabTypes: ['psychLab'] },
+      { id: 'starter-psych-positive', requiredLabTypes: [] },
+      { id: 'starter-psych-cognitive', requiredLabTypes: ['psychLab', 'bayes'] },
+      { id: 'starter-psych-social', requiredLabTypes: ['psychLab'] },
+      { id: 'starter-geo-europe', requiredLabTypes: ['map'] },
+      { id: 'starter-econ-micro', requiredLabTypes: ['market', 'formula'] },
+      { id: 'starter-accounting', requiredLabTypes: ['ledger', 'formula'] },
+      { id: 'starter-law-dach', requiredLabTypes: ['subsumption', 'case'] },
+      { id: 'starter-ai-llms', requiredLabTypes: ['dataLab'] },
+      { id: 'starter-electronics', requiredLabTypes: ['circuit', 'formula'] },
+    ];
+    const flagshipIssues: string[] = [];
+    for (const oldId of removedMashupIds) {
+      if (SS_D.STARTER_SKILLS.some((m) => m.id === oldId)) {
+        flagshipIssues.push(`altes Mashup ${oldId} noch in STARTER_SKILLS`);
+      }
+    }
+    for (const spec of flagshipSpecs) {
+      const meta = SS_D.STARTER_SKILLS.find((m) => m.id === spec.id);
+      if (!meta) {
+        flagshipIssues.push(`${spec.id}: fehlt in STARTER_SKILLS`);
+        continue;
+      }
+      const sk = meta.build(1_700_000_000_000);
+      if (sk.starterVersion !== 15) flagshipIssues.push(`${spec.id}: starterVersion=${sk.starterVersion} != 15`);
+      if (sk.stages.length !== 4) flagshipIssues.push(`${spec.id}: stages=${sk.stages.length} != 4`);
+      const seenIds = new Set<string>();
+      const rec = (id: string, kind: string) => {
+        if (!id || seenIds.has(id)) flagshipIssues.push(`${spec.id}: doppelte/leere ${kind}-ID ${id}`);
+        seenIds.add(id);
+      };
+      let totalLessons = 0;
+      let totalTests = 0;
+      const foundLabTypes = new Set<string>();
+
+      const auditSet = (label: string, set: PR_D.PracticeSet, isTest: boolean) => {
+        const tasks = PR_D.taskList(set);
+        if (set.progress.length !== tasks.length) flagshipIssues.push(`${label}: progress-Länge`);
+        if (isTest && tasks.length !== 5) flagshipIssues.push(`${label}: Test hat ${tasks.length} Aufgaben != 5`);
+        if (!isTest && tasks.length < 5) flagshipIssues.push(`${label}: Lektion <5 Aufgaben`);
+        for (const fig of set.figures ?? []) {
+          const svg = DG_D.renderDiagram(fig.diagram);
+          if (!svg || !svg.includes('<svg')) flagshipIssues.push(`${label}: Diagramm-Render fehlgeschlagen`);
+        }
+        if (set.score && !VS_D.parseScore(set.score)) flagshipIssues.push(`${label}: ungültige Partitur`);
+        for (const lab of set.labs ?? []) {
+          foundLabTypes.add(lab.type);
+          if (!PR_D.parseLab(lab)) flagshipIssues.push(`${label}: ungültiges Labor (${lab.type})`);
+        }
+        for (const tk of tasks as any[]) {
+          if (tk.type === 'scenario' && !TK_D.scenarioOk(tk)) flagshipIssues.push(`${label}: ungültiges Szenario`);
+          else if (tk.type === 'music' && !MU_D.parseMusic(tk.music)) flagshipIssues.push(`${label}: ungültige Musik-Aufgabe`);
+          else if (tk.type === 'annotate') {
+            const parsed = AN_D.parseAnnotateMarkup(tk.markup, tk.tags ?? [], tk.mode);
+            if (!parsed.spans.length) flagshipIssues.push(`${label}: annotate ohne Spans`);
+          } else if (tk.type !== 'calc' && tk.type !== 'code' && !TK_D.parseActive(tk)) {
+            flagshipIssues.push(`${label}: parseActive fehlgeschlagen (${tk.type})`);
+          }
+        }
+      };
+
+      for (const st of sk.stages) {
+        rec(st.id, 'stage');
+        if (st.lessons.length !== 3) flagshipIssues.push(`${spec.id}/${st.id}: ${st.lessons.length} Lektionen != 3`);
+        if (!st.test) {
+          flagshipIssues.push(`${spec.id}/${st.id}: Stufentest fehlt`);
+        } else {
+          totalTests++;
+          rec(st.test.id, 'test');
+          auditSet(`${spec.id}/${st.id}/test`, st.test, true);
+        }
+        for (const l of st.lessons) {
+          totalLessons++;
+          rec(l.id, 'lesson');
+          if (!l.set) {
+            flagshipIssues.push(`${spec.id}/${l.id}: set fehlt`);
+            continue;
+          }
+          rec(l.set.id, 'set');
+          auditSet(`${spec.id}/${l.id}`, l.set, false);
+        }
+      }
+      if (totalLessons !== 12) flagshipIssues.push(`${spec.id}: totalLessons=${totalLessons} != 12`);
+      if (totalTests !== 4) flagshipIssues.push(`${spec.id}: totalTests=${totalTests} != 4`);
+      for (const reqLab of spec.requiredLabTypes) {
+        if (!foundLabTypes.has(reqLab)) flagshipIssues.push(`${spec.id}: erwartetes Labor ${reqLab} fehlt`);
+      }
+    }
+    ok(
+      flagshipIssues.length === 0,
+      '16 fokussierte Master-Kurse (Musik, 5× Geschichte, 4× Psychologie, Geo Europa, VWL, Buchhaltung, DACH-Recht, KI/LLMs, Elektrotechnik): je 4 Stufen, 12 eindeutige Lektionen, 4× 5-Aufgaben-Stufentests, alle Labore/Diagramme/Aufgaben valide & 4 alte Mashups entfernt' +
+        (flagshipIssues.length ? ` [${flagshipIssues.slice(0, 4).join('; ')}]` : ''),
+    );
+  }
+
+  // 9) Tiefen-Audit aller 10 tiefen 24-Lektionen Master-Kurse (v15): Struktur, globale ID-Eindeutigkeit, Excel-evalSheet, tune-compileExpr, Linux-Terminal-Lösungen & verlustfreie Python v14→v15-Hydration
+  {
+    const SH_D = await import('../src/lib/sheet');
+    const PE_D = await import('../src/lib/plotExpr');
+    const LX_D = await import('../src/lib/linuxSim');
+
+    const deepCourseIds = [
+      'starter-java',
+      'starter-javascript',
+      'starter-sql-mastery',
+      'starter-python',
+      'starter-linux-bash',
+      'starter-algorithms',
+      'starter-math-calculus',
+      'starter-excel-mastery',
+      'starter-medicine',
+      'starter-astronomy',
+    ] as const;
+
+    const deepIssues: string[] = [];
+    const globalStageIds = new Set<string>();
+    const globalLessonIds = new Set<string>();
+    let totalCatalogLessons = 0;
+
+    for (const meta of SS_D.STARTER_SKILLS) {
+      const sk = meta.build(1_700_000_000_000);
+      for (const st of sk.stages) {
+        if (!st.id || globalStageIds.has(st.id)) deepIssues.push(`globale doppelte/leere stageId: ${st.id} (${meta.id})`);
+        globalStageIds.add(st.id);
+        for (const l of st.lessons) {
+          totalCatalogLessons++;
+          if (!l.id || globalLessonIds.has(l.id)) deepIssues.push(`globale doppelte/leere lessonId: ${l.id} (${meta.id})`);
+          globalLessonIds.add(l.id);
+        }
+      }
+    }
+
+    let excelSheetTasks = 0;
+    let deepTuneTasks = 0;
+    let linuxTerminalTasks = 0;
+
+    for (const cid of deepCourseIds) {
+      const meta = SS_D.STARTER_SKILLS.find((m) => m.id === cid);
+      if (!meta) {
+        deepIssues.push(`${cid}: fehlt in STARTER_SKILLS`);
+        continue;
+      }
+      const sk = meta.build(1_700_000_000_000);
+      if (sk.starterVersion !== 15) deepIssues.push(`${cid}: starterVersion=${sk.starterVersion} != 15`);
+      if (sk.stages.length !== 6) deepIssues.push(`${cid}: stages=${sk.stages.length} != 6`);
+      const allLessons = sk.stages.flatMap((st) => st.lessons);
+      const stageTests = sk.stages.filter((st) => !!st.test);
+      if (allLessons.length !== 24) deepIssues.push(`${cid}: lessons=${allLessons.length} != 24`);
+      if (stageTests.length !== 6) deepIssues.push(`${cid}: tests=${stageTests.length} != 6`);
+
+      for (const st of sk.stages) {
+        for (const l of st.lessons) {
+          const bites = l.set?.bites ?? [];
+          if (!bites.length || !bites.every((b) => typeof b.takeaway === 'string' && b.takeaway.trim().length > 0)) {
+            deepIssues.push(`${cid}/${l.id}: fehlender takeaway`);
+          }
+        }
+        const sets = [
+          ...st.lessons.map((l) => ({ lbl: `${cid}/${l.id}`, set: l.set })),
+          ...(st.test ? [{ lbl: `${cid}/${st.id}/test`, set: st.test }] : []),
+        ];
+        for (const { lbl, set } of sets) {
+          if (!set) continue;
+          for (const tk of PR_D.taskList(set) as any[]) {
+            if (cid === 'starter-excel-mastery' && tk.type === 'sheet') {
+              excelSheetTasks++;
+              const filled = TK_D.fillSheet(tk.rows, tk.expect);
+              const evaluated = SH_D.evalSheet(filled);
+              for (let r = 0; r < evaluated.length; r++) {
+                for (let c = 0; c < evaluated[r].length; c++) {
+                  if (SH_D.isErr(evaluated[r][c])) {
+                    deepIssues.push(`${lbl}: sheet Fehlerzelle r=${r},c=${c} (${evaluated[r][c]})`);
+                  }
+                }
+              }
+            }
+            if (tk.type === 'tune') {
+              deepTuneTasks++;
+              const initVals = Object.fromEntries((tk.vars ?? []).map((v: any) => [v.name, v.init]));
+              const evalVal = TK_D.evalTune(tk, initVals);
+              let exprSub = String(tk.expr ?? '');
+              for (const v of tk.vars ?? []) {
+                exprSub = exprSub.replace(new RegExp(`\\b${v.name}\\b`, 'g'), `(${v.init})`);
+              }
+              const compiled = PE_D.compileExpr(exprSub);
+              if (evalVal === null || !compiled || !Number.isFinite(compiled(0))) {
+                deepIssues.push(`${lbl}: tune compileExpr/evalTune fehlgeschlagen (${tk.expr})`);
+              }
+            }
+            if (cid === 'starter-linux-bash' && tk.type === 'terminal') {
+              linuxTerminalTasks++;
+              let state = LX_D.createLinuxStateWithFiles(tk.files, tk.cwd);
+              const outputs: string[] = [];
+              const cmds = String(tk.solution ?? '')
+                .split(/\r?\n|&&|;/)
+                .map((x) => x.trim())
+                .filter(Boolean);
+              for (const cmd of cmds) {
+                const res = LX_D.execLinuxCommand(state, cmd);
+                state = res.state;
+                outputs.push(res.output);
+              }
+              const ver = LX_D.verifyTerminalChecks(state, outputs, tk.checks, tk.cwd);
+              if (!ver.ok) {
+                deepIssues.push(`${lbl}: terminal solution fehlgeschlagen (${ver.passed}/${ver.total})`);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Verlustfreier Python v14 -> v15 Hydration-Test: alle 9 Legacy-Lektionen (sp-l1..sp-l7, sp-l1c, sp-l2c) behalten doneAt, 15 neue kommen hinzu (24 gesamt, 6 Stufen, idempotent)
+    const pyFresh = SS_D.STARTER_SKILLS.find((m) => m.id === 'starter-python')!.build(1_700_000_000_000);
+    const pyLessonMap = new Map(pyFresh.stages.flatMap((st) => st.lessons).map((l) => [l.id, l] as const));
+    const pyLegacyIds = ['sp-l1', 'sp-l2', 'sp-l3', 'sp-l4', 'sp-l5', 'sp-l6', 'sp-l7', 'sp-l1c', 'sp-l2c'];
+    const pyV14Layout: [string, string[]][] = [
+      ['sp-st1', ['sp-l1', 'sp-l2', 'sp-l1c']],
+      ['sp-st2', ['sp-l3', 'sp-l4', 'sp-l2c']],
+      ['sp-st3', ['sp-l5', 'sp-l6', 'sp-l7']],
+    ];
+    const pyLegacyV14: SK_D.Skill = {
+      ...pyFresh,
+      starterVersion: 14,
+      stages: pyV14Layout.map(([stId, lids], idx) => ({
+        ...pyFresh.stages[idx],
+        id: stId,
+        lessons: lids.map((lid) => {
+          const base = pyLessonMap.get(lid)!;
+          return {
+            ...base,
+            doneAt: 555666777,
+            set: base.set
+              ? { ...base.set, progress: base.set.progress.map(() => ({ tries: 1, hints: 0, solved: true })) }
+              : undefined,
+          };
+        }),
+      })),
+    };
+    const pyUpgraded = SS_D.hydrateStarterSkillContent(pyLegacyV14);
+    const pyUpgradedAgain = pyUpgraded ? SS_D.hydrateStarterSkillContent(pyUpgraded) : 'not-null';
+    if (!pyUpgraded) {
+      deepIssues.push('starter-python: v14->v15 Hydration gab null zurück');
+    } else {
+      const upLessons = pyUpgraded.stages.flatMap((st) => st.lessons);
+      const upUniqueIds = new Set(upLessons.map((l) => l.id));
+      if (pyUpgraded.starterVersion !== 15) deepIssues.push(`starter-python: Hydration-Version=${pyUpgraded.starterVersion} != 15`);
+      if (pyUpgraded.stages.length !== 6) deepIssues.push(`starter-python: Hydration-Stufen=${pyUpgraded.stages.length} != 6`);
+      if (upLessons.length !== 24 || upUniqueIds.size !== 24) {
+        deepIssues.push(`starter-python: Hydration-Lektionen=${upLessons.length} (unique ${upUniqueIds.size}) != 24`);
+      }
+      for (const lid of pyLegacyIds) {
+        const kept = upLessons.find((l) => l.id === lid);
+        if (!kept || kept.doneAt !== 555666777) {
+          deepIssues.push(`starter-python: v14->v15 doneAt für ${lid} verloren`);
+        }
+      }
+      const newCount = upLessons.filter((l) => !pyLegacyIds.includes(l.id) && !l.doneAt).length;
+      if (newCount !== 15) deepIssues.push(`starter-python: neue offene Lektionen=${newCount} != 15`);
+      if (pyUpgradedAgain !== null) deepIssues.push('starter-python: v14->v15 Hydration nicht idempotent');
+    }
+
+    ok(
+      deepIssues.length === 0 && excelSheetTasks > 0 && deepTuneTasks > 0 && linuxTerminalTasks > 0,
+      `10 tiefe 24-Lektionen Master-Kurse (v15): je 6 Stufen, 24 Lektionen mit Takeaway, 6 Stufentests, 0 globale ID-Duplikate (${totalCatalogLessons} Lektionen gesamt), ${excelSheetTasks} Excel-Sheets (0 Fehlerzellen), ${deepTuneTasks} Tune-Formeln, ${linuxTerminalTasks} Linux-Terminal-Lösungen & verlustfreie Python v14→v15-Hydration (9 erhalten + 15 neu)` +
+        (deepIssues.length ? ` [${deepIssues.slice(0, 4).join('; ')}]` : ''),
+    );
+  }
+
+  // 10) 43/43 eindeutige Starter-Embleme, alle 43 in STARTER_CATEGORY_MAP, alle 7 Kategorien & Java-Prompt-Budget <= 12500
+  {
+    const emblemIds = SS_D.STARTER_SKILLS.map((m) => SI_D.resolveSkillEmblem({ id: m.id, title: m.title, domain: m.domain }).id);
+    const allUnique43 = SS_D.STARTER_SKILLS.length === 43 && new Set(emblemIds).size === 43;
+    const allMappedInCatMap = SS_D.STARTER_SKILLS.every((m) => m.id in SI_D.STARTER_CATEGORY_MAP);
+    const allCategoriesPresent = (['history', 'psychology', 'econLaw', 'mint', 'tech', 'languages', 'knowledge'] as const).every(
+      (cat) => SS_D.STARTER_SKILLS.some((m) => SI_D.starterCategoryOf(m.id) === cat),
+    );
+    const javaSk: SK_D.Skill = {
+      id: 'sk-java-budget-v15',
+      topic: 'Java',
+      title: 'Java Grundlagen',
+      domain: 'java',
+      levels: ['Einstieg', 'Sicher'],
+      targetLevel: 1,
+      level: '',
+      status: 'active',
+      plan: {},
+      createdAt: 1,
+      updatedAt: 1,
+      stages: [{ id: 'st1', name: 'Basis', goal: 'Schleifen', lessons: [{ id: 'l1', title: 'For-Schleife', goal: 'Arrays' }] }],
+    };
+    const javaSysLen = SK_D.lessonPrompt(javaSk, javaSk.stages[0], javaSk.stages[0].lessons[0]).system.length;
+    ok(
+      SS_D.STARTER_VERSION === 15 &&
+        allUnique43 &&
+        allMappedInCatMap &&
+        allCategoriesPresent &&
+        SI_D.starterCategoryOf('starter-italian') === 'languages' &&
+        SI_D.starterCategoryOf('starter-ww1') === 'history' &&
+        SI_D.starterCategoryOf('starter-psych-clinical') === 'psychology' &&
+        SI_D.starterCategoryOf('starter-law-dach') === 'econLaw' &&
+        SI_D.starterCategoryOf('starter-electronics') === 'mint' &&
+        SI_D.starterCategoryOf('starter-math-calculus') === 'mint' &&
+        SI_D.starterCategoryOf('starter-medicine') === 'mint' &&
+        SI_D.starterCategoryOf('starter-astronomy') === 'mint' &&
+        SI_D.starterCategoryOf('starter-ai-llms') === 'tech' &&
+        SI_D.starterCategoryOf('starter-java') === 'tech' &&
+        SI_D.starterCategoryOf('starter-excel-mastery') === 'tech' &&
+        SI_D.starterCategoryOf('starter-geo-europe') === 'knowledge' &&
+        javaSysLen <= 12500,
+      `v15 Gesamt-Check: STARTER_VERSION=15, 43/43 streng eindeutige Starter-Embleme, 43/43 in STARTER_CATEGORY_MAP, alle 7 Kategorien belegt & lessonPrompt(java).system.length <= 12500 (${javaSysLen})`,
+    );
+  }
+
+  // 11) Zero user-facing "Duolingo" strings in UI & starter catalog files (TS identifiers & CSS class allowed)
+  {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const uiFiles = [
+      'src/lib/starterSkills.ts',
+      'src/pages/SkillPage.tsx',
+      'src/pages/Skills.tsx',
+      'src/components/practice/PracticeSetView.tsx',
+      'src/components/practice/BrilliantLessonView.tsx',
+      'src/components/practice/LanguageTask.tsx',
+    ];
+    const brandingHits: string[] = [];
+    for (const rel of uiFiles) {
+      const src = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      // Strip comments, import paths, CSS class `is-duolingo`, and internal TS identifiers like `isDuolingoLanguageSet`/`enrichDuolingoSet`
+      const cleaned = src
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/[^\n]*/g, '')
+        .replace(/from\s+['"][^'"]*duolingo[^'"]*['"]/gi, '')
+        .replace(/\bis-duolingo\b/g, '')
+        .replace(/\b[a-z][A-Za-z0-9]*Duolingo[A-Za-z0-9]*\b/g, '');
+      const m = cleaned.match(/duolingo/gi);
+      if (m && m.length > 0) {
+        brandingHits.push(`${rel} (${m.length}×)`);
+      }
+    }
+    ok(
+      brandingHits.length === 0,
+      'Marken-Check: 0 sichtbare „Duolingo“-Strings in starterSkills/SkillPage/Skills/PracticeSetView/BrilliantLessonView/LanguageTask' +
+        (brandingHits.length ? ` [${brandingHits.join(', ')}]` : ''),
+    );
+  }
+}
+
+console.log('Wave 3: Excel 2.0, Sprachmodus, FSRS-Cap, PII-Guard, Escape Room, Memory Tide, PSE 2.0, DOCX, Multi-Exam, Tutor');
+{
+  // 1) Excel 2.0: English/German functions + What-If cheat detection
+  {
+    const SH = await import('../src/lib/sheet');
+    const T = await import('../src/lib/tasks');
+    const grid = SH.evalSheet([
+      ['A', '10', '=SUM(1,2)', '=IF(B1>=10,"OK","NO")', '=WENN(B1<5;"tief";"hoch")'],
+      ['B', '25', '=SUMIF(A1:A3,"A",B1:B3)', '=SUMMEWENN(A1:A3;"B";B1:B3)', '=COUNTIF(B1:B3,">=15")'],
+      ['A', '15', '=ZÄHLENWENN(A1:A3;"A")', '=VLOOKUP("B",A1:B3,2,FALSE)', '=SVERWEIS("B";A1:B3;2;FALSCH)'],
+      ['=RUNDEN(3,14159;2)', '=ROUND(2.678,1)', '', '', ''],
+    ]);
+    ok(
+      grid[0][2] === 3 &&
+        grid[0][3] === 'OK' &&
+        grid[0][4] === 'hoch' &&
+        grid[1][2] === 25 &&
+        grid[1][3] === 25 &&
+        grid[1][4] === 2 &&
+        grid[2][2] === 2 &&
+        grid[2][3] === 25 &&
+        grid[2][4] === 25 &&
+        grid[3][0] === 3.14 &&
+        grid[3][1] === 2.7,
+      'Excel 2.0: =SUM(1,2), IF/WENN, SUMIF/SUMMEWENN, COUNTIF/ZÄHLENWENN, VLOOKUP/SVERWEIS & RUNDEN/ROUND',
+    );
+    const shTask = T.parseActive({
+      type: 'sheet',
+      prompt: 'Berechne den Umsatz dynamisch.',
+      rows: [
+        ['Menge', 'Preis', 'Umsatz'],
+        ['4', '5', ''],
+      ],
+      expect: { C2: '=A2*B2' },
+    }) as any;
+    const hardLit = T.checkSheet(shTask, { C2: '20' });
+    const hardExpr = T.checkSheet(shTask, { C2: '=4*5' });
+    const dynFormula = T.checkSheet(shTask, { C2: '=A2*B2' });
+    ok(
+      !hardLit.right &&
+        hardLit.cheated.C2 &&
+        !!hardLit.cheatHint &&
+        !hardExpr.right &&
+        hardExpr.cheated.C2 &&
+        !!hardExpr.cheatHint &&
+        dynFormula.right &&
+        !dynFormula.cheated.C2 &&
+        !dynFormula.cheatHint,
+      'Excel 2.0 What-If Schummel-Check: Literal (20) & statische Formel (=4*5) erkannt, echte Zellformel (=A2*B2) besteht',
+    );
+  }
+
+  // 2) Sprachmodus punctuation normalization
+  {
+    const LD = await import('../src/lib/languageDrills');
+    const r1 = LD.checkLanguageAnswer('Cómo estás', '¿Cómo estás?');
+    const r2 = LD.checkLanguageAnswer('¿Cómo estás?', 'Cómo estás');
+    const r3 = LD.checkLanguageAnswer('¡Hola, amigo!', 'Hola amigo');
+    ok(r1.ok && !r1.almost && r2.ok && !r2.almost && r3.ok && !r3.almost, 'Sprachmodus: Satzzeichen-Normalisierung (¿Cómo estás? ↔ Cómo estás)');
+  }
+
+  // 3) FSRS same-day step stability cap
+  {
+    const SRS = await import('../src/lib/srs');
+    SRS.setSchedulerOptions({ fsrs: true, retention: 0.9 });
+    try {
+      const t0 = 1_700_000_000_000;
+      let card = SRS.newSrs(t0);
+      card = SRS.schedule(card, 3, t0);
+      const s1 = card.mem?.s ?? 99;
+      card = SRS.schedule(card, 3, t0 + 10 * 60_000);
+      const s2 = card.mem?.s ?? 99;
+      card = SRS.schedule(card, 3, t0 + 70 * 60_000); // graduates from learning steps
+      const s3 = card.mem?.s ?? 99;
+      const easyCard = SRS.schedule(SRS.newSrs(t0), 4, t0);
+      ok(
+        s1 <= 2 && s2 <= 2 && s3 <= 2 && card.interval <= 2 && (easyCard.mem?.s ?? 99) <= 4 && easyCard.interval <= 4,
+        `FSRS Same-Day Stability Cap: Lernschritte (${s1.toFixed(2)} -> ${s2.toFixed(2)} -> ${s3.toFixed(2)} d, ivl=${card.interval} d) & Einfach (${easyCard.interval} d)`,
+      );
+    } finally {
+      SRS.setSchedulerOptions({ fsrs: false, retention: 0.9 });
+    }
+  }
+
+  // 4) PII-Guard strictly OFF by default + detectPii / anonymizePii / restorePii
+  {
+    const PG = await import('../src/lib/piiGuard');
+    const memStore = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (k: string) => memStore.get(k) ?? null,
+      setItem: (k: string, v: string) => void memStore.set(k, v),
+      removeItem: (k: string) => void memStore.delete(k),
+      clear: () => memStore.clear(),
+      key: () => null,
+      length: 0,
+    } as unknown as Storage;
+    const defaultOff = PG.isPiiGuardEnabled(fakeStorage) === false;
+    PG.setPiiGuardEnabled(true, fakeStorage);
+    const turnedOn = PG.isPiiGuardEnabled(fakeStorage) === true;
+    PG.setPiiGuardEnabled(false, fakeStorage);
+    const turnedOffAgain = PG.isPiiGuardEnabled(fakeStorage) === false;
+
+    const sample =
+      'Patient: Anna Beispiel, E-Mail anna.beispiel@uni-test.de, Tel: +49 170 1234567, Matrikel-Nr: 9876543, IBAN DE89 3704 0044 0532 0130 00.';
+    const hits = PG.detectPii(sample);
+    const cats = new Set(hits.map((h) => h.category));
+    const anon = PG.anonymizePii(sample);
+    const restored = PG.restorePii(anon.text, anon.map);
+    ok(
+      defaultOff &&
+        turnedOn &&
+        turnedOffAgain &&
+        cats.has('email') &&
+        cats.has('iban') &&
+        cats.has('phone') &&
+        cats.has('matrikel') &&
+        cats.has('name') &&
+        !anon.text.includes('anna.beispiel@uni-test.de') &&
+        !anon.text.includes('DE89 3704 0044 0532 0130 00') &&
+        anon.text.includes('[E-MAIL-1]') &&
+        anon.text.includes('[IBAN-1]') &&
+        restored === sample,
+      'PII-Guard: standardmäßig streng AUS, erkennt E-Mail/IBAN/Telefon/Matrikel/Name & anonymisiert/rekonstruiert verlustfrei',
+    );
+  }
+
+  // 5) buildEscapeMission (empty data + populated deck)
+  {
+    const ER = await import('../src/lib/escapeRoom');
+    const SRS = await import('../src/lib/srs');
+    const emptyData = {
+      workspaces: [],
+      courses: [],
+      decks: [],
+      reviews: [],
+      exams: [],
+      skills: [],
+      todos: [],
+      settings: {},
+      game: { xpByDay: {}, dailyGoal: 50 },
+    } as any;
+    const mEmpty = ER.buildEscapeMission(emptyData, { seed: 42 });
+    const popCards = Array.from({ length: 12 }, (_, idx) => ({
+      id: `ec-${idx}`,
+      front: `Fachbegriff ${idx + 1}: Was bedeutet Konzept ${idx + 1}?`,
+      back: `Definition ${idx + 1}: Beschreibt Mechanismus ${idx + 1} im Detail.`,
+      createdAt: 1,
+      srs: SRS.newSrs(1),
+    }));
+    const popData = {
+      ...emptyData,
+      courses: [{ id: 'c1', workspaceId: 'w1', name: 'Biologie', slug: 'bio' }],
+      decks: [{ id: 'd1', courseId: 'c1', name: 'Zellbiologie', slug: 'zellbio', cards: popCards }],
+    };
+    const mPop = ER.buildEscapeMission(popData, { deckId: 'd1', seed: 42 });
+    ok(
+      mEmpty.chambers.length === 4 &&
+        mEmpty.usedUserCards === 0 &&
+        mPop.chambers.length === 4 &&
+        mPop.usedUserCards > 0 &&
+        mPop.deckIds.includes('d1'),
+      `buildEscapeMission: Fallback bei leeren Daten (4 Kammern, 0 Nutzerkarten) & befülltes Deck (${mPop.usedUserCards} Nutzerkarten)`,
+    );
+  }
+
+  // 6) buildMemoryTideReef (course zones & mist levels)
+  {
+    const AQ = await import('../src/lib/aquarium');
+    const U = await import('../src/lib/util');
+    const now = 1_750_000_000_000;
+    const mkCard = (id: string, interval: number, dueOffsetDays: number, lastOffsetDays: number, reps = 3) => ({
+      id,
+      front: id,
+      back: id,
+      createdAt: now - 30 * U.DAY,
+      srs: { ease: 2.5, interval, reps, lapses: 0, due: now + dueOffsetDays * U.DAY, last: now - lastOffsetDays * U.DAY },
+    });
+    const reef = AQ.buildMemoryTideReef(
+      {
+        courses: [
+          { id: 'c-fresh', workspaceId: 'w1', name: 'Frisch', slug: 'frisch' } as any,
+          { id: 'c-fog', workspaceId: 'w1', name: 'Vergessen', slug: 'vergessen' } as any,
+          { id: 'c-arch', workspaceId: 'w1', name: 'Archiv', slug: 'archiv', archived: true } as any,
+        ],
+        decks: [
+          {
+            id: 'd-fresh',
+            courseId: 'c-fresh',
+            name: 'Fresh',
+            slug: 'fresh',
+            cards: [mkCard('f1', 30, 29, 1), mkCard('f2', 25, 24, 1), mkCard('f3', 20, 19, 1)],
+          } as any,
+          {
+            id: 'd-fog',
+            courseId: 'c-fog',
+            name: 'Fog',
+            slug: 'fog',
+            cards: [mkCard('g1', 2, -20, 22, 1), mkCard('g2', 2, -18, 20, 1), mkCard('g3', 2, -15, 17, 1)],
+          } as any,
+          {
+            id: 'd-arch',
+            courseId: 'c-arch',
+            name: 'Arch',
+            slug: 'arch',
+            cards: [mkCard('a1', 5, -5, 10, 1)],
+          } as any,
+        ],
+      },
+      now,
+    );
+    const zFresh = reef.find((z) => z.courseId === 'c-fresh');
+    const zFog = reef.find((z) => z.courseId === 'c-fog');
+    const zArch = reef.find((z) => z.courseId === 'c-arch');
+    ok(
+      reef.length === 2 &&
+        !!zFresh &&
+        !!zFog &&
+        !zArch &&
+        zFresh.mistLevel < 0.1 &&
+        zFog.mistLevel > 0.5 &&
+        zFog.atRiskCount === 3 &&
+        zFresh.avgRetention > zFog.avgRetention,
+      `buildMemoryTideReef: Kurs-Zonen & Nebelstärke (frisch=${zFresh?.mistLevel}, überfällig=${zFog?.mistLevel}, Archiv ignoriert)`,
+    );
+  }
+
+  // 7) Periodic Table 2.0: Mode 0 no-spoiler + Period 6–7 orbit shells
+  {
+    const PT = await import('../src/lib/periodicTable');
+    const q0 = PT.buildElementQuizQuestion(0);
+    const q3 = PT.buildElementQuizQuestion(3);
+    const noSpoiler = [q0, q3].every((q) => q.options.every((o) => !o.label.includes('(')));
+    const au = PT.ELEMENTS.find((e) => e.z === 79)!; // Period 6 (6 shells)
+    const og = PT.ELEMENTS.find((e) => e.z === 118)!; // Period 7 (7 shells)
+    const auDiag = PT.elementOrbitDiagram(au) as any;
+    const ogDiag = PT.elementOrbitDiagram(og) as any;
+    ok(
+      noSpoiler &&
+        q0.options.length === 4 &&
+        q0.options.some((o) => o.z === q0.targetZ) &&
+        auDiag.type === 'orbit' &&
+        auDiag.rings.length === 6 &&
+        ogDiag.type === 'orbit' &&
+        ogDiag.rings.length === 7,
+      `Periodensystem 2.0: Mode-0 Quiz ohne Symbol-Spoiler & Schalenmodell für Periode 6 (${auDiag.rings.length} Ringe) und 7 (${ogDiag.rings.length} Ringe)`,
+    );
+  }
+
+  // 8) docxExport preserving `x < 5`
+  {
+    const DX = await import('../src/lib/docxExport');
+    const { unzipSync, strFromU8 } = await import('fflate');
+    const bytes = DX.buildDocxBytes('Ungleichungen', '<p>Wenn x < 5 und a <= b gilt, dann ist <b>y > 0</b>.</p>');
+    const files = unzipSync(bytes);
+    const docXml = strFromU8(files['word/document.xml']);
+    ok(
+      docXml.includes('x &lt; 5') && docXml.includes('a &lt;= b') && docXml.includes('y &gt; 0'),
+      'docxExport: mathematische Ungleichungen (x < 5, a <= b) bleiben im OOXML erhalten und werden nicht als HTML-Tag verschluckt',
+    );
+  }
+
+  // 9) Multi-exam buildAutopilotPlan & examCards suspended exclusion
+  {
+    const AP = await import('../src/lib/autopilot');
+    const EX = await import('../src/lib/exams');
+    const SRS = await import('../src/lib/srs');
+    const U = await import('../src/lib/util');
+    const now = new Date('2026-11-10T10:00:00').getTime();
+    const mkCards = (prefix: string, n: number, suspendedIdx = -1) =>
+      Array.from({ length: n }, (_, k) => ({
+        id: `${prefix}-${k}`,
+        front: `${prefix} Frage ${k}`,
+        back: `${prefix} Antwort ${k}`,
+        createdAt: now - 5 * U.DAY,
+        ...(k === suspendedIdx ? { suspended: true } : {}),
+        srs: SRS.newSrs(now - U.DAY),
+      }));
+    const ex1 = { id: 'ex-1', title: 'Mathe Klausur', date: '2026-11-14', deckIds: ['d-m'], createdAt: now };
+    const ex2 = { id: 'ex-2', title: 'BWL Klausur', date: '2026-11-18', deckIds: ['d-b'], createdAt: now };
+    const dMath = { id: 'd-m', courseId: 'c1', name: 'Mathe', slug: 'mathe', cards: mkCards('m', 10, 9) };
+    const dBwl = { id: 'd-b', courseId: 'c2', name: 'BWL', slug: 'bwl', cards: mkCards('b', 10) };
+    const data = {
+      workspaces: [],
+      courses: [
+        { id: 'c1', workspaceId: 'w1', name: 'Mathe', slug: 'mathe' },
+        { id: 'c2', workspaceId: 'w1', name: 'BWL', slug: 'bwl' },
+      ],
+      decks: [dMath, dBwl],
+      exams: [ex1, ex2],
+      reviews: [],
+      skills: [],
+      todos: [],
+      settings: { newPerDay: 20 },
+      game: { xpByDay: {}, dailyGoal: 50 },
+    } as any;
+    const activeEx1Cards = EX.examCards(data, ex1);
+    const plan = AP.buildAutopilotPlan(data, 30, now);
+    const hasMath = plan.cards.some((c) => c.deckId === 'd-m');
+    const hasBwl = plan.cards.some((c) => c.deckId === 'd-b');
+    const noSuspended = plan.cards.every((c) => c.cardId !== 'm-9');
+    ok(
+      activeEx1Cards.length === 9 &&
+        activeEx1Cards.every((c) => !c.suspended) &&
+        (plan.examMix?.length ?? 0) === 2 &&
+        hasMath &&
+        hasBwl &&
+        noSuspended,
+      `Multi-Exam Autopilot & examCards: suspendierte Karte ausgeschlossen (9/10), beide parallelen Prüfungen im Mix (${plan.examMix?.map((x) => `${x.title}:${x.cards}`).join(', ')})`,
+    );
+  }
+
+  // 10) lessonTutor describeTaskForTutor covering all 8 modern task types
+  {
+    const LT = await import('../src/lib/lessonTutor');
+    const modernTasks: any[] = [
+      {
+        type: 'hotspot',
+        mode: 'find',
+        prompt: 'Klicke auf den Schritt Testen.',
+        diagram: { type: 'flow', title: 'Ablauf', steps: ['Planen', 'Bauen', 'Testen'] },
+        targetId: 'step-2',
+      },
+      {
+        type: 'shortcut',
+        mode: 'keys',
+        prompt: 'Speichere die Datei.',
+        keys: ['Ctrl', 'S'],
+        command: 'Datei speichern',
+      },
+      {
+        type: 'terminal',
+        prompt: 'Erstelle Datei hallo.txt',
+        cwd: '/home/user',
+        checks: [{ kind: 'fileExists', path: '/home/user/hallo.txt', label: 'hallo.txt da' }],
+        solution: 'touch hallo.txt',
+      },
+      {
+        type: 'tune',
+        prompt: 'Bringe die Leistung über 50 W.',
+        expr: 'U * I',
+        vars: [
+          { name: 'U', label: 'Spannung', min: 1, max: 24, init: 5, unit: 'V' },
+          { name: 'I', label: 'Strom', min: 1, max: 10, init: 2, unit: 'A' },
+        ],
+        result: { label: 'Leistung', unit: 'W' },
+        goal: { kind: 'above', value: 50 },
+      },
+      {
+        type: 'trace',
+        prompt: 'Verfolge x.',
+        lang: 'javascript',
+        code: 'let x = 1;\nx = x + 2;',
+        steps: [
+          { line: 1, vars: { x: 1 } },
+          { line: 2, vars: { x: 3 } },
+        ],
+        checkpoints: [{ stepIndex: 1, ask: 'var', varName: 'x', expected: '3' }],
+      },
+      {
+        type: 'breakCode',
+        prompt: 'Finde ein Gegenbeispiel.',
+        lang: 'javascript',
+        buggyCode: 'function isPos(n) { return n >= 0; }',
+        solutionCode: 'function isPos(n) { return n > 0; }',
+        callTemplate: 'isPos(x)',
+        exampleInput: '0',
+      },
+      {
+        type: 'connect',
+        prompt: 'Verbinde Ursache und Wirkung.',
+        nodes: [
+          { id: 'a', label: 'Zinserhöhung' },
+          { id: 'b', label: 'Weniger Kredite' },
+        ],
+        edgeKinds: [{ id: 'causes', label: 'führt zu' }],
+        expected: [{ from: 'a', to: 'b', kind: 'causes' }],
+      },
+      {
+        type: 'annotate',
+        mode: 'mark',
+        prompt: 'Markiere die These.',
+        tags: [{ id: 't', label: 'These' }],
+        markup: '[t:Bildung lohnt sich.] Das zeigen Studien.',
+      },
+    ];
+    const descNoSol = modernTasks.map((t) => LT.describeTaskForTutor(t, false));
+    const descWithSol = modernTasks.map((t) => LT.describeTaskForTutor(t, true));
+    ok(
+      descNoSol.every((d, idx) => d.includes(`Typ: ${modernTasks[idx].type}`) && d.length > 30) &&
+        descWithSol[0].includes('Testen (step-2)') &&
+        !descNoSol[0].includes('Gesuchtes Element:') &&
+        descWithSol[1].includes('Ctrl+S') &&
+        descWithSol[2].includes('touch hallo.txt') &&
+        descWithSol[3].includes('U * I') &&
+        descWithSol[4].includes('Erwartet: 3') &&
+        descWithSol[5].includes('Beispiel-Gegenbeispiel: 0') &&
+        descWithSol[6].includes('Zinserhöhung --[führt zu]--> Weniger Kredite') &&
+        descWithSol[7].includes('Bildung lohnt sich.'),
+      'lessonTutor describeTaskForTutor: alle 8 modernen Aufgabentypen (hotspot, shortcut, terminal, tune, trace, breakCode, connect, annotate) mit & ohne Lösung',
     );
   }
 }

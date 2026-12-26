@@ -38,6 +38,7 @@ import {
 } from '../../lib/geoAtlasData';
 import {
   IconBulb,
+  IconCards,
   IconCheck,
   IconClose,
   IconFlag,
@@ -53,6 +54,8 @@ import {
   IconTarget,
   IconTrash,
 } from '../Icons';
+import { addCards, addCourse, addDeck, addWorkspace, getState } from '../../lib/store';
+import { notify } from '../../lib/undo';
 import { SaveCardButton } from '../SaveCardButton';
 
 export type GeoAtlasScope = GeoScope;
@@ -74,6 +77,211 @@ export interface GeoAtlasViewProps {
   ask?: string;
   onSolved?: () => void;
   defaultCourseId?: string;
+  /** Optional synced timeline year/epoch/event for „Zeit & Raum“ bridge. */
+  syncYear?: number;
+  syncEpochLabel?: string;
+  syncEventTitle?: string;
+}
+
+const TIME_SPACE_SYNC_KEY = 'merkora.timeSpaceSync';
+const TIME_SPACE_SYNC_EVENT = 'merkora:time-space-sync';
+const GEO_ATLAS_DECK_NAME = 'Geografie-Atlas';
+
+interface TimeSpaceSyncInput {
+  year: number;
+  epochLabel?: string;
+  eventTitle?: string;
+  timelineTitle?: string;
+  eraId?: string;
+  routeId?: string;
+  regionCode?: string;
+  timestamp?: number;
+}
+
+interface TimeSpaceResolved {
+  mode: 'era' | 'route';
+  scope: GeoScope;
+  eraId?: string;
+  stepIdx?: number;
+  routeId?: string;
+  focusRegionCode?: string;
+  focusCityId?: string;
+  matchedLabel: string;
+}
+
+function formatSyncYear(year: number): string {
+  return year < 0 ? `${Math.abs(year)} v. Chr.` : String(year);
+}
+
+function closestEraStep(era: GeoEra, year: number): number {
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  era.steps.forEach((st, idx) => {
+    const dist = Math.abs(st.year - year);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = idx;
+    }
+  });
+  return bestIdx;
+}
+
+/** Maps a timeline year + epoch/event text to the matching Geo-Atlas historical era/route and focus region. */
+function resolveTimeSpaceMatch(input: TimeSpaceSyncInput): TimeSpaceResolved {
+  const { year, epochLabel, eventTitle } = input;
+  const hay = `${epochLabel ?? ''} ${eventTitle ?? ''}`.toLowerCase();
+
+  if (input.eraId) {
+    const exact = GEO_ERAS.find((e) => e.id === input.eraId);
+    if (exact) {
+      return {
+        mode: 'era',
+        scope: exact.scope,
+        eraId: exact.id,
+        stepIdx: closestEraStep(exact, year),
+        focusRegionCode: input.regionCode ?? (exact.scope === 'dach' ? 'DE-BE' : 'DE'),
+        matchedLabel: exact.name,
+      };
+    }
+  }
+  if (input.routeId) {
+    const exact = GEO_ROUTES.find((r) => r.id === input.routeId);
+    if (exact) {
+      return {
+        mode: 'route',
+        scope: exact.scope,
+        routeId: exact.id,
+        focusRegionCode: input.regionCode,
+        matchedLabel: exact.name,
+      };
+    }
+  }
+
+  // Keyword-driven & chronological mapping across GEO_ERAS and GEO_ROUTES
+  if (/seidenstra|china|asien|samarkand|bagdad/.test(hay)) {
+    return { mode: 'route', scope: 'world', routeId: 'seidenstrasse', focusRegionCode: 'CN', matchedLabel: 'Seidenstraße' };
+  }
+  if (/athen|griechen|kleisthenes|antike/.test(hay) && year < -100) {
+    const era = GEO_ERAS.find((e) => e.id === 'roemisches-reich')!;
+    return { mode: 'era', scope: 'europe', eraId: era.id, stepIdx: 0, focusRegionCode: 'GR', focusCityId: 'athen', matchedLabel: era.name };
+  }
+  if (year <= 500 || /caesar|römisch|weström|rom\b/.test(hay)) {
+    const era = GEO_ERAS.find((e) => e.id === 'roemisches-reich')!;
+    return {
+      mode: 'era',
+      scope: 'europe',
+      eraId: era.id,
+      stepIdx: closestEraStep(era, year),
+      focusRegionCode: 'IT',
+      matchedLabel: era.name,
+    };
+  }
+  if (/entdeck|kolumbus|amerika|spanien|portugal/.test(hay) && year >= 1450 && year <= 1700) {
+    return { mode: 'route', scope: 'world', routeId: 'entdeckungsroute', focusRegionCode: 'ES', matchedLabel: 'Atlantische Entdeckungsfahrten' };
+  }
+  if (/barock|opitz|goethe|lessing|klassik|romantik|grimm|fontane|kafka|mann|reformation|luther|gutenberg|zuse|weimar/.test(hay)) {
+    const focus = /kafka|prag/.test(hay)
+      ? 'AT'
+      : /gutenberg|mainz/.test(hay)
+        ? 'DE-RP'
+        : /goethe|weimar|luther/.test(hay)
+          ? 'DE-TH'
+          : 'DE-BE';
+    return {
+      mode: 'route',
+      scope: 'dach',
+      routeId: 'rhein-donau-achse',
+      focusRegionCode: focus,
+      matchedLabel: 'Rhein–Main–Donau-Handelsachse',
+    };
+  }
+  if (year < 1492) {
+    const focus = /frankreich|paris|karl/.test(hay) ? 'FR' : 'DE';
+    return { mode: 'route', scope: 'europe', routeId: 'hanse', focusRegionCode: focus, matchedLabel: 'Hanse-Handelsnetz' };
+  }
+  if (year < 1789) {
+    const focus = /darwin|hooke|london|england/.test(hay) ? 'GB' : /linn[ée]|schweden/.test(hay) ? 'SE' : 'ES';
+    if (focus === 'ES') {
+      return { mode: 'route', scope: 'world', routeId: 'entdeckungsroute', focusRegionCode: 'ES', matchedLabel: 'Atlantische Entdeckungsfahrten' };
+    }
+    return { mode: 'route', scope: 'europe', routeId: 'hanse', focusRegionCode: focus, matchedLabel: 'Hanse-Handelsnetz' };
+  }
+  if (year < 1945) {
+    const focus = /französisch|paris|revolution/.test(hay)
+      ? 'FR'
+      : /darwin|lovelace|turing|fleming|london/.test(hay)
+        ? 'GB'
+        : /mendel|wien/.test(hay)
+          ? 'AT'
+          : 'DE';
+    return { mode: 'route', scope: 'europe', routeId: 'hanse', focusRegionCode: focus, matchedLabel: 'Hanse-Handelsnetz' };
+  }
+  if (year <= 1994) {
+    if (/arpanet|unix|pcr|usa|amerika/.test(hay)) {
+      const era = GEO_ERAS.find((e) => e.id === 'welt-epochen')!;
+      return { mode: 'era', scope: 'world', eraId: era.id, stepIdx: 0, focusRegionCode: 'US', matchedLabel: era.name };
+    }
+    if (/dna|watson|crick|franklin/.test(hay)) {
+      const era = GEO_ERAS.find((e) => e.id === 'kalter-krieg')!;
+      return { mode: 'era', scope: 'europe', eraId: era.id, stepIdx: closestEraStep(era, year), focusRegionCode: 'GB', matchedLabel: era.name };
+    }
+    if (/cern|world wide web|berners-lee/.test(hay)) {
+      const era = GEO_ERAS.find((e) => e.id === 'kalter-krieg')!;
+      return { mode: 'era', scope: 'europe', eraId: era.id, stepIdx: 2, focusRegionCode: 'CH', matchedLabel: era.name };
+    }
+    const era = GEO_ERAS.find((e) => e.id === 'kalter-krieg')!;
+    return {
+      mode: 'era',
+      scope: 'europe',
+      eraId: era.id,
+      stepIdx: closestEraStep(era, year),
+      focusRegionCode: 'DE',
+      matchedLabel: era.name,
+    };
+  }
+  if (/eu\b|europa|brexit/.test(hay)) {
+    const era = GEO_ERAS.find((e) => e.id === 'eu-erweiterung')!;
+    return {
+      mode: 'era',
+      scope: 'europe',
+      eraId: era.id,
+      stepIdx: closestEraStep(era, year),
+      focusRegionCode: /brexit/.test(hay) ? 'GB' : 'DE',
+      matchedLabel: era.name,
+    };
+  }
+  const worldEra = GEO_ERAS.find((e) => e.id === 'welt-epochen')!;
+  return {
+    mode: 'era',
+    scope: 'world',
+    eraId: worldEra.id,
+    stepIdx: closestEraStep(worldEra, year),
+    focusRegionCode: /alexnet|transformer|crispr|llm|ki/.test(hay) ? 'US' : 'DE',
+    matchedLabel: worldEra.name,
+  };
+}
+
+function readUrlTimeSpaceParams(): TimeSpaceSyncInput | null {
+  if (typeof window === 'undefined') return null;
+  const sources: string[] = [];
+  if (window.location.search) sources.push(window.location.search.slice(1));
+  const hashQ = window.location.hash.indexOf('?');
+  if (hashQ >= 0) sources.push(window.location.hash.slice(hashQ + 1));
+  for (const qs of sources) {
+    const sp = new URLSearchParams(qs);
+    const rawYear = sp.get('year');
+    if (rawYear !== null && rawYear.trim() !== '' && Number.isFinite(Number(rawYear))) {
+      return {
+        year: Number(rawYear),
+        epochLabel: sp.get('epoch') ?? undefined,
+        eventTitle: sp.get('event') ?? undefined,
+        eraId: sp.get('era') ?? undefined,
+        routeId: sp.get('route') ?? undefined,
+        regionCode: sp.get('region') ?? undefined,
+      };
+    }
+  }
+  return null;
 }
 
 interface CustomPin {
@@ -378,6 +586,9 @@ export function GeoAtlasView({
   ask,
   onSolved,
   defaultCourseId,
+  syncYear,
+  syncEpochLabel,
+  syncEventTitle,
 }: GeoAtlasViewProps) {
   const [scope, setScope] = useState<GeoScope>(initialScope);
   const [mode, setMode] = useState<GeoAtlasMode>(initialMode);
@@ -421,6 +632,19 @@ export function GeoAtlasView({
   const [locateAttempts, setLocateAttempts] = useState<LocateAttempt[]>([]);
   const [locateFlash, setLocateFlash] = useState<{ code: string; ok: boolean } | null>(null);
   const solvedFiredRef = useRef(false);
+
+  // Quiz missed-target FSRS flashcard collector ("Geografie-Atlas" deck)
+  const [autoCollectMissed, setAutoCollectMissed] = useState(false);
+  const [savedGeoCards, setSavedGeoCards] = useState<Set<string>>(() => new Set());
+
+  // Synced Timeline ↔ Geo-Atlas ("Zeit & Raum") state
+  const [syncedBanner, setSyncedBanner] = useState<{
+    year: number;
+    epochLabel?: string;
+    eventTitle?: string;
+    matchedLabel: string;
+  } | null>(null);
+  const pendingFocusRef = useRef<{ scope: GeoScope; regionCode?: string; cityId?: string } | null>(null);
 
   // Classify state
   const [classifyPresetIdx, setClassifyPresetIdx] = useState(0);
@@ -879,6 +1103,200 @@ export function GeoAtlasView({
     setView({ zoom: 1, x: 0, y: 0 });
   };
 
+  // Apply „Zeit & Raum“ sync from TimelineStudioTool (props, URL params, sessionStorage or custom event)
+  const applyTimeSpaceSync = useCallback((input: TimeSpaceSyncInput) => {
+    const match = resolveTimeSpaceMatch(input);
+    setScope(match.scope);
+    setMode(match.mode);
+    setPinMode(false);
+    if (match.mode === 'era' && match.eraId) {
+      setActiveEraId(match.eraId);
+      setEraStepIdx(match.stepIdx ?? 0);
+      setEraPlaying(false);
+    } else if (match.mode === 'route' && match.routeId) {
+      setActiveRouteId(match.routeId);
+      setRouteProgress(1);
+      setRoutePlaying(false);
+    }
+    if (match.focusCityId) {
+      setSelectedRegionCode(null);
+      setSelectedCityId(match.focusCityId);
+    } else if (match.focusRegionCode) {
+      setSelectedCityId(null);
+      setSelectedRegionCode(match.focusRegionCode);
+    }
+    pendingFocusRef.current = {
+      scope: match.scope,
+      regionCode: match.focusRegionCode,
+      cityId: match.focusCityId,
+    };
+    setSyncedBanner({
+      year: input.year,
+      epochLabel: input.epochLabel,
+      eventTitle: input.eventTitle,
+      matchedLabel: match.matchedLabel,
+    });
+  }, []);
+
+  // Execute deferred focus zoom once the synced scope's regions/cities are mounted
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending || pending.scope !== scope) return;
+    pendingFocusRef.current = null;
+    if (pending.cityId) {
+      const city = cities.find((c) => c.id === pending.cityId);
+      if (city) {
+        focusOnCity(city);
+        return;
+      }
+    }
+    if (pending.regionCode) {
+      const norm = normalizeIsoCode(pending.regionCode);
+      const reg = regions.find((r) => normalizeIsoCode(r.code) === norm);
+      if (reg) {
+        setSelectedRegionCode(reg.code);
+        focusOnRegion(reg);
+      }
+    }
+  }, [scope, regions, cities, focusOnRegion, focusOnCity]);
+
+  // Listen to live TimelineStudioTool events + initial URL / recent sessionStorage handoff
+  useEffect(() => {
+    const onSyncEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<TimeSpaceSyncInput>).detail;
+      if (detail && Number.isFinite(detail.year)) applyTimeSpaceSync(detail);
+    };
+    window.addEventListener(TIME_SPACE_SYNC_EVENT, onSyncEvent);
+
+    if (typeof syncYear === 'number' && Number.isFinite(syncYear)) {
+      applyTimeSpaceSync({ year: syncYear, epochLabel: syncEpochLabel, eventTitle: syncEventTitle });
+    } else if (!targets?.length && !eraId && !routeIds?.length) {
+      const fromUrl = readUrlTimeSpaceParams();
+      if (fromUrl) {
+        applyTimeSpaceSync(fromUrl);
+      } else {
+        try {
+          const raw = sessionStorage.getItem(TIME_SPACE_SYNC_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as TimeSpaceSyncInput;
+            if (parsed && Number.isFinite(parsed.year) && (!parsed.timestamp || Date.now() - parsed.timestamp < 15 * 60 * 1000)) {
+              applyTimeSpaceSync(parsed);
+            }
+          }
+        } catch {
+          /* ignore storage read errors */
+        }
+      }
+    }
+
+    return () => window.removeEventListener(TIME_SPACE_SYNC_EVENT, onSyncEvent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncYear, syncEpochLabel, syncEventTitle, applyTimeSpaceSync]);
+
+  // Ensure or create the user's "Geografie-Atlas" FSRS deck
+  const ensureGeoAtlasDeckId = useCallback((): string => {
+    const st = getState().data;
+    const existing = st.decks.find(
+      (d) => !d.archived && d.name.trim().toLowerCase() === GEO_ATLAS_DECK_NAME.toLowerCase(),
+    );
+    if (existing) return existing.id;
+
+    let courseId =
+      (defaultCourseId && st.courses.some((c) => c.id === defaultCourseId && !c.archived) ? defaultCourseId : undefined) ??
+      st.courses.find((c) => !c.archived && /geo|erdkunde|geschichte/i.test(c.name))?.id ??
+      st.courses.find((c) => !c.archived)?.id ??
+      st.courses[0]?.id;
+
+    if (!courseId) {
+      const ws = st.workspaces[0] ?? addWorkspace('Mein Bereich');
+      courseId = addCourse(ws.id, 'Geografie').id;
+    }
+    return addDeck(courseId, GEO_ATLAS_DECK_NAME).id;
+  }, [defaultCourseId]);
+
+  const buildLocateMissedCard = useCallback(
+    (code: string, fallbackLabel: string) => {
+      const city = findGeoCity(code);
+      if (city) {
+        return {
+          front: `Geo-Atlas (${scopeMeta.label}): Wo liegt ${city.name} (${city.country})?`,
+          back: `${city.name} liegt in ${city.country} (${fmtCoord(city.lon, city.lat)})${city.capital ? ' · Hauptstadt' : ''}${city.population ? ` · ca. ${city.population} Einw.` : ''}.\n${city.fact}`,
+          hint: city.capital ? `Hauptstadt · ${city.country}` : `Stadt in ${city.country}`,
+          label: city.name,
+        };
+      }
+      const reg = findGeoRegion(code, scope);
+      if (reg) {
+        return {
+          front: `Geo-Atlas (${scopeMeta.label}): Wo liegt ${reg.name} (${reg.code}) und wie heißt die Hauptstadt?`,
+          back: `Hauptstadt: ${reg.capital} · Region: ${reg.subregion}${reg.population ? ` · Einwohner: ${reg.population}` : ''}${reg.areaKm2 ? ` · Fläche: ${reg.areaKm2.toLocaleString('de-DE')} km²` : ''}.\n${reg.fact}`,
+          hint: `${reg.subregion} (${reg.code})`,
+          label: reg.name,
+        };
+      }
+      return {
+        front: `Geo-Atlas (${scopeMeta.label}): Wo liegt ${fallbackLabel}?`,
+        back: `${fallbackLabel} (${code}) im Kartenausschnitt ${scopeMeta.label}.`,
+        hint: scopeMeta.label,
+        label: fallbackLabel,
+      };
+    },
+    [scope, scopeMeta.label],
+  );
+
+  const buildClassifyMissedCard = useCallback(
+    (code: string, expectedGroupId?: number) => {
+      const reg = findGeoRegion(code, scope);
+      const grp = activeClassifyConfig.groups.find((g) => g.id === expectedGroupId);
+      const name = reg?.name ?? code;
+      const grpLabel = grp?.label ?? `Gruppe ${(expectedGroupId ?? 0) + 1}`;
+      return {
+        front: `${activeClassifyConfig.label}: Zu welcher Gruppe gehört ${name}?`,
+        back: `${grpLabel}${reg ? `\n${reg.name} (${reg.code}, Hauptstadt: ${reg.capital}) — ${reg.fact}` : ''}`,
+        hint: activeClassifyConfig.prompt,
+        label: name,
+      };
+    },
+    [scope, activeClassifyConfig],
+  );
+
+  const saveGeoCardsToAtlasDeck = useCallback(
+    (items: { key: string; front: string; back: string; hint?: string; label: string }[], silent = false) => {
+      if (!items.length) return 0;
+      const deckId = ensureGeoAtlasDeckId();
+      const deck = getState().data.decks.find((d) => d.id === deckId);
+      const existingFronts = new Set((deck?.cards ?? []).map((c) => c.front.trim().toLowerCase()));
+      const toAdd = items.filter((it) => !existingFronts.has(it.front.trim().toLowerCase()));
+      if (toAdd.length > 0) {
+        addCards(
+          deckId,
+          toAdd.map((it) => ({
+            front: it.front,
+            back: it.back,
+            ...(it.hint ? { hint: it.hint } : {}),
+            tags: ['geografie-atlas', scope],
+          })),
+        );
+      }
+      setSavedGeoCards((prev) => {
+        const next = new Set(prev);
+        for (const it of items) next.add(it.key);
+        return next;
+      });
+      if (!silent) {
+        if (toAdd.length === 1) {
+          notify(`„${toAdd[0].label}“ im Deck „${GEO_ATLAS_DECK_NAME}“ gemerkt.`);
+        } else if (toAdd.length > 1) {
+          notify(`${toAdd.length} Karten im Deck „${GEO_ATLAS_DECK_NAME}“ gemerkt.`);
+        } else {
+          notify(`Bereits im Deck „${GEO_ATLAS_DECK_NAME}“ vorhanden.`);
+        }
+      }
+      return toAdd.length;
+    },
+    [ensureGeoAtlasDeckId, scope],
+  );
+
   const clientToMapCoords = (clientX: number, clientY: number): { x: number; y: number } | null => {
     const conv = clientToSvgViewBox(clientX, clientY);
     if (!conv) return null;
@@ -999,6 +1417,10 @@ export function GeoAtlasView({
       };
       setLocateAttempts((prev) => [...prev, attempt]);
       setLocateIndex((i) => i + 1);
+      if (!attempt.correct && autoCollectMissed) {
+        const card = buildLocateMissedCard(attempt.targetCode, attempt.targetLabel);
+        saveGeoCardsToAtlasDeck([{ key: `locate:${normalizeIsoCode(attempt.targetCode)}`, ...card }]);
+      }
       return;
     }
 
@@ -1020,6 +1442,10 @@ export function GeoAtlasView({
     window.setTimeout(() => setLocateFlash(null), 650);
     setLocateAttempts((prev) => [...prev, attempt]);
     setLocateIndex((i) => i + 1);
+    if (!ok && autoCollectMissed) {
+      const card = buildLocateMissedCard(attempt.targetCode, attempt.targetLabel);
+      saveGeoCardsToAtlasDeck([{ key: `locate:${expectedNorm}`, ...card }]);
+    }
   };
 
   // Handle clicking on empty map canvas (for Custom Pins or Locate City targets)
@@ -1697,6 +2123,43 @@ export function GeoAtlasView({
         </div>
       )}
 
+      {/* Synced Timeline ↔ Geo-Atlas ("Zeit & Raum") Banner */}
+      {syncedBanner && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+            padding: '7px 12px',
+            borderRadius: 10,
+            background: 'var(--primary-soft)',
+            border: '1px solid color-mix(in srgb, var(--primary) 35%, var(--border))',
+            color: 'var(--primary-ink)',
+            fontSize: 12.5,
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <IconGlobe size={14} />
+            <strong>Zeit &amp; Raum synchronisiert:</strong>
+            <span className="badge">{formatSyncYear(syncedBanner.year)}</span>
+            {syncedBanner.epochLabel && <span className="badge soft">{syncedBanner.epochLabel}</span>}
+            {syncedBanner.eventTitle && <span>{syncedBanner.eventTitle}</span>}
+            <span style={{ opacity: 0.78 }}>→ {syncedBanner.matchedLabel}</span>
+          </span>
+          <button
+            type="button"
+            className="btn ghost sm"
+            style={{ padding: 2 }}
+            onClick={() => setSyncedBanner(null)}
+            aria-label="Synchronisations-Hinweis schließen"
+          >
+            <IconClose size={13} />
+          </button>
+        </div>
+      )}
+
       {/* Top Toolbar: Scope + Modes + Layer Toggles */}
       <div
         style={{
@@ -1816,7 +2279,7 @@ export function GeoAtlasView({
                   ({currentTargetIsCity ? 'Stadt-Pin setzen' : 'Region anklicken'})
                 </span>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 {(!targets || targets.length === 0) &&
                   LOCATE_PRESETS[scope].map((p, idx) => (
                     <button
@@ -1829,6 +2292,14 @@ export function GeoAtlasView({
                       {p.label}
                     </button>
                   ))}
+                <button
+                  type="button"
+                  className={autoCollectMissed ? 'chip sm on' : 'chip sm'}
+                  onClick={() => setAutoCollectMissed((v) => !v)}
+                  title="Verfehlte Ziele automatisch im Deck „Geografie-Atlas“ als Karteikarten speichern"
+                >
+                  <IconCards size={12} /> Auto-Merken {autoCollectMissed ? 'An' : 'Aus'}
+                </button>
                 <button type="button" className="btn ghost sm" onClick={() => resetLocateQuiz()} title="Quiz neu starten">
                   <IconRefresh size={14} />
                 </button>
@@ -1846,7 +2317,25 @@ export function GeoAtlasView({
                   </span>
                 )}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {locateEval.missed.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn outline sm"
+                    onClick={() => {
+                      saveGeoCardsToAtlasDeck(
+                        locateEval.missed.map((m) => ({
+                          key: `locate:${normalizeIsoCode(m.code)}`,
+                          ...buildLocateMissedCard(m.code, m.label),
+                        })),
+                      );
+                    }}
+                    title="Erstellt für jedes verfehlte Ziel eine FSRS-Karteikarte im Deck „Geografie-Atlas“"
+                  >
+                    <IconCards size={13} />
+                    <span>Als Karteikarte merken ({locateEval.missed.length})</span>
+                  </button>
+                )}
                 <SaveCardButton
                   front={saveCardPayload.front}
                   back={saveCardPayload.back}
@@ -1929,14 +2418,42 @@ export function GeoAtlasView({
               })}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, color: 'var(--muted)' }}>
                 {Object.keys(classifyAssignments).length}/{activeClassifyConfig.targets.length} gefärbt
               </span>
               <button
                 type="button"
+                className={autoCollectMissed ? 'chip sm on' : 'chip sm'}
+                onClick={() => setAutoCollectMissed((v) => !v)}
+                title="Falsch zugeordnete Regionen nach dem Prüfen automatisch im Deck „Geografie-Atlas“ merken"
+              >
+                <IconCards size={12} /> Auto-Merken {autoCollectMissed ? 'An' : 'Aus'}
+              </button>
+              <button
+                type="button"
                 className="btn primary sm"
-                onClick={() => setClassifyChecked(true)}
+                onClick={() => {
+                  setClassifyChecked(true);
+                  if (autoCollectMissed) {
+                    const answers: Record<string, GeoAnswerInput> = {};
+                    for (const t of activeClassifyConfig.targets) {
+                      const norm = normalizeIsoCode(t.code);
+                      if (typeof classifyAssignments[norm] === 'number') {
+                        answers[t.code] = { assignedGroup: classifyAssignments[norm] };
+                      }
+                    }
+                    const evalRes = evaluateMapAnswers(activeClassifyConfig.targets as GeoTargetSpec[], answers, scope);
+                    if (evalRes.missed.length > 0) {
+                      saveGeoCardsToAtlasDeck(
+                        evalRes.missed.map((m) => ({
+                          key: `classify:${activeClassifyConfig.label}:${normalizeIsoCode(m.code)}`,
+                          ...buildClassifyMissedCard(m.code, m.expectedGroup),
+                        })),
+                      );
+                    }
+                  }
+                }}
                 disabled={Object.keys(classifyAssignments).length === 0}
               >
                 <IconCheck size={14} />
@@ -1968,14 +2485,34 @@ export function GeoAtlasView({
                 {classifyEval.correctCount} von {classifyEval.total} richtig ({classifyEval.accuracy} %)
                 {classifyEval.missed.length > 0 ? ` · Prüfe: ${classifyEval.missed.map((m) => m.label).join(', ')}` : ' · Perfekt zugeordnet!'}
               </span>
-              <SaveCardButton
-                front={saveCardPayload.front}
-                back={saveCardPayload.back}
-                hint={saveCardPayload.hint}
-                label={saveCardPayload.label}
-                defaultCourseId={defaultCourseId}
-                compact
-              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {classifyEval.missed.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn outline sm"
+                    onClick={() => {
+                      saveGeoCardsToAtlasDeck(
+                        classifyEval.missed.map((m) => ({
+                          key: `classify:${activeClassifyConfig.label}:${normalizeIsoCode(m.code)}`,
+                          ...buildClassifyMissedCard(m.code, m.expectedGroup),
+                        })),
+                      );
+                    }}
+                    title="Erstellt für jede verfehlte Zuordnung eine FSRS-Karteikarte im Deck „Geografie-Atlas“"
+                  >
+                    <IconCards size={13} />
+                    <span>Als Karteikarte merken ({classifyEval.missed.length})</span>
+                  </button>
+                )}
+                <SaveCardButton
+                  front={saveCardPayload.front}
+                  back={saveCardPayload.back}
+                  hint={saveCardPayload.hint}
+                  label={saveCardPayload.label}
+                  defaultCourseId={defaultCourseId}
+                  compact
+                />
+              </div>
             </div>
           )}
         </div>
@@ -2350,6 +2887,9 @@ export function GeoAtlasView({
                 bottom: 8,
                 right: 8,
                 zIndex: 3,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
                 padding: '5px 10px',
                 borderRadius: 8,
                 background: lastLocateAttempt.correct ? 'var(--ok-soft)' : 'var(--bad-soft)',
@@ -2357,10 +2897,36 @@ export function GeoAtlasView({
                 border: `1px solid ${lastLocateAttempt.correct ? 'var(--ok)' : 'var(--bad, var(--danger))'}`,
                 fontSize: 12,
                 fontWeight: 700,
-                pointerEvents: 'none',
+                pointerEvents: lastLocateAttempt.correct ? 'none' : 'auto',
               }}
             >
-              {lastLocateAttempt.targetLabel}: {lastLocateAttempt.ratingLabel}
+              <span>
+                {lastLocateAttempt.targetLabel}: {lastLocateAttempt.ratingLabel}
+              </span>
+              {!lastLocateAttempt.correct && (
+                <button
+                  type="button"
+                  className="btn outline sm"
+                  style={{ fontSize: 11, padding: '2px 7px', minHeight: 22 }}
+                  disabled={savedGeoCards.has(`locate:${normalizeIsoCode(lastLocateAttempt.targetCode)}`)}
+                  onClick={() => {
+                    const key = `locate:${normalizeIsoCode(lastLocateAttempt.targetCode)}`;
+                    saveGeoCardsToAtlasDeck([
+                      { key, ...buildLocateMissedCard(lastLocateAttempt.targetCode, lastLocateAttempt.targetLabel) },
+                    ]);
+                  }}
+                >
+                  {savedGeoCards.has(`locate:${normalizeIsoCode(lastLocateAttempt.targetCode)}`) ? (
+                    <>
+                      <IconCheck size={11} /> Gemerkt
+                    </>
+                  ) : (
+                    <>
+                      <IconCards size={11} /> Als Karteikarte merken
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           )}
 
@@ -3024,24 +3590,47 @@ export function GeoAtlasView({
                       Klicke auf die gesuchte Region oder Stadt. Bei Städten wird dein Abstand in Kilometern gemessen!
                     </span>
                   ) : (
-                    locateAttempts.map((a, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          gap: 6,
-                          fontSize: 12,
-                          padding: '4px 7px',
-                          borderRadius: 6,
-                          background: a.correct ? 'var(--ok-soft)' : 'var(--bad-soft)',
-                          color: a.correct ? 'var(--ok-ink)' : 'var(--bad-ink)',
-                        }}
-                      >
-                        <span style={{ fontWeight: 700 }}>{a.targetLabel}</span>
-                        <span>{a.distanceKm !== undefined ? `${a.distanceKm} km` : a.correct ? '✓' : '✗'}</span>
-                      </div>
-                    ))
+                    locateAttempts.map((a, idx) => {
+                      const saveKey = `locate:${normalizeIsoCode(a.targetCode)}`;
+                      const isSaved = savedGeoCards.has(saveKey);
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 6,
+                            fontSize: 12,
+                            padding: '4px 7px',
+                            borderRadius: 6,
+                            background: a.correct ? 'var(--ok-soft)' : 'var(--bad-soft)',
+                            color: a.correct ? 'var(--ok-ink)' : 'var(--bad-ink)',
+                          }}
+                        >
+                          <span style={{ fontWeight: 700 }}>{a.targetLabel}</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <span>{a.distanceKm !== undefined ? `${a.distanceKm} km` : a.correct ? '✓' : '✗'}</span>
+                            {!a.correct && (
+                              <button
+                                type="button"
+                                className="btn ghost sm"
+                                style={{ fontSize: 10.5, padding: '1px 5px', minHeight: 20 }}
+                                disabled={isSaved}
+                                title={`„${a.targetLabel}“ im Deck „${GEO_ATLAS_DECK_NAME}“ merken`}
+                                onClick={() =>
+                                  saveGeoCardsToAtlasDeck([
+                                    { key: saveKey, ...buildLocateMissedCard(a.targetCode, a.targetLabel) },
+                                  ])
+                                }
+                              >
+                                {isSaved ? '✓' : '+ Karte'}
+                              </button>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               )}

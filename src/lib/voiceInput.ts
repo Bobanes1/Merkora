@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Rating } from './srs';
-import type { SpeechLang } from './speechLang';
+import { bcp47ForLang, type SpeechLang } from './speechLang';
 
 export type VoiceCommand =
   | { type: 'rate'; rating: Rating }
@@ -15,11 +15,7 @@ export type VoiceCommand =
   | null;
 
 export function speechLocaleFor(lang: SpeechLang): string {
-  if (lang === 'en') return 'en-US';
-  if (lang === 'fr') return 'fr-FR';
-  if (lang === 'es') return 'es-ES';
-  if (lang === 'it') return 'it-IT';
-  return 'de-DE';
+  return bcp47ForLang(lang);
 }
 
 /** Recognizes short German/English hands-free voice commands during audio study mode. */

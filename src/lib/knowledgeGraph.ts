@@ -15,6 +15,7 @@ export type GraphNode = {
   id: string;
   label: string;
   kind: GraphNodeKind;
+  courseId?: string;
   deckId?: string;
   skillId?: string;
   noteId?: string;
@@ -102,6 +103,7 @@ export function buildCourseGraph(data: Data, courseId?: string, targetAt = Date.
       id: deckNodeId,
       label: deck.name,
       kind: 'deck',
+      courseId: deck.courseId,
       deckId: deck.id,
       cardRefs: active.map((c) => ({ deckId: deck.id, cardId: c.id })),
       retention: deckRet,
@@ -152,6 +154,7 @@ export function buildCourseGraph(data: Data, courseId?: string, targetAt = Date.
         id: tid,
         label: tp.label,
         kind: 'topic',
+        courseId: deck.courseId,
         deckId: deck.id,
         cardRefs: tp.cards.map((c) => ({ deckId: deck.id, cardId: c.id })),
         retention: ret,
@@ -173,6 +176,7 @@ export function buildCourseGraph(data: Data, courseId?: string, targetAt = Date.
       id: skId,
       label: sk.title,
       kind: 'skill',
+      courseId: sk.courseId,
       skillId: sk.id,
       cardRefs: [],
       retention: Math.round(prog.share * 100),
@@ -197,6 +201,7 @@ export function buildCourseGraph(data: Data, courseId?: string, targetAt = Date.
       id: ntId,
       label: nt.title || 'Notiz',
       kind: 'note',
+      courseId: nt.courseId,
       noteId: nt.id,
       cardRefs: [],
       retention: 100,
@@ -247,8 +252,11 @@ export function buildCourseGraph(data: Data, courseId?: string, targetAt = Date.
     .sort((a, b) => a.r - b.r)
     .map(({ deckId, cardId }) => ({ deckId, cardId }));
 
-  const avgRetention = nodes.length ? Math.round(nodes.reduce((s, n) => s + n.retention, 0) / nodes.length) : 0;
-  const atRiskNodes = nodes.filter((n) => n.retention < 65).length;
+  const retentionNodes = nodes.filter((n) => n.kind !== 'note');
+  const avgRetention = retentionNodes.length
+    ? Math.round(retentionNodes.reduce((s, n) => s + n.retention, 0) / retentionNodes.length)
+    : 0;
+  const atRiskNodes = retentionNodes.filter((n) => n.retention < 65).length;
 
   return { nodes, edges, avgRetention, atRiskNodes, atRiskCards };
 }
